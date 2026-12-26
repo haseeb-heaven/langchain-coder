@@ -102,7 +102,10 @@ static inline void *stdlib_reallocate(const stdlib_allocator *a, void *ptr,
          * a fresh aligned checked block to preserve alignment and be explicit. */
         p = stdlib_alloc(new_size);
         if (p == (void *)0)
-            return (void *)0;
+            return error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                                  CPLUS_EXIT_RESOURCE,
+                                  "allocator: allocation refused"),
+                   (void *)0;
         if (((uintptr_t)p & (uintptr_t)(align - 1u)) != 0u) {
             stdlib_release(p);
             return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -110,9 +113,11 @@ static inline void *stdlib_reallocate(const stdlib_allocator *a, void *ptr,
                                   "allocator: alignment not satisfied"),
                    (void *)0;
         }
-        if (ptr != (void *)0 && old_size != 0) {
-            size_t copy_n = old_size < new_size ? old_size : new_size;
-            memcpy(p, ptr, copy_n);
+        if (ptr != (void *)0) {
+            if (old_size != 0) {
+                size_t copy_n = old_size < new_size ? old_size : new_size;
+                memcpy(p, ptr, copy_n);
+            }
             stdlib_release(ptr);
         }
         return p;

@@ -620,6 +620,17 @@ class string {
         n = strlen(needle);
         if (n == 0u)
             return -1;
+        /* Compaction rewrites this buffer in place; a needle that points into
+         * it would be overwritten while still being scanned. */
+        {
+            uintptr_t base = (uintptr_t)this->chars;
+            uintptr_t at = (uintptr_t)needle;
+            if (at >= base && at <= base + this->count) {
+                stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                            "string::remove: needle aliases this string");
+                return -1;
+            }
+        }
         while (read < this->count) {
             if (this->count - read >= n &&
                 __builtin_memcmp(this->chars + read, needle, n) == 0) {
@@ -652,6 +663,18 @@ class string {
         flen = strlen(from);
         if (flen == 0u)
             return -1;
+        /* `to` may alias this string's storage (the new buffer is filled
+         * before the old one is released), but the search pattern `from`
+         * must stay stable for both passes. */
+        {
+            uintptr_t base = (uintptr_t)this->chars;
+            uintptr_t at = (uintptr_t)from;
+            if (at >= base && at <= base + this->count) {
+                stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                            "string::replace: pattern aliases this string");
+                return -1;
+            }
+        }
         tlen = strlen(to);
         while (i < this->count) {
             offset = stdlib_string_window_find(this->chars + i,

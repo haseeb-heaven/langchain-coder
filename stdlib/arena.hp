@@ -378,6 +378,17 @@ static inline void *stdlib_arena_realloc(stdlib_arena *a, void *ptr,
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
                               CPLUS_EXIT_UNSUPPORTED, "arena: invalid realloc"),
                (void *)0;
+    /* A NULL pointer is a plain allocation, matching C realloc() and the
+     * DataStack/checked-heap realloc contracts.  A NULL pointer with a
+     * non-zero old size stays an implausible-request refusal. */
+    if (ptr == (void *)0) {
+        if (old_size != 0)
+            return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                                  CPLUS_EXIT_BOUNDS,
+                                  "arena: implausible realloc size/ptr"),
+                   (void *)0;
+        return stdlib_arena_alloc(a, new_size, align, err);
+    }
     /* Issue #218: old_size must be backed by bytes still in the current
      * block.  Checking only against block capacity allowed cursor - old_size
      * to underflow and let memcpy read past the allocation. */
