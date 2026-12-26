@@ -4,6 +4,7 @@
 #include "Sema/RaiiLowering.h"
 #include "Sema/SourceLifetimeCheck.h"
 #include "Sema/SourceEscapeCheck.h"
+#include "Sema/SourceBorrowCheck.h"
 #include "Sema/StaticBoundsCheck.h"
 #include "Sema/NonNullCheck.h"
 
@@ -66,6 +67,8 @@ int cplus_lower(const char *source, const char *filename, int headerMode, int st
   if (!headerMode) {
     checkSourceLifetimes(src, diags, name);
     checkSourceEscapes(src, diags, name);
+    checkUnsupportedThreads(src, diags, name);
+    checkSameCallAliasing(src, diags, name);
   }
   if (!headerMode && (endsWith(filename, ".cp") || endsWith(filename, ".hp")))
     checkNonNullAssignments(src, diags, name);

@@ -64,6 +64,7 @@ sources=(
   "$repo/compiler/Sema/NonNullCheck.cpp"
   "$repo/compiler/Sema/SourceLifetimeCheck.cpp"
   "$repo/compiler/Sema/SourceEscapeCheck.cpp"
+  "$repo/compiler/Sema/SourceBorrowCheck.cpp"
 )
 
 include_dirs=(
