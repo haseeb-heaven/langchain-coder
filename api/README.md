@@ -24,7 +24,7 @@ understands one understands the other.
 
 - **No native safety analysis.** The lowering path runs the C+ checks that live
   in the frontend (static bounds, non-null, RAII, exception frames, and the
-  token-level lifetime/escape checks) but not the native AST ownership analysis,
+  token-level lifetime/escape/borrow checks) but not the native AST ownership analysis,
   so every response reports `safety.memory_safety_checked: false`. Its toolchain identity reports
   `frontend: {id: "wasm_frontend_llvm_free", parity: "reduced_lowering_only"}`,
   and because the fixed flags pass no `-Werror`,

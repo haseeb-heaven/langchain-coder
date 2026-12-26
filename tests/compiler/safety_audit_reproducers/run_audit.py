@@ -109,7 +109,11 @@ if os.path.exists(wasm):
           and "dynamic_bounds_parity=OK" in out
           and "out_escape_parity=OK" in out
           and "dynamic_escape_parity=OK" in out
-          and "escape_ok_parity=OK" in out)
+          and "escape_ok_parity=OK" in out
+          and "alias_parity=OK" in out
+          and "alias_rw_parity=OK" in out
+          and "return_local_parity=OK" in out
+          and "thread_fail_closed_parity=OK" in out)
     failed += 0 if ok else 1
     print(("PASS " if ok else "FAIL ") + "browser_wasm_parity [PARTIAL] "
           + " ".join(out.split())[:200])

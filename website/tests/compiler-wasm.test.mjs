@@ -352,6 +352,63 @@ test('wasm compiler accepts a caller-owned pointer stored through an out-paramet
   assert.equal(result.stdout, '7\n');
 });
 
+test('wasm borrow check rejects same-call write/write aliasing', async () => {
+  const src = [
+    '#include <stdio.h>',
+    'static void both(int *a, int *b) { *a = 1; *b = 2; }',
+    'int main(void) { int x = 0; both(&x, &x); printf("%d\\n", x); return 0; }'
+  ].join('\n');
+  const result = await compiler.run(src);
+  assert.equal(result.success, false);
+  assert.match(result.stderr, /CPLUS-BORROW/);
+  assert.match(result.stderr, /exclusive mutable borrow violated/);
+});
+
+test('wasm borrow check accepts disjoint objects and read/write aliasing', async () => {
+  const disjoint = [
+    '#include <stdio.h>',
+    'static void both(int *a, int *b) { *a = 1; *b = 2; }',
+    'int main(void) { int x = 0, y = 0; both(&x, &y); printf("%d %d\\n", x, y); return 0; }'
+  ].join('\n');
+  const r1 = await compiler.run(disjoint);
+  assert.equal(r1.success, true, r1.stderr);
+  assert.equal(r1.stdout, '1 2\n');
+
+  const readwrite = [
+    '#include <stdio.h>',
+    'static void fill(int *dst, int *src) { *dst = *src; }',
+    'int main(void) { int x = 3; fill(&x, &x); printf("%d\\n", x); return 0; }'
+  ].join('\n');
+  const r2 = await compiler.run(readwrite);
+  assert.equal(r2.success, true, r2.stderr);
+  assert.equal(r2.stdout, '3\n');
+});
+
+test('wasm compiler rejects returning the address of a local', async () => {
+  const src = [
+    '#include <stdio.h>',
+    'static int *leak(void) { int local = 5; return &local; }',
+    'int main(void) { int *p = leak(); printf("%d\\n", *p); return 0; }'
+  ].join('\n');
+  const result = await compiler.run(src);
+  assert.equal(result.success, false);
+  assert.match(result.stderr, /CPLUS-PROVENANCE/);
+  assert.match(result.stderr, /local-address escape/);
+});
+
+test('wasm compiler fails closed on thread creation', async () => {
+  const src = [
+    '#include <cplus/cplus.h>',
+    '#include <pthread.h>',
+    'static void *worker(void *arg) { (void)arg; return NULL; }',
+    'int main(void) { pthread_t a; pthread_create(&a, 0, worker, 0); pthread_join(a, 0); return 0; }'
+  ].join('\n');
+  const result = await compiler.run(src);
+  assert.equal(result.success, false);
+  assert.match(result.stderr, /CPLUS-WASM/);
+  assert.match(result.stderr, /thread support is unavailable/);
+});
+
 test('wasm strict mode fails closed with a CPLUS-WASM diagnostic', async () => {
   const result = await compiler.run('int main(void) { return 0; }', { strict: true });
   assert.equal(result.success, false);

@@ -28,7 +28,7 @@ use the section names below, not those stale line numbers.
 | Windows arm64 | yes (release workflow) | yes (release workflow smoke) | Same pipeline on `windows-11-arm`, using the runner's preinstalled LLVM 22.1.8; the packaged plain-C and C+ programs ran in the same dry run. The `.zip` is published only from a green job. |
 | Windows x86 (32-bit DLL) | script only | unverified | DLL build script exists; no ABI/live-game proof. See [STATUS](STATUS.md). |
 | wasm32-wasi (CLI `--target=wasm32-wasi`) | yes (local evidence; CI step added, CI-ONLY) | yes, under a WASI preview1 host | Uses the pinned `sysroot.tar` and wasm runtime objects shared with the browser pipeline. C+ lowering, AST/ownership analysis and STRICT mode run before target lowering; sanitizers and threads are unsupported and rejected. See §2a and [WEBASSEMBLY](WEBASSEMBLY.md) §6. |
-| Browser playground (WASM) | yes (CI website job) | yes (browser WASI shim) | Lowering plus token-level checks (bounds, non-null, same-function use-after-release/double-free, out-parameter and local-array-element escape); no Clang AST/ownership analysis, no STRICT (strict requests fail closed); see [WEBASSEMBLY](WEBASSEMBLY.md) §5. |
+| Browser playground (WASM) | yes (CI website job) | yes (browser WASI shim) | Lowering plus token-level checks (bounds, non-null, same-function use-after-release/double-free, out-parameter and local-array-element escape, local-address return, same-call write/write alias; threads fail closed); no Clang AST/ownership analysis, no STRICT (strict requests fail closed); see [WEBASSEMBLY](WEBASSEMBLY.md) §5. |
 
 The backend is resolved by `findClangBinary()` in
 [Driver.cpp](../compiler/Driver/Driver.cpp). `CPLUS_CLANG` overrides it in

@@ -23,4 +23,16 @@ console.log('dynamic_escape_parity=' + (!rEscDyn.success && /escapes through out
 const escOk = '#include <stdio.h>\nstruct S { int *p; };\nstatic void attach(struct S *out, int *buf) { out->p = buf; }\nint main(void) { int storage = 7; struct S s; attach(&s, &storage); printf("%d\\n", *s.p); return 0; }\n';
 const rEscOk = await compiler.run(escOk);
 console.log('escape_ok_parity=' + (rEscOk.success && rEscOk.exitCode === 0 ? 'OK' : 'GAP'));
+const aliasWw = '#include <stdio.h>\nstatic void both(int *a, int *b) { *a = 1; *b = 2; }\nint main(void) { int x = 0; both(&x, &x); printf("%d\\n", x); return 0; }\n';
+const rAliasWw = await compiler.run(aliasWw);
+console.log('alias_parity=' + (!rAliasWw.success && /exclusive mutable borrow violated/.test(rAliasWw.stderr || '') ? 'OK' : 'GAP'));
+const aliasRw = '#include <stdio.h>\nstatic void fill(int *dst, int *src) { *dst = *src; }\nint main(void) { int x = 3; fill(&x, &x); printf("%d\\n", x); return 0; }\n';
+const rAliasRw = await compiler.run(aliasRw);
+console.log('alias_rw_parity=' + (rAliasRw.success && rAliasRw.exitCode === 0 ? 'OK' : 'GAP'));
+const retLocal = '#include <stdio.h>\nstatic int *leak(void) { int local = 5; return &local; }\nint main(void) { int *p = leak(); printf("%d\\n", *p); return 0; }\n';
+const rRetLocal = await compiler.run(retLocal);
+console.log('return_local_parity=' + (!rRetLocal.success && /CPLUS-PROVENANCE/.test(rRetLocal.stderr || '') ? 'OK' : 'GAP'));
+const threadSrc = '#include <cplus/cplus.h>\n#include <pthread.h>\nstatic void *worker(void *arg) { (void)arg; return NULL; }\nint main(void) { pthread_t a; pthread_create(&a, 0, worker, 0); pthread_join(a, 0); return 0; }\n';
+const rThread = await compiler.run(threadSrc);
+console.log('thread_fail_closed_parity=' + (!rThread.success && /CPLUS-WASM/.test(rThread.stderr || '') ? 'OK' : 'GAP'));
 compiler.dispose();
