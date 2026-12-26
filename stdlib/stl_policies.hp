@@ -32,7 +32,7 @@
  * they coexist with the field and parameter names of the C ABI headers above
  * and remain usable both as dispatch values and as paste tokens in generics. */
 typedef enum cplus_stl_policy_tag {
-    arena = 0,      /* chained arena segments, stable addresses           */
+    cplus_stl_policy_arena = 0, /* chained arena segments, stable addresses */
     stack = 1,      /* pure bump on the thread data stack                 */
     data_stack = 2, /* chained segments, the default                       */
     datastack = 2,  /* alias for data_stack                               */
@@ -89,7 +89,7 @@ static __thread cplus_stl_state cplus_stl_state_table[CPLUS_STL_POLICY_COUNT];
 /* VM-only backing: no heap path is taken, even if reservation refuses. */
 static stdlib_datastack *cplus_stl_ds(int policy, error *err) {
     stdlib_datastack *ds;
-    if (policy < arena || policy >= CPLUS_STL_POLICY_COUNT)
+    if (policy < cplus_stl_policy_arena || policy >= CPLUS_STL_POLICY_COUNT)
         return (stdlib_datastack *)0;
     ds = &cplus_stl_backing_ds[policy];
     if (ds->base == (unsigned char *)0) {
@@ -102,7 +102,7 @@ static stdlib_datastack *cplus_stl_ds(int policy, error *err) {
 static cplus_stl_state *cplus_stl_get_state(int policy, error *err) {
     cplus_stl_state *st;
     error_reset(err);
-    if (policy < arena || policy >= CPLUS_STL_POLICY_COUNT)
+    if (policy < cplus_stl_policy_arena || policy >= CPLUS_STL_POLICY_COUNT)
         return (cplus_stl_state *)0;
     st = &cplus_stl_state_table[policy];
     if (!st->opened) {
@@ -319,7 +319,7 @@ static int cplus_stl_release(int policy, void *ptr, size_t bytes, error *err) {
     }
     /* Chained policies reclaim by scope rewind; a single take has no opposite. */
     (void)ptr; (void)bytes;
-    if (policy < arena || policy >= CPLUS_STL_POLICY_COUNT)
+    if (policy < cplus_stl_policy_arena || policy >= CPLUS_STL_POLICY_COUNT)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
                               CPLUS_EXIT_UNSUPPORTED, "stl policy: unknown tag"),
                STDLIB_FAIL;
@@ -373,7 +373,7 @@ static void cplus_stl_unwind_top(cplus_stl_state *st, stdlib_datastack *ds,
         stdlib_datastack_retire_rewound(m.cursor, cursor);
         stdlib_datastack_poison(m.cursor, cursor);
     }
-    if (st->policy == arena) {
+    if (st->policy == cplus_stl_policy_arena) {
         for (seg = st->tail; seg != m.tail; seg = seg->prev)
             stdlib_arena_do_reset(&seg->arena, err);
     }
@@ -396,7 +396,7 @@ static int cplus_stl_leave(int policy, cplus_stl_mark m, error *err) {
     stdlib_datastack *ds;
     size_t idx;
     error_reset(err);
-    if (m.policy != policy || policy < arena || policy >= CPLUS_STL_POLICY_COUNT)
+    if (m.policy != policy || policy < cplus_stl_policy_arena || policy >= CPLUS_STL_POLICY_COUNT)
         return 0;
     st = &cplus_stl_state_table[policy];
     ds = cplus_stl_ds(st->policy, err);

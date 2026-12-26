@@ -10,7 +10,7 @@
 
 STL_ASSOC_DEF(stl_multiset_int_stack, int, int, stack, STL_M_SORTED, 1u)
 STL_ASSOC_DEF(stl_multiset_int_data_stack, int, int, data_stack, STL_M_SORTED, 1u)
-STL_ASSOC_DEF(stl_multiset_int_arena, int, int, arena, STL_M_SORTED, 1u)
+STL_ASSOC_DEF(stl_multiset_int_arena, int, int, cplus_stl_policy_arena, STL_M_SORTED, 1u)
 STL_ASSOC_DEF(stl_multiset_int_scope, int, int, scope, STL_M_SORTED, 1u)
 
 #define multiset(T, P) assoc_type1(stl_multiset, T, P)

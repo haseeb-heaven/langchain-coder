@@ -1,5 +1,13 @@
 /* C+ modern standard library: Fixed-Size MemoryPool (slot/slab allocator).
  *
+ * C+ class API: `#include "stdlib/mempool.hp"` and use `pool<T> memory;
+ * memory.allocate(); memory.deallocate(ptr);`. The compiler lowers the
+ * template to one class per T backed by stdlib_mem_pool. Slots are raw, zeroed,
+ * 16-byte aligned storage; the caller owns construction and destruction.
+ * `deallocate` validates ownership and reports invalid pointers/double-free as
+ * -1; released slots are zeroed and reused. See
+ * docs/stdlib/MEMORY_ALLOCATORS.md and tests/cases/memory_pool_api.cp.
+ *
  * MODERN LAYER ONLY.  Slabs come from the checked upstream heap.  O(1) alloc
  * and free via an intrusive free list.  Safe builds track an occupancy bitmap
  * and per-slot generation tags so double-free, foreign-pointer free, and
