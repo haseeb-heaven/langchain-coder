@@ -1,0 +1,14 @@
+#ifndef P1_SHARED_HP
+#define P1_SHARED_HP
+#include "cplus/cplus.h"
+
+class Accum {
+    int total;
+    Accum(int start) { this->total = start; }
+    void add(int n) { this->total += n; }
+    int get(void) { return this->total; }
+    void drop(void) { println("accum-drop", this->total); }
+};
+
+int accumulate_with(Accum *a, int n);
+#endif

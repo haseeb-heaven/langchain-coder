@@ -249,9 +249,9 @@ This repository keeps the language examples: `examples/stdlibs/`,
 The **live showcase** now lives in the [awesome-c-plus](https://github.com/haseeb-heaven/awesome-c-plus) repository: the [click-to-play gallery](https://haseeb-heaven.github.io/awesome-c-plus/showcase/) lists the showcase projects (with real WebAssembly builds that run in the browser) and the runnable C+ example demos, each with its source link and exact run command.
 
 - **Runs in browser** — the stdlib, SafeLibs, C+ STL and terminal tic-tac-toe examples open in this site's [WASM playground](https://haseeb-heaven.github.io/c-plus/playground/) and execute there.
-- **Native only** — games ([Pac-Man](examples/games/pacman/README.md), [Retro Maze 3D](examples/games/retro_maze_3d/README.md)), [Olive 2D](examples/modern_c_ports/olive_demo/README.md), Nuklear/microui, sokol, stb and the media apps need SDL3, raylib, sokol or FFmpeg (or a window), so they show a real screenshot, the reason and the local command instead of a dead Play button.
+- **Native only** — showcase apps and games (Pac-Man, Retro Maze 3D, Olive 2D, Nuklear/microui, sokol, stb and the media apps) live in [awesome-c-plus](https://github.com/haseeb-heaven/awesome-c-plus) and need SDL3, raylib, sokol or FFmpeg (or a window), so the gallery shows a real screenshot, the reason and the local command instead of a dead Play button.
 
-Every example is built and executed end to end by `sh tests/examples/run_all.sh` (wired into `.github/workflows/examples.yml`, `EXAMPLES_ALL 13 13 0 0`).
+Every example is built and executed end to end by `sh tests/examples/run_all.sh` (wired into `.github/workflows/examples.yml`, `EXAMPLES_ALL 6 6 0 0`).
 
 ## 📚 Examples index
 

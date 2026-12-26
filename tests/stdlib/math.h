@@ -11,8 +11,12 @@
 #ifndef CPLUS_DEEP_STDLIB_MATH_H
 #define CPLUS_DEEP_STDLIB_MATH_H
 
+#ifndef NAN
 #define NAN __builtin_nan("")
+#endif
+#ifndef INFINITY
 #define INFINITY __builtin_inf()
+#endif
 
 extern double fabs(double);
 extern float fabsf(float);
@@ -20,6 +24,8 @@ extern float sqrtf(float);
 extern double ceil(double);
 extern double floor(double);
 extern double round(double);
+#ifndef isfinite
 #define isfinite(x) __builtin_isfinite(x)
+#endif
 
 #endif /* CPLUS_DEEP_STDLIB_MATH_H */

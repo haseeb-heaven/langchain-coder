@@ -108,5 +108,32 @@ else
     bad "diagnostic contains expected substring" "$OUT/probe.all"
 fi
 
+# 5. Multi-file build: two C+ translation units sharing a .hp class header,
+#    plus a plain C object, linked through the driver.
+if "$CPLUS_CLANG" -O2 -c tests/integration/multi/c_bridge.c \
+        -o "$OUT/c_bridge.o" >"$OUT/multi_cobj.log" 2>&1; then
+    ok "C object compiled for multi-file link"
+else
+    bad "C object compiled for multi-file link" "$OUT/multi_cobj.log"
+fi
+multi_rc=0
+./build/c+ --release --sanitize=none \
+    tests/integration/multi/main.cp tests/integration/multi/util.cp \
+    "$OUT/c_bridge.o" -Itests/integration/multi -o "$OUT/multi" \
+    >"$OUT/multi.build.log" 2>&1 || multi_rc=$?
+if [ "$multi_rc" -eq 0 ] && [ -x "$OUT/multi" ]; then
+    ok "multi-file .cp/.hp + C object link"
+else
+    bad "multi-file .cp/.hp + C object link (rc=$multi_rc)" "$OUT/multi.build.log"
+fi
+multi_out=$("$OUT/multi" 2>"$OUT/multi.stderr")
+multi_run=$?
+if [ "$multi_run" -eq 0 ] &&
+   printf '%s\n' "$multi_out" | grep -F -q 'multi 20 15 42'; then
+    ok "multi-file app runs with expected cross-TU result"
+else
+    bad "multi-file app runs with expected cross-TU result (rc=$multi_run)" "$OUT/multi.stderr"
+fi
+
 printf 'integration suite: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
