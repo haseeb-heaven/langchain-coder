@@ -8034,6 +8034,7 @@ private:
           pendingGotos_[toks_[lab].text].push_back(state);
         if (bodyRange) {
           killAll(state);
+          linearDead = true;
           size_t stop = flowStatementEnd(i, end);
           i = stop < end ? nextSig(stop) : end;
           continue;

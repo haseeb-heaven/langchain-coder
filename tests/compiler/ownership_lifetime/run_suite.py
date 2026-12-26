@@ -158,8 +158,9 @@ def main():
         check_case(case + "_strict",
                    ["check", "--strict"] + c(case + ".cp"), 1,
                    ["address of local escapes through out-parameter"])
-    # Conditional ownership leaks: an early return or loop exit that keeps a
-    # live allocation is now reported; switch/goto paths stay conservative.
+    # Conditional ownership leaks: the CFG walker models early returns,
+    # loop break/continue, switch arms and goto/label edges.  DEFAULT keeps the
+    # advisory note; STRICT rejects the possible leak.
     check_case("leak_possible_early_default",
                ["check"] + c("leak_possible_early.cp"), 0,
                ["possible memory leak"], classification="PARTIAL")
@@ -169,14 +170,25 @@ def main():
     check_case("leak_possible_loop_strict",
                ["check", "--strict"] + c("leak_possible_loop.cp"), 1,
                ["possible memory leak"])
+    check_case("leak_possible_break_strict",
+               ["check", "--strict"] + c("leak_possible_break.cp"), 1,
+               ["possible memory leak"])
+    check_case("leak_possible_continue_strict",
+               ["check", "--strict"] + c("leak_possible_continue.cp"), 1,
+               ["possible memory leak"])
+    check_case("leak_conditional_release_strict",
+               ["check", "--strict"] + c("leak_conditional_release.cp"), 1,
+               ["possible memory leak"])
+    check_case("leak_loop_release_ok_strict",
+               ["check", "--strict"] + c("leak_loop_release_ok.cp"), 0)
     check_case("leak_null_guard_ok_strict",
                ["check", "--strict"] + c("leak_null_guard_ok.cp"), 0)
     check_case("leak_field_transfer_ok_default",
                ["check"] + c("leak_field_transfer_ok.cp"), 0,
                forbid_diags=["memory leak"])
-    check_case("leak_goto_skip_goto_warning",
+    check_case("leak_goto_skip_rejected",
                ["check", "--strict"] + c("leak_goto_skip.cp"), 1,
-               ["bypasses C+ cleanup"], classification="UNSUPPORTED")
+               ["bypasses C+ cleanup", "possible memory leak"])
     check_case("leak_switch_skip_rejected",
                ["check", "--strict"] + c("leak_switch_skip.cp"), 1,
                ["possible memory leak"])
@@ -202,6 +214,16 @@ def main():
                ["check", "--strict"] + c("realloc_checked_ok.cp"), 0)
     check_case("realloc_null_branch_ok_strict",
                ["check", "--strict"] + c("realloc_null_branch_ok.cp"), 0)
+    check_case("realloc_read_stale_default",
+               ["check"] + c("realloc_read_stale.cp"), 1,
+               ["superseded by realloc"])
+    check_case("realloc_read_stale_strict",
+               ["check", "--strict"] + c("realloc_read_stale.cp"), 1,
+               ["superseded by realloc"])
+    check_case("realloc_fail_branch_read_ok_strict",
+               ["check", "--strict"] + c("realloc_fail_branch_read_ok.cp"), 0)
+    check_case("realloc_null_return_ok_strict",
+               ["check", "--strict"] + c("realloc_null_return_ok.cp"), 0)
 
     # --- Gap 3: general temporal safety / use-after-free ---------------------
     check_case("uaf_same_tu_default", ["check"] + c("uaf_same_tu.cp"), 1,

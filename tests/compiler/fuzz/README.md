@@ -154,10 +154,15 @@ the result in `results/sanitizers/summary.json`:
   pointers cover pass/return/mismatch, not callbacks that free through an
   opaquely resolved pointer. Regions, MSan, and Windows builds remain outside
   this harness.
-* **Conditional and `realloc` ownership flows** are not diagnosed by the
-  current front end: `if (cond) free(p);` returning with `p` unreleased and
-  `q = realloc(p, ...); return *p;` both pass the strict check, so the harness
-  records them as gaps rather than asserting a reject they cannot satisfy.
+* **Conditional and `realloc` ownership flows** are now diagnosed: `if (cond)
+  free(p);` returning with `p` unreleased reports `possible memory leak`
+  (advisory in DEFAULT, error in STRICT), and a `q = realloc(p, ...);` result
+  whose old pointer is still read or released is rejected with
+  `superseded by realloc`.  The ownership/lifetime suite pins both families,
+  including the checked-failure positives; a checked `realloc` branch where
+  the old pointer is used only on the failure path stays accepted.  The
+  generated semantic fuzzer still treats these shapes as optional coverage
+  rather than an oracle.
 * **Release through a cross-TU function-pointer callback** is also accepted:
   a consumer that calls `run_cb(release_it, p)` (with `run_cb(void (*cb)(void *),
   void *)` defined in another TU and `release_it` calling `free(p)`) and then
