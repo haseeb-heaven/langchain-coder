@@ -57,6 +57,8 @@ CHECKS = [
     ("exception_ok_strict", ["check", "--strict", "exception_ok.cp"], 0, "ok", "FIXED"),
     ("exception_neg", ["check", "exception_neg.cp"], 1, "bypasses C+ cleanup", "FIXED"),
     ("exception_neg_strict", ["check", "--strict", "exception_neg.cp"], 1, "bypasses C+ cleanup", "FIXED"),
+    ("strmap_null_ok", ["check", "--strict", "strmap_null_ok.cp"], 0, "ok", "FIXED"),
+    ("null_guard_neg", ["check", "--strict", "null_guard_neg.cp"], 1, "null pointer argument", "FIXED"),
 ]
 
 
