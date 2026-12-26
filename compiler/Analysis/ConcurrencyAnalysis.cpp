@@ -40,6 +40,7 @@ struct AccessEvent {
   std::string location;
   bool write = false;
   bool atomic = false;
+  bool host = false;
   std::set<std::string> locks;
   SourceLocation loc;
 };
@@ -58,6 +59,24 @@ bool isLockCall(const std::string &n) {
 bool isUnlockCall(const std::string &n) {
   return n == "pthread_mutex_unlock" || n == "mtx_unlock" ||
          n == "cplus_mutex_unlock";
+}
+
+bool isKnownRaceExternal(const std::string &n) {
+  static const std::set<std::string> kKnown = {
+      "pthread_join",  "pthread_self", "pthread_exit", "pthread_detach",
+      "pthread_cancel", "sched_yield",  "sleep",        "usleep",
+      "nanosleep",     "printf",       "fprintf",      "vprintf",
+      "vfprintf",      "snprintf",     "sprintf",      "puts",
+      "fputs",         "putchar",      "perror",       "write",
+      "read",          "close",        "abort",        "exit",
+      "quick_exit",    "_Exit",        "malloc",       "calloc",
+      "realloc",       "free",         "memcpy",       "memmove",
+      "memset",        "memcmp",       "strlen",       "strcmp",
+      "strncmp",       "strcpy",       "strncpy",      "strcat",
+      "strncat",       "assert_fail",  "__assert_fail"};
+  if (kKnown.count(n))
+    return true;
+  return n.rfind("__cplus_", 0) == 0 || n.rfind("cplus_", 0) == 0;
 }
 
 int memoryOrderValue(llvm::StringRef name) {
@@ -110,6 +129,12 @@ public:
       }
       analyzeEntry(entry.first, fit->second);
     }
+    for (const auto &host : hostFuncs_) {
+      auto fit = funcs_.find(host);
+      if (fit == funcs_.end() || entryCounts_.count(host))
+        continue;
+      analyzeHost(host, fit->second);
+    }
     finalize();
   }
 
@@ -134,12 +159,15 @@ private:
   };
   std::vector<PendingEntry> pendingEntries_;
   std::map<std::string, std::vector<const CallExpr *>> callSites_;
+  std::set<std::string> hostFuncs_;
+  bool sawSpawn_ = false;
 
   // Per-thread-entry state.
   std::string entryName_;
   std::set<std::string> locks_;
   std::map<std::string, std::string> localAlias_;
   std::set<const FunctionDecl *> active_;
+  bool hostMode_ = false;
   int depth_ = 0;
 
   void emit(SourceLocation loc, DiagLevel level, const std::string &category,
@@ -320,7 +348,16 @@ private:
   void collectThreadEntries() {
     struct Finder : RecursiveASTVisitor<Finder> {
       RaceAnalyzer &A;
+      const FunctionDecl *current = nullptr;
       explicit Finder(RaceAnalyzer &a) : A(a) {}
+      bool TraverseFunctionDecl(FunctionDecl *fd) {
+        const FunctionDecl *prev = current;
+        if (fd && fd->getBody())
+          current = fd;
+        bool ok = RecursiveASTVisitor<Finder>::TraverseFunctionDecl(fd);
+        current = prev;
+        return ok;
+      }
       bool VisitCallExpr(CallExpr *call) {
         const FunctionDecl *fd = call->getDirectCallee();
         if (!fd)
@@ -334,14 +371,17 @@ private:
         else if (name == "thrd_create")
           idx = 1;
         if (idx < call->getNumArgs()) {
+          A.sawSpawn_ = true;
+          if (current)
+            A.hostFuncs_.insert(current->getNameAsString());
           EntryRef ref = A.resolveEntryExpr(call->getArg(idx));
           if (!ref.name.empty()) {
             A.entryCounts_[ref.name]++;
           } else if (ref.param) {
             A.pendingEntries_.push_back(
                 {call->getBeginLoc(), name, ref.param,
-                 "function pointer parameter '" +
-                     ref.param->getNameAsString() + "'"});
+                 "function pointer parameter '" + ref.param->getNameAsString() +
+                     "'"});
           } else {
             A.pendingEntries_.push_back(
                 {call->getBeginLoc(), name, nullptr,
@@ -352,6 +392,8 @@ private:
       }
     } f(*this);
     f.TraverseDecl(ctx_.getTranslationUnitDecl());
+    if (sawSpawn_ && funcs_.count("main"))
+      hostFuncs_.insert("main");
   }
 
   void resolveThreadEntries() {
@@ -460,6 +502,7 @@ private:
     ev.location = loc;
     ev.write = write;
     ev.atomic = atomic;
+    ev.host = hostMode_;
     ev.locks = locks_;
     ev.loc = srcLoc;
     events_.push_back(ev);
@@ -469,7 +512,8 @@ private:
       std::string root = loc.substr(0, loc.find_first_of(".&["));
       git = annot_.guardedBy.find(root);
     }
-    if (git != annot_.guardedBy.end() && !locks_.count(git->second)) {
+    if (!hostMode_ && git != annot_.guardedBy.end() &&
+        !locks_.count(git->second)) {
       lockDiag(srcLoc, "guarded:" + entryName_ + ":" + loc + ":" + git->second,
                "access to guarded location '" + loc +
                    "' outside protected region: mutex '" + git->second +
@@ -506,7 +550,8 @@ private:
                     op == AtomicExpr::AO__c11_atomic_load;
       if (!loc.empty())
         recordAccess(loc, !isLoad, true, ae->getBeginLoc());
-      if (ae->getNumSubExprs() > 1 && op != AtomicExpr::AO__c11_atomic_init) {
+      if (!hostMode_ && ae->getNumSubExprs() > 1 &&
+          op != AtomicExpr::AO__c11_atomic_init) {
         int value = -1;
         if (const Expr *order = ae->getOrder()) {
           Expr::EvalResult r;
@@ -697,13 +742,14 @@ private:
         if (!loc.empty())
           recordAccess(loc, !isLoad, true, call->getBeginLoc());
       }
-      checkMemoryOrder(call, name, isLoad && !isStore, isStore && !isLoad);
+      if (!hostMode_)
+        checkMemoryOrder(call, name, isLoad && !isStore, isStore && !isLoad);
       for (unsigned i = 1; i < call->getNumArgs(); ++i)
         walkExpr(call->getArg(i));
       return;
     }
     auto rit = annot_.requiresLock.find(name);
-    if (rit != annot_.requiresLock.end()) {
+    if (!hostMode_ && rit != annot_.requiresLock.end()) {
       for (const auto &m : rit->second) {
         if (!locks_.count(m))
           lockDiag(call->getBeginLoc(),
@@ -714,6 +760,16 @@ private:
     }
     // Same-TU callee: continue with the caller's lockset so a lock taken in a
     // helper protects accesses after the call and inside the callee.
+    if (strict_ && !hostMode_ && !name.empty()) {
+      auto fit = funcs_.find(name);
+      if (fit == funcs_.end() && !isKnownRaceExternal(name)) {
+        emit(call->getBeginLoc(), DiagLevel::Error, "CPLUS-RACE",
+             "function '" + name + "' called from thread function '" +
+                 entryName_ +
+                 "' has no body in this translation unit; STRICT cannot "
+                 "establish data-race freedom for its effects");
+      }
+    }
     if (!name.empty() && depth_ < 8) {
       auto fit = funcs_.find(name);
       if (fit != funcs_.end() && !active_.count(fit->second)) {
@@ -840,12 +896,25 @@ private:
     locks_.clear();
     localAlias_.clear();
     active_.clear();
+    hostMode_ = false;
     depth_ = 0;
     active_.insert(fd);
     walkStmt(fd->getBody());
     note("NOT ESTABLISHED: full data-race freedom for thread function '" +
          name + "' is not established; only conflicting unsynchronized "
          "accesses to known shared locations are reported (DETECTED)");
+  }
+
+  void analyzeHost(const std::string &name, FunctionDecl *fd) {
+    entryName_ = name;
+    locks_.clear();
+    localAlias_.clear();
+    active_.clear();
+    hostMode_ = true;
+    depth_ = 0;
+    active_.insert(fd);
+    walkStmt(fd->getBody());
+    hostMode_ = false;
   }
 
   void finalize() {
@@ -856,6 +925,14 @@ private:
 
     for (const auto &kv : byLoc) {
       const std::string &loc = kv.first;
+      bool hasThreadAccess = false;
+      for (const AccessEvent *ev : kv.second)
+        if (!ev->host) {
+          hasThreadAccess = true;
+          break;
+        }
+      if (!hasThreadAccess)
+        continue;
       bool hasWrite = false, hasRead = false, hasPlain = false, hasAtomic = false;
       std::map<std::string, std::vector<std::set<std::string>>> protectedLocks;
       for (const AccessEvent *ev : kv.second) {
@@ -869,7 +946,7 @@ private:
         else
           hasRead = true;
         if (ev->locks.empty()) {
-          if (ev->write) {
+          if (ev->write && !ev->host) {
             raceDiag(ev->loc, "unprotected-write:" + loc + ":" + ev->entry,
                      "unsynchronized write to shared location '" + loc +
                          "' in thread function '" + ev->entry +
@@ -882,7 +959,7 @@ private:
       // Unsynchronized reads only matter if some thread writes the location.
       if (hasRead && hasWrite) {
         for (const AccessEvent *ev : kv.second) {
-          if (ev->atomic || ev->write || !ev->locks.empty())
+          if (ev->atomic || ev->write || !ev->locks.empty() || ev->host)
             continue;
           raceDiag(ev->loc, "unprotected-read:" + loc + ":" + ev->entry,
                    "unsynchronized read of shared location '" + loc +
