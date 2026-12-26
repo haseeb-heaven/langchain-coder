@@ -239,6 +239,7 @@ reproducer per gap in DEFAULT, STRICT and LEGACY mode. Current guarantee levels:
 | --- | --- | --- | --- |
 | Stale cross-TU handle after allocator address reuse | silent (note only) | `check` and `build` fail closed (`[CPLUS-FFI]` and release of unknown-provenance pointer) | UNSUPPORTED-BY-DESIGN (needs generation metadata; STRICT fails closed) |
 | Single-call exclusivity (`both(&x,&x)`, `both(p,p)` with both slots written) | rejected | rejected | FIXED |
+| Cross-statement write through two alias spellings of one object | accepted | rejected | STRICT opt-in (full borrow intervals unsupported) |
 | Read/write alias of one object (`fill(p,p)`) | accepted | rejected | FIXED (STRICT single-call) |
 | Local address escaping through an out-parameter member (`out->f = &local`, `arr[i].f = &local`) | rejected | rejected | FIXED |
 | Out-parameter escape through an alias of the out-parameter, a cast, a conditional arm, a decayed local array, `&local.field`, a local pointer copy, or a copied local struct | rejected | rejected | FIXED (round 2) |
@@ -300,8 +301,9 @@ variadic argument or a callback to an unresolved external function is accepted
 in DEFAULT and fails closed in STRICT through the existing FFI gate; the same
 holds for a sibling-TU function that stores a caller pointer. Exclusive
 mutable borrow is enforced for one call that receives the same object twice:
-read/write overlap (`fill(p, p)`) is rejected in STRICT, while
-across-statement aliasing remains accepted (see
+read/write overlap (`fill(p, p)`) is rejected in STRICT, and cross-statement
+write through a different alias spelling is rejected in STRICT; full borrow
+intervals remain unsupported (see
 [spec/models/borrow-exclusivity.md](spec/models/borrow-exclusivity.md) §6).
 **Round 5 fixes (CPLU-114):** the out-parameter escape check now treats a
 dynamic index into a frame-local pointer array as possibly selecting any

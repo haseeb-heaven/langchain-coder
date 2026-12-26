@@ -3890,12 +3890,16 @@ public:
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
       if (!vd)
         return std::string();
-      if (depth < 6) {
-        if (const Expr *init = vd->getInit()) {
+      if (const Expr *init = vd->getInit()) {
+        if (depth < 6) {
           std::string nested = borrowObjectKey(init, depth + 1);
           if (!nested.empty())
             return nested;
         }
+        // An unresolvable initializer (for example `x = y->left`) names a
+        // distinct sub-object, not the alias-group representative of the
+        // variable spelling it was copied from.
+        return "obj:" + vd->getNameAsString();
       }
       return "obj:" + canonicalAliasName(vd->getNameAsString());
     }
@@ -4952,6 +4956,7 @@ public:
     arraySlotLocals_.clear();    // frame-local array slots holding `&local`
     localArrayAliases_.clear();  // local pointers whose base is a local array
     memberArraySlotLocals_.clear(); // `s.slot[i] = &local` frame-local slots
+    borrowWriteSpellers_.clear();   // cross-statement mutable alias borrows
     forgedUnionVars_.clear();    // compile-time union-punning provenance
     forgedPointerVars_.clear();  // locals copied from a forged union pointer
     structLocalAddrVars_.clear(); // structs initialized with `&local`
@@ -5070,6 +5075,17 @@ public:
                     if (hasRetParam && retParam != idx) ambiguous = true;
                     retParam = idx;
                     hasRetParam = true;
+                  }
+                }
+                auto re = returnedParamElement_.find(calleeName);
+                if (re != returnedParamElement_.end() &&
+                    re->second < call->getNumArgs()) {
+                  int ps = paramIndexOf(call->getArg(re->second));
+                  if (ps >= 0) {
+                    unsigned idx = (unsigned)ps;
+                    if (hasRetParamElem && retParamElem != idx) ambiguous = true;
+                    retParamElem = idx;
+                    hasRetParamElem = true;
                   }
                 }
                 auto rf = returnedFixedExtent_.find(calleeName);
@@ -8413,6 +8429,37 @@ public:
             reported = true;
           }
         }
+        // Across separate statements, a second write through a different
+        // spelling of the same object overlaps the earlier mutable borrow in
+        // STRICT. Same-spelling sequential writes remain allowed.
+        if (strict_ && !reported) {
+          for (unsigned i = 0; i < call->getNumArgs(); ++i) {
+            if (!writes[i] || keys[i].empty())
+              continue;
+            const Expr *arg = call->getArg(i)->IgnoreParenImpCasts();
+            std::string speller;
+            if (const auto *uo = dyn_cast<UnaryOperator>(arg))
+              if (uo->getOpcode() == UO_AddrOf)
+                speller = "&" + lvalueKey(uo->getSubExpr());
+            if (speller.empty() || speller == "&")
+              speller = castedVarName(arg);
+            if (speller.empty())
+              speller = keys[i];
+            auto prior = borrowWriteSpellers_.find(keys[i]);
+            if (prior != borrowWriteSpellers_.end() &&
+                prior->second != speller) {
+              std::string msg =
+                  "exclusive mutable borrow violated: arguments through '" +
+                  prior->second + "' and '" + speller +
+                  "' borrow the same object in separate statements passed to '" +
+                  target + "'";
+              report(call->getBeginLoc(), msg);
+              reported = true;
+              break;
+            }
+            borrowWriteSpellers_[keys[i]] = speller;
+          }
+        }
       }
     }
     // A callee that writes through a parameter must not receive a pointer
@@ -10197,6 +10244,9 @@ private:
   std::map<std::string, unsigned> maybeReleaseLines_;
   std::set<std::string> guardedFromConst_;
   std::string nonNullBranch_;
+  // Per-function pointer spellings already used to write through an object;
+  // a second spelling in a later statement is an overlapping mutable borrow.
+  std::map<std::string, std::string> borrowWriteSpellers_;
   // Lock discipline: mutexes currently held in the traversed function and
   // the nesting orders observed across functions (outer -> inner). The latter
   // catches opposite acquisition orders, a classic lock-order deadlock.

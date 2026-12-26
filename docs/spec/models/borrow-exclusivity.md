@@ -152,10 +152,11 @@ changes):**
   though it is well-defined C: the check is a deliberate opt-in strictness
   rule (accepted in DEFAULT) rather than a sound proof obligation.
 - Exclusive borrows across *separate* statements (`write_first(p);
-  write_second(q);` with `q = p`) need borrow intervals, which depend on
-  when a borrow is considered dead; C pointers carry no lifetime and any
-  heuristic rejects valid C. `tests/compiler/ownership_lifetime/` records the
-  accepted form rather than guessing.
+  write_second(q);` with `q = p`) are rejected in STRICT when the two
+  statements write through different alias spellings of the same object;
+  full borrow intervals still need a local lifetime rule (when a borrow ends),
+  which C pointers do not carry, so same-spelling sequential writes remain
+  accepted.
 - General temporal safety for raw pointers (stale cross-TU handles after
   allocator reuse) needs generation metadata in the pointer. That would
   change pointer layout and is forbidden by the C ABI guardrail; STRICT
