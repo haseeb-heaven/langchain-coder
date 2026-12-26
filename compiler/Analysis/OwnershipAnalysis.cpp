@@ -4,6 +4,7 @@
 
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Expr.h>
+#include <clang/AST/ParentMapContext.h>
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/Analysis/CFG.h>
 // Reuse Clang's upstream uninitialized-value dataflow analysis instead of a
@@ -959,6 +960,36 @@ public:
     for (const Stmt *child : s->children()) walk(child);
   }
 
+  // A discarded pthread_create call statement has decided not to branch on
+  // failure; treat its output as initialized so standard
+  // `pthread_create(&t, ...); pthread_join(t, ...);` stays accepted while a
+  // failure path that checks the return code remains diagnosable.
+  void walkCFGExprCall(const CallExpr *call) {
+    if (!call)
+      return;
+    const FunctionDecl *fd = call->getDirectCallee();
+    llvm::StringRef name = fd ? fd->getName() : llvm::StringRef();
+    bool discardedStmt = false;
+    if (name == "pthread_create") {
+      auto parents = ctx_.getParents(*call);
+      for (const auto &p : parents) {
+        if (p.get<CompoundStmt>() || p.get<ForStmt>() || p.get<WhileStmt>() ||
+            p.get<DoStmt>() || p.get<IfStmt>() || p.get<SwitchStmt>() ||
+            p.get<LabelStmt>() || p.get<CaseStmt>() ||
+            p.get<DefaultStmt>()) {
+          discardedStmt = true;
+          break;
+        }
+        if (p.get<Expr>() || p.get<Decl>()) {
+          discardedStmt = false;
+          break;
+        }
+      }
+    }
+    walkCallArgsSkippingOutputs(call);
+    handleCall(call, discardedStmt);
+  }
+
 private:
   void walkCallArgsSkippingOutputs(const CallExpr *call) {
     const FunctionDecl *fd = call->getDirectCallee();
@@ -1471,7 +1502,10 @@ void checkDefiniteInitialization(ASTContext &ctx, FunctionDecl *fd,
       if (!stmt)
         continue;
       DefInitWalker walker(ctx, needsPolicyPass, cur, report, reportedStmts, pendingResult);
-      walker.walk(stmt->getStmt());
+      if (const auto *call = dyn_cast<CallExpr>(stmt->getStmt()))
+        walker.walkCFGExprCall(call);
+      else
+        walker.walk(stmt->getStmt());
     }
 
     // Handle success-dependent output initialization on CFG edges.
