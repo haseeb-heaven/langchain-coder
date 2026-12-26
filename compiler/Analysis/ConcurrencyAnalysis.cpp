@@ -99,6 +99,7 @@ public:
     loadAnnotations();
     collectFunctions();
     collectThreadEntries();
+    resolveThreadEntries();
     for (const auto &entry : entryCounts_) {
       auto fit = funcs_.find(entry.first);
       if (fit == funcs_.end()) {
@@ -124,6 +125,15 @@ private:
   std::vector<AccessEvent> events_;
   std::set<std::string> reported_;
   std::map<std::string, VarDecl *> globals_;
+
+  struct PendingEntry {
+    SourceLocation loc;
+    std::string spawnName;
+    const ParmVarDecl *param = nullptr;
+    std::string desc;
+  };
+  std::vector<PendingEntry> pendingEntries_;
+  std::map<std::string, std::vector<const CallExpr *>> callSites_;
 
   // Per-thread-entry state.
   std::string entryName_;
@@ -274,20 +284,34 @@ private:
     c.TraverseDecl(ctx_.getTranslationUnitDecl());
   }
 
-  std::string calleeFunctionName(const Expr *e) const {
-    if (!e)
+  struct EntryRef {
+    std::string name;
+    const ParmVarDecl *param = nullptr;
+  };
+
+  EntryRef resolveEntryExpr(const Expr *e, int depth = 0) const {
+    if (!e || depth > 6)
       return {};
-    const Expr *x = e->IgnoreParenImpCasts();
-    if (const auto *ref = dyn_cast<DeclRefExpr>(x)) {
+    e = e->IgnoreParenImpCasts();
+    while (const auto *ce = dyn_cast<CastExpr>(e)) {
+      e = ce->getSubExpr();
+      if (!e)
+        return {};
+      e = e->IgnoreParenImpCasts();
+    }
+    if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
+      if (uo->getOpcode() == UO_AddrOf)
+        return resolveEntryExpr(uo->getSubExpr(), depth + 1);
+      return {};
+    }
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       if (const auto *fd = dyn_cast<FunctionDecl>(ref->getDecl()))
-        return fd->getNameAsString();
+        return {fd->getNameAsString(), nullptr};
+      if (const auto *pv = dyn_cast<ParmVarDecl>(ref->getDecl()))
+        return {"", pv};
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-        if (vd->getInit()) {
-          const Expr *init = vd->getInit()->IgnoreParenImpCasts();
-          if (const auto *iref = dyn_cast<DeclRefExpr>(init))
-            if (const auto *ifd = dyn_cast<FunctionDecl>(iref->getDecl()))
-              return ifd->getNameAsString();
-        }
+        if (vd->getInit())
+          return resolveEntryExpr(vd->getInit(), depth + 1);
       }
     }
     return {};
@@ -302,20 +326,72 @@ private:
         if (!fd)
           return true;
         const std::string name = fd->getNameAsString();
+        if (fd->getBody())
+          A.callSites_[name].push_back(call);
         unsigned idx = 99;
         if (name == "pthread_create")
           idx = 2;
         else if (name == "thrd_create")
           idx = 1;
         if (idx < call->getNumArgs()) {
-          std::string target = A.calleeFunctionName(call->getArg(idx));
-          if (!target.empty())
-            A.entryCounts_[target]++;
+          EntryRef ref = A.resolveEntryExpr(call->getArg(idx));
+          if (!ref.name.empty()) {
+            A.entryCounts_[ref.name]++;
+          } else if (ref.param) {
+            A.pendingEntries_.push_back(
+                {call->getBeginLoc(), name, ref.param,
+                 "function pointer parameter '" +
+                     ref.param->getNameAsString() + "'"});
+          } else {
+            A.pendingEntries_.push_back(
+                {call->getBeginLoc(), name, nullptr,
+                 "thread entry expression could not be resolved"});
+          }
         }
         return true;
       }
     } f(*this);
     f.TraverseDecl(ctx_.getTranslationUnitDecl());
+  }
+
+  void resolveThreadEntries() {
+    for (const auto &pe : pendingEntries_) {
+      std::set<std::string> targets;
+      if (pe.param) {
+        const FunctionDecl *owner =
+            dyn_cast<FunctionDecl>(pe.param->getDeclContext());
+        int paramIdx = pe.param->getFunctionScopeIndex();
+        if (owner) {
+          auto it = callSites_.find(owner->getNameAsString());
+          if (it != callSites_.end()) {
+            for (const CallExpr *c : it->second) {
+              if (paramIdx < 0 || paramIdx >= (int)c->getNumArgs())
+                continue;
+              EntryRef r =
+                  resolveEntryExpr(c->getArg(static_cast<unsigned>(paramIdx)));
+              if (!r.name.empty())
+                targets.insert(r.name);
+            }
+          }
+        }
+      }
+      if (!targets.empty()) {
+        for (const auto &t : targets)
+          entryCounts_[t]++;
+        continue;
+      }
+      if (strict_) {
+        emit(pe.loc, DiagLevel::Error, "CPLUS-RACE",
+             "cannot resolve thread entry for '" + pe.spawnName + "': " +
+                 pe.desc +
+                 "; STRICT cannot establish data-race freedom for this "
+                 "thread spawn");
+      } else {
+        note("NOT ESTABLISHED: thread entry for '" + pe.spawnName +
+             "' could not be resolved (" + pe.desc +
+             "); concurrent access analysis cannot establish its behavior");
+      }
+    }
   }
 
   static bool isAtomicVar(const VarDecl *vd) {
