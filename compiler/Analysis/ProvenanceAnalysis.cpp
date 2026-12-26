@@ -702,7 +702,7 @@ private:
       if (const auto *fref = dyn_cast<DeclRefExpr>(finit))
         if (const auto *fdecl = dyn_cast<FunctionDecl>(fref->getDecl()))
           fnPtrs_[name] = fdecl->getNameAsString();
-      int r = evalExpr(vd->getInit(), false);
+      int r = evalExpr(vd->getInit(), true);
       if (r != 0) {
         varRoot_[name] = r;
         nullVars_.erase(name);
@@ -736,7 +736,7 @@ private:
       return;
     }
     if (vd->getType()->isIntegerType() && vd->getInit()) {
-      int r = evalExpr(vd->getInit(), false);
+      int r = evalExpr(vd->getInit(), true);
       if (r != 0)
         intRoot_[name] = r;
       return;
