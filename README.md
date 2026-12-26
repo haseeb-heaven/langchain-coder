@@ -535,8 +535,33 @@ Identical integer-mix + 2-field struct loop anchored on the runtime argument cou
 | Go | `go build` | `2.031s` | `11.287s` | `1.411` | yes |
 | Goose | `goose build -O2` | `0.090s` | `10.999s` | `1.375` | yes |
 | Blood | `blood build --release --opt 3` | `0.356s` | `11.307s` | `1.413` | yes |
+| C (GCC) † | `gcc-14 -O2` | `0.161s` | `15.422s` | `1.928` | yes |
+| FTLC (C) † | `ftlc` default (`-O3`) | `0.017s` | `16.132s` | `2.017` | yes |
 
-Compile time is the median of 3 builds (Go and Blood are clean builds, since both reuse compiler caches). Toolchain versions on this host: clang 23.1.8, Apple clang 21.0.0, rustc 1.100.1, c3c 0.8.7, Zig 0.17.1, Go 1.21.1, Goose v2026.4, Blood 0.0.20, C+ 0.3.3-alpha.
+Compile time is the median of 3 builds (Go and Blood are clean builds, since both reuse compiler caches). Toolchain versions on this host: clang 23.1.8, Apple clang 21.0.0, rustc 1.100.1, c3c 0.8.7, Zig 0.17.1, Go 1.21.1, Goose v2026.4, Blood 0.0.20, C+ 0.3.3-alpha. † The GCC and FTLC rows are from the 2026-12-26 four-compiler measurement below (C+ 0.4.0-alpha, 12 clean builds, 10 timed runs); the other rows are the 2026-12-24 round.
+
+### C+ vs GCC, Clang and FTLC — four-compiler comparison (macOS arm64, measured 2026-12-26)
+
+Two checksum-verified plain-C programs that all four compilers accept: the 8B loop (`benchmarks/ftlc/bench8b.c`, checksum `3187699423751928313`) and `benchmarks/bounds_sum.c` (60M masked dynamic-index loads, output `bounds_sum 1350000000`). **Correctness first:** all five builds produced identical stdout and exit code 0 before any timing was taken. Compile time is the median of 12 clean builds (two sessions of 6, `nice -n 10`, each removing the output first); runtime is the median of 10 (8B) / 30 (`bounds_sum`) interleaved timed runs from two sessions, with min–max spread. Host: Apple M2, 8 cores (4P+4E), 8 GiB, macOS 27.2.1, **loaded shared host** (1-minute load 8.3–10.4, one session peaked at 39.5 between rounds).
+
+| Program | Optimised build | Compile median | Run median | Run min–max | Binary size |
+|---|---|---:|---:|---:|---:|
+| 8B loop | `/usr/bin/clang -O2` (Apple clang 21.0.0) | `0.076s` | `12.103s` | `11.491–14.478s` | `33,440 B` |
+| 8B loop | `c+ --release` (safe guards) | `0.490s` | `11.964s` | `11.538–13.539s` | `84,416 B` |
+| 8B loop | `c+ --release --legacy-c` | `0.184s` | `12.153s` | `11.526–13.878s` | `33,448 B` |
+| 8B loop | `gcc-14 -O2` (GCC 14.2.0) | `0.161s` | `15.422s` | `14.300–16.297s` | `33,440 B` |
+| 8B loop | `ftlc` default (`-O3`) | `0.017s` | `16.132s` | `15.675–18.965s` | `49,856 B` |
+| `bounds_sum` | `/usr/bin/clang -O2` | `0.069s` | `0.0355s` | `0.0320–0.0471s` | `33,592 B` |
+| `bounds_sum` | `c+ --release` (safe guards) | `0.511s` | `0.0411s` | `0.0371–0.0551s` | `84,456 B` |
+| `bounds_sum` | `c+ --release --legacy-c` | `0.187s` | `0.0344s` | `0.0320–0.0541s` | `33,592 B` |
+| `bounds_sum` | `gcc-14 -O2` | `0.128s` | `0.0307s` | `0.0273–0.0359s` | `33,456 B` |
+| `bounds_sum` | `ftlc` default (`-O3`) | `0.012s` | `0.0238s` | `0.0215–0.0306s` | `49,856 B` |
+
+**What FTLC is and is not.** [FTLC](https://github.com/rysana-os/ftlc) 0.4.23 (Rysana's C23/C++23 compiler, installed with `curl -fsSL https://ftlc.sh | bash`) ran as the experimental `a64-macos` build. It compiled the same plain-C sources as GCC and Clang; it does **not** compile C+ and is not a reference for C+ safety, ownership or RAII. FTLC links its own static runtime, so its binary size and runtime baseline are not directly comparable to the system-libc builds. Only the numbers measured here are reported — no advertised FTLC figures.
+
+**Toolchains and flags.** `gcc-14 -O2` (Homebrew GCC 14.2.0_1; `-mmacosx-version-min=27.0` was added only because GCC 14's assembler invocation passes `18.0` to Apple clang 21 and fails — not an optimisation flag), `/usr/bin/clang -O2` (Apple clang 21.0.0; Homebrew clang 23.1.8 is also installed), `ftlc` default (no `-O` flag; the default is `-O3`), `c+ build <src> --release` (C+ 0.4.0-alpha) and `c+ build <src> --release --legacy-c` (with `DYLD_LIBRARY_PATH` pointing at a `libz3.5.4.dylib` shim for Homebrew `z3` 5.5.0 — the prebuilt `c+` links `libz3.5.4`). Raw samples, the harness and codegen notes are in [`benchmarks/ftlc/`](benchmarks/ftlc/).
+
+**Codegen inspected** (`-S` for GCC/Clang/C+, `llvm-objdump -d` for FTLC — `ftlc -S` has no listing for `a64-macos` yet). The 8B loop is a scalar loop-carried dependency on every compiler: GCC and Clang emit the same 7-instruction body (`madd`, `lsr`, `add`, `eor`, `add`, `add`, `cmp`/`bn`), C+ `--legacy-c` is instruction-identical to Clang, C+ safe keeps that loop without sanitizer checks, and FTLC emits a 2x-unrolled scalar loop. For `bounds_sum`, GCC/Clang emit one masked load per iteration; C+ safe keeps its explicit bounds check (`adds x2, x9, w11, uxtw #2; b.hs`) and signed-overflow check (`adds x11, x1, x2; b.vs`) inside the loop, which is its measured overhead; FTLC unrolls 2x with two masked loads and no bounds check or stack canary. On this host: C+ safe ≈ Clang on the 8B loop (11.96s vs 12.10s), Clang ≈ C+ legacy > GCC (15.42s) > FTLC (16.13s) there; FTLC is fastest on `bounds_sum` (0.0238s vs 0.0307s GCC, 0.0355s Clang, 0.0411s C+ safe).
 
 ### C+ only — per-benchmark breakdown (macOS arm64)
 
