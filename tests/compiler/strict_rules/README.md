@@ -73,6 +73,8 @@ classification.
 CPLUS_BIN=$PWD/build/c+ python3 tests/compiler/strict_rules/run_strict_fail_closed.py
 ```
 
-`fail_closed_matrix.json` is the catalogue; `known_strict_warning_gaps` records
-RaiiLowering warning-only paths found by the audit that live outside this
-suite's owned files.
+`fail_closed_matrix.json` is the catalogue. Entries may include a
+`positive_fixture` that must stay accepted under the same STRICT command, and
+RaiiLowering warning-only paths are now pinned as errors or documented as
+advisory entries.
+

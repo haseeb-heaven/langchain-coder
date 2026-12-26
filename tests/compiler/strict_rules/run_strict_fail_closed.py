@@ -93,13 +93,32 @@ def main():
             ok = (not rec["timed_out"] and rec["exit_code"] == 0 and
                   "error:" not in out and "note:" in out and not missing)
             want = "exit 0 with note-level diagnostic"
+        pos_fixture = entry.get("positive_fixture")
+        pos_ok = True
+        pos_exit = None
+        if pos_fixture:
+            pos_cmd = [BIN, "check", "--strict", "--no-werror",
+                       "--sanitize=none"]
+            pos_cmd += entry.get("args", [])
+            pos_cmd.append(os.path.join(FIXTURES, pos_fixture))
+            pos_rec = run(pos_cmd, entry.get("env"))
+            pos_out = pos_rec["stdout"] + pos_rec["stderr"]
+            pos_exit = pos_rec["exit_code"]
+            pos_ok = (not pos_rec["timed_out"] and pos_exit == 0 and
+                      "error:" not in pos_out)
+            if not pos_ok:
+                failures.append(entry["id"] + ":positive")
+                print("FAIL " + entry["id"] + " [positive] rc=" +
+                      str(pos_exit))
         if not ok:
             failures.append(entry["id"])
         records.append({
             "id": entry["id"], "tag": tag, "expect": entry["expect"],
             "fixture": entry["fixture"], "exit_code": rec["exit_code"],
             "timed_out": rec["timed_out"], "missing": missing,
-            "passed": ok, "want": want, "documented": entry.get("documented", ""),
+            "passed": ok, "positive_fixture": pos_fixture,
+            "positive_exit_code": pos_exit, "positive_passed": pos_ok,
+            "want": want, "documented": entry.get("documented", ""),
             "output_head": " ".join(out.split())[:400],
             "command": rec["command"],
         })

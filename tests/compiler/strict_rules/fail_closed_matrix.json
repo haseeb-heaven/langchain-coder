@@ -504,6 +504,78 @@
         "STRICT mode has no effect with --legacy-c"
       ],
       "documented": "DIA-3 disclosure note"
+    },
+    {
+      "id": "raii-double-move",
+      "expect": "error",
+      "fixture": [
+        "fc_double_move.cp"
+      ],
+      "positive_fixture": "fc_double_move_ok.cp",
+      "must_contain": [
+        "' is moved more than once"
+      ],
+      "documented": "STRICT rejects a second cplus_move of a live owner; one move is accepted"
+    },
+    {
+      "id": "raii-unbalanced-scope",
+      "expect": "error",
+      "fixture": [
+        "fc_unbalanced_scope.cp"
+      ],
+      "positive_fixture": "fc_unbalanced_ok.cp",
+      "must_contain": [
+        "could not be placed in an unbalanced scope"
+      ],
+      "documented": "STRICT fails closed when owner cleanup cannot be placed; balanced scope is accepted"
+    },
+    {
+      "id": "raii-cleanup-return-no-semicolon",
+      "expect": "error",
+      "fixture": [
+        "fc_cleanup_return_nosemi.cp"
+      ],
+      "positive_fixture": "fc_cleanup_return_ok.cp",
+      "must_contain": [
+        "cannot place cleanup before this statement"
+      ],
+      "documented": "STRICT rejects return cleanup that cannot be placed; well-formed return is accepted"
+    },
+    {
+      "id": "raii-cleanup-break-no-semicolon",
+      "expect": "error",
+      "fixture": [
+        "fc_cleanup_break_nosemi.cp"
+      ],
+      "positive_fixture": "fc_cleanup_break_ok.cp",
+      "must_contain": [
+        "cannot place cleanup before this statement"
+      ],
+      "documented": "STRICT rejects break cleanup that cannot be placed; well-formed break is accepted"
+    },
+    {
+      "id": "raii-shadowed-owner-cleanup",
+      "expect": "error",
+      "fixture": [
+        "fc_shadowed_owner.cp"
+      ],
+      "positive_fixture": "fc_shadowed_owner_ok.cp",
+      "must_contain": [
+        "cleanup for shadowed owner 'p' cannot be emitted at this exit"
+      ],
+      "documented": "STRICT fails closed when a shadowed owner cannot be addressed at exit; representable shadowing is accepted"
+    },
+    {
+      "id": "advisory-goto-no-owner",
+      "tag": "CPLUS-MULTITU",
+      "expect": "advisory",
+      "fixture": [
+        "fc_goto_plain.cp"
+      ],
+      "must_contain": [
+        "bypasses C+ cleanup"
+      ],
+      "documented": "advisory when no live C+ owner exists: a plain goto carries no cleanup obligation and remains accepted"
     }
   ],
   "untested_categories": [
@@ -534,38 +606,6 @@
     {
       "tag": "CPLUS-SAFE-FFI",
       "reason": "prefix/tag variant in OwnershipAnalysis.h; user-facing FFI diagnostics use CPLUS-FFI"
-    }
-  ],
-  "known_strict_warning_gaps": [
-    {
-      "message": "resource '<a>' is moved more than once",
-      "source": "compiler/Sema/RaiiLowering.cpp:1322",
-      "observed": "warning-level and exit 0 under --strict --no-werror for a second cplus_move",
-      "disposition": "reported to Captain; RaiiLowering.cpp is outside this thread's owned files"
-    },
-    {
-      "message": "'goto' bypasses C+ cleanup; destructors may not run",
-      "source": "compiler/Sema/RaiiLowering.cpp:1428",
-      "observed": "warning-level and exit 0 under --strict --no-werror when no live owner exists",
-      "disposition": "advisory when no live owner exists (no cleanup obligation); owner-bearing goto is an error"
-    },
-    {
-      "message": "cleanup for '<name>' could not be placed in an unbalanced scope",
-      "source": "compiler/Sema/RaiiLowering.cpp:991",
-      "observed": "warningAt is not strict-aware",
-      "disposition": "reported; unowned file"
-    },
-    {
-      "message": "cannot place cleanup before this statement",
-      "source": "compiler/Sema/RaiiLowering.cpp:1599,1622",
-      "observed": "warningAt is not strict-aware",
-      "disposition": "reported; unowned file"
-    },
-    {
-      "message": "cleanup for shadowed owner '<name>' cannot be emitted at this exit",
-      "source": "compiler/Sema/RaiiLowering.cpp:1841",
-      "observed": "warningAt is not strict-aware",
-      "disposition": "reported; unowned file"
     }
   ]
 }
