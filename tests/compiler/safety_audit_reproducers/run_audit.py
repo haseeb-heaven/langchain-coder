@@ -57,6 +57,9 @@ CHECKS = [
     ("exception_ok_strict", ["check", "--strict", "exception_ok.cp"], 0, "ok", "FIXED"),
     ("exception_neg", ["check", "exception_neg.cp"], 1, "bypasses C+ cleanup", "FIXED"),
     ("exception_neg_strict", ["check", "--strict", "exception_neg.cp"], 1, "bypasses C+ cleanup", "FIXED"),
+    ("stdlib_double_drop_ok", ["check", "stdlib_double_drop_ok.cp"], 0, "ok", "FIXED"),
+    ("stdlib_double_drop_strict_ok", ["check", "--strict", "stdlib_double_drop_ok.cp"], 0, "ok", "FIXED"),
+    ("user_double_drop_neg", ["check", "--strict", "user_double_drop_neg.cp"], 1, "explicitly dropped more than once", "FIXED"),
     ("strmap_null_ok", ["check", "--strict", "strmap_null_ok.cp"], 0, "ok", "FIXED"),
     ("null_guard_neg", ["check", "--strict", "null_guard_neg.cp"], 1, "null pointer argument", "FIXED"),
 ]

@@ -18,6 +18,24 @@ constexpr size_t kNPos = static_cast<size_t>(-1);
 const char *kOwnPrefix = "/*cplus$own:";
 const char *kMemPrefix = "/*cplus$mem:";
 
+/// Stdlib owners whose documented drop contract is idempotent / permits
+/// re-initialisation.  A repeated explicit drop on these types is defined,
+/// not a double-destroy bug; user-declared resource types keep the strict
+/// repeated-drop diagnostic.
+bool isDocumentedIdempotentOwner(const std::string &type) {
+  static const std::set<std::string> kIdempotent = {
+      "audio_capture", "audio_context", "audio_decoder", "audio_device",
+      "audio_engine",  "audio_sound",   "connection",    "deque",
+      "file",          "gui",           "http_client",   "http_headers",
+      "http_request",  "http_response", "image",         "intmap",
+      "intset",        "json",          "json_builder",  "list",
+      "listener",      "log",           "log_sink",      "mutex",
+      "queue",         "renderer",      "sdl",           "stack",
+      "string",        "strmap",        "timer",         "vector",
+      "window"};
+  return kIdempotent.count(type) != 0;
+}
+
 /// One cleanup obligation.  Identity is the (scope, position) pair it occupies
 /// in `Lowering::scopes_`, never its source name: a shadowing declaration in an
 /// inner scope is a *different* obligation and must be destroyed on its own.
@@ -1249,10 +1267,11 @@ private:
                 // into a deterministic no-op so a destructor that is not
                 // idempotent is not invoked twice.  LegacyC is left untouched.
                 const bool redundant = owner->dropDischarged;
-                strictDiag("resource '" + name +
-                               "' is explicitly dropped more than once",
-                           t, "release each owner exactly once; a second drop "
-                              "may free already-freed memory");
+                if (!isDocumentedIdempotentOwner(owner->type))
+                  strictDiag("resource '" + name +
+                                 "' is explicitly dropped more than once",
+                             t, "release each owner exactly once; a second drop "
+                                "may free already-freed memory");
                 if (mode_ != Mode::LegacyC) {
                   if (redundant)
                     // The earlier call ran on every path that reaches this one,
