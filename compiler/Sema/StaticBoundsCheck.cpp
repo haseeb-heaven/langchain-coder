@@ -194,9 +194,17 @@ public:
           if (isPunct(k - 1, "#")) { inDirective = true; break; }
         if (isIdent(i, "alloca") && !inDirective)
           errorAt(toks_[i], "alloca has no bounds checking; use cplus_alloc");
-        if ((isIdent(i, "setjmp") || isIdent(i, "longjmp")) && !inDirective)
-          warningAt(toks_[i], std::string("'") + toks_[i].text +
-                                  "' bypasses C+ deterministic cleanup");
+        if ((isIdent(i, "setjmp") || isIdent(i, "longjmp")) && !inDirective) {
+          const std::string msg = std::string("'") + toks_[i].text +
+                                  "' bypasses C+ deterministic cleanup";
+          const char *help =
+              "RAII is not guaranteed across non-local jumps; use structured "
+              "control flow in safe C+";
+          if (strict_)
+            errorAt(toks_[i], msg, help);
+          else
+            warningAt(toks_[i], msg, help);
+        }
         if (isIdent(i, "unreachable"))
           errorAt(toks_[i], "C23 unreachable() is not supported in safe C+");
         if (isIdent(i, "_BitInt"))
@@ -1703,10 +1711,17 @@ private:
       if (it->second[pos] > best) best = it->second[pos];
     }
     if (best == kInvalidConst) {
-      warningAt(toks_[lb], "array index '" + toks_[idxTok].text +
-                "' into fixed array '" + toks_[i].text +
-                "' cannot be bounded across recursive calls; STRICT rejects "
-                "unverified recursive indices");
+      const std::string msg =
+          "array index '" + toks_[idxTok].text + "' into fixed array '" +
+          toks_[i].text +
+          "' cannot be bounded across recursive calls; STRICT rejects "
+          "unverified recursive indices";
+      const char *help = "add an explicit upper-bound guard for the recursive "
+                         "index or keep the index constant";
+      if (strict_)
+        errorAt(toks_[lb], msg, help);
+      else
+        warningAt(toks_[lb], msg, help);
       return;
     }
     if (best >= extent)
@@ -4669,8 +4684,8 @@ private:
               "strtok uses a hidden static parsing buffer and is not thread "
               "safe; save each returned token before the next call, or use a "
               "reentrant API such as strtok_r";
-          if (used_after)
-            errorAt(toks_[first], msg);
+          if (used_after || strict_)
+            errorAt(toks_[first], msg, kStaticStateHelp);
           else
             warningAt(toks_[first], msg, kStaticStateHelp);
         }
