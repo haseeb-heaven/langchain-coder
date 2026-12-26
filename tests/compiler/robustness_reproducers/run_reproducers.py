@@ -48,16 +48,16 @@ def main():
         if not ok:
             failures.append(name)
 
-    # Data races: thread entry not discovered (cast / address-of / wrapper).
+    # Data races: entry discovery, host writer/worker reader.
     for s in ("race_entry_cast.cp", "race_entry_addrof.cp", "race_wrapper_spawn.cp"):
-        ok, rc, out = check([s], ["--strict", "--sanitize=none"], 0,
-                            forbid=("[CPLUS-RACE] DETECTED", "NOT ESTABLISHED"))
-        report(s, ok, f"gap rc={rc} race_diag={'CPLUS-RACE' in out}")
+        ok, rc, out = check([s], ["--strict", "--sanitize=none"], 1,
+                            want=("[CPLUS-RACE] DETECTED",))
+        report(s, ok, f"fixed rc={rc}")
 
     ok, rc, out = check(["race_main_writer_reader.cp"],
-                        ["--strict", "--sanitize=none"], 0,
-                        want=("NOT ESTABLISHED",), forbid=("CPLUS-RACE] DETECTED",))
-    report("race_main_writer_reader.cp", ok, f"gap rc={rc}")
+                        ["--strict", "--sanitize=none"], 1,
+                        want=("[CPLUS-RACE] DETECTED",))
+    report("race_main_writer_reader.cp", ok, f"fixed rc={rc}")
 
     ok, rc, out = check(["race_positive_unlocked.cp"],
                         ["--strict", "--sanitize=none"], 1,
@@ -69,18 +69,18 @@ def main():
     report("race_helper_lock.cp", ok, f"gap-fp rc={rc}")
 
     ok, rc, out = check(["race_xtu_main.cp", "race_xtu_bump.cp"],
-                        ["--strict", "--sanitize=none"], 0,
-                        want=("NOT ESTABLISHED",), forbid=("CPLUS-RACE] DETECTED",))
-    report("race_xtu", ok, f"gap rc={rc}")
+                        ["--strict", "--sanitize=none"], 1,
+                        want=("has no body in this translation unit",))
+    report("race_xtu", ok, f"fail-closed rc={rc}")
 
     # Cross-TU callback release.
     ok, rc, out = check(["xtu_callback_main.cp", "xtu_callback_helper.cp"],
-                        ["--sanitize=none"], 0, forbid=("use-after-free",))
-    report("xtu_callback default", ok, f"gap rc={rc}")
+                        ["--sanitize=none"], 1, want=("use-after-free",))
+    report("xtu_callback default", ok, f"fixed rc={rc}")
     ok, rc, out = check(["xtu_callback_main.cp", "xtu_callback_helper.cp"],
-                        ["--strict", "--sanitize=none"], 1, want=("[CPLUS-FFI]",),
-                        forbid=("use-after-free",))
-    report("xtu_callback strict", ok, f"gap rc={rc}")
+                        ["--strict", "--sanitize=none"], 1,
+                        want=("use-after-free", "[CPLUS-FFI]"))
+    report("xtu_callback strict", ok, f"fixed rc={rc}")
     ok, rc, out = check(["xtu_callback_same_tu.cp"], ["--sanitize=none"], 1,
                         want=("use-after-free",))
     report("xtu_callback_same_tu", ok, f"control rc={rc}")
