@@ -200,7 +200,8 @@ int main(int argc, char **argv) {
 }</code></pre>
 
         <h2 id="playground">Playground</h2>
-        <p>Use the <a href="../playground/">in-browser playground</a> to edit preloaded C+ examples and see output in the terminal pane. The editor runs fully in your browser. The current build shows a clear preview message on Run until the optional C+ WebAssembly compiler is added.</p>
+        <p>Use the <a href="../playground/">in-browser playground</a> to edit preloaded C+ examples and run them with the real C+ WebAssembly compiler inside your browser. Run compiles and executes; the Run menu also has Compile to build to WebAssembly without executing.</p>
+        <p><strong>Visualize mode.</strong> Beside Run, the Visualize button steps through a C/C+ teaching program line by line: the current source line is highlighted, and the panel shows the variables in scope, the call stack (function names, arguments and locals) and the output produced so far, with play/pause, previous/next and jump to start/end controls. Visualize is a small subset interpreter written in JavaScript, not a debugger for the WebAssembly binary, so it works for ordinary programs (scalars, arrays, strings, arithmetic/comparisons, if/else, loops, functions, recursion, printf) and reports a clear message for anything outside its subset (C+ stdlib types, pointers, structs/classes, switch, input, file I/O). Use Run for those. The <a href="https://github.com/haseeb-heaven/c-plus/blob/develop/website/playground/README.md">visualizer docs</a> list the exact supported and unsupported constructs.</p>
 
         <h2 id="more-docs">More docs</h2>
         <div class="docs-links">

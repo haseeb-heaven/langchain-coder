@@ -28,10 +28,12 @@ website/
 ├── docs/
 │   └── index.html                  # /docs page
 └── playground/
-    ├── index.html                  # /playground page
+    ├── index.html                  # /playground page (Run/Compile + Visualize)
+    ├── README.md                   # Playground and visualizer docs, supported subset
     ├── playground.css
-    ├── playground.js               # Editor, examples, Run, terminal
-    ├── examples.js                 # Preloaded C+ snippets
+    ├── playground.js               # Editor, examples, Run, terminal, visualizer UI
+    ├── visualizer.js               # Teaching-subset interpreter and step tracer
+    ├── examples.js                 # Preloaded C+ snippets (incl. Visualizer: examples)
     ├── wasm-config.js              # Set enabled: true when WASM is added
     ├── compiler-adapter.js         # Preview stub + real WASM bridge
     ├── cplus-wasm/
@@ -39,6 +41,7 @@ website/
     └── vendor/codemirror/          # CodeMirror 5.65.16 (MIT)
 ├── tests/
 │   ├── playground.test.mjs         # Website, examples, adapter tests
+│   ├── visualizer.test.mjs         # Code visualizer interpreter and UI wiring tests
 │   └── compiler-examples.test.mjs  # Native compiler tests for playground examples
 ```
 
@@ -68,6 +71,7 @@ All links are relative, so the site works at a domain root and under the GitHub 
 - The Args box passes extra compiler arguments (for example `-O3 -DFOO=1`) to the browser compile stage; unsupported args are ignored with a note.
 - The playground compiles and runs real C+ source in the browser.
 - The source is never faked; stdout, stderr, diagnostics, and exit code are real.
+- **Visualize** (beside Run) runs the program through a small JavaScript C/C+ teaching-subset interpreter that records one snapshot per step: current source line, variables in scope, call stack (functions, arguments, locals) and output so far. Use Start/Prev/Play/Next/End, or the left/right arrow keys outside the editor, to step through the trace. A program outside the subset shows a clear "outside the supported C+ subset" message naming the construct and line (use Run for those) rather than incorrect state. See [`playground/README.md`](playground/README.md) for the exact supported/unsupported list and limits.
 
 ## Run website tests
 
@@ -75,11 +79,22 @@ From the repository root:
 
 ```sh
 node website/tests/playground.test.mjs
+node website/tests/visualizer.test.mjs
 node website/tests/compiler-examples.test.mjs
 node website/tests/compiler-wasm.test.mjs
 ```
 
-The playground tests check the static pages, preloaded examples, the adapter contract (`run`, `compileAndRun`, Promise and string results, and error results), and the real WebAssembly compiler behavior.
+The playground tests check the static pages, preloaded examples, the adapter contract (`run`, `compileAndRun`, Promise and string results, and error results), and the real WebAssembly compiler behavior. The visualizer tests trace scalars, arrays, strings, control flow, functions, recursion and output; check unsupported/syntax/runtime errors and the step/call-depth limits; and verify the page wires Visualize beside Run with no external assets.
+
+## Code visualizer (Visualize mode)
+
+The Visualize button opens a step-through view next to the terminal: highlighted source line, call stack with arguments and locals, variables in scope, and output so far. It is deliberately implemented as a small C/C+ teaching-subset interpreter in `playground/visualizer.js`, not as a debugger for the native or WebAssembly compiler, so it works without observing WASM internals and never reports values it did not compute.
+
+- Supported: scalars (`int`, `float`, `double`, `char`, `bool`, integer variants), 1D/2D arrays, `char` arrays and `char *` strings, arithmetic/comparison/logical/bitwise/conditional expressions, `if`/`else`, `for`, `while`, `do`/`while`, `break`/`continue`, functions with arguments and return values, recursion, `printf`/`puts`/`putchar`, C+ `print`/`println` with `{}`, `strlen`, `abs`, and object-like `#define`.
+- Unsupported (reported with a clear message, never guessed): non-string pointers, structs/classes/enums/unions/typedefs, C+ stdlib types, switch, goto, try/catch, global variables, `main` with arguments, input/file/dynamic-allocation functions, function-like macros, string comparison and 3D+ arrays.
+- Bounded: 20,000 steps, 200 nested calls, 200,000 output characters per run.
+
+Full details and examples: [`playground/README.md`](playground/README.md).
 
 The compiler example tests use the native compiler (`./build/c+` or `CPLUS_BIN`) to compile and run every preloaded playground example, check a standard C-compatible program, check RAII cleanup, compile-time bounds rejection, syntax/type errors, repeated runs, and exit codes. They skip cleanly when the native compiler is not built.
 

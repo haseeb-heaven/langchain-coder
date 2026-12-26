@@ -166,7 +166,10 @@ const EXPECTED = {
   'flat-map-set': 'MAP 2 KEY1 100\nSET 2 HAS10 1\n',
   'checked-access': 'Caught: STL container index out of bounds\n',
   'raii-drop': 'counter=15\nCounter drop value=15\n',
-  'generic-swap': 'i=2,1 d=2.5,1.5\n'
+  'generic-swap': 'i=2,1 d=2.5,1.5\n',
+  'viz-factorial': '4! = 24\n',
+  'viz-array-sum': 'sum = 15\nmax = 5\n',
+  'viz-fizzbuzz': '1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n'
 };
 
 const DOC_MARKER = 'Expected stdout (exact):';

@@ -196,5 +196,23 @@ window.CPLUS_EXAMPLES = [
     "code": "/* SafeLibs 006: drop-in hardened standard C calls via stdlib/safe/safe_c.h.\n *\n * Build & run (from repo root):\n *   c+ examples/safelibs/example_006_safe_c_dropin.cp -o /tmp/ex_s6 && /tmp/ex_s6\n */\n#include \"stdlib/safe/safe_c.h\"\n#include \"stdlib/io.hp\"\n\nint main(void) {\n    char *buf = (char *)malloc(32);\n    if (buf == NULL) return 1;\n\n    memset(buf, 0, 32);\n    strcpy(buf, \"Drop-in safe C\");\n    println(\"buf='{}' tracked_bytes={}\", buf, ptr_size_s(buf));\n\n    free(buf);\n    return 0;\n}\n",
     "source": "examples/safelibs/example_006_safe_c_dropin.cp"
   },
+    {
+    "id": "viz-factorial",
+    "name": "Visualizer: Factorial (recursion)",
+    "code": "/* Visualizer example: recursion and return values.\n * Press Visualize to step through the calls and watch the stack grow and shrink.\n *\n * Expected stdout (exact):\n *   4! = 24\n */\n#include <stdio.h>\n\nint factorial(int n) {\n    if (n <= 1) {\n        return 1;\n    }\n    return n * factorial(n - 1);\n}\n\nint main(void) {\n    int n = 4;\n    int result = factorial(n);\n    printf(\"%d! = %d\\n\", n, result);\n    return 0;\n}",
+    "source": "website/playground/examples.js (inline visualizer example)"
+  },
+    {
+    "id": "viz-array-sum",
+    "name": "Visualizer: Array sum (loops)",
+    "code": "/* Visualizer example: arrays, loops and if inside a for loop.\n *\n * Expected stdout (exact):\n *   sum = 15\n *   max = 5\n */\n#include <stdio.h>\n\nint main(void) {\n    int values[5] = {1, 2, 3, 4, 5};\n    int sum = 0;\n    int max = values[0];\n    for (int i = 0; i < 5; i++) {\n        sum += values[i];\n        if (values[i] > max) {\n            max = values[i];\n        }\n    }\n    printf(\"sum = %d\\n\", sum);\n    printf(\"max = %d\\n\", max);\n    return 0;\n}",
+    "source": "website/playground/examples.js (inline visualizer example)"
+  },
+    {
+    "id": "viz-fizzbuzz",
+    "name": "Visualizer: FizzBuzz (if/else)",
+    "code": "/* Visualizer example: if/else branches and modulo.\n *\n * Expected stdout (exact):\n *   1\n *   2\n *   Fizz\n *   4\n *   Buzz\n *   Fizz\n *   7\n *   8\n *   Fizz\n *   Buzz\n */\n#include <stdio.h>\n\nint main(void) {\n    for (int i = 1; i <= 10; i++) {\n        if (i % 15 == 0) {\n            printf(\"FizzBuzz\\n\");\n        } else if (i % 3 == 0) {\n            printf(\"Fizz\\n\");\n        } else if (i % 5 == 0) {\n            printf(\"Buzz\\n\");\n        } else {\n            printf(\"%d\\n\", i);\n        }\n    }\n    return 0;\n}",
+    "source": "website/playground/examples.js (inline visualizer example)"
+  }
 
 ];

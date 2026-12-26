@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Playground — C+</title>
-  <meta name="description" content="Try C+ in your browser. Edit C+ examples with syntax highlighting and a terminal-style output pane.">
+  <meta name="description" content="Try C+ in your browser. Edit C+ examples, run them with the WebAssembly compiler, or step through teaching programs line by line with the code visualizer.">
   <meta name="theme-color" content="#0a0a0a">
   <script>
     (function () {
@@ -19,7 +19,7 @@
   <meta property="og:url" content="https://haseeb-heaven.github.io/c-plus/playground/">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/styles.css">
-  <link rel="stylesheet" href="playground.css?v=20261223c">
+  <link rel="stylesheet" href="playground.css?v=20261227a">
   <link rel="stylesheet" href="vendor/codemirror/codemirror.min.css">
   <link rel="stylesheet" href="vendor/codemirror/material-darker.min.css">
   <script src="../assets/main.js" defer></script>
@@ -68,7 +68,7 @@
     <div class="playground-bar">
       <div>
         <h1>Playground</h1>
-        <p>Edit C+ examples and see output in the terminal pane. Everything runs in your browser.</p>
+        <p>Edit C+ examples, run them in the browser, or step through a teaching program line by line with Visualize.</p>
       </div>
 
       <div class="toolbar-controls">
@@ -94,6 +94,10 @@
             <button type="button" class="run-menu-item" role="menuitemradio" aria-checked="false" data-action="compile">Compile</button>
           </div>
         </div>
+        <button id="visualize-button" class="btn btn-secondary btn-toolbar" type="button" title="Step through your code line by line" aria-controls="visualizer-panel" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.6" fill="currentColor" stroke="none"/></svg>
+          <span>Visualize</span>
+        </button>
       </div>
     </div>
 
@@ -130,8 +134,57 @@ int main(void) {
       </section>
     </div>
 
+    <section id="visualizer-panel" class="visualizer-panel" aria-label="Code visualizer" hidden>
+      <div class="viz-head">
+        <div>
+          <span class="pane-title">Visualizer</span>
+          <span class="pane-hint viz-subtitle">Step through a C/C+ teaching program line by line and watch variables, calls and output change.</span>
+        </div>
+        <span id="visualizer-status" class="status-pill" data-state="ready">Ready</span>
+      </div>
+
+      <div id="visualizer-error" class="visualizer-error" role="alert" hidden></div>
+
+      <div class="visualizer-controls">
+        <div class="viz-control-group">
+          <button id="viz-first-button" class="btn btn-secondary viz-btn" type="button" aria-label="Jump to first step" title="Jump to start">&#x23EE; Start</button>
+          <button id="viz-prev-button" class="btn btn-secondary viz-btn" type="button" aria-label="Previous step" title="Previous step">&#x25C0; Prev</button>
+          <button id="viz-play-button" class="btn btn-primary viz-btn" type="button" aria-label="Play steps" title="Play or pause">&#x25B6; Play</button>
+          <button id="viz-next-button" class="btn btn-secondary viz-btn" type="button" aria-label="Next step" title="Next step">Next &#x25B6;</button>
+          <button id="viz-last-button" class="btn btn-secondary viz-btn" type="button" aria-label="Jump to last step" title="Jump to end">End &#x23ED;</button>
+        </div>
+        <div class="viz-control-group">
+          <label class="select-label" for="viz-speed">Speed</label>
+          <select id="viz-speed" class="viz-speed" aria-label="Playback speed">
+            <option value="1200">Slow</option>
+            <option value="650" selected>Normal</option>
+            <option value="300">Fast</option>
+            <option value="120">Very fast</option>
+          </select>
+          <span id="viz-position" class="viz-position" aria-live="polite">Step 0 / 0</span>
+        </div>
+      </div>
+
+      <p id="viz-description" class="viz-description" aria-live="polite"></p>
+
+      <div class="visualizer-grid">
+        <section class="viz-card" aria-label="Call stack">
+          <h3>Call stack</h3>
+          <div id="viz-stack" class="viz-stack"></div>
+        </section>
+        <section class="viz-card" aria-label="Variables in scope">
+          <h3>Variables in scope</h3>
+          <div id="viz-variables" class="viz-variables"></div>
+        </section>
+        <section class="viz-card" aria-label="Output so far">
+          <h3>Output so far</h3>
+          <pre id="viz-output" class="viz-output" tabindex="0" aria-label="Program output so far"></pre>
+        </section>
+      </div>
+    </section>
+
     <div class="playground-foot">
-      <span>Shortcuts: Run — Ctrl+Enter or F9.</span>
+      <span>Shortcuts: Run — Ctrl+Enter or F9. Visualize runs a teaching-subset interpreter, not the WASM compiler.</span>
       <a href="../docs/#playground">Playground docs →</a>
     </div>
   </main>
@@ -153,9 +206,10 @@ int main(void) {
   <script src="vendor/codemirror/simple.min.js"></script>
   <script src="vendor/codemirror/closebrackets.min.js"></script>
   <script src="vendor/codemirror/matchbrackets.min.js"></script>
-  <script src="wasm-config.js?v=20261223c"></script>
-  <script src="examples.js?v=20261223c"></script>
-  <script src="compiler-adapter.js?v=20261223c"></script>
-  <script src="playground.js?v=20261223c"></script>
+  <script src="wasm-config.js?v=20261227a"></script>
+  <script src="examples.js?v=20261227a"></script>
+  <script src="compiler-adapter.js?v=20261227a"></script>
+  <script src="visualizer.js?v=20261227a"></script>
+  <script src="playground.js?v=20261227a"></script>
 </body>
 </html>

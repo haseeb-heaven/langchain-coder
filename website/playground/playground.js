@@ -21,6 +21,30 @@
   var statusPill = document.getElementById('run-status');
   var previewBanner = document.getElementById('preview-banner');
   var textarea = document.getElementById('code-editor');
+  var visualizeButton = document.getElementById('visualize-button');
+  var visualizerPanel = document.getElementById('visualizer-panel');
+  var visualizerStatus = document.getElementById('visualizer-status');
+  var visualizerError = document.getElementById('visualizer-error');
+  var vizFirstButton = document.getElementById('viz-first-button');
+  var vizPrevButton = document.getElementById('viz-prev-button');
+  var vizPlayButton = document.getElementById('viz-play-button');
+  var vizNextButton = document.getElementById('viz-next-button');
+  var vizLastButton = document.getElementById('viz-last-button');
+  var vizSpeed = document.getElementById('viz-speed');
+  var vizPosition = document.getElementById('viz-position');
+  var vizDescription = document.getElementById('viz-description');
+  var vizStack = document.getElementById('viz-stack');
+  var vizVariables = document.getElementById('viz-variables');
+  var vizOutput = document.getElementById('viz-output');
+
+  var visualizer = {
+    result: null,
+    index: 0,
+    timer: null,
+    playing: false,
+    highlightedLine: null,
+    suspendChange: false
+  };
 
   function defineCPlusMode() {
     if (!window.CodeMirror || typeof window.CodeMirror.defineSimpleMode !== 'function') {
@@ -122,6 +146,7 @@
     if (stdinInput) {
       stdinInput.value = typeof example.stdin === 'string' ? example.stdin : '';
     }
+    resetVisualizer({ hide: true });
     if (editor) {
       editor.setValue(example.code);
       editor.clearHistory();
@@ -141,6 +166,9 @@
     }
     if (runMenuButton) {
       runMenuButton.disabled = isRunning;
+    }
+    if (visualizeButton) {
+      visualizeButton.disabled = isRunning;
     }
   }
 
@@ -210,6 +238,7 @@
     var stdin = getStdin();
     var selectedAction = action;
 
+    resetVisualizer({ hide: true });
     setRunning(true);
     clearOutput();
     appendLine('$ ' + commandLine(), 'prompt');
@@ -274,7 +303,460 @@
           }
         }
       });
+      editor.on('change', function () {
+        if (visualizer.suspendChange) {
+          return;
+        }
+        if (visualizerPanel && !visualizerPanel.hidden) {
+          resetVisualizer({ hide: true });
+        }
+      });
     }
+  }
+
+  function clearChildren(node) {
+    if (!node) {
+      return;
+    }
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function makeElement(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    if (text !== undefined && text !== null) {
+      node.textContent = text;
+    }
+    return node;
+  }
+
+  function setVizStatus(text, state) {
+    if (!visualizerStatus) {
+      return;
+    }
+    visualizerStatus.textContent = text;
+    visualizerStatus.setAttribute('data-state', state);
+  }
+
+  function hideVizError() {
+    if (!visualizerError) {
+      return;
+    }
+    visualizerError.hidden = true;
+    visualizerError.textContent = '';
+  }
+
+  function showVizError(message) {
+    if (!visualizerError) {
+      return;
+    }
+    visualizerError.textContent = message;
+    visualizerError.hidden = false;
+  }
+
+  function stopVizPlayback() {
+    if (visualizer.timer) {
+      clearTimeout(visualizer.timer);
+      visualizer.timer = null;
+    }
+    var wasPlaying = visualizer.playing;
+    visualizer.playing = false;
+    if (wasPlaying) {
+      updateVizButtons();
+    }
+  }
+
+  function clearVizHighlight() {
+    if (!editor || visualizer.highlightedLine === null) {
+      visualizer.highlightedLine = null;
+      return;
+    }
+    visualizer.suspendChange = true;
+    try {
+      editor.removeLineClass(visualizer.highlightedLine, 'background', 'cm-viz-line');
+      editor.removeLineClass(visualizer.highlightedLine, 'gutter', 'cm-viz-gutter');
+    } finally {
+      visualizer.suspendChange = false;
+    }
+    visualizer.highlightedLine = null;
+  }
+
+  function setVizHighlight(line) {
+    if (!editor) {
+      return;
+    }
+    clearVizHighlight();
+    if (!line || line < 1 || line > editor.lineCount()) {
+      return;
+    }
+    var zeroBased = line - 1;
+    visualizer.suspendChange = true;
+    try {
+      editor.addLineClass(zeroBased, 'background', 'cm-viz-line');
+      editor.addLineClass(zeroBased, 'gutter', 'cm-viz-gutter');
+      if (typeof editor.scrollIntoView === 'function') {
+        editor.scrollIntoView({ line: zeroBased, ch: 0 }, 80);
+      }
+    } finally {
+      visualizer.suspendChange = false;
+    }
+    visualizer.highlightedLine = zeroBased;
+  }
+
+  function makeVarRow(variable) {
+    var row = makeElement('div', 'viz-var-row');
+    row.appendChild(makeElement('span', 'viz-var-name', variable.name));
+    row.appendChild(makeElement('span', 'viz-var-type', '(' + variable.type + ')'));
+    row.appendChild(makeElement('span', 'viz-var-value', '= ' + variable.value));
+    return row;
+  }
+
+  function renderVizStack(stack) {
+    clearChildren(vizStack);
+    if (!vizStack) {
+      return;
+    }
+    if (!stack || stack.length === 0) {
+      vizStack.appendChild(makeElement('div', 'viz-empty', 'Stack empty — program finished.'));
+      return;
+    }
+    stack.forEach(function (frame, index) {
+      var card = makeElement('div', 'viz-frame' + (index === stack.length - 1 ? ' is-current' : ''));
+      var head = makeElement('div', 'viz-frame-head');
+      head.appendChild(makeElement('span', 'viz-fn-name', frame.name + '()'));
+      head.appendChild(makeElement('span', 'viz-frame-line', 'line ' + frame.line));
+      card.appendChild(head);
+      var vars = makeElement('div', 'viz-frame-vars');
+      if (frame.args && frame.args.length) {
+        vars.appendChild(makeElement('div', 'viz-section-label', 'args'));
+        frame.args.forEach(function (variable) {
+          vars.appendChild(makeVarRow(variable));
+        });
+      }
+      if (frame.locals && frame.locals.length) {
+        vars.appendChild(makeElement('div', 'viz-section-label', 'locals'));
+        frame.locals.forEach(function (variable) {
+          vars.appendChild(makeVarRow(variable));
+        });
+      }
+      if ((!frame.args || !frame.args.length) && (!frame.locals || !frame.locals.length)) {
+        vars.appendChild(makeElement('div', 'viz-empty', 'no variables yet'));
+      }
+      card.appendChild(vars);
+      vizStack.appendChild(card);
+    });
+  }
+
+  function renderVizVariables(stack) {
+    clearChildren(vizVariables);
+    if (!vizVariables) {
+      return;
+    }
+    if (!stack || stack.length === 0) {
+      vizVariables.appendChild(makeElement('div', 'viz-empty', 'No active frame.'));
+      return;
+    }
+    var current = stack[stack.length - 1];
+    var variables = (current.args || []).concat(current.locals || []);
+    if (variables.length === 0) {
+      vizVariables.appendChild(makeElement('div', 'viz-empty', 'No variables in scope yet.'));
+      return;
+    }
+    variables.forEach(function (variable) {
+      vizVariables.appendChild(makeVarRow(variable));
+    });
+  }
+
+  function updateVizButtons() {
+    var steps = visualizer.result && visualizer.result.steps ? visualizer.result.steps : [];
+    var hasSteps = steps.length > 0;
+    var atStart = !hasSteps || visualizer.index <= 0;
+    var atEnd = !hasSteps || visualizer.index >= steps.length - 1;
+    if (vizFirstButton) {
+      vizFirstButton.disabled = atStart;
+    }
+    if (vizPrevButton) {
+      vizPrevButton.disabled = atStart;
+    }
+    if (vizNextButton) {
+      vizNextButton.disabled = atEnd;
+    }
+    if (vizLastButton) {
+      vizLastButton.disabled = atEnd;
+    }
+    if (vizPlayButton) {
+      vizPlayButton.disabled = !hasSteps;
+      vizPlayButton.textContent = visualizer.playing ? 'Pause' : (atEnd ? 'Replay' : 'Play');
+      vizPlayButton.setAttribute('aria-label', visualizer.playing ? 'Pause steps' : 'Play steps');
+    }
+  }
+
+  function renderVizStep() {
+    var result = visualizer.result;
+    var steps = result && result.steps ? result.steps : [];
+    if (!steps.length) {
+      if (vizPosition) {
+        vizPosition.textContent = 'Step 0 / 0';
+      }
+      if (vizDescription) {
+        vizDescription.textContent = '';
+      }
+      clearChildren(vizStack);
+      clearChildren(vizVariables);
+      if (vizOutput) {
+        vizOutput.textContent = '';
+      }
+      clearVizHighlight();
+      updateVizButtons();
+      return;
+    }
+    if (visualizer.index < 0) {
+      visualizer.index = 0;
+    }
+    if (visualizer.index >= steps.length) {
+      visualizer.index = steps.length - 1;
+    }
+    var step = steps[visualizer.index];
+    if (vizPosition) {
+      vizPosition.textContent = 'Step ' + (visualizer.index + 1) + ' / ' + steps.length + ' · line ' + step.line;
+    }
+    if (vizDescription) {
+      vizDescription.textContent = step.description || '';
+    }
+    renderVizStack(step.stack);
+    renderVizVariables(step.stack);
+    if (vizOutput) {
+      vizOutput.textContent = step.output || '';
+      vizOutput.scrollTop = vizOutput.scrollHeight;
+    }
+    setVizHighlight(step.line);
+    updateVizButtons();
+  }
+
+  function jumpViz(index) {
+    stopVizPlayback();
+    var steps = visualizer.result && visualizer.result.steps ? visualizer.result.steps : [];
+    if (!steps.length) {
+      renderVizStep();
+      return;
+    }
+    var target = Math.max(0, Math.min(steps.length - 1, index));
+    visualizer.index = target;
+    renderVizStep();
+  }
+
+  function stepViz(delta) {
+    stopVizPlayback();
+    jumpViz(visualizer.index + delta);
+  }
+
+  function startVizPlayback() {
+    var steps = visualizer.result && visualizer.result.steps ? visualizer.result.steps : [];
+    if (!steps.length) {
+      return;
+    }
+    if (visualizer.index >= steps.length - 1) {
+      visualizer.index = 0;
+      renderVizStep();
+    }
+    visualizer.playing = true;
+    updateVizButtons();
+    var tick = function () {
+      visualizer.timer = null;
+      if (!visualizer.playing) {
+        return;
+      }
+      var current = visualizer.result && visualizer.result.steps ? visualizer.result.steps : [];
+      if (!current.length || visualizer.index >= current.length - 1) {
+        stopVizPlayback();
+        return;
+      }
+      visualizer.index++;
+      renderVizStep();
+      if (visualizer.index >= current.length - 1) {
+        stopVizPlayback();
+        return;
+      }
+      var delay = parseInt(vizSpeed ? vizSpeed.value : '650', 10) || 650;
+      visualizer.timer = setTimeout(tick, delay);
+    };
+    var initialDelay = parseInt(vizSpeed ? vizSpeed.value : '650', 10) || 650;
+    visualizer.timer = setTimeout(tick, initialDelay);
+  }
+
+  function toggleVizPlay() {
+    if (visualizer.playing) {
+      stopVizPlayback();
+    } else {
+      startVizPlayback();
+    }
+  }
+
+  function resetVisualizer(options) {
+    stopVizPlayback();
+    clearVizHighlight();
+    visualizer.result = null;
+    visualizer.index = 0;
+    if (visualizerPanel) {
+      visualizerPanel.hidden = true;
+    }
+    if (visualizeButton) {
+      visualizeButton.setAttribute('aria-expanded', 'false');
+    }
+    hideVizError();
+    if (vizDescription) {
+      vizDescription.textContent = '';
+    }
+    clearChildren(vizStack);
+    clearChildren(vizVariables);
+    if (vizOutput) {
+      vizOutput.textContent = '';
+    }
+    if (vizPosition) {
+      vizPosition.textContent = 'Step 0 / 0';
+    }
+    setVizStatus('Ready', 'ready');
+    updateVizButtons();
+    void options;
+  }
+
+  function showVisualizerPanel() {
+    if (visualizerPanel) {
+      visualizerPanel.hidden = false;
+    }
+    if (visualizeButton) {
+      visualizeButton.setAttribute('aria-expanded', 'true');
+    }
+    if (visualizerPanel && typeof visualizerPanel.scrollIntoView === 'function') {
+      try {
+        visualizerPanel.scrollIntoView({ block: 'nearest' });
+      } catch (error) {}
+    }
+  }
+
+  function runVisualize() {
+    if (running) {
+      return;
+    }
+    stopVizPlayback();
+    clearVizHighlight();
+    hideVizError();
+    var source = editor ? editor.getValue() : (textarea ? textarea.value : '');
+    showVisualizerPanel();
+    if (!window.CPlusVisualizer || typeof window.CPlusVisualizer.visualize !== 'function') {
+      visualizer.result = null;
+      visualizer.index = 0;
+      setVizStatus('Error', 'error');
+      showVizError('The visualizer module did not load. Reload the page and try again.');
+      renderVizStep();
+      return;
+    }
+    setVizStatus('Tracing…', 'running');
+    var result;
+    try {
+      result = window.CPlusVisualizer.visualize(source);
+    } catch (error) {
+      result = {
+        ok: false,
+        error: { type: 'internal', message: error && error.message ? error.message : String(error), line: 0 },
+        steps: [],
+        output: '',
+        exitCode: null
+      };
+    }
+    visualizer.result = result;
+    visualizer.index = 0;
+    if (result.ok) {
+      renderVizStep();
+      setVizStatus('Done', 'done');
+      return;
+    }
+    var err = result.error || { type: 'internal', message: 'Unknown visualizer error', line: 0 };
+    var where = err.line ? 'line ' + err.line : '';
+    var message;
+    if (err.type === 'unsupported') {
+      message = "This program is outside the visualizer's supported C+ subset" +
+        (where ? ' (' + where + ')' : '') + ': ' + err.message +
+        '. Use Run to compile it with the real C+ compiler, or pick a visualizer example such as "Visualizer: Factorial (recursion)".';
+      setVizStatus('Unsupported', 'error');
+    } else if (err.type === 'syntax') {
+      message = 'Cannot visualize this program: syntax error' + (where ? ' at ' + where : '') + ': ' + err.message + '.';
+      setVizStatus('Syntax error', 'error');
+    } else if (err.type === 'runtime') {
+      message = 'Runtime error' + (where ? ' at ' + where : '') + ': ' + err.message +
+        '. Steps recorded before the error are accurate.';
+      setVizStatus('Runtime error', 'error');
+    } else if (err.type === 'limit') {
+      message = 'Stopped: ' + err.message + (where ? ' (' + where + ')' : '') +
+        '. Showing the steps recorded so far.';
+      setVizStatus('Stopped', 'preview');
+    } else {
+      message = 'Visualizer error: ' + err.message;
+      setVizStatus('Error', 'error');
+    }
+    showVizError(message);
+    if (result.steps && result.steps.length) {
+      visualizer.index = result.steps.length - 1;
+    }
+    renderVizStep();
+  }
+
+  function initVisualizer() {
+    if (visualizeButton) {
+      visualizeButton.addEventListener('click', runVisualize);
+    }
+    if (vizFirstButton) {
+      vizFirstButton.addEventListener('click', function () {
+        jumpViz(0);
+      });
+    }
+    if (vizPrevButton) {
+      vizPrevButton.addEventListener('click', function () {
+        stepViz(-1);
+      });
+    }
+    if (vizNextButton) {
+      vizNextButton.addEventListener('click', function () {
+        stepViz(1);
+      });
+    }
+    if (vizLastButton) {
+      vizLastButton.addEventListener('click', function () {
+        var steps = visualizer.result && visualizer.result.steps ? visualizer.result.steps : [];
+        jumpViz(steps.length - 1);
+      });
+    }
+    if (vizPlayButton) {
+      vizPlayButton.addEventListener('click', toggleVizPlay);
+    }
+    if (vizSpeed) {
+      vizSpeed.addEventListener('change', function () {
+        if (visualizer.playing) {
+          stopVizPlayback();
+          startVizPlayback();
+        }
+      });
+    }
+    document.addEventListener('keydown', function (event) {
+      if (!visualizerPanel || visualizerPanel.hidden) {
+        return;
+      }
+      if (event.target && event.target.closest && event.target.closest('.CodeMirror, input, select, textarea')) {
+        return;
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        stepViz(1);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        stepViz(-1);
+      }
+    });
+    updateVizButtons();
   }
 
   function initExamples() {
@@ -313,6 +795,7 @@
 
     initEditor();
     initExamples();
+    initVisualizer();
     setAction('run');
     closeRunMenu();
 
@@ -341,6 +824,7 @@
           textarea.value = '';
           textarea.focus();
         }
+        resetVisualizer({ hide: true });
         clearOutput();
         appendLine('C+ playground', 'prompt');
         appendLine('New file created.', 'muted');

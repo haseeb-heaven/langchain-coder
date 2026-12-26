@@ -44,6 +44,9 @@ jobs:
       - name: Run website playground tests
         run: node website/tests/playground.test.mjs
 
+      - name: Run website visualizer tests
+        run: node website/tests/visualizer.test.mjs
+
       - name: Run wasm compiler tests
         run: node website/tests/compiler-wasm.test.mjs
 
