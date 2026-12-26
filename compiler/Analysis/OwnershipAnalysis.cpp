@@ -34,11 +34,17 @@
 #include <optional>
 #include <set>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace clang;
 
 namespace cplus {
+using XtuLockEffect = std::pair<std::set<int>, std::set<int>>;
+std::map<std::string, XtuLockEffect> &xtuLockEffects() {
+  static std::map<std::string, XtuLockEffect> effects;
+  return effects;
+}
 namespace {
 
 struct ContractState {
@@ -2418,10 +2424,20 @@ extractOwnershipSummaries(const std::string &source,
     static bool isRelease(const std::string &n) {
       return n == "free" || n == "cplus_release";
     }
+    static bool isLockAcquire(const std::string &n) {
+      return n == "pthread_mutex_lock" || n == "pthread_mutex_trylock" ||
+             n == "mtx_lock" || n == "mtx_trylock" || n == "cplus_mutex_lock";
+    }
+    static bool isLockRelease(const std::string &n) {
+      return n == "pthread_mutex_unlock" || n == "mtx_unlock" ||
+             n == "cplus_mutex_unlock";
+    }
 
     struct FnState {
       std::map<std::string, int> slotOf; // name -> pointer parameter slot
       std::set<std::string> ownedLocals;
+      std::set<int> lockAcquires;
+      std::set<int> lockReleases;
       OwnershipSummary summary;
     };
 
@@ -2487,6 +2503,15 @@ extractOwnershipSummaries(const std::string &source,
               int slot = slotOfExpr(call->getArg(0), fs);
               if (slot >= 0)
                 fs.summary.freesArgs.insert(slot);
+            }
+            if (isLockAcquire(cn) || isLockRelease(cn)) {
+              int slot = slotOfExpr(call->getArg(0), fs);
+              if (slot >= 0) {
+                if (isLockAcquire(cn))
+                  fs.lockAcquires.insert(slot);
+                else
+                  fs.lockReleases.insert(slot);
+              }
             }
           }
         } else {
@@ -2584,6 +2609,9 @@ extractOwnershipSummaries(const std::string &source,
           sum.borrowsArgs.insert(slot);
       }
       out[fd->getNameAsString()] = sum;
+      if (!fs.lockAcquires.empty() || !fs.lockReleases.empty())
+        xtuLockEffects()[fd->getNameAsString()] = {fs.lockAcquires,
+                                                   fs.lockReleases};
       return true;
     }
   } collector(sm, out);

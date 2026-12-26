@@ -32,7 +32,7 @@ def main():
             failed.append(name)
 
     for src in ("race_entry_cast.cp", "race_entry_addrof.cp",
-                "race_wrapper_spawn.cp"):
+                "race_wrapper_spawn.cp", "race_two_hop_wrapper.cp"):
         ok, rc, out = check([src], ["--strict", "--sanitize=none"], 1,
                             "[CPLUS-RACE] DETECTED")
         report(src, ok, f"rc={rc}")
@@ -51,6 +51,34 @@ def main():
                         ["--strict", "--sanitize=none"], 1,
                         "has no body in this translation unit")
     report("race_xtu strict fail-closed", ok, f"rc={rc}")
+
+    ok, rc, out = check(["race_host_read.cp"],
+                        ["--strict", "--sanitize=none"], 1,
+                        "unsynchronized read of shared location 'g'")
+    report("race_host_read.cp", ok, f"rc={rc}")
+
+    rc, out = run([BIN, "check", "--strict", "--sanitize=none",
+                   os.path.join(HERE, "race_host_read_locked_ok.cp")])
+    report("race_host_read_locked_ok.cp",
+           rc == 0 and "[CPLUS-RACE] DETECTED" not in out, f"rc={rc}")
+
+    rc, out = run([BIN, "check", "--strict", "--sanitize=none",
+                   os.path.join(HERE, "xtu_lock_main.cp"),
+                   os.path.join(HERE, "xtu_lock_helper.cp")])
+    report("xtu_lock safe helper",
+           "[CPLUS-RACE] DETECTED" not in out and
+           "function 'xtu_lock' called from thread function" not in out,
+           f"rc={rc}")
+
+    ok, rc, out = check(["xtu_lock_unsafe.cp", "xtu_lock_helper.cp"],
+                        ["--strict", "--sanitize=none"], 1,
+                        "unsynchronized write to shared location 'g'")
+    report("xtu_lock unsafe control", ok, f"rc={rc}")
+
+    rc, out = run([BIN, "check", "--strict", "--sanitize=none",
+                   os.path.join(HERE, "race_single_thread_global_ok.cp")])
+    report("race_single_thread_global_ok.cp",
+           rc == 0 and "[CPLUS-RACE]" not in out, f"rc={rc}")
 
     ok, rc, out = check(["race_positive_unlocked.cp"],
                         ["--strict", "--sanitize=none"], 1,

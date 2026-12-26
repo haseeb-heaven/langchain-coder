@@ -28,11 +28,14 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace clang;
 
 namespace cplus {
+using XtuLockEffect = std::pair<std::set<int>, std::set<int>>;
+std::map<std::string, XtuLockEffect> &xtuLockEffects();
 namespace {
 
 struct AccessEvent {
@@ -41,6 +44,7 @@ struct AccessEvent {
   bool write = false;
   bool atomic = false;
   bool host = false;
+  bool afterJoin = false;
   std::set<std::string> locks;
   SourceLocation loc;
 };
@@ -168,6 +172,7 @@ private:
   std::map<std::string, std::string> localAlias_;
   std::set<const FunctionDecl *> active_;
   bool hostMode_ = false;
+  bool hostJoined_ = false;
   int depth_ = 0;
 
   void emit(SourceLocation loc, DiagLevel level, const std::string &category,
@@ -396,32 +401,51 @@ private:
       hostFuncs_.insert("main");
   }
 
+  void resolveParamEntry(const ParmVarDecl *param, int depth,
+                         std::set<std::string> &targets,
+                         bool &unresolved) const {
+    if (!param || depth > 6) {
+      unresolved = true;
+      return;
+    }
+    const FunctionDecl *owner =
+        dyn_cast<FunctionDecl>(param->getDeclContext());
+    int paramIdx = param->getFunctionScopeIndex();
+    if (!owner || paramIdx < 0) {
+      unresolved = true;
+      return;
+    }
+    auto it = callSites_.find(owner->getNameAsString());
+    if (it == callSites_.end() || it->second.empty()) {
+      unresolved = true;
+      return;
+    }
+    for (const CallExpr *c : it->second) {
+      if (paramIdx >= (int)c->getNumArgs()) {
+        unresolved = true;
+        continue;
+      }
+      EntryRef r =
+          resolveEntryExpr(c->getArg(static_cast<unsigned>(paramIdx)));
+      if (!r.name.empty())
+        targets.insert(r.name);
+      else if (r.param)
+        resolveParamEntry(r.param, depth + 1, targets, unresolved);
+      else
+        unresolved = true;
+    }
+  }
+
   void resolveThreadEntries() {
     for (const auto &pe : pendingEntries_) {
       std::set<std::string> targets;
-      if (pe.param) {
-        const FunctionDecl *owner =
-            dyn_cast<FunctionDecl>(pe.param->getDeclContext());
-        int paramIdx = pe.param->getFunctionScopeIndex();
-        if (owner) {
-          auto it = callSites_.find(owner->getNameAsString());
-          if (it != callSites_.end()) {
-            for (const CallExpr *c : it->second) {
-              if (paramIdx < 0 || paramIdx >= (int)c->getNumArgs())
-                continue;
-              EntryRef r =
-                  resolveEntryExpr(c->getArg(static_cast<unsigned>(paramIdx)));
-              if (!r.name.empty())
-                targets.insert(r.name);
-            }
-          }
-        }
-      }
-      if (!targets.empty()) {
-        for (const auto &t : targets)
-          entryCounts_[t]++;
+      bool unresolved = !pe.param;
+      if (pe.param)
+        resolveParamEntry(pe.param, 0, targets, unresolved);
+      for (const auto &t : targets)
+        entryCounts_[t]++;
+      if (!unresolved)
         continue;
-      }
       if (strict_) {
         emit(pe.loc, DiagLevel::Error, "CPLUS-RACE",
              "cannot resolve thread entry for '" + pe.spawnName + "': " +
@@ -503,6 +527,7 @@ private:
     ev.write = write;
     ev.atomic = atomic;
     ev.host = hostMode_;
+    ev.afterJoin = hostMode_ && hostJoined_;
     ev.locks = locks_;
     ev.loc = srcLoc;
     events_.push_back(ev);
@@ -716,6 +741,28 @@ private:
   void walkCall(const CallExpr *call) {
     const FunctionDecl *fd = call->getDirectCallee();
     const std::string name = fd ? fd->getNameAsString() : std::string();
+    if (!name.empty() && !funcs_.count(name)) {
+      auto xt = xtuLockEffects().find(name);
+      if (xt != xtuLockEffects().end()) {
+        for (int slot : xt->second.first) {
+          if (slot >= 0 && slot < (int)call->getNumArgs()) {
+            std::string m = mutexNameOf(call->getArg((unsigned)slot));
+            if (!m.empty())
+              locks_.insert(m);
+          }
+        }
+        for (int slot : xt->second.second) {
+          if (slot >= 0 && slot < (int)call->getNumArgs()) {
+            std::string m = mutexNameOf(call->getArg((unsigned)slot));
+            if (!m.empty())
+              locks_.erase(m);
+          }
+        }
+        for (const Expr *arg : call->arguments())
+          walkExpr(arg);
+        return;
+      }
+    }
     if (isLockCall(name) && call->getNumArgs() >= 1) {
       locks_.insert(mutexNameOf(call->getArg(0)));
       return;
@@ -785,6 +832,8 @@ private:
     }
     for (const Expr *arg : call->arguments())
       walkExpr(arg);
+    if (hostMode_ && name == "pthread_join")
+      hostJoined_ = true;
   }
 
   // Returns true when the statement definitely leaves the function.
@@ -911,10 +960,12 @@ private:
     localAlias_.clear();
     active_.clear();
     hostMode_ = true;
+    hostJoined_ = false;
     depth_ = 0;
     active_.insert(fd);
     walkStmt(fd->getBody());
     hostMode_ = false;
+    hostJoined_ = false;
   }
 
   void finalize() {
@@ -957,13 +1008,21 @@ private:
         }
       }
       // Unsynchronized reads only matter if some thread writes the location.
+      bool hasThreadWrite = false;
+      for (const AccessEvent *ev : kv.second)
+        if (!ev->host && ev->write && !ev->atomic)
+          hasThreadWrite = true;
       if (hasRead && hasWrite) {
         for (const AccessEvent *ev : kv.second) {
-          if (ev->atomic || ev->write || !ev->locks.empty() || ev->host)
+          if (ev->atomic || ev->write || !ev->locks.empty())
             continue;
+          if (ev->host && (!hasThreadWrite || ev->afterJoin))
+            continue;
+          const std::string who =
+              ev->host ? "host function '" : "thread function '";
           raceDiag(ev->loc, "unprotected-read:" + loc + ":" + ev->entry,
                    "unsynchronized read of shared location '" + loc +
-                       "' in thread function '" + ev->entry +
+                       "' in " + who + ev->entry +
                        "' concurrent with a write while no mutex is held; "
                        "possible data race");
         }
