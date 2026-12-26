@@ -2479,13 +2479,30 @@ extractOwnershipSummaries(const std::string &source,
         return;
       }
       if (const auto *call = llvm::dyn_cast<clang::CallExpr>(st)) {
-        if (call->getNumArgs() >= 1 && call->getDirectCallee()) {
-          const std::string cn =
-              call->getDirectCallee()->getNameAsString();
-          if (isRelease(cn)) {
-            int slot = slotOfExpr(call->getArg(0), fs);
-            if (slot >= 0)
-              fs.summary.freesArgs.insert(slot);
+        if (call->getDirectCallee()) {
+          if (call->getNumArgs() >= 1) {
+            const std::string cn =
+                call->getDirectCallee()->getNameAsString();
+            if (isRelease(cn)) {
+              int slot = slotOfExpr(call->getArg(0), fs);
+              if (slot >= 0)
+                fs.summary.freesArgs.insert(slot);
+            }
+          }
+        } else {
+          // An indirect call through a function-pointer parameter may release
+          // any pointer argument handed to it (e.g. a release callback).
+          // Record the conservative release as a summary effect so a sibling
+          // TU's caller rejects use-after-release instead of trusting the
+          // callback blindly.
+          const clang::VarDecl *calleeVar =
+              declOf(call->getCallee()->IgnoreParenImpCasts());
+          if (calleeVar && llvm::isa<clang::ParmVarDecl>(calleeVar)) {
+            for (unsigned i = 0; i < call->getNumArgs(); ++i) {
+              int slot = slotOfExpr(call->getArg(i), fs);
+              if (slot >= 0)
+                fs.summary.freesArgs.insert(slot);
+            }
           }
         }
         return;
