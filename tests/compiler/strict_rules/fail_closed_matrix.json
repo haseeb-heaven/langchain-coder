@@ -1,0 +1,571 @@
+{
+  "spec_version": "0.1",
+  "description": "STRICT fail-closed diagnostic matrix. Every safety diagnostic tag emitted by the compiler is either exercised with --strict --no-werror (expecting an error-level diagnostic and exit 1) or recorded as an advisory note/documented untested infrastructure category. Fixtures live under tests/compiler/strict_rules/fixtures/.",
+  "mode": "STRICT (--strict --no-werror --sanitize=none)",
+  "diagnostics": [
+    {
+      "id": "arith-overflow",
+      "tag": "CPLUS-ARITH",
+      "expect": "error",
+      "fixture": [
+        "neg_arith_overflow.c"
+      ],
+      "must_contain": [
+        "signed integer overflow in addition"
+      ],
+      "documented": "spec ARI-2"
+    },
+    {
+      "id": "arith-divzero",
+      "tag": "CPLUS-ARITH",
+      "expect": "error",
+      "fixture": [
+        "neg_arith_divzero.c"
+      ],
+      "must_contain": [
+        "division by zero"
+      ],
+      "documented": "spec ARI-2"
+    },
+    {
+      "id": "bounds-fixed",
+      "tag": "CPLUS-BOUNDS",
+      "expect": "error",
+      "fixture": [
+        "neg_bounds_fixed.c"
+      ],
+      "must_contain": [
+        "outside the bounds of 'a'"
+      ],
+      "documented": "spec BOUNDS-FIXED"
+    },
+    {
+      "id": "bounds-heap",
+      "tag": "CPLUS-SAFE-BOUNDS",
+      "expect": "error",
+      "fixture": [
+        "neg_bounds_heap.c"
+      ],
+      "must_contain": [
+        "exceeds heap allocation"
+      ],
+      "documented": "spec BOUNDS-HEAP"
+    },
+    {
+      "id": "bounds-vla-sizeof",
+      "tag": "CPLUS-BOUNDS",
+      "expect": "error",
+      "fixture": [
+        "neg_bounds_vla.c"
+      ],
+      "must_contain": [
+        "sizeof on a VLA"
+      ],
+      "documented": "spec BOUNDS-VLA"
+    },
+    {
+      "id": "bounds-recursive-warning",
+      "tag": "CPLUS-BOUNDS",
+      "expect": "error",
+      "fixture": [
+        "fc_recursive_bounds.cp"
+      ],
+      "must_contain": [
+        "cannot be bounded across recursive calls"
+      ],
+      "documented": "StaticBoundsCheck warning escalated to error in STRICT"
+    },
+    {
+      "id": "bounds-phi",
+      "tag": "CPLUS-SAFE-BOUNDS",
+      "expect": "error",
+      "fixture": [
+        "neg_join_phi_bounds.c"
+      ],
+      "must_contain": [
+        "chosen by conditional expression is out of bounds"
+      ],
+      "documented": "spec JOIN-PHI-BOUNDS"
+    },
+    {
+      "id": "nonnull-return",
+      "tag": "CPLUS-NONNULL",
+      "expect": "error",
+      "fixture": [
+        "fc_nonnull.cp"
+      ],
+      "must_contain": [
+        "null constant returned from non-nullable pointer function"
+      ],
+      "documented": "NonNullCheck"
+    },
+    {
+      "id": "alias-typepun",
+      "tag": "CPLUS-FFI",
+      "expect": "error",
+      "fixture": [
+        "neg_alias_typepun.c"
+      ],
+      "must_contain": [
+        "type-punned dereference"
+      ],
+      "documented": "spec ALIAS-TYPEPUN"
+    },
+    {
+      "id": "alias-state",
+      "tag": "CPLUS-ALIAS",
+      "expect": "error",
+      "fixture": [
+        "fc_alias_state.c"
+      ],
+      "must_contain": [
+        "alias state is unknown"
+      ],
+      "documented": "realloc alias-state diagnostic"
+    },
+    {
+      "id": "lifetime-uaf",
+      "tag": "CPLUS-LIFETIME",
+      "expect": "error",
+      "fixture": [
+        "neg_lifetime_uaf.c"
+      ],
+      "must_contain": [
+        "use-after-free"
+      ],
+      "documented": "spec LIFETIME-UAF"
+    },
+    {
+      "id": "lifetime-safe-uaf",
+      "tag": "CPLUS-SAFE-LIFETIME",
+      "expect": "error",
+      "fixture": [
+        "neg_lifetime_uaf.c"
+      ],
+      "must_contain": [
+        "use-after-free"
+      ],
+      "documented": "spec LIFETIME-UAF"
+    },
+    {
+      "id": "lifetime-func-boundary",
+      "tag": "CPLUS-LIFETIME",
+      "expect": "error",
+      "fixture": [
+        "neg_func_boundary_null.c"
+      ],
+      "must_contain": [
+        "null pointer argument 0 passed to 'deref'"
+      ],
+      "documented": "spec FUNC-BOUNDARY-NULL"
+    },
+    {
+      "id": "owner-double-free",
+      "tag": "CPLUS-OWNER",
+      "expect": "error",
+      "fixture": [
+        "neg_lifetime_double_free.c"
+      ],
+      "must_contain": [
+        "double free"
+      ],
+      "documented": "spec LIFETIME-DOUBLE-FREE"
+    },
+    {
+      "id": "provenance-stale",
+      "tag": "CPLUS-PROVENANCE",
+      "expect": "error",
+      "fixture": [
+        "fc_stale_realloc.cp"
+      ],
+      "must_contain": [
+        "superseded by realloc"
+      ],
+      "documented": "ProvenanceAnalysis"
+    },
+    {
+      "id": "realloc-raw",
+      "tag": "CPLUS-REALLOC",
+      "expect": "error",
+      "fixture": [
+        "neg_lifetime_realloc.c"
+      ],
+      "must_contain": [
+        "raw realloc can lose the original block"
+      ],
+      "documented": "spec LIFETIME-REALLOC"
+    },
+    {
+      "id": "borrow-exclusive",
+      "tag": "CPLUS-BORROW",
+      "expect": "error",
+      "fixture": [
+        "fc_borrow.cp"
+      ],
+      "must_contain": [
+        "exclusive mutable borrow violated"
+      ],
+      "documented": "borrow/exclusivity model"
+    },
+    {
+      "id": "raii-defer-jump",
+      "tag": "",
+      "expect": "error",
+      "fixture": [
+        "neg_raii_defer_jump.c"
+      ],
+      "must_contain": [
+        "cannot jump out of a defer cleanup"
+      ],
+      "documented": "spec RAII-DEFER-JUMP"
+    },
+    {
+      "id": "raii-setjmp",
+      "tag": "CPLUS-FFI",
+      "expect": "error",
+      "fixture": [
+        "fc_setjmp.cp"
+      ],
+      "must_contain": [
+        "'setjmp' bypasses C+ deterministic cleanup"
+      ],
+      "documented": "StaticBoundsCheck warning escalated to error in STRICT (CTL-6)"
+    },
+    {
+      "id": "raii-longjmp",
+      "tag": "CPLUS-RAII",
+      "expect": "error",
+      "fixture": [
+        "fc_setjmp.cp"
+      ],
+      "must_contain": [
+        "'longjmp' bypasses C+ deterministic cleanup"
+      ],
+      "documented": "StaticBoundsCheck warning escalated to error in STRICT (CTL-6)"
+    },
+    {
+      "id": "ffi-format",
+      "tag": "CPLUS-FFI",
+      "expect": "error",
+      "fixture": [
+        "neg_ffi_format.c"
+      ],
+      "must_contain": [
+        "format string is not a string literal"
+      ],
+      "documented": "spec FFI-FORMAT"
+    },
+    {
+      "id": "ffi-static-state",
+      "tag": "CPLUS-FFI",
+      "expect": "error",
+      "fixture": [
+        "fc_static_state.cp"
+      ],
+      "must_contain": [
+        "keeps static state"
+      ],
+      "documented": "StaticBoundsCheck warning escalated to error in STRICT"
+    },
+    {
+      "id": "ffi-signal-callback",
+      "tag": "CPLUS-FFI",
+      "expect": "error",
+      "fixture": [
+        "neg_raii_signal_callback.c"
+      ],
+      "must_contain": [
+        "not async-signal-safe"
+      ],
+      "documented": "spec RAII-SIGNAL-CALLBACK"
+    },
+    {
+      "id": "ffi-thread-race",
+      "tag": "CPLUS-FFI",
+      "expect": "error",
+      "fixture": [
+        "neg_thread_race.c"
+      ],
+      "must_contain": [
+        "unsynchronized write to shared global"
+      ],
+      "documented": "spec THREAD-RACE"
+    },
+    {
+      "id": "field-resource-copy",
+      "tag": "",
+      "expect": "error",
+      "fixture": [
+        "neg_field_resource_copy.c"
+      ],
+      "must_contain": [
+        "cannot be copied from"
+      ],
+      "documented": "spec FIELD-RESOURCE-COPY"
+    },
+    {
+      "id": "provenance-escape",
+      "tag": "",
+      "expect": "error",
+      "fixture": [
+        "neg_provenance_escape.c"
+      ],
+      "must_contain": [
+        "cannot escape its owning scope"
+      ],
+      "documented": "spec PROVENANCE-ESCAPE"
+    },
+    {
+      "id": "uninit-join",
+      "tag": "",
+      "expect": "error",
+      "fixture": [
+        "neg_uninit_join.c"
+      ],
+      "must_contain": [
+        "uninitialized when used here"
+      ],
+      "documented": "Clang uninitialized warning is an error in STRICT"
+    },
+    {
+      "id": "safecc-definite-null",
+      "tag": "CPLUS-SAFECC",
+      "expect": "error",
+      "fixture": [
+        "neg_null_deref.c"
+      ],
+      "must_contain": [
+        "definite null dereference"
+      ],
+      "documented": "StaticBoundsCheck CFG null check"
+    },
+    {
+      "id": "safecc-possible-leak",
+      "tag": "CPLUS-SAFECC",
+      "expect": "error",
+      "fixture": [
+        "fc_safecc_leak.cp"
+      ],
+      "must_contain": [
+        "possible memory leak"
+      ],
+      "documented": "StaticBoundsCheck CFG leak check"
+    },
+    {
+      "id": "exception-catch-type",
+      "tag": "CPLUS-EXC",
+      "expect": "error",
+      "fixture": [
+        "fc_exc.cp"
+      ],
+      "must_contain": [
+        "catch parameter type must be 'Exception'"
+      ],
+      "documented": "CPlusRewriter"
+    },
+    {
+      "id": "vla-escape",
+      "tag": "CPLUS-VLA",
+      "expect": "error",
+      "fixture": [
+        "fc_vla.cp"
+      ],
+      "must_contain": [
+        "address of stack memory associated with local variable"
+      ],
+      "documented": "StaticBoundsCheck VLA lifetime"
+    },
+    {
+      "id": "race-detected",
+      "tag": "CPLUS-RACE",
+      "expect": "error",
+      "fixture": [
+        "fc_race.c"
+      ],
+      "must_contain": [
+        "DETECTED unsynchronized write to shared location"
+      ],
+      "documented": "ConcurrencyAnalysis"
+    },
+    {
+      "id": "lock-annotations",
+      "tag": "CPLUS-LOCK",
+      "expect": "error",
+      "fixture": [
+        "fc_lock_annot.cp"
+      ],
+      "env": {
+        "CPLUS_THREAD_SAFETY_PATH": "@FIXTURES@/missing_annotations.json"
+      },
+      "must_contain": [
+        "cannot read thread-safety annotations"
+      ],
+      "documented": "ConcurrencyAnalysis"
+    },
+    {
+      "id": "atomic-memory-order",
+      "tag": "CPLUS-ATOMIC",
+      "expect": "error",
+      "fixture": [
+        "fc_atomic_order.c"
+      ],
+      "must_contain": [
+        "memory order diagnostic"
+      ],
+      "documented": "ConcurrencyAnalysis"
+    },
+    {
+      "id": "libc-contract-path",
+      "tag": "CPLUS-LIBC",
+      "expect": "error",
+      "fixture": [
+        "fc_legacy.cp"
+      ],
+      "env": {
+        "CPLUS_CONTRACT_PATH": "@FIXTURES@/fc_bad_contracts.json"
+      },
+      "must_contain": [
+        "CPLUS_CONTRACT_PATH could not be loaded"
+      ],
+      "documented": "AstSafetyCheck strict contract loading"
+    },
+    {
+      "id": "abi-mismatch",
+      "tag": "CPLUS-ABI",
+      "expect": "error",
+      "fixture": [
+        "fc_abi_a.cp",
+        "fc_abi_b.cp"
+      ],
+      "must_contain": [
+        "declaration mismatch for symbol 'helper'"
+      ],
+      "documented": "Driver interface manifest"
+    },
+    {
+      "id": "analysis-ast-failure",
+      "tag": "CPLUS-ANALYSIS",
+      "expect": "error",
+      "fixture": [
+        "fc_exc.cp"
+      ],
+      "must_contain": [
+        "cannot build the C+ safety AST"
+      ],
+      "documented": "Driver strict safety AST gate"
+    },
+    {
+      "id": "advisory-multitu",
+      "tag": "CPLUS-MULTITU",
+      "expect": "advisory",
+      "fixture": [
+        "fc_multitu.cp"
+      ],
+      "must_contain": [
+        "per-translation-unit"
+      ],
+      "documented": "documented scope disclosure note; never a pass claim"
+    },
+    {
+      "id": "advisory-provenance-unknown",
+      "tag": "CPLUS-PROVENANCE",
+      "expect": "advisory",
+      "fixture": [
+        "fc_prov_getenv.cp"
+      ],
+      "must_contain": [
+        "provenance UNKNOWN"
+      ],
+      "documented": "advisory unknown-provenance note; STRICT rejects releases that need proof"
+    },
+    {
+      "id": "advisory-race-not-established",
+      "tag": "CPLUS-RACE",
+      "expect": "advisory",
+      "fixture": [
+        "fc_race_safe.cp"
+      ],
+      "must_contain": [
+        "NOT ESTABLISHED"
+      ],
+      "documented": "conservative race-freedom disclosure note"
+    },
+    {
+      "id": "advisory-legacy-strict",
+      "tag": "CPLUS-LEGACY",
+      "expect": "advisory",
+      "fixture": [
+        "fc_legacy.cp"
+      ],
+      "args": [
+        "--legacy-c"
+      ],
+      "must_contain": [
+        "STRICT mode has no effect with --legacy-c"
+      ],
+      "documented": "DIA-3 disclosure note"
+    }
+  ],
+  "untested_categories": [
+    {
+      "tag": "CPLUS-OWNERSHIP",
+      "reason": "corrupt or unreadable ownership-summary sidecar is a multi-TU build infrastructure error; not a single-TU source diagnostic"
+    },
+    {
+      "tag": "CPLUS-FREE",
+      "reason": "legacy category mapping retained for compatibility; current emission sites use CPLUS-OWNER/CPLUS-LIFETIME"
+    },
+    {
+      "tag": "CPLUS-SAFE-ALLOC",
+      "reason": "ownership-summary sidecar category, not a rendered CLI diagnostic"
+    },
+    {
+      "tag": "CPLUS-SAFE-REALLOC",
+      "reason": "ownership-summary sidecar category, not a rendered CLI diagnostic"
+    },
+    {
+      "tag": "CPLUS-SAFE-CRT",
+      "reason": "ownership-summary sidecar category, not a rendered CLI diagnostic"
+    },
+    {
+      "tag": "SAFE-FREE",
+      "reason": "ownership-summary sidecar category; user-facing form is CPLUS-FREE"
+    },
+    {
+      "tag": "CPLUS-SAFE-FFI",
+      "reason": "prefix/tag variant in OwnershipAnalysis.h; user-facing FFI diagnostics use CPLUS-FFI"
+    }
+  ],
+  "known_strict_warning_gaps": [
+    {
+      "message": "resource '<a>' is moved more than once",
+      "source": "compiler/Sema/RaiiLowering.cpp:1322",
+      "observed": "warning-level and exit 0 under --strict --no-werror for a second cplus_move",
+      "disposition": "reported to Captain; RaiiLowering.cpp is outside this thread's owned files"
+    },
+    {
+      "message": "'goto' bypasses C+ cleanup; destructors may not run",
+      "source": "compiler/Sema/RaiiLowering.cpp:1428",
+      "observed": "warning-level and exit 0 under --strict --no-werror when no live owner exists",
+      "disposition": "advisory when no live owner exists (no cleanup obligation); owner-bearing goto is an error"
+    },
+    {
+      "message": "cleanup for '<name>' could not be placed in an unbalanced scope",
+      "source": "compiler/Sema/RaiiLowering.cpp:991",
+      "observed": "warningAt is not strict-aware",
+      "disposition": "reported; unowned file"
+    },
+    {
+      "message": "cannot place cleanup before this statement",
+      "source": "compiler/Sema/RaiiLowering.cpp:1599,1622",
+      "observed": "warningAt is not strict-aware",
+      "disposition": "reported; unowned file"
+    },
+    {
+      "message": "cleanup for shadowed owner '<name>' cannot be emitted at this exit",
+      "source": "compiler/Sema/RaiiLowering.cpp:1841",
+      "observed": "warningAt is not strict-aware",
+      "disposition": "reported; unowned file"
+    }
+  ]
+}

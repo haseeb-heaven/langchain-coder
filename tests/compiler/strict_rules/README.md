@@ -58,3 +58,21 @@ Measured with the existing `build/c+`: 9 rules covered, 18/18 cases PASS
 (9 mutations rc=1, 9 near-misses rc=0), 0 FAIL, 0 timeouts, 0 false positives,
 0 false negatives. The exact commands, exit codes and counts are recorded in
 `results/summary_adversarial.txt` / `.json`.
+
+
+## STRICT fail-closed diagnostic matrix
+
+`run_strict_fail_closed.py` pins every safety diagnostic tag found in the
+compiler under `--strict --no-werror`: each `error` entry must exit 1 with an
+`error:` diagnostic (proving it is not merely a warning promoted by the
+default warning policy), and each `advisory` entry must stay a note at exit 0.
+It also fails if a diagnostic tag appears in compiler sources without a matrix
+classification.
+
+```sh
+CPLUS_BIN=$PWD/build/c+ python3 tests/compiler/strict_rules/run_strict_fail_closed.py
+```
+
+`fail_closed_matrix.json` is the catalogue; `known_strict_warning_gaps` records
+RaiiLowering warning-only paths found by the audit that live outside this
+suite's owned files.

@@ -1,24 +1,28 @@
 {
-  "generated_utc": "2026-11-25T19:05:13.151624+00:00",
+  "generated_utc": "2026-12-26T10:43:06.656125+00:00",
   "spec_version": "0.1",
   "kind": "adversarial addition: one mutation (must reject) + one near-miss (must accept) per covered rule",
-  "compiler_binary": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
+  "compiler_binary": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
   "mode": "STRICT (--strict --sanitize=none)",
   "hard_timeout_s": 45,
-  "run_command": "CPLUS_BIN=/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+ python3 tests/compiler/strict_rules/run_adversarial.py",
+  "run_command": "CPLUS_BIN=/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+ python3 tests/compiler/strict_rules/run_adversarial.py",
   "rules_covered": [
     "ARITH-OVERFLOW",
+    "ATOMIC-OPS",
     "BOUNDS-FIXED",
     "LIFETIME-DOUBLE-FREE",
     "LIFETIME-UAF",
-    "THREAD-RACE"
+    "RACE-PREVENTION",
+    "THREAD-OWNERSHIP",
+    "THREAD-RACE",
+    "WORKER-DATASTACK"
   ],
   "totals": {
-    "rules_covered": 5,
-    "cases_total": 10,
-    "mutations_total": 5,
-    "near_misses_total": 5,
-    "cases_passed": 10,
+    "rules_covered": 9,
+    "cases_total": 18,
+    "mutations_total": 9,
+    "near_misses_total": 9,
+    "cases_passed": 18,
     "cases_failed": 0,
     "timeouts": 0,
     "false_positives": 0,
@@ -34,19 +38,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_arith_overflow_cast.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_arith_overflow_cast.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_arith_overflow_cast.c:2:46: error: [CPLUS-ARITH] signed integer overflow in addition\n  int main(void) { int x = 2147483647; int y = x + (int)1u; return y == 0; }\n                                               ^\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_arith_overflow_cast.c:2:46: error: [CPLUS-ARITH] signed integer overflow in addition\n  int main(void) { int x = 2147483647; int y = x + (int)1u; return y == 0; }\n                                               ^\n",
         "timed_out": false,
-        "duration_s": 0.663
+        "duration_s": 0.039
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_arith_overflow_cast.c:2:46: error: [CPLUS-ARITH] signed integer overflow in addition\n  int main(void) { int x = 2147483647; int y = x + (int)1u; return y == 0; }\n                                               ^\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_arith_overflow_cast.c:2:46: error: [CPLUS-ARITH] signed integer overflow in addition\n  int main(void) { int x = 2147483647; int y = x + (int)1u; return y == 0; }\n                                               ^\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -67,19 +71,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_arith_overflow_boundary.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_arith_overflow_boundary.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_arith_overflow_boundary.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_arith_overflow_boundary.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.824
+        "duration_s": 0.069
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_arith_overflow_boundary.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_arith_overflow_boundary.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -100,19 +104,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c:2:53: error: [CPLUS-BOUNDS] out-of-bounds access: index 5 reaches past array 'a' via pointer 'p'\n  int main(void) { int a[3] = {1, 2, 3}; int *p = a; p[5] = 9; return 0; }\n                                                      ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c:2:52: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 5 exceeds stack array 'p' of 12 bytes\n  int main(void) { int a[3] = {1, 2, 3}; int *p = a; p[5] = 9; return 0; }\n                                                     ^\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c:2:53: error: [CPLUS-BOUNDS] out-of-bounds access: index 5 reaches past array 'a' via pointer 'p'\n  int main(void) { int a[3] = {1, 2, 3}; int *p = a; p[5] = 9; return 0; }\n                                                      ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c:2:52: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 5 exceeds stack array 'p' of 12 bytes\n  int main(void) { int a[3] = {1, 2, 3}; int *p = a; p[5] = 9; return 0; }\n                                                     ^\n",
         "timed_out": false,
-        "duration_s": 0.669
+        "duration_s": 0.037
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c:2:53: error: [CPLUS-BOUNDS] out-of-bounds access: index 5 reaches past array 'a' via pointer 'p'\n  int main(void) { int a[3] = {1, 2, 3}; int *p = a; p[5] = 9; return 0; }\n                                                      ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c:2:52: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 5 exceeds stack array 'p' of 12 bytes\n  int main(void) { int a[3] = {1, 2, 3}; int *p = a; p[5] = 9; return 0; }\n                                                     ^\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c:2:53: error: [CPLUS-BOUNDS] out-of-bounds access: index 5 reaches past array 'a' via pointer 'p'\n  int main(void) { int a[3] = {1, 2, 3}; int *p = a; p[5] = 9; return 0; }\n                                                      ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_bounds_fixed_alias.c:2:52: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 5 exceeds stack array 'p' of 12 bytes\n  int main(void) { int a[3] = {1, 2, 3}; int *p = a; p[5] = 9; return 0; }\n                                                     ^\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -133,19 +137,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_bounds_fixed_sizeof.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_bounds_fixed_sizeof.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_bounds_fixed_sizeof.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_bounds_fixed_sizeof.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 1.42
+        "duration_s": 0.064
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_bounds_fixed_sizeof.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_bounds_fixed_sizeof.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -166,19 +170,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c:3:101: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: liveness check on released pointer 'q'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_check_live(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~~~~\nhelp: suggested correction: do not dereference after release; copy the data or transfer ownership with cplus_move()\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_check_live', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c:3:101: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: liveness check on released pointer 'q'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_check_live(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~~~~\nhelp: suggested correction: do not dereference after release; copy the data or transfer ownership with cplus_move()\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_check_live', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 1.345
+        "duration_s": 0.07
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c:3:101: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: liveness check on released pointer 'q'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_check_live(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~~~~\nhelp: suggested correction: do not dereference after release; copy the data or transfer ownership with cplus_move()\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_check_live', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c:3:101: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: liveness check on released pointer 'q'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_check_live(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~~~~\nhelp: suggested correction: do not dereference after release; copy the data or transfer ownership with cplus_move()\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_lifetime_uaf_alias.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_check_live', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -199,19 +203,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c ok\n",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 1.025
+        "duration_s": 0.104
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c ok\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_lifetime_uaf_fresh.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -232,19 +236,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c:3:101: error: [CPLUS-OWNER] double free of 'q'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_release(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~\nhelp: suggested correction: release each owner exactly once; use cplus_move() to transfer ownership\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c:3:101: error: [CPLUS-OWNER] double free of 'q'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_release(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~\nhelp: suggested correction: release each owner exactly once; use cplus_move() to transfer ownership\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c:3:115: error: [CPLUS-PROVENANCE] stale pointer: use of pointer whose provenance 'heap allocation from 'cplus_alloc'' was released by 'p' via cplus_release''; the alias is invalidated by that release\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_release(q); return 0; }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c:3:101: error: [CPLUS-PROVENANCE] double release: 'cplus_release' frees pointer 'q' with provenance 'heap allocation from 'cplus_alloc'' that was already released by 'p' via cplus_release''\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_release(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 0.938
+        "duration_s": 0.069
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c:3:101: error: [CPLUS-OWNER] double free of 'q'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_release(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~\nhelp: suggested correction: release each owner exactly once; use cplus_move() to transfer ownership\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c:3:101: error: [CPLUS-OWNER] double free of 'q'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_release(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~\nhelp: suggested correction: release each owner exactly once; use cplus_move() to transfer ownership\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c:3:115: error: [CPLUS-PROVENANCE] stale pointer: use of pointer whose provenance 'heap allocation from 'cplus_alloc'' was released by 'p' via cplus_release''; the alias is invalidated by that release\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_release(q); return 0; }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c:3:101: error: [CPLUS-PROVENANCE] double release: 'cplus_release' frees pointer 'q' with provenance 'heap allocation from 'cplus_alloc'' that was already released by 'p' via cplus_release''\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; int *q = p; cplus_release(p); cplus_release(q); return 0; }\n                                                                                                      ^~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_owner_double_free_alias.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -265,19 +269,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c ok\n",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 1.246
+        "duration_s": 0.117
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c ok\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_owner_double_free_branch.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -298,19 +302,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:6:68: error: [CPLUS-FFI] multiple threads mutate shared global 'shared_counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                     ^~~~~~~~~~~~~~\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:5:45: error: [CPLUS-FFI] unsynchronized write to shared global 'shared_counter' in thread function 'worker'\n  static void *worker(void *arg) { (void)arg; bump(); return 0; }\n                                              ^~~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:4:26: error: [CPLUS-RACE] DETECTED unsynchronized write to shared location 'shared_counter' in thread function 'worker' while no mutex is held; possible data race\n  static void bump(void) { shared_counter++; }\n                           ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:4:26: error: [CPLUS-RACE] DETECTED unsynchronized read of shared location 'shared_counter' in thread function 'worker' concurrent with a write while no mutex is held; possible data race\n  static void bump(void) { shared_counter++; }\n                           ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:6:68: error: [CPLUS-FFI] multiple threads mutate shared global 'shared_counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                     ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:6:115: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:6:135: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                                        ^\n",
         "timed_out": false,
-        "duration_s": 0.798
+        "duration_s": 0.061
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:6:68: error: [CPLUS-FFI] multiple threads mutate shared global 'shared_counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                     ^~~~~~~~~~~~~~\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:5:45: error: [CPLUS-FFI] unsynchronized write to shared global 'shared_counter' in thread function 'worker'\n  static void *worker(void *arg) { (void)arg; bump(); return 0; }\n                                              ^~~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:4:26: error: [CPLUS-RACE] DETECTED unsynchronized write to shared location 'shared_counter' in thread function 'worker' while no mutex is held; possible data race\n  static void bump(void) { shared_counter++; }\n                           ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:4:26: error: [CPLUS-RACE] DETECTED unsynchronized read of shared location 'shared_counter' in thread function 'worker' concurrent with a write while no mutex is held; possible data race\n  static void bump(void) { shared_counter++; }\n                           ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:6:68: error: [CPLUS-FFI] multiple threads mutate shared global 'shared_counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                     ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:6:115: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_thread_race_helper.c:6:135: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                                        ^\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -331,19 +335,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_thread_race_mutex.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_thread_race_mutex.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_thread_race_mutex.c ok\n",
-        "stderr": "",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_thread_race_mutex.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_thread_race_mutex.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n",
         "timed_out": false,
-        "duration_s": 0.828
+        "duration_s": 0.094
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/near_thread_race_mutex.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_thread_race_mutex.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_thread_race_mutex.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -352,6 +356,270 @@
       "rule_id": "THREAD-RACE",
       "role": "near_miss",
       "bypass": "synchronized equivalent: same shared write under pthread_mutex lock/unlock",
+      "require": [],
+      "forbid": [
+        "error:"
+      ]
+    },
+    {
+      "fixture": "tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c",
+      "mode": "check",
+      "expect": "reject",
+      "build": null,
+      "run": {
+        "command": [
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
+          "--strict",
+          "--sanitize=none",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c"
+        ],
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:4:45: error: [CPLUS-RACE] DETECTED unsynchronized write to shared location 'counter' in thread function 'worker' while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; counter++; return 0; }\n                                              ^~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:4:45: error: [CPLUS-RACE] DETECTED unsynchronized read of shared location 'counter' in thread function 'worker' concurrent with a write while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; counter++; return 0; }\n                                              ^~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:5:68: error: [CPLUS-FFI] multiple threads mutate shared global 'counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return counter; }\n                                                                     ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:5:115: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return counter; }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:5:135: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return counter; }\n                                                                                                                                        ^\n",
+        "timed_out": false,
+        "duration_s": 0.058
+      },
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:4:45: error: [CPLUS-RACE] DETECTED unsynchronized write to shared location 'counter' in thread function 'worker' while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; counter++; return 0; }\n                                              ^~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:4:45: error: [CPLUS-RACE] DETECTED unsynchronized read of shared location 'counter' in thread function 'worker' concurrent with a write while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; counter++; return 0; }\n                                              ^~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:5:68: error: [CPLUS-FFI] multiple threads mutate shared global 'counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return counter; }\n                                                                     ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:5:115: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return counter; }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_volatile_race.c:5:135: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return counter; }\n                                                                                                                                        ^\n",
+      "missing_substrings": [],
+      "forbidden_substrings": [],
+      "timed_out": false,
+      "status": "PASS",
+      "fail_reason": "",
+      "rule_id": "RACE-PREVENTION",
+      "role": "mutation",
+      "bypass": "qualifier: volatile shared counter still races across two workers",
+      "require": [
+        "multiple threads mutate shared global 'counter' without synchronization"
+      ],
+      "forbid": []
+    },
+    {
+      "fixture": "tests/compiler/strict_rules/fixtures/near_local_only_workers.c",
+      "mode": "check",
+      "expect": "accept",
+      "build": null,
+      "run": {
+        "command": [
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
+          "--strict",
+          "--sanitize=none",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_local_only_workers.c"
+        ],
+        "exit_code": 0,
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_local_only_workers.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_local_only_workers.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n",
+        "timed_out": false,
+        "duration_s": 0.084
+      },
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_local_only_workers.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_local_only_workers.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n",
+      "missing_substrings": [],
+      "forbidden_substrings": [],
+      "timed_out": false,
+      "status": "PASS",
+      "fail_reason": "",
+      "rule_id": "RACE-PREVENTION",
+      "role": "near_miss",
+      "bypass": "confinement: two workers with only stack-local counters",
+      "require": [],
+      "forbid": [
+        "error:"
+      ]
+    },
+    {
+      "fixture": "tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c",
+      "mode": "check",
+      "expect": "reject",
+      "build": null,
+      "run": {
+        "command": [
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
+          "--strict",
+          "--sanitize=none",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c"
+        ],
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c:5:45: error: [CPLUS-PROVENANCE] provenance UNKNOWN: release of pointer 'shared_obj' with no tracked provenance; alias and lifetime checks are not established for it\n  static void *worker(void *arg) { (void)arg; cplus_release(shared_obj); return 0; }\n                                              ^~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c:6:98: error: double free of shared global 'shared_obj' across multiple threads\n  int main(void) { pthread_t a, b; shared_obj = cplus_alloc(64); pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                   ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c:6:145: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; shared_obj = cplus_alloc(64); pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                                                  ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c:6:165: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; shared_obj = cplus_alloc(64); pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                                                                      ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "timed_out": false,
+        "duration_s": 0.08
+      },
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c:5:45: error: [CPLUS-PROVENANCE] provenance UNKNOWN: release of pointer 'shared_obj' with no tracked provenance; alias and lifetime checks are not established for it\n  static void *worker(void *arg) { (void)arg; cplus_release(shared_obj); return 0; }\n                                              ^~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c:6:98: error: double free of shared global 'shared_obj' across multiple threads\n  int main(void) { pthread_t a, b; shared_obj = cplus_alloc(64); pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                   ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c:6:145: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; shared_obj = cplus_alloc(64); pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                                                  ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c:6:165: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; shared_obj = cplus_alloc(64); pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                                                                      ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_shared_owner_double_release.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "missing_substrings": [],
+      "forbidden_substrings": [],
+      "timed_out": false,
+      "status": "PASS",
+      "fail_reason": "",
+      "rule_id": "THREAD-OWNERSHIP",
+      "role": "mutation",
+      "bypass": "shared owner: two workers release the same cplus_alloc block",
+      "require": [
+        "double free of shared global 'shared_obj' across multiple threads"
+      ],
+      "forbid": []
+    },
+    {
+      "fixture": "tests/compiler/strict_rules/fixtures/near_distinct_owner_per_worker.c",
+      "mode": "check",
+      "expect": "accept",
+      "build": null,
+      "run": {
+        "command": [
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
+          "--strict",
+          "--sanitize=none",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_distinct_owner_per_worker.c"
+        ],
+        "exit_code": 0,
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_distinct_owner_per_worker.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_distinct_owner_per_worker.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_distinct_owner_per_worker.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "timed_out": false,
+        "duration_s": 0.116
+      },
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_distinct_owner_per_worker.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_distinct_owner_per_worker.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_distinct_owner_per_worker.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "missing_substrings": [],
+      "forbidden_substrings": [],
+      "timed_out": false,
+      "status": "PASS",
+      "fail_reason": "",
+      "rule_id": "THREAD-OWNERSHIP",
+      "role": "near_miss",
+      "bypass": "linear ownership: each worker allocs and releases its own block",
+      "require": [],
+      "forbid": [
+        "error:"
+      ]
+    },
+    {
+      "fixture": "tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c",
+      "mode": "check",
+      "expect": "reject",
+      "build": null,
+      "run": {
+        "command": [
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
+          "--strict",
+          "--sanitize=none",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c"
+        ],
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:6:70: error: [CPLUS-FFI] unsynchronized write to shared global 'raw' in thread function 'worker'\n  static void *worker(void *arg) { (void)arg; atomic_fetch_add(&c, 1); raw++; return 0; }\n                                                                       ^~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:6:70: error: [CPLUS-RACE] DETECTED unsynchronized write to shared location 'raw' in thread function 'worker' while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; atomic_fetch_add(&c, 1); raw++; return 0; }\n                                                                       ^~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:6:70: error: [CPLUS-RACE] DETECTED unsynchronized read of shared location 'raw' in thread function 'worker' concurrent with a write while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; atomic_fetch_add(&c, 1); raw++; return 0; }\n                                                                       ^~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:7:68: error: [CPLUS-FFI] multiple threads mutate shared global 'raw' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return atomic_load(&c); }\n                                                                     ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:7:115: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return atomic_load(&c); }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:7:135: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return atomic_load(&c); }\n                                                                                                                                        ^\n",
+        "timed_out": false,
+        "duration_s": 0.057
+      },
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:6:70: error: [CPLUS-FFI] unsynchronized write to shared global 'raw' in thread function 'worker'\n  static void *worker(void *arg) { (void)arg; atomic_fetch_add(&c, 1); raw++; return 0; }\n                                                                       ^~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:6:70: error: [CPLUS-RACE] DETECTED unsynchronized write to shared location 'raw' in thread function 'worker' while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; atomic_fetch_add(&c, 1); raw++; return 0; }\n                                                                       ^~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:6:70: error: [CPLUS-RACE] DETECTED unsynchronized read of shared location 'raw' in thread function 'worker' concurrent with a write while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; atomic_fetch_add(&c, 1); raw++; return 0; }\n                                                                       ^~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:7:68: error: [CPLUS-FFI] multiple threads mutate shared global 'raw' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return atomic_load(&c); }\n                                                                     ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:7:115: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return atomic_load(&c); }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_atomic_plus_raw_global.c:7:135: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return atomic_load(&c); }\n                                                                                                                                        ^\n",
+      "missing_substrings": [],
+      "forbidden_substrings": [],
+      "timed_out": false,
+      "status": "PASS",
+      "fail_reason": "",
+      "rule_id": "ATOMIC-OPS",
+      "role": "mutation",
+      "bypass": "partial fix: an atomic counter next to an unsynchronised raw global",
+      "require": [
+        "multiple threads mutate shared global 'raw' without synchronization"
+      ],
+      "forbid": []
+    },
+    {
+      "fixture": "tests/compiler/strict_rules/fixtures/near_atomic_fetch_add.c",
+      "mode": "check",
+      "expect": "accept",
+      "build": null,
+      "run": {
+        "command": [
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
+          "--strict",
+          "--sanitize=none",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_atomic_fetch_add.c"
+        ],
+        "exit_code": 0,
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_atomic_fetch_add.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_atomic_fetch_add.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n",
+        "timed_out": false,
+        "duration_s": 0.092
+      },
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_atomic_fetch_add.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_atomic_fetch_add.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n",
+      "missing_substrings": [],
+      "forbidden_substrings": [],
+      "timed_out": false,
+      "status": "PASS",
+      "fail_reason": "",
+      "rule_id": "ATOMIC-OPS",
+      "role": "near_miss",
+      "bypass": "atomic only: the shared counter is an atomic_int with fetch_add",
+      "require": [],
+      "forbid": [
+        "error:"
+      ]
+    },
+    {
+      "fixture": "tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c",
+      "mode": "check",
+      "expect": "reject",
+      "build": null,
+      "run": {
+        "command": [
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
+          "--strict",
+          "--sanitize=none",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c"
+        ],
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c:5:59: warning: [CPLUS-BORROW] stack borrow passed to thread: 'local'\n  int main(void) { struct scratch local = {0}; pthread_t t; pthread_create(&t, 0, worker, &local); pthread_join(t, 0); return 0; }\n                                                            ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c:5:59: error: [CPLUS-BORROW] stack borrow passed to thread: 'local'\n  int main(void) { struct scratch local = {0}; pthread_t t; pthread_create(&t, 0, worker, &local); pthread_join(t, 0); return 0; }\n                                                            ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c:5:111: error: [CPLUS-LIFETIME] variable 't' is uninitialized (read before it is initialized)\n  int main(void) { struct scratch local = {0}; pthread_t t; pthread_create(&t, 0, worker, &local); pthread_join(t, 0); return 0; }\n                                                                                                                ^\n",
+        "timed_out": false,
+        "duration_s": 0.058
+      },
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c:5:59: warning: [CPLUS-BORROW] stack borrow passed to thread: 'local'\n  int main(void) { struct scratch local = {0}; pthread_t t; pthread_create(&t, 0, worker, &local); pthread_join(t, 0); return 0; }\n                                                            ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c:5:59: error: [CPLUS-BORROW] stack borrow passed to thread: 'local'\n  int main(void) { struct scratch local = {0}; pthread_t t; pthread_create(&t, 0, worker, &local); pthread_join(t, 0); return 0; }\n                                                            ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/mut_worker_local_stack_borrow.c:5:111: error: [CPLUS-LIFETIME] variable 't' is uninitialized (read before it is initialized)\n  int main(void) { struct scratch local = {0}; pthread_t t; pthread_create(&t, 0, worker, &local); pthread_join(t, 0); return 0; }\n                                                                                                                ^\n",
+      "missing_substrings": [],
+      "forbidden_substrings": [],
+      "timed_out": false,
+      "status": "PASS",
+      "fail_reason": "",
+      "rule_id": "WORKER-DATASTACK",
+      "role": "mutation",
+      "bypass": "lifetime: hand a stack scratch buffer to a worker via pthread_create",
+      "require": [
+        "stack borrow passed to thread: 'local'"
+      ],
+      "forbid": []
+    },
+    {
+      "fixture": "tests/compiler/strict_rules/fixtures/near_worker_local_scratch.c",
+      "mode": "check",
+      "expect": "accept",
+      "build": null,
+      "run": {
+        "command": [
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
+          "--strict",
+          "--sanitize=none",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_worker_local_scratch.c"
+        ],
+        "exit_code": 0,
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_worker_local_scratch.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_worker_local_scratch.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_worker_local_scratch.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "timed_out": false,
+        "duration_s": 0.116
+      },
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_worker_local_scratch.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_worker_local_scratch.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/near_worker_local_scratch.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "missing_substrings": [],
+      "forbidden_substrings": [],
+      "timed_out": false,
+      "status": "PASS",
+      "fail_reason": "",
+      "rule_id": "WORKER-DATASTACK",
+      "role": "near_miss",
+      "bypass": "worker-local backing: one cplus_alloc scratch bump stack per worker",
       "require": [],
       "forbid": [
         "error:"
