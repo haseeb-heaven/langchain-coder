@@ -1006,9 +1006,9 @@ private:
       // did not silently lose an ownership obligation.
       for (const auto &s : scopes_)
         for (const auto &v : s.vars)
-          warningAt("cleanup for '" + v.name +
-                        "' could not be placed in an unbalanced scope",
-                    toks_[0]);
+          strictDiag("cleanup for '" + v.name +
+                         "' could not be placed in an unbalanced scope",
+                     toks_[0]);
     }
   }
 
@@ -1338,9 +1338,9 @@ private:
                        toks_[arg],
                        "the handle was already released by its destructor");
           if (owner && owner->moveWarned)
-            warningAt("resource '" + toks_[arg].text +
-                          "' is moved more than once",
-                      toks_[arg]);
+            strictDiag("resource '" + toks_[arg].text +
+                           "' is moved more than once",
+                       toks_[arg]);
           if (owner) {
             owner->moveWarned = true;
             owner->movedByMove = true;
@@ -1615,8 +1615,8 @@ private:
   void insertReturnCleanup(size_t keywordIdx, const std::string &drops) {
     size_t semi = statementEnd(keywordIdx);
     if (semi == kNPos) {
-      warningAt("cannot place cleanup before this statement",
-                toks_[keywordIdx]);
+      strictDiag("cannot place cleanup before this statement",
+                 toks_[keywordIdx]);
       return;
     }
     size_t exprStart = nextSig(keywordIdx);
@@ -1638,8 +1638,8 @@ private:
   void insertStatementCleanup(size_t keywordIdx, const std::string &drops) {
     size_t semi = statementEnd(keywordIdx);
     if (semi == kNPos) {
-      warningAt("cannot place cleanup before this statement",
-                toks_[keywordIdx]);
+      strictDiag("cannot place cleanup before this statement",
+                 toks_[keywordIdx]);
       return;
     }
     edits_.push_back(
@@ -1857,9 +1857,9 @@ private:
           // Cannot name the object and cannot save a usable reference: emitting
           // a drop by name would destroy the INNER object.  Leak rather than
           // corrupt, and say so.
-          warningAt("cleanup for shadowed owner '" + v.name +
-                        "' cannot be emitted at this exit",
-                    toks_[0]);
+          strictDiag("cleanup for shadowed owner '" + v.name +
+                         "' cannot be emitted at this exit",
+                     toks_[0]);
           continue;
         }
         if (v.isDefer)
