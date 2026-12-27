@@ -4,6 +4,7 @@
 
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Expr.h>
+#include <clang/AST/ParentMapContext.h>
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/Analysis/CFG.h>
 // Reuse Clang's upstream uninitialized-value dataflow analysis instead of a
@@ -33,11 +34,17 @@
 #include <optional>
 #include <set>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace clang;
 
 namespace cplus {
+using XtuLockEffect = std::pair<std::set<int>, std::set<int>>;
+std::map<std::string, XtuLockEffect> &xtuLockEffects() {
+  static std::map<std::string, XtuLockEffect> effects;
+  return effects;
+}
 namespace {
 
 struct ContractState {
@@ -959,6 +966,36 @@ public:
     for (const Stmt *child : s->children()) walk(child);
   }
 
+  // A discarded pthread_create call statement has decided not to branch on
+  // failure; treat its output as initialized so standard
+  // `pthread_create(&t, ...); pthread_join(t, ...);` stays accepted while a
+  // failure path that checks the return code remains diagnosable.
+  void walkCFGExprCall(const CallExpr *call) {
+    if (!call)
+      return;
+    const FunctionDecl *fd = call->getDirectCallee();
+    llvm::StringRef name = fd ? fd->getName() : llvm::StringRef();
+    bool discardedStmt = false;
+    if (name == "pthread_create") {
+      auto parents = ctx_.getParents(*call);
+      for (const auto &p : parents) {
+        if (p.get<CompoundStmt>() || p.get<ForStmt>() || p.get<WhileStmt>() ||
+            p.get<DoStmt>() || p.get<IfStmt>() || p.get<SwitchStmt>() ||
+            p.get<LabelStmt>() || p.get<CaseStmt>() ||
+            p.get<DefaultStmt>()) {
+          discardedStmt = true;
+          break;
+        }
+        if (p.get<Expr>() || p.get<Decl>()) {
+          discardedStmt = false;
+          break;
+        }
+      }
+    }
+    walkCallArgsSkippingOutputs(call);
+    handleCall(call, discardedStmt);
+  }
+
 private:
   void walkCallArgsSkippingOutputs(const CallExpr *call) {
     const FunctionDecl *fd = call->getDirectCallee();
@@ -1471,7 +1508,10 @@ void checkDefiniteInitialization(ASTContext &ctx, FunctionDecl *fd,
       if (!stmt)
         continue;
       DefInitWalker walker(ctx, needsPolicyPass, cur, report, reportedStmts, pendingResult);
-      walker.walk(stmt->getStmt());
+      if (const auto *call = dyn_cast<CallExpr>(stmt->getStmt()))
+        walker.walkCFGExprCall(call);
+      else
+        walker.walk(stmt->getStmt());
     }
 
     // Handle success-dependent output initialization on CFG edges.
@@ -2384,10 +2424,20 @@ extractOwnershipSummaries(const std::string &source,
     static bool isRelease(const std::string &n) {
       return n == "free" || n == "cplus_release";
     }
+    static bool isLockAcquire(const std::string &n) {
+      return n == "pthread_mutex_lock" || n == "pthread_mutex_trylock" ||
+             n == "mtx_lock" || n == "mtx_trylock" || n == "cplus_mutex_lock";
+    }
+    static bool isLockRelease(const std::string &n) {
+      return n == "pthread_mutex_unlock" || n == "mtx_unlock" ||
+             n == "cplus_mutex_unlock";
+    }
 
     struct FnState {
       std::map<std::string, int> slotOf; // name -> pointer parameter slot
       std::set<std::string> ownedLocals;
+      std::set<int> lockAcquires;
+      std::set<int> lockReleases;
       OwnershipSummary summary;
     };
 
@@ -2445,13 +2495,39 @@ extractOwnershipSummaries(const std::string &source,
         return;
       }
       if (const auto *call = llvm::dyn_cast<clang::CallExpr>(st)) {
-        if (call->getNumArgs() >= 1 && call->getDirectCallee()) {
-          const std::string cn =
-              call->getDirectCallee()->getNameAsString();
-          if (isRelease(cn)) {
-            int slot = slotOfExpr(call->getArg(0), fs);
-            if (slot >= 0)
-              fs.summary.freesArgs.insert(slot);
+        if (call->getDirectCallee()) {
+          if (call->getNumArgs() >= 1) {
+            const std::string cn =
+                call->getDirectCallee()->getNameAsString();
+            if (isRelease(cn)) {
+              int slot = slotOfExpr(call->getArg(0), fs);
+              if (slot >= 0)
+                fs.summary.freesArgs.insert(slot);
+            }
+            if (isLockAcquire(cn) || isLockRelease(cn)) {
+              int slot = slotOfExpr(call->getArg(0), fs);
+              if (slot >= 0) {
+                if (isLockAcquire(cn))
+                  fs.lockAcquires.insert(slot);
+                else
+                  fs.lockReleases.insert(slot);
+              }
+            }
+          }
+        } else {
+          // An indirect call through a function-pointer parameter may release
+          // any pointer argument handed to it (e.g. a release callback).
+          // Record the conservative release as a summary effect so a sibling
+          // TU's caller rejects use-after-release instead of trusting the
+          // callback blindly.
+          const clang::VarDecl *calleeVar =
+              declOf(call->getCallee()->IgnoreParenImpCasts());
+          if (calleeVar && llvm::isa<clang::ParmVarDecl>(calleeVar)) {
+            for (unsigned i = 0; i < call->getNumArgs(); ++i) {
+              int slot = slotOfExpr(call->getArg(i), fs);
+              if (slot >= 0)
+                fs.summary.freesArgs.insert(slot);
+            }
           }
         }
         return;
@@ -2533,6 +2609,9 @@ extractOwnershipSummaries(const std::string &source,
           sum.borrowsArgs.insert(slot);
       }
       out[fd->getNameAsString()] = sum;
+      if (!fs.lockAcquires.empty() || !fs.lockReleases.empty())
+        xtuLockEffects()[fd->getNameAsString()] = {fs.lockAcquires,
+                                                   fs.lockReleases};
       return true;
     }
   } collector(sm, out);
