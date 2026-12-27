@@ -68,6 +68,32 @@ else
   bad "plain_c_identifiers" "see tests/visibility/out/legacy.log"
 fi
 
+# 6. Plain C macro named internal must keep its static linkage.
+if "$CPLUS" --no-sanitize -c "$ROOT/tests/visibility/cases/plain_c_macro.c" -o "$OUT/plain_c_macro.o" >"$OUT/plain_c_macro.log" 2>&1 &&
+   "$CPLUS" --no-sanitize "$ROOT/tests/visibility/cases/plain_c_macro.c" -o "$OUT/plain_c_macro" >>"$OUT/plain_c_macro.log" 2>&1 &&
+   "$OUT/plain_c_macro" &&
+   [ "$(nm "$OUT/plain_c_macro.o" 2>/dev/null | awk '$3=="helper" || $3=="_macro_helper" || $3=="macro_helper" {print $2; exit}')" = "t" ]; then
+  ok "plain_c_macro_internal_static_linkage"
+else
+  bad "plain_c_macro_internal_static_linkage" "see tests/visibility/out/plain_c_macro.log"
+fi
+
+# 7. Plain C typedef names named private/internal remain types.
+if "$CPLUS" "$ROOT/tests/visibility/cases/plain_c_typedef.c" -o "$OUT/plain_c_typedef" >"$OUT/plain_c_typedef.log" 2>&1 &&
+   "$OUT/plain_c_typedef"; then
+  ok "plain_c_typedef_names"
+else
+  bad "plain_c_typedef_names" "see tests/visibility/out/plain_c_typedef.log"
+fi
+
+# 8. The same macro/typedef exclusions hold inside a C+ source file.
+if "$CPLUS" "$ROOT/tests/visibility/cases/cplus_shadowed_specifiers.cp" -o "$OUT/cplus_shadowed" >"$OUT/cplus_shadowed.log" 2>&1 &&
+   "$OUT/cplus_shadowed"; then
+  ok "cplus_macro_and_typedef_exclusions"
+else
+  bad "cplus_macro_and_typedef_exclusions" "see tests/visibility/out/cplus_shadowed.log"
+fi
+
 # 5. Cross-TU positive: provider and app compile as separate objects and link.
 if "$CPLUS" --no-sanitize -c "$ROOT/tests/visibility/cross_tu/provider/defs.cp" -o "$OUT/defs.o" >"$OUT/defs.log" 2>&1 &&
    "$CPLUS" --no-sanitize -c "$ROOT/tests/visibility/cross_tu/provider/same_dir.cp" -o "$OUT/same_dir.o" >>"$OUT/defs.log" 2>&1 &&

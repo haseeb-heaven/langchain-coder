@@ -385,6 +385,7 @@ public:
     collectNonClassBindings();
     collectArrays();
     collectDynamicPointers();
+    collectMacroNames();
     collectVisibilityDeclarations();
     checkVisibilityCalls();
     emitTranslationUnit();
@@ -3695,10 +3696,36 @@ private:
     return false;
   }
 
+  /// Visibility specifiers are a modern C+ (`.cp`/`.hp`) surface rule.  Plain
+  /// C sources keep `private`/`internal` as ordinary identifiers.
+  static bool isCPlusVisibilitySource(const std::string &name) {
+    return name.size() > 3 &&
+           (name.compare(name.size() - 3, 3, ".cp") == 0 ||
+            name.compare(name.size() - 3, 3, ".hp") == 0);
+  }
+
+  void collectMacroNames() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (!ts.isPunct(i, "#"))
+        continue;
+      size_t directive = ts.nextSig(i);
+      if (!ts.isIdent(directive, "define"))
+        continue;
+      size_t name = ts.nextSig(directive);
+      if (name < ts.size() && ts[name].kind == TokKind::Identifier)
+        macroNames_.insert(ts[name].text);
+    }
+  }
+
   /// Recognise `private <ret> name(params) { ... }` / `internal ...` at file
-  /// scope.  Returns false for an ordinary identifier named private/internal.
+  /// scope.  Returns false for an ordinary identifier named private/internal,
+  /// including header macro names and typedef names.
   bool visibilityTokenAt(size_t i, std::string *name) const {
+    if (!isCPlusVisibilitySource(filename_))
+      return false;
     if (!ts.isIdent(i, "private") && !ts.isIdent(i, "internal"))
+      return false;
+    if (typedefNames_.count(ts[i].text) || macroNames_.count(ts[i].text))
       return false;
     if (isPreprocessorLine(i))
       return false;
@@ -3905,6 +3932,7 @@ private:
   std::map<std::string, std::map<size_t, std::string>> ctorSymbols_;
   std::set<std::string> externalClassNames_;
   std::set<size_t> visibilityTokens_;
+  std::set<std::string> macroNames_;
   std::set<std::string> typedefNames_;
   std::map<std::string, std::string> varClasses_;
   std::vector<VarBinding> varBindings_;
