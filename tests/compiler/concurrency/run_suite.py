@@ -352,6 +352,235 @@ EXTERNAL_SAFE = [
 ]
 
 
+# Issue #809: call-chain, pointer/aggregate aliasing, entry resolution,
+# synchronisation and fail-closed coverage.
+GAP_STRICT_REJECT = [
+    (
+        "helper_param_shared_write",
+        wrap(
+            "static int shared;\n"
+            "static void bump(int *p) { *p = 1; }\n"
+            "static void *w(void *arg) { (void)arg; bump(&shared); return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'shared' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "two_hop_helper_shared_write",
+        wrap(
+            "static int g;\n"
+            "static void h2(void) { g++; }\n"
+            "static void h1(void) { h2(); }\n"
+            "static void *w(void *arg) { (void)arg; h1(); return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'g' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "global_pointer_initializer_alias",
+        wrap(
+            "static int target;\n"
+            "static int *gp = &target;\n"
+            "static void *w(void *arg) { (void)arg; *gp = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'target' in thread "
+        "function 'w'",
+        "shared location 'gp'",
+    ),
+    (
+        "global_struct_pointer_helper_alias",
+        wrap(
+            "struct S { int x; };\n"
+            "static struct S obj;\n"
+            "static struct S *g = &obj;\n"
+            "static void bump(struct S *p) { p->x = 1; }\n"
+            "static void *w(void *arg) { (void)arg; bump(g); return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'obj.x' in thread "
+        "function 'w'",
+        "shared location 'g.x'",
+    ),
+    (
+        "struct_pointer_member_alias",
+        wrap(
+            "struct holder { int *p; };\n"
+            "static int target;\n"
+            "static struct holder h = { &target };\n"
+            "static void *w(void *arg) { (void)arg; *h.p = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'target' in thread "
+        "function 'w'",
+        "shared location 'h.p'",
+    ),
+    (
+        "struct_pointer_member_designated_alias",
+        wrap(
+            "struct holder { int *p; };\n"
+            "static int target;\n"
+            "static struct holder h = { .p = &target };\n"
+            "static void *w(void *arg) { (void)arg; *h.p = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'target' in thread "
+        "function 'w'",
+        "shared location 'h.p'",
+    ),
+    (
+        "pointer_to_pointer_alias",
+        wrap(
+            "static int target;\n"
+            "static int *gp = &target;\n"
+            "static void *w(void *arg) { (void)arg; int **pp = &gp; "
+            "**pp = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'target' in thread "
+        "function 'w'",
+        "shared location 'gp'",
+    ),
+    (
+        "thread_arg_pointer_to_global",
+        PRE
+        + "static int g;\n"
+        "static void *w(void *arg) { int *q = (int *)arg; *q = 1; return 0; }\n"
+        "int main(void) { pthread_t a = 0, b = 0; "
+        "pthread_create(&a, 0, w, &g); pthread_create(&b, 0, w, &g); "
+        "pthread_join(a, 0); pthread_join(b, 0); return 0; }\n",
+        "DETECTED unsynchronized write to shared location 'g' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "recursive_helper_shared_write",
+        wrap(
+            "static int g;\n"
+            "static void rec(int n) { if (n > 0) rec(n - 1); else g++; }\n"
+            "static void *w(void *arg) { (void)arg; rec(3); return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'g' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "trylock_failure_unprotected",
+        wrap(
+            "static int g;\n"
+            "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+            "static void *w(void *arg) { (void)arg; "
+            "if (pthread_mutex_trylock(&m) != 0) { g++; } "
+            "else { pthread_mutex_unlock(&m); } return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'g' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "function_pointer_entry_variable",
+        PRE
+        + "static int g;\n"
+        "static void *w(void *arg) { (void)arg; g++; return 0; }\n"
+        "int main(void) { pthread_t a = 0, b = 0; "
+        "void *(*fn)(void *) = w; pthread_create(&a, 0, fn, 0); "
+        "pthread_create(&b, 0, fn, 0); pthread_join(a, 0); "
+        "pthread_join(b, 0); return 0; }\n",
+        "DETECTED unsynchronized write to shared location 'g' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "function_pointer_entry_parameter",
+        PRE
+        + "static int g;\n"
+        "static void *w(void *arg) { (void)arg; g++; return 0; }\n"
+        "static void spawn(void *(*fn)(void *)) { pthread_t a = 0, b = 0; "
+        "pthread_create(&a, 0, fn, 0); pthread_create(&b, 0, fn, 0); "
+        "pthread_join(a, 0); pthread_join(b, 0); }\n"
+        "int main(void) { spawn(w); return 0; }\n",
+        "DETECTED unsynchronized write to shared location 'g' in thread "
+        "function 'w'",
+        None,
+    ),
+]
+
+GAP_STRICT_ACCEPT = [
+    (
+        "nested_helper_lock_protects",
+        wrap(
+            "static int g;\n"
+            "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+            "static void inner(void) { g++; }\n"
+            "static void middle(void) { pthread_mutex_lock(&m); inner(); "
+            "pthread_mutex_unlock(&m); }\n"
+            "static void *w(void *arg) { (void)arg; middle(); return 0; }\n"
+        ),
+    ),
+    (
+        "condvar_handoff_control",
+        PRE
+        + "static int g;\n"
+        "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+        "static pthread_cond_t c = PTHREAD_COND_INITIALIZER;\n"
+        "static void *w1(void *arg) { (void)arg; pthread_mutex_lock(&m); "
+        "g = 1; pthread_cond_signal(&c); pthread_mutex_unlock(&m); "
+        "return 0; }\n"
+        "static void *w2(void *arg) { (void)arg; pthread_mutex_lock(&m); "
+        "pthread_cond_wait(&c, &m); int x = g; (void)x; "
+        "pthread_mutex_unlock(&m); return 0; }\n"
+        "int main(void) { pthread_t a = 0, b = 0; "
+        "pthread_create(&a, 0, w1, 0); pthread_create(&b, 0, w2, 0); "
+        "pthread_join(a, 0); pthread_join(b, 0); return 0; }\n",
+    ),
+]
+
+GAP_NO_RACE_DETECTED = [
+    (
+        "trylock_success_locked_control",
+        wrap(
+            "static int g;\n"
+            "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+            "static void *w(void *arg) { (void)arg; "
+            "if (pthread_mutex_trylock(&m) == 0) { g++; "
+            "pthread_mutex_unlock(&m); } return 0; }\n"
+        ),
+    ),
+]
+
+# Cases that must fail closed in STRICT while DEFAULT records a
+# NOT ESTABLISHED note and accepts.
+GAP_MODE_CASES = [
+    (
+        "indirect_call_fnptr_thread",
+        wrap(
+            "static int shared;\n"
+            "static void bump(void) { shared++; }\n"
+            "static void *w(void *arg) { (void)arg; "
+            "void (*fp)(void) = bump; fp(); return 0; }\n"
+        ),
+        "NOT ESTABLISHED: indirect call in thread function 'w'",
+        "indirect call in thread function 'w'",
+    ),
+    (
+        "host_unknown_external_live",
+        PRE
+        + "extern void external_step(void);\n"
+        "static void *w(void *arg) { (void)arg; return 0; }\n"
+        "int main(void) { pthread_t t = 0; pthread_create(&t, 0, w, 0); "
+        "external_step(); pthread_join(t, 0); return 0; }\n",
+        "NOT ESTABLISHED: external call 'external_step' in host function 'main'",
+        "called from host function 'main'",
+    ),
+    (
+        "thread_entry_no_body",
+        PRE
+        + "extern void *ext_entry(void *arg);\n"
+        "int main(void) { pthread_t t = 0; pthread_create(&t, 0, ext_entry, 0); "
+        "pthread_join(t, 0); return 0; }\n",
+        "NOT ESTABLISHED: thread entry 'ext_entry' has no body",
+        "thread entry 'ext_entry' has no body",
+    ),
+]
+
+
 def run(cmd, timeout=90, env=None):
     p = subprocess.run(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -497,6 +726,76 @@ def main():
                 rc == 0 and "[CPLUS-RACE] DETECTED" not in combined,
                 f"rc={rc} output={combined[:200]}",
             )
+
+    for name, src, want, forbid in GAP_STRICT_REJECT:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        rc, out, err = run([BIN, "-fsyntax-only", "--strict", "--sanitize=none", path])
+        combined = (out + err).strip()
+        ok = rc != 0 and want in combined and (
+            forbid is None or forbid not in combined
+        )
+        record(
+            name,
+            ok,
+            f"rc={rc} want={want!r} found={want in combined} "
+            f"stale={forbid is not None and forbid in combined}",
+        )
+
+    for name, src in GAP_STRICT_ACCEPT:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        rc, out, err = run([BIN, "-fsyntax-only", "--strict", "--sanitize=none", path])
+        combined = (out + err).strip()
+        record(
+            name,
+            rc == 0 and "[CPLUS-RACE] DETECTED" not in combined,
+            f"rc={rc} output={combined[:200]}",
+        )
+
+    for name, src in GAP_NO_RACE_DETECTED:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        rc, out, err = run([BIN, "-fsyntax-only", "--strict", "--sanitize=none", path])
+        combined = (out + err).strip()
+        record(
+            name,
+            "[CPLUS-RACE] DETECTED" not in combined,
+            f"rc={rc} output={combined[:200]}",
+        )
+
+    for name, src, default_want, strict_want in GAP_MODE_CASES:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        def_rc, def_out, def_err = run(
+            [BIN, "-fsyntax-only", "--sanitize=none", path]
+        )
+        def_combined = (def_out + def_err).strip()
+        record(
+            name + "_default",
+            def_rc == 0
+            and default_want in def_combined
+            and "[CPLUS-RACE] DETECTED" not in def_combined,
+            f"rc={def_rc} want={default_want!r} "
+            f"found={default_want in def_combined}",
+        )
+        strict_rc, strict_out, strict_err = run(
+            [BIN, "-fsyntax-only", "--strict", "--sanitize=none", path]
+        )
+        strict_combined = (strict_out + strict_err).strip()
+        record(
+            name + "_strict",
+            strict_rc != 0
+            and "error: [CPLUS-RACE]" in strict_combined
+            and strict_want in strict_combined
+            and "[CPLUS-RACE] DETECTED" not in strict_combined,
+            f"rc={strict_rc} want={strict_want!r} "
+            f"found={strict_want in strict_combined}",
+        )
 
     # ThreadSanitizer runtime validation where it actually works on this host.
     trivial = os.path.join(CASE_DIR, "tsan_trivial.c")
