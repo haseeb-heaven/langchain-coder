@@ -8495,14 +8495,14 @@ public:
             !isReservedHelperName(cn) &&
             cn.rfind("pthread_", 0) != 0 &&
             !hasVerifiedEffectDeclaration(cn)) {
-          bool pointerParam = false;
-          for (const ParmVarDecl *pv : dc->parameters())
-            if (pv->getType()->isPointerType()) {
-              pointerParam = true;
-              break;
-            }
-          bool localPointerArg = false;
-          for (const Expr *arg : call->arguments()) {
+          bool writeablePointerArg = false;
+          for (unsigned i = 0;
+               i < dc->getNumParams() && i < call->getNumArgs(); ++i) {
+            QualType pt = dc->parameters()[i]->getType();
+            if (!pt->isPointerType() ||
+                pt->getPointeeType().isConstQualified())
+              continue;
+            const Expr *arg = call->getArg(i);
             if (!arg->getType()->isPointerType())
               continue;
             const Expr *e = arg->IgnoreParenImpCasts();
@@ -8512,11 +8512,11 @@ public:
             if (const DeclRefExpr *dr = dyn_cast<DeclRefExpr>(e))
               if (const VarDecl *vd = dyn_cast<VarDecl>(dr->getDecl()))
                 if (vd->hasLocalStorage() && !isa<ParmVarDecl>(vd)) {
-                  localPointerArg = true;
+                  writeablePointerArg = true;
                   break;
                 }
           }
-          if (pointerParam && localPointerArg &&
+          if (writeablePointerArg &&
               crossTuWriteReported_.insert(cn).second) {
             report(call->getBeginLoc(),
                    "cross-TU call to '" + cn +
