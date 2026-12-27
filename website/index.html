@@ -163,842 +163,926 @@
           <h2><!-- showcase:count:start -->
 62 apps &amp; games built in C+
           <!-- showcase:count:end --></h2>
-          <p>Every application and game in the C+ collection appears here with a current screenshot. The showcase is for things you run — libraries, frameworks, parsers and demos are not listed. Browse the source in <a href="https://github.com/haseeb-heaven/awesome-c-plus" target="_blank" rel="noopener noreferrer">awesome-c-plus</a>, play the WebAssembly builds in the <a href="https://haseeb-heaven.github.io/awesome-c-plus/showcase/" target="_blank" rel="noopener noreferrer">live showcase</a>, or grab the <a href="https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">v1.0.0 binaries</a>.</p>
+          <p>Every application and game in the C+ collection appears here with a current screenshot. Search the catalogue, filter by category, and open any card for its project page with screenshots, platform availability, release downloads, build instructions, tests and benchmark verdict. The showcase is for things you run — libraries, frameworks, parsers and demos are not listed. Browse the source in <a href="https://github.com/haseeb-heaven/awesome-c-plus" target="_blank" rel="noopener noreferrer">awesome-c-plus</a>, play the WebAssembly builds in the <a href="https://haseeb-heaven.github.io/awesome-c-plus/showcase/" target="_blank" rel="noopener noreferrer">live showcase</a>, or grab the <a href="https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">v1.0.0 binaries</a>.</p>
         </div>
 
-        <div class="showcase-cards">
+        <!-- showcase:controls:start -->
+          <!-- Generated from website/showcase.projects.json by website/scripts/render-showcase.mjs. -->
+        <div class="showcase-controls" data-showcase-controls>
+          <label class="showcase-search">
+            <span class="sr-only">Search apps and games</span>
+            <input id="showcase-search" type="search" placeholder="Search 62 apps &amp; games…" autocomplete="off" aria-controls="showcase-cards">
+          </label>
+          <div class="showcase-filters" role="group" aria-label="Filter by category">
+            <button type="button" class="filter-chip is-active" data-category="all" aria-pressed="true">All <span class="chip-count">62</span></button>
+            <button type="button" class="filter-chip" data-category="Games 3D" aria-pressed="false">Games 3D <span class="chip-count">4</span></button>
+            <button type="button" class="filter-chip" data-category="Games" aria-pressed="false">Games <span class="chip-count">3</span></button>
+            <button type="button" class="filter-chip" data-category="Databases &amp; storage" aria-pressed="false">Databases &amp; storage <span class="chip-count">7</span></button>
+            <button type="button" class="filter-chip" data-category="Servers, networking &amp; sync" aria-pressed="false">Servers, networking &amp; sync <span class="chip-count">13</span></button>
+            <button type="button" class="filter-chip" data-category="CLI &amp; devtools" aria-pressed="false">CLI &amp; devtools <span class="chip-count">20</span></button>
+            <button type="button" class="filter-chip" data-category="Editors, IDEs &amp; desktop apps" aria-pressed="false">Editors, IDEs &amp; desktop apps <span class="chip-count">15</span></button>
+          </div>
+          <p class="showcase-status" id="showcase-status" role="status" aria-live="polite">Showing 62 of 62 apps &amp; games</p>
+        </div>
+          <!-- showcase:controls:end -->
+
+        <div class="showcase-cards" id="showcase-cards">
           <!-- showcase:cards:start -->
           <!-- Generated from website/showcase.projects.json by website/scripts/render-showcase.mjs. Lists only applications and games; libraries, frameworks, parsers and demos are excluded. -->
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/formula-cplus-race.png" alt="formula-cplus: 3D Formula Blood in Modern C+ (port of robzilla1738/Formula-Blood): 5 B-L-O-O-D circuits, 20 cars, 10 teams, pit stops, championship" width="960" height="540" loading="lazy">
+          <article class="feature-card showcase-item" id="project-formula-cplus" data-slug="formula-cplus" data-category="Games 3D" data-search="formula-cplus 3d formula blood in modern c+ (port of robzilla1738/formula-blood): 5 b-l-o-o-d circuits, 20 cars, 10 teams, pit stops, championship games games 3d" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/formula-cplus.html" aria-label="formula-cplus project page"><img class="showcase-shot" src="assets/showcase/formula-cplus-race.png" alt="formula-cplus: 3D Formula Blood in Modern C+ (port of robzilla1738/Formula-Blood): 5 B-L-O-O-D circuits, 20 cars, 10 teams, pit stops, championship" width="960" height="540" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">games</span>
               <span class="tag">Games 3D</span>
             </div>
-            <h3>formula-cplus</h3>
+            <h3><a href="projects/formula-cplus.html">formula-cplus</a></h3>
             <p>3D Formula Blood in Modern C+ (port of robzilla1738/Formula-Blood): 5 B-L-O-O-D circuits, 20 cars, 10 teams, pit stops, championship</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=formula" target="_blank" rel="noopener noreferrer">Play in browser</a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/formula-cplus-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/formula-cplus/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/formula-cplus.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/formula-cplus/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd games/formula-cplus &amp;&amp; ./build.sh &amp;&amp; ./bin/formula-cplus</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/doom-cplus-e1m1.png" alt="doom-cplus: the real DOOM Episode 1 running in Modern C+, E1M1 gameplay" width="1600" height="1040" loading="lazy">
+          <article class="feature-card showcase-item" id="project-doom-cplus" data-slug="doom-cplus" data-category="Games 3D" data-search="doom-cplus the real doom episode 1 (shareware) in modern c+, ported from r44vc0rp/bloom: 320x200 software renderer, all nine maps, monsters, weapons, automap and fm-synth audio. also compiled to webassembly so it runs in the browser. games games 3d" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/doom-cplus.html" aria-label="doom-cplus project page"><img class="showcase-shot" src="assets/showcase/doom-cplus-e1m1.png" alt="doom-cplus: the real DOOM Episode 1 running in Modern C+, E1M1 gameplay" width="1600" height="1040" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">games</span>
               <span class="tag">Games 3D</span>
             </div>
-            <h3>doom-cplus</h3>
+            <h3><a href="projects/doom-cplus.html">doom-cplus</a></h3>
             <p>The real DOOM Episode 1 (shareware) in Modern C+, ported from R44VC0RP/bloom: 320x200 software renderer, all nine maps, monsters, weapons, automap and FM-synth audio. Also compiled to WebAssembly so it runs in the browser.</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=doom" target="_blank" rel="noopener noreferrer">Play in browser</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/doom-cplus/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/doom-cplus.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/doom-cplus/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd games/doom-cplus &amp;&amp; ./build.sh &amp;&amp; ./bin/doom-cplus --wad /path/to/doom1.wad</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/tic-tac-toe-gui.png" alt="tic-tac-toe: SDL3 + WASM tic-tac-toe: drawn board, animated X/O strokes, mouse + keyboard, Easy / Medium / Impossible (perfect minimax) AI and scoreboard" width="1600" height="1203" loading="lazy">
+          <article class="feature-card showcase-item" id="project-tic-tac-toe" data-slug="tic-tac-toe" data-category="Games" data-search="tic-tac-toe sdl3 + wasm tic-tac-toe: drawn board, animated x/o strokes, mouse + keyboard, easy / medium / impossible (perfect minimax) ai and scoreboard games games" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/tic-tac-toe.html" aria-label="tic-tac-toe project page"><img class="showcase-shot" src="assets/showcase/tic-tac-toe-gui.png" alt="tic-tac-toe: SDL3 + WASM tic-tac-toe: drawn board, animated X/O strokes, mouse + keyboard, Easy / Medium / Impossible (perfect minimax) AI and scoreboard" width="1600" height="1203" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">games</span>
               <span class="tag">Games</span>
             </div>
-            <h3>tic-tac-toe</h3>
+            <h3><a href="projects/tic-tac-toe.html">tic-tac-toe</a></h3>
             <p>SDL3 + WASM tic-tac-toe: drawn board, animated X/O strokes, mouse + keyboard, Easy / Medium / Impossible (perfect minimax) AI and scoreboard</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=tic-tac-toe" target="_blank" rel="noopener noreferrer">Play in browser</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/tic-tac-toe/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/tic-tac-toe.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/tic-tac-toe/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/tic-tac-toe &amp;&amp; ./build.sh &amp;&amp; ./bin/tic-tac-toe</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/snake-wasm.png" alt="snake: Classic grid snake (native SDL3 + WASM canvas)" width="700" height="560" loading="lazy">
+          <article class="feature-card showcase-item" id="project-snake" data-slug="snake" data-category="Games" data-search="snake classic grid snake (native sdl3 + wasm canvas) games games" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/snake.html" aria-label="snake project page"><img class="showcase-shot" src="assets/showcase/snake-wasm.png" alt="snake: Classic grid snake (native SDL3 + WASM canvas)" width="700" height="560" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">games</span>
               <span class="tag">Games</span>
             </div>
-            <h3>snake</h3>
+            <h3><a href="projects/snake.html">snake</a></h3>
             <p>Classic grid snake (native SDL3 + WASM canvas)</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=snake" target="_blank" rel="noopener noreferrer">Play in browser</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/snake/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/snake.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/snake/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd games/snake &amp;&amp; ./build.sh &amp;&amp; ./bin/snake</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/maze-3d-wasm.png" alt="maze-3d: First-person 16×16 raycast maze (native SDL3 + WASM canvas)" width="800" height="560" loading="lazy">
+          <article class="feature-card showcase-item" id="project-maze-3d" data-slug="maze-3d" data-category="Games 3D" data-search="maze-3d first-person 16×16 raycast maze (native sdl3 + wasm canvas) games games 3d" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/maze-3d.html" aria-label="maze-3d project page"><img class="showcase-shot" src="assets/showcase/maze-3d-wasm.png" alt="maze-3d: First-person 16×16 raycast maze (native SDL3 + WASM canvas)" width="800" height="560" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">games</span>
               <span class="tag">Games 3D</span>
             </div>
-            <h3>maze-3d</h3>
+            <h3><a href="projects/maze-3d.html">maze-3d</a></h3>
             <p>First-person 16×16 raycast maze (native SDL3 + WASM canvas)</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=maze-3d" target="_blank" rel="noopener noreferrer">Play in browser</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/maze-3d/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/maze-3d.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/maze-3d/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd games/maze-3d &amp;&amp; ./build.sh &amp;&amp; ./bin/maze-3d</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/retro-maze-3d-wasm.png" alt="retro-maze-3d: GameBoy-green first-person maze with title, stamina and timer" width="640" height="480" loading="lazy">
+          <article class="feature-card showcase-item" id="project-retro-maze-3d" data-slug="retro-maze-3d" data-category="Games 3D" data-search="retro-maze-3d gameboy-green first-person maze with title, stamina and timer games games 3d" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/retro-maze-3d.html" aria-label="retro-maze-3d project page"><img class="showcase-shot" src="assets/showcase/retro-maze-3d-wasm.png" alt="retro-maze-3d: GameBoy-green first-person maze with title, stamina and timer" width="640" height="480" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">games</span>
               <span class="tag">Games 3D</span>
             </div>
-            <h3>retro-maze-3d</h3>
+            <h3><a href="projects/retro-maze-3d.html">retro-maze-3d</a></h3>
             <p>GameBoy-green first-person maze with title, stamina and timer</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=retro-maze-3d" target="_blank" rel="noopener noreferrer">Play in browser</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/retro-maze-3d/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/retro-maze-3d.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/retro-maze-3d/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd games/retro-maze-3d &amp;&amp; ./build.sh &amp;&amp; ./bin/retro-maze-3d</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/pacman-gameplay.png" alt="pacman: Faithful port of floooh/pacman.c: 28×31 maze with wall collisions, ghost house, tunnel, Blinky/Pinky/Inky/Clyde AI, frightened mode, fruit, lives and levels (native SDL3 + WASM)" width="672" height="864" loading="lazy">
+          <article class="feature-card showcase-item" id="project-pacman" data-slug="pacman" data-category="Games" data-search="pacman faithful port of floooh/pacman.c: 28×31 maze with wall collisions, ghost house, tunnel, blinky/pinky/inky/clyde ai, frightened mode, fruit, lives and levels (native sdl3 + wasm) games games" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/pacman.html" aria-label="pacman project page"><img class="showcase-shot" src="assets/showcase/pacman-gameplay.png" alt="pacman: Faithful port of floooh/pacman.c: 28×31 maze with wall collisions, ghost house, tunnel, Blinky/Pinky/Inky/Clyde AI, frightened mode, fruit, lives and levels (native SDL3 + WASM)" width="672" height="864" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">games</span>
               <span class="tag">Games</span>
             </div>
-            <h3>pacman</h3>
+            <h3><a href="projects/pacman.html">pacman</a></h3>
             <p>Faithful port of floooh/pacman.c: 28×31 maze with wall collisions, ghost house, tunnel, Blinky/Pinky/Inky/Clyde AI, frightened mode, fruit, lives and levels (native SDL3 + WASM)</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=pacman" target="_blank" rel="noopener noreferrer">Play in browser</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/pacman/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/pacman.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/pacman/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd games/pacman &amp;&amp; ./build.sh &amp;&amp; ./bin/pacman</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cplusdb-session.png" alt="cplusdb: Single-file Git-style branching database with branch / diff / merge / restore" width="1254" height="853" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cplusdb" data-slug="cplusdb" data-category="Databases &amp; storage" data-search="cplusdb single-file git-style branching database with branch / diff / merge / restore apps databases &amp; storage" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cplusdb.html" aria-label="cplusdb project page"><img class="showcase-shot" src="assets/showcase/cplusdb-session.png" alt="cplusdb: Single-file Git-style branching database with branch / diff / merge / restore" width="1254" height="853" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Databases &amp; storage</span>
             </div>
-            <h3>cplusdb</h3>
+            <h3><a href="projects/cplusdb.html">cplusdb</a></h3>
             <p>Single-file Git-style branching database with branch / diff / merge / restore</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=cplusdb" target="_blank" rel="noopener noreferrer">Play in browser</a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/cplusdb-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cplusdb/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cplusdb.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cplusdb/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cplusdb &amp;&amp; ./build.sh &amp;&amp; ./bin/cplusdb</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/csqlite-session.png" alt="csqlite: Embedded single-file relational SQL database: pager + rollback journal, B+tree, SQL DDL/DML, transactions, prepared-statement C API, CLI &amp; REPL" width="1250" height="1040" loading="lazy">
+          <article class="feature-card showcase-item" id="project-csqlite" data-slug="csqlite" data-category="Databases &amp; storage" data-search="csqlite embedded single-file relational sql database: pager + rollback journal, b+tree, sql ddl/dml, transactions, prepared-statement c api, cli &amp; repl apps databases &amp; storage" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/csqlite.html" aria-label="csqlite project page"><img class="showcase-shot" src="assets/showcase/csqlite-session.png" alt="csqlite: Embedded single-file relational SQL database: pager + rollback journal, B+tree, SQL DDL/DML, transactions, prepared-statement C API, CLI &amp; REPL" width="1250" height="1040" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Databases &amp; storage</span>
             </div>
-            <h3>csqlite</h3>
+            <h3><a href="projects/csqlite.html">csqlite</a></h3>
             <p>Embedded single-file relational SQL database: pager + rollback journal, B+tree, SQL DDL/DML, transactions, prepared-statement C API, CLI &amp; REPL</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/csqlite/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/csqlite.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/csqlite/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/csqlite &amp;&amp; ./build.sh &amp;&amp; ./bin/csqlite</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/cleveldb-session.png" alt="cleveldb: Embedded LSM-tree ordered key-value database (WAL, skip-list memtable, Bloom-filtered SSTables, leveled compaction, snapshots, iterators)" width="1125" height="834" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cleveldb" data-slug="cleveldb" data-category="Databases &amp; storage" data-search="cleveldb embedded lsm-tree ordered key-value database (wal, skip-list memtable, bloom-filtered sstables, leveled compaction, snapshots, iterators) apps databases &amp; storage" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/cleveldb.html" aria-label="cleveldb project page"><img class="showcase-shot" src="assets/showcase/cleveldb-session.png" alt="cleveldb: Embedded LSM-tree ordered key-value database (WAL, skip-list memtable, Bloom-filtered SSTables, leveled compaction, snapshots, iterators)" width="1125" height="834" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Databases &amp; storage</span>
             </div>
-            <h3>cleveldb</h3>
+            <h3><a href="projects/cleveldb.html">cleveldb</a></h3>
             <p>Embedded LSM-tree ordered key-value database (WAL, skip-list memtable, Bloom-filtered SSTables, leveled compaction, snapshots, iterators)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cleveldb/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cleveldb.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cleveldb/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cleveldb &amp;&amp; ./build.sh &amp;&amp; ./bin/cleveldb</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cduck-session.png" alt="cduck: Columnar analytical SQL engine over CSV and Parquet (subset): vectorized execution, joins, GROUP BY/HAVING, window functions, EXPLAIN, CLI + embeddable C library" width="1100" height="794" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cduck" data-slug="cduck" data-category="Databases &amp; storage" data-search="cduck columnar analytical sql engine over csv and parquet (subset): vectorized execution, joins, group by/having, window functions, explain, cli + embeddable c library apps databases &amp; storage" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cduck.html" aria-label="cduck project page"><img class="showcase-shot" src="assets/showcase/cduck-session.png" alt="cduck: Columnar analytical SQL engine over CSV and Parquet (subset): vectorized execution, joins, GROUP BY/HAVING, window functions, EXPLAIN, CLI + embeddable C library" width="1100" height="794" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Databases &amp; storage</span>
             </div>
-            <h3>cduck</h3>
+            <h3><a href="projects/cduck.html">cduck</a></h3>
             <p>Columnar analytical SQL engine over CSV and Parquet (subset): vectorized execution, joins, GROUP BY/HAVING, window functions, EXPLAIN, CLI + embeddable C library</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cduck/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cduck.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cduck/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cduck &amp;&amp; ./build.sh &amp;&amp; ./bin/cduck</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cpg-session.png" alt="cpg: PostgreSQL-inspired client-server database: v3 wire protocol, MVCC snapshot isolation, B-tree indexes, WAL, md5/SCRAM auth, psql-like CLI" width="1150" height="1431" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cpg" data-slug="cpg" data-category="Databases &amp; storage" data-search="cpg postgresql-inspired client-server database: v3 wire protocol, mvcc snapshot isolation, b-tree indexes, wal, md5/scram auth, psql-like cli apps databases &amp; storage" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cpg.html" aria-label="cpg project page"><img class="showcase-shot" src="assets/showcase/cpg-session.png" alt="cpg: PostgreSQL-inspired client-server database: v3 wire protocol, MVCC snapshot isolation, B-tree indexes, WAL, md5/SCRAM auth, psql-like CLI" width="1150" height="1431" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Databases &amp; storage</span>
             </div>
-            <h3>cpg</h3>
+            <h3><a href="projects/cpg.html">cpg</a></h3>
             <p>PostgreSQL-inspired client-server database: v3 wire protocol, MVCC snapshot isolation, B-tree indexes, WAL, md5/SCRAM auth, psql-like CLI</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpg/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cpg.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpg/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cpg &amp;&amp; ./build.sh &amp;&amp; ./bin/cpg</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/credis-session.png" alt="credis: Redis-compatible in-memory data server (RESP2/RESP3, strings, lists, hashes, sets, zsets, expiry, pub/sub, MULTI/EXEC, snapshot + AOF)" width="760" height="1024" loading="lazy">
+          <article class="feature-card showcase-item" id="project-credis" data-slug="credis" data-category="Databases &amp; storage" data-search="credis redis-compatible in-memory data server (resp2/resp3, strings, lists, hashes, sets, zsets, expiry, pub/sub, multi/exec, snapshot + aof) apps databases &amp; storage" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/credis.html" aria-label="credis project page"><img class="showcase-shot" src="assets/showcase/credis-session.png" alt="credis: Redis-compatible in-memory data server (RESP2/RESP3, strings, lists, hashes, sets, zsets, expiry, pub/sub, MULTI/EXEC, snapshot + AOF)" width="760" height="1024" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Databases &amp; storage</span>
             </div>
-            <h3>credis</h3>
+            <h3><a href="projects/credis.html">credis</a></h3>
             <p>Redis-compatible in-memory data server (RESP2/RESP3, strings, lists, hashes, sets, zsets, expiry, pub/sub, MULTI/EXEC, snapshot + AOF)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/credis/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/credis.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/credis/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/credis &amp;&amp; ./build.sh &amp;&amp; ./bin/credis</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cdbstudio-live-window.png" alt="cdbstudio: Desktop database studio for SQLite and CSV files: browse tables, run SQL, edit rows, schema/DDL, export CSV/JSON, query history (SDL3 GUI + CLI)" width="1600" height="1102" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cdbstudio" data-slug="cdbstudio" data-category="Databases &amp; storage" data-search="cdbstudio desktop database studio for sqlite and csv files: browse tables, run sql, edit rows, schema/ddl, export csv/json, query history (sdl3 gui + cli) apps databases &amp; storage" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cdbstudio.html" aria-label="cdbstudio project page"><img class="showcase-shot" src="assets/showcase/cdbstudio-live-window.png" alt="cdbstudio: Desktop database studio for SQLite and CSV files: browse tables, run SQL, edit rows, schema/DDL, export CSV/JSON, query history (SDL3 GUI + CLI)" width="1600" height="1102" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Databases &amp; storage</span>
             </div>
-            <h3>cdbstudio</h3>
+            <h3><a href="projects/cdbstudio.html">cdbstudio</a></h3>
             <p>Desktop database studio for SQLite and CSV files: browse tables, run SQL, edit rows, schema/DDL, export CSV/JSON, query history (SDL3 GUI + CLI)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cdbstudio/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cdbstudio.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cdbstudio/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cdbstudio &amp;&amp; ./build.sh &amp;&amp; ./bin/cdbstudio</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/rivet-actors-session.png" alt="rivet-actors: Durable realtime actor runtime" width="1254" height="853" loading="lazy">
+          <article class="feature-card showcase-item" id="project-rivet-actors" data-slug="rivet-actors" data-category="Servers, networking &amp; sync" data-search="rivet-actors durable realtime actor runtime apps servers, networking &amp; sync" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/rivet-actors.html" aria-label="rivet-actors project page"><img class="showcase-shot" src="assets/showcase/rivet-actors-session.png" alt="rivet-actors: Durable realtime actor runtime" width="1254" height="853" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>rivet-actors</h3>
+            <h3><a href="projects/rivet-actors.html">rivet-actors</a></h3>
             <p>Durable realtime actor runtime</p>
             <div class="showcase-item-actions">
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/rivet-actors-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/rivet-actors/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/rivet-actors.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/rivet-actors/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/rivet-actors &amp;&amp; ./build.sh &amp;&amp; ./bin/rivet-actors</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/stillroom-backend-routes.png" alt="stillroom-backend: Minimal HTTP server" width="1254" height="587" loading="lazy">
+          <article class="feature-card showcase-item" id="project-stillroom-backend" data-slug="stillroom-backend" data-category="Servers, networking &amp; sync" data-search="stillroom-backend minimal http server apps servers, networking &amp; sync" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/stillroom-backend.html" aria-label="stillroom-backend project page"><img class="showcase-shot" src="assets/showcase/stillroom-backend-routes.png" alt="stillroom-backend: Minimal HTTP server" width="1254" height="587" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>stillroom-backend</h3>
+            <h3><a href="projects/stillroom-backend.html">stillroom-backend</a></h3>
             <p>Minimal HTTP server</p>
             <div class="showcase-item-actions">
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/stillroom-backend-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/stillroom-backend/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/stillroom-backend.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/stillroom-backend/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/stillroom-backend &amp;&amp; ./build.sh &amp;&amp; ./bin/stillroom</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cprometheus-webui.png" alt="cprometheus: Prometheus-compatible collector: scrapes endpoints, in-memory TSDB, PromQL subset, HTTP API, web UI" width="1280" height="900" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cprometheus" data-slug="cprometheus" data-category="Servers, networking &amp; sync" data-search="cprometheus prometheus-compatible collector: scrapes endpoints, in-memory tsdb, promql subset, http api, web ui apps servers, networking &amp; sync" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cprometheus.html" aria-label="cprometheus project page"><img class="showcase-shot" src="assets/showcase/cprometheus-webui.png" alt="cprometheus: Prometheus-compatible collector: scrapes endpoints, in-memory TSDB, PromQL subset, HTTP API, web UI" width="1280" height="900" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>cprometheus</h3>
+            <h3><a href="projects/cprometheus.html">cprometheus</a></h3>
             <p>Prometheus-compatible collector: scrapes endpoints, in-memory TSDB, PromQL subset, HTTP API, web UI</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cprometheus/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cprometheus.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cprometheus/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cprometheus &amp;&amp; ./build.sh &amp;&amp; ./bin/cprometheus</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/ccurl-session.png" alt="ccurl: HTTP/1.1 client library and curl-like CLI (TLS via OpenSSL, gzip/deflate, cookies, chunked, multipart, keep-alive)" width="1316" height="1010" loading="lazy">
+          <article class="feature-card showcase-item" id="project-ccurl" data-slug="ccurl" data-category="Servers, networking &amp; sync" data-search="ccurl http/1.1 client library and curl-like cli (tls via openssl, gzip/deflate, cookies, chunked, multipart, keep-alive) apps servers, networking &amp; sync" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/ccurl.html" aria-label="ccurl project page"><img class="showcase-shot" src="assets/showcase/ccurl-session.png" alt="ccurl: HTTP/1.1 client library and curl-like CLI (TLS via OpenSSL, gzip/deflate, cookies, chunked, multipart, keep-alive)" width="1316" height="1010" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>ccurl</h3>
+            <h3><a href="projects/ccurl.html">ccurl</a></h3>
             <p>HTTP/1.1 client library and curl-like CLI (TLS via OpenSSL, gzip/deflate, cookies, chunked, multipart, keep-alive)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ccurl/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/ccurl.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ccurl/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/ccurl &amp;&amp; ./build.sh &amp;&amp; ./bin/ccurl</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/cmemcached-session.png" alt="cmemcached: memcached-compatible in-memory cache server (text protocol, expiry, slab-class LRU eviction)" width="1005" height="1651" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cmemcached" data-slug="cmemcached" data-category="Servers, networking &amp; sync" data-search="cmemcached memcached-compatible in-memory cache server (text protocol, expiry, slab-class lru eviction) apps servers, networking &amp; sync" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/cmemcached.html" aria-label="cmemcached project page"><img class="showcase-shot" src="assets/showcase/cmemcached-session.png" alt="cmemcached: memcached-compatible in-memory cache server (text protocol, expiry, slab-class LRU eviction)" width="1005" height="1651" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>cmemcached</h3>
+            <h3><a href="projects/cmemcached.html">cmemcached</a></h3>
             <p>memcached-compatible in-memory cache server (text protocol, expiry, slab-class LRU eviction)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cmemcached/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cmemcached.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cmemcached/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cmemcached &amp;&amp; ./build.sh &amp;&amp; ./bin/cmemcached</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/chaproxy-session.png" alt="chaproxy: HTTP + TCP load balancer: weighted round-robin / least-connections, active health checks, retries, timeouts, path routing, stats endpoint" width="1600" height="1560" loading="lazy">
+          <article class="feature-card showcase-item" id="project-chaproxy" data-slug="chaproxy" data-category="Servers, networking &amp; sync" data-search="chaproxy http + tcp load balancer: weighted round-robin / least-connections, active health checks, retries, timeouts, path routing, stats endpoint apps servers, networking &amp; sync" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/chaproxy.html" aria-label="chaproxy project page"><img class="showcase-shot" src="assets/showcase/chaproxy-session.png" alt="chaproxy: HTTP + TCP load balancer: weighted round-robin / least-connections, active health checks, retries, timeouts, path routing, stats endpoint" width="1600" height="1560" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>chaproxy</h3>
+            <h3><a href="projects/chaproxy.html">chaproxy</a></h3>
             <p>HTTP + TCP load balancer: weighted round-robin / least-connections, active health checks, retries, timeouts, path routing, stats endpoint</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/chaproxy/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/chaproxy.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/chaproxy/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/chaproxy &amp;&amp; ./build.sh &amp;&amp; ./bin/chaproxy</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cnginx-terminal.png" alt="cnginx: HTTP/1.1 server and reverse proxy (static, gzip, ranges, TLS, upstream pools)" width="1400" height="1400" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cnginx" data-slug="cnginx" data-category="Servers, networking &amp; sync" data-search="cnginx http/1.1 server and reverse proxy (static, gzip, ranges, tls, upstream pools) apps servers, networking &amp; sync" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cnginx.html" aria-label="cnginx project page"><img class="showcase-shot" src="assets/showcase/cnginx-terminal.png" alt="cnginx: HTTP/1.1 server and reverse proxy (static, gzip, ranges, TLS, upstream pools)" width="1400" height="1400" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>cnginx</h3>
+            <h3><a href="projects/cnginx.html">cnginx</a></h3>
             <p>HTTP/1.1 server and reverse proxy (static, gzip, ranges, TLS, upstream pools)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cnginx/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cnginx.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cnginx/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cnginx &amp;&amp; ./build.sh &amp;&amp; ./bin/cnginx</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/ckafka-session.png" alt="ckafka: Single-binary event-streaming system (Kafka subset): partitioned topics, append-only log segments with offset indexes, consumer groups with offset commits, retention, framed binary TCP protocol, CLI…" width="1600" height="2126" loading="lazy">
+          <article class="feature-card showcase-item" id="project-ckafka" data-slug="ckafka" data-category="Servers, networking &amp; sync" data-search="ckafka single-binary event-streaming system (kafka subset): partitioned topics, append-only log segments with offset indexes, consumer groups with offset commits, retention, framed binary tcp protocol, cli… apps servers, networking &amp; sync" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/ckafka.html" aria-label="ckafka project page"><img class="showcase-shot" src="assets/showcase/ckafka-session.png" alt="ckafka: Single-binary event-streaming system (Kafka subset): partitioned topics, append-only log segments with offset indexes, consumer groups with offset commits, retention, framed binary TCP protocol, CLI…" width="1600" height="2126" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>ckafka</h3>
+            <h3><a href="projects/ckafka.html">ckafka</a></h3>
             <p>Single-binary event-streaming system (Kafka subset): partitioned topics, append-only log segments with offset indexes, consumer groups with offset commits, retention, framed binary TCP protocol, CLI…</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ckafka/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/ckafka.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ckafka/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/ckafka &amp;&amp; ./build.sh &amp;&amp; ./bin/ckafka</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cwireshark-tui.png" alt="cwireshark: Network packet analyzer: pcap/pcapng, live BPF/AF_PACKET capture, Ethernet/IP/TCP/UDP/ICMP/ARP/DNS/HTTP/TLS dissection, Wireshark-style display filters, three-pane TUI, TCP stream follow, statistics" width="1600" height="1121" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cwireshark" data-slug="cwireshark" data-category="Servers, networking &amp; sync" data-search="cwireshark network packet analyzer: pcap/pcapng, live bpf/af_packet capture, ethernet/ip/tcp/udp/icmp/arp/dns/http/tls dissection, wireshark-style display filters, three-pane tui, tcp stream follow, statistics apps servers, networking &amp; sync" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cwireshark.html" aria-label="cwireshark project page"><img class="showcase-shot" src="assets/showcase/cwireshark-tui.png" alt="cwireshark: Network packet analyzer: pcap/pcapng, live BPF/AF_PACKET capture, Ethernet/IP/TCP/UDP/ICMP/ARP/DNS/HTTP/TLS dissection, Wireshark-style display filters, three-pane TUI, TCP stream follow, statistics" width="1600" height="1121" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>cwireshark</h3>
+            <h3><a href="projects/cwireshark.html">cwireshark</a></h3>
             <p>Network packet analyzer: pcap/pcapng, live BPF/AF_PACKET capture, Ethernet/IP/TCP/UDP/ICMP/ARP/DNS/HTTP/TLS dissection, Wireshark-style display filters, three-pane TUI, TCP stream follow, statistics</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwireshark/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cwireshark.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwireshark/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cwireshark &amp;&amp; ./build.sh &amp;&amp; ./bin/cwireshark</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/crsync-session.png" alt="crsync: rsync-style incremental file synchronizer: rolling weak checksum + SHA-256 block signatures, sender/receiver protocol over local or ssh (push + pull), perms/times, --dry-run, --delete, excludes" width="1218" height="972" loading="lazy">
+          <article class="feature-card showcase-item" id="project-crsync" data-slug="crsync" data-category="Servers, networking &amp; sync" data-search="crsync rsync-style incremental file synchronizer: rolling weak checksum + sha-256 block signatures, sender/receiver protocol over local or ssh (push + pull), perms/times, --dry-run, --delete, excludes apps servers, networking &amp; sync" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/crsync.html" aria-label="crsync project page"><img class="showcase-shot" src="assets/showcase/crsync-session.png" alt="crsync: rsync-style incremental file synchronizer: rolling weak checksum + SHA-256 block signatures, sender/receiver protocol over local or ssh (push + pull), perms/times, --dry-run, --delete, excludes" width="1218" height="972" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>crsync</h3>
+            <h3><a href="projects/crsync.html">crsync</a></h3>
             <p>rsync-style incremental file synchronizer: rolling weak checksum + SHA-256 block signatures, sender/receiver protocol over local or ssh (push + pull), perms/times, --dry-run, --delete, excludes</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/crsync/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/crsync.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/crsync/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/crsync &amp;&amp; ./build.sh &amp;&amp; ./bin/crsync</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/cwget-session.png" alt="cwget: Download manager in Modern C+: segmented parallel downloads, Range resume, retries, mirrors, progress bar, queue files, SHA-256 check" width="1480" height="511" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cwget" data-slug="cwget" data-category="Servers, networking &amp; sync" data-search="cwget download manager in modern c+: segmented parallel downloads, range resume, retries, mirrors, progress bar, queue files, sha-256 check apps servers, networking &amp; sync" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/cwget.html" aria-label="cwget project page"><img class="showcase-shot" src="assets/showcase/cwget-session.png" alt="cwget: Download manager in Modern C+: segmented parallel downloads, Range resume, retries, mirrors, progress bar, queue files, SHA-256 check" width="1480" height="511" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>cwget</h3>
+            <h3><a href="projects/cwget.html">cwget</a></h3>
             <p>Download manager in Modern C+: segmented parallel downloads, Range resume, retries, mirrors, progress bar, queue files, SHA-256 check</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwget/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cwget.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwget/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cwget &amp;&amp; ./build.sh &amp;&amp; ./bin/cwget</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cpostman-studio.png" alt="cpostman: API development studio: SDL3 HTTP client with collections, environments, auth helpers, history and curl export" width="1280" height="800" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cpostman" data-slug="cpostman" data-category="Servers, networking &amp; sync" data-search="cpostman api development studio: sdl3 http client with collections, environments, auth helpers, history and curl export apps servers, networking &amp; sync" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cpostman.html" aria-label="cpostman project page"><img class="showcase-shot" src="assets/showcase/cpostman-studio.png" alt="cpostman: API development studio: SDL3 HTTP client with collections, environments, auth helpers, history and curl export" width="1280" height="800" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>cpostman</h3>
+            <h3><a href="projects/cpostman.html">cpostman</a></h3>
             <p>API development studio: SDL3 HTTP client with collections, environments, auth helpers, history and curl export</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpostman/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cpostman.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpostman/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cpostman &amp;&amp; ./build.sh &amp;&amp; ./bin/cpostman</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cssh-session.png" alt="cssh: SSH-2 client and transport in Modern C+ (curve25519, ed25519, AES-GCM, SFTP lite, ProxyJump)" width="1600" height="1076" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cssh" data-slug="cssh" data-category="Servers, networking &amp; sync" data-search="cssh ssh-2 client and transport in modern c+ (curve25519, ed25519, aes-gcm, sftp lite, proxyjump) apps servers, networking &amp; sync" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cssh.html" aria-label="cssh project page"><img class="showcase-shot" src="assets/showcase/cssh-session.png" alt="cssh: SSH-2 client and transport in Modern C+ (curve25519, ed25519, AES-GCM, SFTP lite, ProxyJump)" width="1600" height="1076" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Servers, networking &amp; sync</span>
             </div>
-            <h3>cssh</h3>
+            <h3><a href="projects/cssh.html">cssh</a></h3>
             <p>SSH-2 client and transport in Modern C+ (curve25519, ed25519, AES-GCM, SFTP lite, ProxyJump)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cssh/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cssh.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cssh/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cssh &amp;&amp; ./build.sh &amp;&amp; ./bin/cssh</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/cgit-session.png" alt="cgit: Git-compatible version control in Modern C+: SHA-1 objects, packfiles, v2 index, diff, 3-way merge, clone/push/pull" width="1520" height="1024" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cgit" data-slug="cgit" data-category="CLI &amp; devtools" data-search="cgit git-compatible version control in modern c+: sha-1 objects, packfiles, v2 index, diff, 3-way merge, clone/push/pull apps cli &amp; devtools" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/cgit.html" aria-label="cgit project page"><img class="showcase-shot" src="assets/showcase/cgit-session.png" alt="cgit: Git-compatible version control in Modern C+: SHA-1 objects, packfiles, v2 index, diff, 3-way merge, clone/push/pull" width="1520" height="1024" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cgit</h3>
+            <h3><a href="projects/cgit.html">cgit</a></h3>
             <p>Git-compatible version control in Modern C+: SHA-1 objects, packfiles, v2 index, diff, 3-way merge, clone/push/pull</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgit/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cgit.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgit/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cgit &amp;&amp; ./build.sh &amp;&amp; ./bin/cgit</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cformat-session.png" alt="cformat: Token-based C+ source formatter: K&amp;R/Allman braces, spacing, width wrapping, alignment, --check/--diff/in-place, // fmt off" width="1085" height="1005" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cformat" data-slug="cformat" data-category="CLI &amp; devtools" data-search="cformat token-based c+ source formatter: k&amp;r/allman braces, spacing, width wrapping, alignment, --check/--diff/in-place, // fmt off apps cli &amp; devtools" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cformat.html" aria-label="cformat project page"><img class="showcase-shot" src="assets/showcase/cformat-session.png" alt="cformat: Token-based C+ source formatter: K&amp;R/Allman braces, spacing, width wrapping, alignment, --check/--diff/in-place, // fmt off" width="1085" height="1005" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cformat</h3>
+            <h3><a href="projects/cformat.html">cformat</a></h3>
             <p>Token-based C+ source formatter: K&amp;R/Allman braces, spacing, width wrapping, alignment, --check/--diff/in-place, // fmt off</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cformat/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cformat.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cformat/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cformat &amp;&amp; ./build.sh &amp;&amp; ./bin/cformat</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cpip-session.png" alt="cpip: Fast pip-like installer using a local wheel cache" width="1316" height="928" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cpip" data-slug="cpip" data-category="CLI &amp; devtools" data-search="cpip fast pip-like installer using a local wheel cache apps cli &amp; devtools" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cpip.html" aria-label="cpip project page"><img class="showcase-shot" src="assets/showcase/cpip-session.png" alt="cpip: Fast pip-like installer using a local wheel cache" width="1316" height="928" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cpip</h3>
+            <h3><a href="projects/cpip.html">cpip</a></h3>
             <p>Fast pip-like installer using a local wheel cache</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=cpip" target="_blank" rel="noopener noreferrer">Play in browser</a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/cpip-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpip/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cpip.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpip/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cpip &amp;&amp; ./build.sh &amp;&amp; ./bin/cpip</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/uq-session.png" alt="uq: Zero-dependency YAML / JSON / XML / TOML converter" width="1600" height="403" loading="lazy">
+          <article class="feature-card showcase-item" id="project-uq" data-slug="uq" data-category="CLI &amp; devtools" data-search="uq zero-dependency yaml / json / xml / toml converter apps cli &amp; devtools" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/uq.html" aria-label="uq project page"><img class="showcase-shot" src="assets/showcase/uq-session.png" alt="uq: Zero-dependency YAML / JSON / XML / TOML converter" width="1600" height="403" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>uq</h3>
+            <h3><a href="projects/uq.html">uq</a></h3>
             <p>Zero-dependency YAML / JSON / XML / TOML converter</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=uq" target="_blank" rel="noopener noreferrer">Play in browser</a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/uq-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/uq/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/uq.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/uq/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/uq &amp;&amp; ./build.sh &amp;&amp; ./bin/uq</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cgrep-session.png" alt="cgrep: rg-compatible recursive search in Modern C+ (port of Blood bgrep)" width="1600" height="493" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cgrep" data-slug="cgrep" data-category="CLI &amp; devtools" data-search="cgrep rg-compatible recursive search in modern c+ (port of blood bgrep) apps cli &amp; devtools" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cgrep.html" aria-label="cgrep project page"><img class="showcase-shot" src="assets/showcase/cgrep-session.png" alt="cgrep: rg-compatible recursive search in Modern C+ (port of Blood bgrep)" width="1600" height="493" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cgrep</h3>
+            <h3><a href="projects/cgrep.html">cgrep</a></h3>
             <p>rg-compatible recursive search in Modern C+ (port of Blood bgrep)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgrep/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cgrep.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgrep/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cgrep &amp;&amp; ./build.sh &amp;&amp; ./bin/cgrep</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cfd-session.png" alt="cfd: fd-compatible file finder in Modern C+ (port of Blood bfd)" width="1520" height="496" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cfd" data-slug="cfd" data-category="CLI &amp; devtools" data-search="cfd fd-compatible file finder in modern c+ (port of blood bfd) apps cli &amp; devtools" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cfd.html" aria-label="cfd project page"><img class="showcase-shot" src="assets/showcase/cfd-session.png" alt="cfd: fd-compatible file finder in Modern C+ (port of Blood bfd)" width="1520" height="496" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cfd</h3>
+            <h3><a href="projects/cfd.html">cfd</a></h3>
             <p>fd-compatible file finder in Modern C+ (port of Blood bfd)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cfd/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cfd.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cfd/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cfd &amp;&amp; ./build.sh &amp;&amp; ./bin/cfd</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/cdu-session.png" alt="cdu: Disk-usage analyzer in Modern C+ (port of Blood bdu)" width="1600" height="268" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cdu" data-slug="cdu" data-category="CLI &amp; devtools" data-search="cdu disk-usage analyzer in modern c+ (port of blood bdu) apps cli &amp; devtools" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/cdu.html" aria-label="cdu project page"><img class="showcase-shot" src="assets/showcase/cdu-session.png" alt="cdu: Disk-usage analyzer in Modern C+ (port of Blood bdu)" width="1600" height="268" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cdu</h3>
+            <h3><a href="projects/cdu.html">cdu</a></h3>
             <p>Disk-usage analyzer in Modern C+ (port of Blood bdu)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cdu/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cdu.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cdu/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cdu &amp;&amp; ./build.sh &amp;&amp; ./bin/cdu</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cjq-session.png" alt="cjq: JSON query/filter engine in Modern C+ (port of Blood bjq)" width="1600" height="493" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cjq" data-slug="cjq" data-category="CLI &amp; devtools" data-search="cjq json query/filter engine in modern c+ (port of blood bjq) apps cli &amp; devtools" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cjq.html" aria-label="cjq project page"><img class="showcase-shot" src="assets/showcase/cjq-session.png" alt="cjq: JSON query/filter engine in Modern C+ (port of Blood bjq)" width="1600" height="493" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cjq</h3>
+            <h3><a href="projects/cjq.html">cjq</a></h3>
             <p>JSON query/filter engine in Modern C+ (port of Blood bjq)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cjq/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cjq.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cjq/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cjq &amp;&amp; ./build.sh &amp;&amp; ./bin/cjq</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cawk-session.png" alt="cawk: AWK interpreter in Modern C+ (port of Blood bawk)" width="1600" height="360" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cawk" data-slug="cawk" data-category="CLI &amp; devtools" data-search="cawk awk interpreter in modern c+ (port of blood bawk) apps cli &amp; devtools" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cawk.html" aria-label="cawk project page"><img class="showcase-shot" src="assets/showcase/cawk-session.png" alt="cawk: AWK interpreter in Modern C+ (port of Blood bawk)" width="1600" height="360" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cawk</h3>
+            <h3><a href="projects/cawk.html">cawk</a></h3>
             <p>AWK interpreter in Modern C+ (port of Blood bawk)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cawk/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cawk.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cawk/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cawk &amp;&amp; ./build.sh &amp;&amp; ./bin/cawk</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/ctools-session.png" alt="ctools: PATH shim/alias switcher for the Blood CLI suite in Modern C+ (port of blood-tools)" width="1412" height="1062" loading="lazy">
+          <article class="feature-card showcase-item" id="project-ctools" data-slug="ctools" data-category="CLI &amp; devtools" data-search="ctools path shim/alias switcher for the blood cli suite in modern c+ (port of blood-tools) apps cli &amp; devtools" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/ctools.html" aria-label="ctools project page"><img class="showcase-shot" src="assets/showcase/ctools-session.png" alt="ctools: PATH shim/alias switcher for the Blood CLI suite in Modern C+ (port of blood-tools)" width="1412" height="1062" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>ctools</h3>
+            <h3><a href="projects/ctools.html">ctools</a></h3>
             <p>PATH shim/alias switcher for the Blood CLI suite in Modern C+ (port of blood-tools)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ctools/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/ctools.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ctools/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/ctools &amp;&amp; ./build.sh &amp;&amp; ./bin/ctools</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cmc-panels.png" alt="cmc: Midnight Commander-style dual-pane terminal file manager: viewer, editor, archive browsing, copy / move / mkdir / delete" width="1071" height="658" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cmc" data-slug="cmc" data-category="CLI &amp; devtools" data-search="cmc midnight commander-style dual-pane terminal file manager: viewer, editor, archive browsing, copy / move / mkdir / delete apps cli &amp; devtools" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cmc.html" aria-label="cmc project page"><img class="showcase-shot" src="assets/showcase/cmc-panels.png" alt="cmc: Midnight Commander-style dual-pane terminal file manager: viewer, editor, archive browsing, copy / move / mkdir / delete" width="1071" height="658" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cmc</h3>
+            <h3><a href="projects/cmc.html">cmc</a></h3>
             <p>Midnight Commander-style dual-pane terminal file manager: viewer, editor, archive browsing, copy / move / mkdir / delete</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cmc/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cmc.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cmc/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cmc &amp;&amp; ./build.sh &amp;&amp; ./bin/cmc</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cbash-session.png" alt="cbash: Bash-inspired shell in Modern C+ (parser, expansion, pipelines, traps, interactive line editor)" width="1600" height="493" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cbash" data-slug="cbash" data-category="CLI &amp; devtools" data-search="cbash bash-inspired shell in modern c+ (parser, expansion, pipelines, traps, interactive line editor) apps cli &amp; devtools" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cbash.html" aria-label="cbash project page"><img class="showcase-shot" src="assets/showcase/cbash-session.png" alt="cbash: Bash-inspired shell in Modern C+ (parser, expansion, pipelines, traps, interactive line editor)" width="1600" height="493" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cbash</h3>
+            <h3><a href="projects/cbash.html">cbash</a></h3>
             <p>Bash-inspired shell in Modern C+ (parser, expansion, pipelines, traps, interactive line editor)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cbash/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cbash.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cbash/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cbash &amp;&amp; ./build.sh &amp;&amp; ./bin/cbash</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/csh-session.png" alt="csh: POSIX-compatible shell in Modern C+ — lexer/parser/AST, word expansion, globbing, pipelines, redirections and heredocs, functions, job control, interactive line editing" width="1600" height="1252" loading="lazy">
+          <article class="feature-card showcase-item" id="project-csh" data-slug="csh" data-category="CLI &amp; devtools" data-search="csh posix-compatible shell in modern c+ — lexer/parser/ast, word expansion, globbing, pipelines, redirections and heredocs, functions, job control, interactive line editing apps cli &amp; devtools" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/csh.html" aria-label="csh project page"><img class="showcase-shot" src="assets/showcase/csh-session.png" alt="csh: POSIX-compatible shell in Modern C+ — lexer/parser/AST, word expansion, globbing, pipelines, redirections and heredocs, functions, job control, interactive line editing" width="1600" height="1252" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>csh</h3>
+            <h3><a href="projects/csh.html">csh</a></h3>
             <p>POSIX-compatible shell in Modern C+ — lexer/parser/AST, word expansion, globbing, pipelines, redirections and heredocs, functions, job control, interactive line editing</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/csh/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/csh.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/csh/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/csh &amp;&amp; ./build.sh &amp;&amp; ./bin/csh</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/ctmux-two-panes.png" alt="ctmux: Terminal multiplexer in Modern C+: sessions, windows, split panes, PTY per pane, scrollback + copy mode, detach/attach" width="852" height="530" loading="lazy">
+          <article class="feature-card showcase-item" id="project-ctmux" data-slug="ctmux" data-category="CLI &amp; devtools" data-search="ctmux terminal multiplexer in modern c+: sessions, windows, split panes, pty per pane, scrollback + copy mode, detach/attach apps cli &amp; devtools" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/ctmux.html" aria-label="ctmux project page"><img class="showcase-shot" src="assets/showcase/ctmux-two-panes.png" alt="ctmux: Terminal multiplexer in Modern C+: sessions, windows, split panes, PTY per pane, scrollback + copy mode, detach/attach" width="852" height="530" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>ctmux</h3>
+            <h3><a href="projects/ctmux.html">ctmux</a></h3>
             <p>Terminal multiplexer in Modern C+: sessions, windows, split panes, PTY per pane, scrollback + copy mode, detach/attach</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ctmux/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/ctmux.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ctmux/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/ctmux &amp;&amp; ./build.sh &amp;&amp; ./bin/ctmux</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/chtop-main.png" alt="chtop: Interactive process monitor in Modern C+: live table, sort, tree, filter, threads, signal menu; libproc + /proc backends" width="852" height="644" loading="lazy">
+          <article class="feature-card showcase-item" id="project-chtop" data-slug="chtop" data-category="CLI &amp; devtools" data-search="chtop interactive process monitor in modern c+: live table, sort, tree, filter, threads, signal menu; libproc + /proc backends apps cli &amp; devtools" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/chtop.html" aria-label="chtop project page"><img class="showcase-shot" src="assets/showcase/chtop-main.png" alt="chtop: Interactive process monitor in Modern C+: live table, sort, tree, filter, threads, signal menu; libproc + /proc backends" width="852" height="644" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>chtop</h3>
+            <h3><a href="projects/chtop.html">chtop</a></h3>
             <p>Interactive process monitor in Modern C+: live table, sort, tree, filter, threads, signal menu; libproc + /proc backends</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/chtop/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/chtop.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/chtop/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/chtop &amp;&amp; ./build.sh &amp;&amp; ./bin/chtop</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/ccoreutils-session.png" alt="ccoreutils: 30 core Unix file, text and process utilities in one Modern C+ multicall binary" width="1120" height="838" loading="lazy">
+          <article class="feature-card showcase-item" id="project-ccoreutils" data-slug="ccoreutils" data-category="CLI &amp; devtools" data-search="ccoreutils 30 core unix file, text and process utilities in one modern c+ multicall binary apps cli &amp; devtools" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/ccoreutils.html" aria-label="ccoreutils project page"><img class="showcase-shot" src="assets/showcase/ccoreutils-session.png" alt="ccoreutils: 30 core Unix file, text and process utilities in one Modern C+ multicall binary" width="1120" height="838" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>ccoreutils</h3>
+            <h3><a href="projects/ccoreutils.html">ccoreutils</a></h3>
             <p>30 core Unix file, text and process utilities in one Modern C+ multicall binary</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ccoreutils/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/ccoreutils.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ccoreutils/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/ccoreutils &amp;&amp; ./build.sh &amp;&amp; ./bin/ccoreutils</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/celf-session.png" alt="celf: ELF64 reader, writer and inspection utilities: header / sections / segments / symbols / relocations / dynamic / notes / strings / hex dump / check, minimal Linux executable and relocatable-object writer, byte…" width="1407" height="1214" loading="lazy">
+          <article class="feature-card showcase-item" id="project-celf" data-slug="celf" data-category="CLI &amp; devtools" data-search="celf elf64 reader, writer and inspection utilities: header / sections / segments / symbols / relocations / dynamic / notes / strings / hex dump / check, minimal linux executable and relocatable-object writer, byte… apps cli &amp; devtools" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/celf.html" aria-label="celf project page"><img class="showcase-shot" src="assets/showcase/celf-session.png" alt="celf: ELF64 reader, writer and inspection utilities: header / sections / segments / symbols / relocations / dynamic / notes / strings / hex dump / check, minimal Linux executable and relocatable-object writer, byte…" width="1407" height="1214" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>celf</h3>
+            <h3><a href="projects/celf.html">celf</a></h3>
             <p>ELF64 reader, writer and inspection utilities: header / sections / segments / symbols / relocations / dynamic / notes / strings / hex dump / check, minimal Linux executable and relocatable-object writer, byte…</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/celf/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/celf.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/celf/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/celf &amp;&amp; ./build.sh &amp;&amp; ./bin/celf</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cedit-split.png" alt="cedit: FullBleed-style Markdown editor (SDL3): source/split/preview modes, live Markdown highlighting, find &amp; replace with match case, heading outline, themes, slash commands, HTML export" width="1440" height="920" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cedit" data-slug="cedit" data-category="CLI &amp; devtools" data-search="cedit fullbleed-style markdown editor (sdl3): source/split/preview modes, live markdown highlighting, find &amp; replace with match case, heading outline, themes, slash commands, html export apps cli &amp; devtools" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cedit.html" aria-label="cedit project page"><img class="showcase-shot" src="assets/showcase/cedit-split.png" alt="cedit: FullBleed-style Markdown editor (SDL3): source/split/preview modes, live Markdown highlighting, find &amp; replace with match case, heading outline, themes, slash commands, HTML export" width="1440" height="920" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>cedit</h3>
+            <h3><a href="projects/cedit.html">cedit</a></h3>
             <p>FullBleed-style Markdown editor (SDL3): source/split/preview modes, live Markdown highlighting, find &amp; replace with match case, heading outline, themes, slash commands, HTML export</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cedit/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cedit.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cedit/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cedit &amp;&amp; ./build.sh &amp;&amp; ./bin/cedit</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/mu-terminal.png" alt="mu: Thin LLM HTTP/SSE streaming CLI chat client" width="1600" height="1707" loading="lazy">
+          <article class="feature-card showcase-item" id="project-mu" data-slug="mu" data-category="CLI &amp; devtools" data-search="mu thin llm http/sse streaming cli chat client apps cli &amp; devtools" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/mu.html" aria-label="mu project page"><img class="showcase-shot" src="assets/showcase/mu-terminal.png" alt="mu: Thin LLM HTTP/SSE streaming CLI chat client" width="1600" height="1707" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>mu</h3>
+            <h3><a href="projects/mu.html">mu</a></h3>
             <p>Thin LLM HTTP/SSE streaming CLI chat client</p>
             <div class="showcase-item-actions">
               <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=mu" target="_blank" rel="noopener noreferrer">Play in browser</a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/mu-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/mu/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/mu.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/mu/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/mu &amp;&amp; ./build.sh &amp;&amp; ./bin/mu</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/macos-computer-use-cli.png" alt="macos-computer-use: macOS Accessibility / CoreGraphics automation CLI" width="1600" height="1707" loading="lazy">
+          <article class="feature-card showcase-item" id="project-macos-computer-use" data-slug="macos-computer-use" data-category="CLI &amp; devtools" data-search="macos-computer-use macos accessibility / coregraphics automation cli apps cli &amp; devtools" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/macos-computer-use.html" aria-label="macos-computer-use project page"><img class="showcase-shot" src="assets/showcase/macos-computer-use-cli.png" alt="macos-computer-use: macOS Accessibility / CoreGraphics automation CLI" width="1600" height="1707" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">CLI &amp; devtools</span>
             </div>
-            <h3>macos-computer-use</h3>
+            <h3><a href="projects/macos-computer-use.html">macos-computer-use</a></h3>
             <p>macOS Accessibility / CoreGraphics automation CLI</p>
             <div class="showcase-item-actions">
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/macos-computer-use-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/macos-computer-use/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/macos-computer-use.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/macos-computer-use/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/macos-computer-use &amp;&amp; ./build.sh &amp;&amp; ./bin/macos-computer-use</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/smoo-editor.png" alt="smoo: Native text editor: tabs, workspace tree, find/replace, syntax highlighting, command palette, piece-table buffer" width="1600" height="1108" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cody" data-slug="cody" data-category="Editors, IDEs &amp; desktop apps" data-search="cody keyboard-first code editor in modern c+ on sdl3 (formerly smoo): tabs, workspace tree, syntax highlighting, regex find &amp; replace, command palette, piece-table buffer — also runs in the browser via webassembly apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cody.html" aria-label="cody project page"><img class="showcase-shot" src="assets/showcase/cody-editor.png" alt="cody: keyboard-first code editor in Modern C+ editing a C+ file with the workspace tree, tabs and syntax highlighting" width="1600" height="1025" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>smoo</h3>
-            <p>Native text editor: tabs, workspace tree, find/replace, syntax highlighting, command palette, piece-table buffer</p>
+            <h3><a href="projects/cody.html">cody</a></h3>
+            <p>Keyboard-first code editor in Modern C+ on SDL3 (formerly smoo): tabs, workspace tree, syntax highlighting, regex find &amp; replace, command palette, piece-table buffer — also runs in the browser via WebAssembly</p>
             <div class="showcase-item-actions">
-              <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/smoo-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/smoo/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="btn btn-primary btn-sm" href="https://haseeb-heaven.github.io/awesome-c-plus/?app=cody" target="_blank" rel="noopener noreferrer">Play in browser</a>
+              <a class="text-link" href="projects/cody.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cody/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
-            <code class="showcase-run">cd apps/smoo &amp;&amp; ./build.sh &amp;&amp; ./bin/smoo</code>
+            <code class="showcase-run">cd apps/cody &amp;&amp; ./build.sh &amp;&amp; ./bin/cody</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/fleam-ide-editor.png" alt="fleam-ide: Full SDL3 desktop IDE for C+ / Blood in Modern C+ (port of anartz/Blood-Ide): tabs, explorer, find/replace, completion, hover, go-to-definition, LSP, diagnostics, lldb-dap debugger, run/test, themes, i18n" width="1600" height="1000" loading="lazy">
+          <article class="feature-card showcase-item" id="project-fleam-ide" data-slug="fleam-ide" data-category="Editors, IDEs &amp; desktop apps" data-search="fleam-ide full sdl3 desktop ide for c+ / blood in modern c+ (port of anartz/blood-ide): tabs, explorer, find/replace, completion, hover, go-to-definition, lsp, diagnostics, lldb-dap debugger, run/test, themes, i18n apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/fleam-ide.html" aria-label="fleam-ide project page"><img class="showcase-shot" src="assets/showcase/fleam-ide-editor.png" alt="fleam-ide: Full SDL3 desktop IDE for C+ / Blood in Modern C+ (port of anartz/Blood-Ide): tabs, explorer, find/replace, completion, hover, go-to-definition, LSP, diagnostics, lldb-dap debugger, run/test, themes, i18n" width="1600" height="1000" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>fleam-ide</h3>
+            <h3><a href="projects/fleam-ide.html">fleam-ide</a></h3>
             <p>Full SDL3 desktop IDE for C+ / Blood in Modern C+ (port of anartz/Blood-Ide): tabs, explorer, find/replace, completion, hover, go-to-definition, LSP, diagnostics, lldb-dap debugger, run/test, themes, i18n</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/fleam-ide/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/fleam-ide.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/fleam-ide/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/fleam-ide &amp;&amp; ./build.sh &amp;&amp; ./bin/fleam-ide</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cemacs-editing.png" alt="cemacs: Emacs-style extensible terminal editor: buffers, windows, keymaps, major/minor modes, incremental search, dired, C+ mini-language init scripting" width="1018" height="636" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cemacs" data-slug="cemacs" data-category="Editors, IDEs &amp; desktop apps" data-search="cemacs emacs-style extensible terminal editor: buffers, windows, keymaps, major/minor modes, incremental search, dired, c+ mini-language init scripting apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cemacs.html" aria-label="cemacs project page"><img class="showcase-shot" src="assets/showcase/cemacs-editing.png" alt="cemacs: Emacs-style extensible terminal editor: buffers, windows, keymaps, major/minor modes, incremental search, dired, C+ mini-language init scripting" width="1018" height="636" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cemacs</h3>
+            <h3><a href="projects/cemacs.html">cemacs</a></h3>
             <p>Emacs-style extensible terminal editor: buffers, windows, keymaps, major/minor modes, incremental search, dired, C+ mini-language init scripting</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cemacs/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cemacs.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cemacs/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cemacs &amp;&amp; ./build.sh &amp;&amp; ./bin/cemacs</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cstudio-editor.png" alt="cstudio: Native SDL3 development studio (IDE): explorer, tabbed highlighted editor, outline, find/replace, pty terminal, build/test runner, compiler diagnostics, LLDB debugger, LSP client/server, themes" width="1600" height="1042" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cstudio" data-slug="cstudio" data-category="Editors, IDEs &amp; desktop apps" data-search="cstudio native sdl3 development studio (ide): explorer, tabbed highlighted editor, outline, find/replace, pty terminal, build/test runner, compiler diagnostics, lldb debugger, lsp client/server, themes apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cstudio.html" aria-label="cstudio project page"><img class="showcase-shot" src="assets/showcase/cstudio-editor.png" alt="cstudio: Native SDL3 development studio (IDE): explorer, tabbed highlighted editor, outline, find/replace, pty terminal, build/test runner, compiler diagnostics, LLDB debugger, LSP client/server, themes" width="1600" height="1042" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cstudio</h3>
+            <h3><a href="projects/cstudio.html">cstudio</a></h3>
             <p>Native SDL3 development studio (IDE): explorer, tabbed highlighted editor, outline, find/replace, pty terminal, build/test runner, compiler diagnostics, LLDB debugger, LSP client/server, themes</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cstudio/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cstudio.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cstudio/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cstudio &amp;&amp; ./build.sh &amp;&amp; ./bin/cstudio</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/cvi-main.png" alt="cvi: Vim-inspired modal terminal editor (modes, motions, operators, text objects, registers, marks, undo, search/substitute, ex commands, buffers, splits, syntax highlighting)" width="1600" height="1160" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cvi" data-slug="cvi" data-category="Editors, IDEs &amp; desktop apps" data-search="cvi vim-inspired modal terminal editor (modes, motions, operators, text objects, registers, marks, undo, search/substitute, ex commands, buffers, splits, syntax highlighting) apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/cvi.html" aria-label="cvi project page"><img class="showcase-shot" src="assets/showcase/cvi-main.png" alt="cvi: Vim-inspired modal terminal editor (modes, motions, operators, text objects, registers, marks, undo, search/substitute, ex commands, buffers, splits, syntax highlighting)" width="1600" height="1160" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cvi</h3>
+            <h3><a href="projects/cvi.html">cvi</a></h3>
             <p>Vim-inspired modal terminal editor (modes, motions, operators, text objects, registers, marks, undo, search/substitute, ex commands, buffers, splits, syntax highlighting)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cvi/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cvi.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cvi/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cvi &amp;&amp; ./build.sh &amp;&amp; ./bin/cvi</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cgdb-locals.png" alt="cgdb: Terminal debugger frontend for LLDB: source view, breakpoints, stepping, locals/stack/registers/memory panes" width="1600" height="1006" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cgdb" data-slug="cgdb" data-category="Editors, IDEs &amp; desktop apps" data-search="cgdb terminal debugger frontend for lldb: source view, breakpoints, stepping, locals/stack/registers/memory panes apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cgdb.html" aria-label="cgdb project page"><img class="showcase-shot" src="assets/showcase/cgdb-locals.png" alt="cgdb: Terminal debugger frontend for LLDB: source view, breakpoints, stepping, locals/stack/registers/memory panes" width="1600" height="1006" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cgdb</h3>
+            <h3><a href="projects/cgdb.html">cgdb</a></h3>
             <p>Terminal debugger frontend for LLDB: source view, breakpoints, stepping, locals/stack/registers/memory panes</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgdb/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cgdb.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgdb/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cgdb &amp;&amp; ./build.sh &amp;&amp; ./bin/cgdb</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cbrowser-local.png" alt="cbrowser: Native AppKit + WebKit browser (CBrowser): tabs, bookmarks bar, find-in-page, per-site zoom" width="1600" height="1109" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cbrowser" data-slug="cbrowser" data-category="Editors, IDEs &amp; desktop apps" data-search="cbrowser native appkit + webkit browser (cbrowser): tabs, bookmarks bar, find-in-page, per-site zoom apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cbrowser.html" aria-label="cbrowser project page"><img class="showcase-shot" src="assets/showcase/cbrowser-local.png" alt="cbrowser: Native AppKit + WebKit browser (CBrowser): tabs, bookmarks bar, find-in-page, per-site zoom" width="1600" height="1109" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cbrowser</h3>
+            <h3><a href="projects/cbrowser.html">cbrowser</a></h3>
             <p>Native AppKit + WebKit browser (CBrowser): tabs, bookmarks bar, find-in-page, per-site zoom</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cbrowser/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cbrowser.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cbrowser/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cbrowser &amp;&amp; ./build.sh &amp;&amp; ./bin/cbrowser</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/macos-launcher-query.png" alt="macos-launcher: Fuzzy hotkey app launcher" width="1320" height="860" loading="lazy">
+          <article class="feature-card showcase-item" id="project-macos-launcher" data-slug="macos-launcher" data-category="Editors, IDEs &amp; desktop apps" data-search="macos-launcher fuzzy hotkey app launcher apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/macos-launcher.html" aria-label="macos-launcher project page"><img class="showcase-shot" src="assets/showcase/macos-launcher-query.png" alt="macos-launcher: Fuzzy hotkey app launcher" width="1320" height="860" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>macos-launcher</h3>
+            <h3><a href="projects/macos-launcher.html">macos-launcher</a></h3>
             <p>Fuzzy hotkey app launcher</p>
             <div class="showcase-item-actions">
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/macos-launcher-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/macos-launcher/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/macos-launcher.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/macos-launcher/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/macos-launcher &amp;&amp; ./build.sh &amp;&amp; ./bin/macos-launcher</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/theos-reader.png" alt="theos-reader: Fast memory-mapped reading app for Theos Study Bible" width="1600" height="1144" loading="lazy">
+          <article class="feature-card showcase-item" id="project-theos-reader" data-slug="theos-reader" data-category="Editors, IDEs &amp; desktop apps" data-search="theos-reader fast memory-mapped reading app for theos study bible apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/theos-reader.html" aria-label="theos-reader project page"><img class="showcase-shot" src="assets/showcase/theos-reader.png" alt="theos-reader: Fast memory-mapped reading app for Theos Study Bible" width="1600" height="1144" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>theos-reader</h3>
+            <h3><a href="projects/theos-reader.html">theos-reader</a></h3>
             <p>Fast memory-mapped reading app for Theos Study Bible</p>
             <div class="showcase-item-actions">
               <a class="btn btn-secondary btn-sm" href="https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/theos-reader-macos-arm64" target="_blank" rel="noopener noreferrer" title="macOS arm64 binary from v1.0.0">Download binary</a>
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/theos-reader/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/theos-reader.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/theos-reader/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/theos-reader &amp;&amp; ./build.sh &amp;&amp; ./bin/theos-reader</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cobs-recording.png" alt="cobs: Screen recorder and RTMP broadcaster (ScreenCaptureKit capture, VideoToolbox H.264, own MP4 muxer + inspector, SDL3 GUI)" width="1600" height="1040" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cobs" data-slug="cobs" data-category="Editors, IDEs &amp; desktop apps" data-search="cobs screen recorder and rtmp broadcaster (screencapturekit capture, videotoolbox h.264, own mp4 muxer + inspector, sdl3 gui) apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cobs.html" aria-label="cobs project page"><img class="showcase-shot" src="assets/showcase/cobs-recording.png" alt="cobs: Screen recorder and RTMP broadcaster (ScreenCaptureKit capture, VideoToolbox H.264, own MP4 muxer + inspector, SDL3 GUI)" width="1600" height="1040" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cobs</h3>
+            <h3><a href="projects/cobs.html">cobs</a></h3>
             <p>Screen recorder and RTMP broadcaster (ScreenCaptureKit capture, VideoToolbox H.264, own MP4 muxer + inspector, SDL3 GUI)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cobs/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cobs.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cobs/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cobs &amp;&amp; ./build.sh &amp;&amp; ./bin/cobs</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/cwriter-window.png" alt="cwriter: Rich-text document editor: headings, bold/italic/underline, lists, tables, images, find/replace, undo/redo, pagination, print preview, Markdown/HTML/RTF/.cwd import-export (SDL3)" width="1340" height="880" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cwriter" data-slug="cwriter" data-category="Editors, IDEs &amp; desktop apps" data-search="cwriter rich-text document editor: headings, bold/italic/underline, lists, tables, images, find/replace, undo/redo, pagination, print preview, markdown/html/rtf/.cwd import-export (sdl3) apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/cwriter.html" aria-label="cwriter project page"><img class="showcase-shot" src="assets/showcase/cwriter-window.png" alt="cwriter: Rich-text document editor: headings, bold/italic/underline, lists, tables, images, find/replace, undo/redo, pagination, print preview, Markdown/HTML/RTF/.cwd import-export (SDL3)" width="1340" height="880" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cwriter</h3>
+            <h3><a href="projects/cwriter.html">cwriter</a></h3>
             <p>Rich-text document editor: headings, bold/italic/underline, lists, tables, images, find/replace, undo/redo, pagination, print preview, Markdown/HTML/RTF/.cwd import-export (SDL3)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwriter/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cwriter.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwriter/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cwriter &amp;&amp; ./build.sh &amp;&amp; ./bin/cwriter</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/caudacity-editor.png" alt="caudacity: Waveform audio editor + CLI converter (WAV/AIFF/MP3, DSP effects, SDL3 UI)" width="1200" height="760" loading="lazy">
+          <article class="feature-card showcase-item" id="project-caudacity" data-slug="caudacity" data-category="Editors, IDEs &amp; desktop apps" data-search="caudacity waveform audio editor + cli converter (wav/aiff/mp3, dsp effects, sdl3 ui) apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/caudacity.html" aria-label="caudacity project page"><img class="showcase-shot" src="assets/showcase/caudacity-editor.png" alt="caudacity: Waveform audio editor + CLI converter (WAV/AIFF/MP3, DSP effects, SDL3 UI)" width="1200" height="760" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>caudacity</h3>
+            <h3><a href="projects/caudacity.html">caudacity</a></h3>
             <p>Waveform audio editor + CLI converter (WAV/AIFF/MP3, DSP effects, SDL3 UI)</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/caudacity/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/caudacity.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/caudacity/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/caudacity &amp;&amp; ./build.sh &amp;&amp; ./bin/caudacity</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="160">
-            <img class="showcase-shot" src="assets/showcase/cgimp-editor.png" alt="cgimp: Layered raster image editor: selection, brushes, transforms, filters, undo/redo, PNG/JPEG/BMP IO — SDL3 GUI + headless CLI" width="1600" height="1040" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cgimp" data-slug="cgimp" data-category="Editors, IDEs &amp; desktop apps" data-search="cgimp layered raster image editor: selection, brushes, transforms, filters, undo/redo, png/jpeg/bmp io — sdl3 gui + headless cli apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="160">
+            <a class="showcase-shot-link" href="projects/cgimp.html" aria-label="cgimp project page"><img class="showcase-shot" src="assets/showcase/cgimp-editor.png" alt="cgimp: Layered raster image editor: selection, brushes, transforms, filters, undo/redo, PNG/JPEG/BMP IO — SDL3 GUI + headless CLI" width="1600" height="1040" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cgimp</h3>
+            <h3><a href="projects/cgimp.html">cgimp</a></h3>
             <p>Layered raster image editor: selection, brushes, transforms, filters, undo/redo, PNG/JPEG/BMP IO — SDL3 GUI + headless CLI</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgimp/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cgimp.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgimp/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cgimp &amp;&amp; ./build.sh &amp;&amp; ./bin/cgimp</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="0">
-            <img class="showcase-shot" src="assets/showcase/cblender-editor.png" alt="cblender: 3D modelling and rendering studio: mesh primitives, extrude / bevel / chamfer editing, transforms, materials, lights, camera, OBJ import/export, undo/redo, software viewport (shaded / wireframe) and BVH ray…" width="1600" height="1035" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cblender" data-slug="cblender" data-category="Editors, IDEs &amp; desktop apps" data-search="cblender 3d modelling and rendering studio: mesh primitives, extrude / bevel / chamfer editing, transforms, materials, lights, camera, obj import/export, undo/redo, software viewport (shaded / wireframe) and bvh ray… apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="0">
+            <a class="showcase-shot-link" href="projects/cblender.html" aria-label="cblender project page"><img class="showcase-shot" src="assets/showcase/cblender-editor.png" alt="cblender: 3D modelling and rendering studio: mesh primitives, extrude / bevel / chamfer editing, transforms, materials, lights, camera, OBJ import/export, undo/redo, software viewport (shaded / wireframe) and BVH ray…" width="1600" height="1035" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cblender</h3>
+            <h3><a href="projects/cblender.html">cblender</a></h3>
             <p>3D modelling and rendering studio: mesh primitives, extrude / bevel / chamfer editing, transforms, materials, lights, camera, OBJ import/export, undo/redo, software viewport (shaded / wireframe) and BVH ray…</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cblender/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cblender.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cblender/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cblender &amp;&amp; ./build.sh &amp;&amp; ./bin/cblender</code>
           </article>
-          <article class="feature-card showcase-item" data-reveal data-reveal-delay="80">
-            <img class="showcase-shot" src="assets/showcase/cinkscape-editor.png" alt="cinkscape: Vector editor and SVG rasteriser: SVG parse/render (paths, fills, strokes, transforms, text), node editing, Bezier pen, shapes, selection/move/scale, snapping, layers, undo/redo, SVG + PNG export, SDL3 GUI +…" width="1180" height="760" loading="lazy">
+          <article class="feature-card showcase-item" id="project-cinkscape" data-slug="cinkscape" data-category="Editors, IDEs &amp; desktop apps" data-search="cinkscape vector editor and svg rasteriser: svg parse/render (paths, fills, strokes, transforms, text), node editing, bezier pen, shapes, selection/move/scale, snapping, layers, undo/redo, svg + png export, sdl3 gui +… apps editors, ides &amp; desktop apps" data-reveal data-reveal-delay="80">
+            <a class="showcase-shot-link" href="projects/cinkscape.html" aria-label="cinkscape project page"><img class="showcase-shot" src="assets/showcase/cinkscape-editor.png" alt="cinkscape: Vector editor and SVG rasteriser: SVG parse/render (paths, fills, strokes, transforms, text), node editing, Bezier pen, shapes, selection/move/scale, snapping, layers, undo/redo, SVG + PNG export, SDL3 GUI +…" width="1180" height="760" loading="lazy"></a>
             <div class="showcase-item-meta">
               <span class="tag">apps</span>
               <span class="tag">Editors, IDEs &amp; desktop apps</span>
             </div>
-            <h3>cinkscape</h3>
+            <h3><a href="projects/cinkscape.html">cinkscape</a></h3>
             <p>Vector editor and SVG rasteriser: SVG parse/render (paths, fills, strokes, transforms, text), node editing, Bezier pen, shapes, selection/move/scale, snapping, layers, undo/redo, SVG + PNG export, SDL3 GUI +…</p>
             <div class="showcase-item-actions">
-              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cinkscape/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+              <a class="text-link" href="projects/cinkscape.html">Project page →</a>
+              <a class="text-link" href="https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cinkscape/README.md" target="_blank" rel="noopener noreferrer">README →</a>
             </div>
             <code class="showcase-run">cd apps/cinkscape &amp;&amp; ./build.sh &amp;&amp; ./bin/cinkscape</code>
           </article>
           <!-- showcase:cards:end -->
         </div>
+
+        <p class="showcase-empty" id="showcase-empty" hidden>No apps or games match your search. <button type="button" class="text-link" id="showcase-clear">Clear filters</button></p>
 
         <div class="showcase-actions">
           <a class="btn btn-primary btn-lg" href="https://haseeb-heaven.github.io/awesome-c-plus/showcase/" target="_blank" rel="noopener noreferrer">Open the live showcase</a>

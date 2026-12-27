@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "description": "Source of truth for the #showcase section in website/index.html, rendered by website/scripts/render-showcase.mjs. The showcase lists only applications and games you run: libraries, frameworks, toolkits, parser generators, parsers, validators, engines and demos are not eligible (for example catatui, clsp, cflex, cbison, cshell-parser, csql-parser, ctreesitter, cpython, ccplus, cplus-anything). last-drop and sewing-pattern were removed from the showcase at the owner's request. Every entry here is an app or a game with a screenshot; a browserApp value adds the 'Play in browser' link to the WebAssembly build and a releaseAsset value adds the 'Download binary' link.",
+  "description": "Source of truth for the #showcase section in website/index.html, rendered by website/scripts/render-showcase.mjs. The showcase lists only applications and games you run: libraries, frameworks, toolkits, parser generators, parsers, validators, engines and demos are not eligible (for example catatui, clsp, cflex, cbison, cshell-parser, csql-parser, ctreesitter, cpython, ccplus, cplus-anything). last-drop and sewing-pattern were removed from the showcase at the owner's request. Every entry here is an app or a game with a screenshot; a browserApp value adds the 'Play in browser' link to the WebAssembly build and a releaseAsset value adds the 'Download binary' link. Per-project pages and catalog.json are generated from this manifest plus the awesome-c-plus repository by website/scripts/build-catalog.mjs.",
   "projects": [
     {
       "slug": "formula-cplus",
@@ -755,20 +755,20 @@
       "run": "cd apps/macos-computer-use && ./build.sh && ./bin/macos-computer-use"
     },
     {
-      "slug": "smoo",
-      "folder": "apps/smoo",
-      "summary": "Native text editor: tabs, workspace tree, find/replace, syntax highlighting, command palette, piece-table buffer",
+      "slug": "cody",
+      "folder": "apps/cody",
+      "summary": "Keyboard-first code editor in Modern C+ on SDL3 (formerly smoo): tabs, workspace tree, syntax highlighting, regex find & replace, command palette, piece-table buffer — also runs in the browser via WebAssembly",
       "tags": [
         "apps",
         "Editors, IDEs & desktop apps"
       ],
-      "screenshot": "smoo-editor.png",
-      "screenshotAlt": "smoo: Native text editor: tabs, workspace tree, find/replace, syntax highlighting, command palette, piece-table buffer",
+      "screenshot": "cody-editor.png",
+      "screenshotAlt": "cody: keyboard-first code editor in Modern C+ editing a C+ file with the workspace tree, tabs and syntax highlighting",
       "screenshotWidth": 1600,
-      "screenshotHeight": 1108,
-      "browserApp": null,
-      "releaseAsset": "smoo-macos-arm64",
-      "run": "cd apps/smoo && ./build.sh && ./bin/smoo"
+      "screenshotHeight": 1025,
+      "browserApp": "cody",
+      "releaseAsset": null,
+      "run": "cd apps/cody && ./build.sh && ./bin/cody"
     },
     {
       "slug": "fleam-ide",

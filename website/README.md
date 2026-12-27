@@ -17,9 +17,12 @@ website/
 ├── .nojekyll
 ├── README.md
 ├── index.html                      # Landing page
-├── showcase.projects.json          # Showcase manifest: one entry per application/game (libraries, frameworks, parsers and demos are excluded)
+├── showcase.projects.json          # Showcase manifest: the ONE metadata source for which applications/games are listed
+├── catalog.json                    # Generated: per-project catalogue data (benchmark, tests, platform, releases, screenshots)
+├── projects/<slug>.html            # Generated: one page per showcased project
 ├── scripts/
-│   └── render-showcase.mjs         # Rebuilds the #showcase cards + heading count from the manifest
+│   ├── render-showcase.mjs         # Rebuilds the #showcase cards, search/filter controls and heading count from the manifest
+│   └── build-catalog.mjs           # Generates catalog.json + projects/*.html from the manifest + an awesome-c-plus checkout
 ├── assets/
 │   ├── favicon.svg
 │   ├── logo.svg
@@ -41,6 +44,7 @@ website/
     └── vendor/codemirror/          # CodeMirror 5.65.16 (MIT)
 ├── tests/
 │   ├── playground.test.mjs         # Website, examples, adapter tests
+│   ├── catalog.test.mjs            # Showcase catalogue + generated project page tests
 │   ├── visualizer.test.mjs         # Code visualizer interpreter and UI wiring tests
 │   └── compiler-examples.test.mjs  # Native compiler tests for playground examples
 ```
@@ -63,6 +67,25 @@ Open:
 
 All links are relative, so the site works at a domain root and under the GitHub Pages project subpath `https://haseeb-heaven.github.io/c-plus/`.
 
+## Showcase catalogue and project pages
+
+`website/showcase.projects.json` is the single metadata source for the showcase: it lists only applications and games (libraries, frameworks, parsers and demos stay out), with the summary, tags/category, screenshot, `browserApp` and `releaseAsset` fields.
+
+Regenerate the landing-page cards, search box and category filters (no awesome-c-plus checkout needed):
+
+```sh
+node website/scripts/render-showcase.mjs
+```
+
+Regenerate `website/catalog.json` and the static pages under `website/projects/` from the manifest plus an awesome-c-plus checkout (default `../awesome-c-plus`, or pass `--awesome <dir>` / set `AWESOME_CPLUS_DIR`):
+
+```sh
+node website/scripts/build-catalog.mjs
+node website/scripts/build-catalog.mjs --check   # exit 1 when the committed catalogue is stale
+```
+
+Each project page shows the screenshot gallery, README description, platform availability (macOS/Linux/Windows/WASM), release download links, build instructions, the test suite (files, count, command), the headline benchmark with its verdict and the source link. The generator reads the awesome-c-plus root README benchmark/release tables, `docs/PLATFORM_SUPPORT_MATRIX.md`, `docs/screenshots/<slug>/`, the project README and `tests/<slug>/`, so counts and screenshots stay in sync instead of being duplicated by hand.
+
 ## Playground behavior
 
 - Preloaded examples: Hello World (C+ stdlib), Checked access contract, RAII `drop()`, Zero-heap containers.
@@ -79,6 +102,7 @@ From the repository root:
 
 ```sh
 node website/tests/playground.test.mjs
+node website/tests/catalog.test.mjs
 node website/tests/visualizer.test.mjs
 node website/tests/compiler-examples.test.mjs
 node website/tests/compiler-wasm.test.mjs

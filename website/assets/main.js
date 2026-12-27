@@ -164,4 +164,89 @@
       });
     });
   });
+
+  // ---------- Showcase catalogue: search, category filters, empty state ----------
+  var showcaseCards = document.getElementById('showcase-cards');
+  var showcaseSearch = document.getElementById('showcase-search');
+  var showcaseStatus = document.getElementById('showcase-status');
+  var showcaseEmpty = document.getElementById('showcase-empty');
+  var showcaseClear = document.getElementById('showcase-clear');
+  var filterButtons = Array.prototype.slice.call(document.querySelectorAll('.filter-chip'));
+
+  if (showcaseCards) {
+    var catalogueCards = Array.prototype.slice.call(showcaseCards.querySelectorAll('.showcase-item'));
+    var catalogueState = { category: 'all', query: '' };
+
+    var applyCatalogueFilters = function () {
+      var query = catalogueState.query.trim().toLowerCase();
+      var shown = 0;
+      catalogueCards.forEach(function (card) {
+        var categoryMatch =
+          catalogueState.category === 'all' || card.getAttribute('data-category') === catalogueState.category;
+        var searchText = (card.getAttribute('data-search') || '').toLowerCase();
+        var searchMatch = !query || searchText.indexOf(query) !== -1;
+        var visible = categoryMatch && searchMatch;
+        card.classList.toggle('is-hidden', !visible);
+        if (visible) {
+          shown += 1;
+        }
+      });
+      showcaseCards.classList.toggle('is-filtered', shown !== catalogueCards.length);
+      if (showcaseStatus) {
+        showcaseStatus.textContent =
+          'Showing ' + shown + ' of ' + catalogueCards.length + ' apps & games';
+      }
+      if (showcaseEmpty) {
+        showcaseEmpty.hidden = shown !== 0;
+      }
+      filterButtons.forEach(function (button) {
+        var active = button.getAttribute('data-category') === catalogueState.category;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    };
+
+    var clearCatalogueFilters = function () {
+      catalogueState.category = 'all';
+      catalogueState.query = '';
+      if (showcaseSearch) {
+        showcaseSearch.value = '';
+      }
+      applyCatalogueFilters();
+    };
+
+    filterButtons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        catalogueState.category = button.getAttribute('data-category');
+        applyCatalogueFilters();
+      });
+    });
+
+    if (showcaseSearch) {
+      showcaseSearch.addEventListener('input', function () {
+        catalogueState.query = showcaseSearch.value;
+        applyCatalogueFilters();
+      });
+    }
+
+    if (showcaseClear) {
+      showcaseClear.addEventListener('click', clearCatalogueFilters);
+    }
+
+    try {
+      var requestedCategory = new URLSearchParams(window.location.search).get('category');
+      if (
+        requestedCategory &&
+        catalogueCards.some(function (card) {
+          return card.getAttribute('data-category') === requestedCategory;
+        })
+      ) {
+        catalogueState.category = requestedCategory;
+      }
+    } catch (error) {
+      /* URLSearchParams unavailable: keep the unfiltered catalogue. */
+    }
+
+    applyCatalogueFilters();
+  }
 })();

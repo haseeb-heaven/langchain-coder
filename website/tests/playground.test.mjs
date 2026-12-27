@@ -136,7 +136,16 @@ test('showcase lists every application and game and nothing that is a library or
 
   const cards = section.split('<article').slice(1);
   assert.equal(cards.length, projects.length, 'showcase must show one card per manifest project');
-  assert.equal(cards[0].includes('<h3>formula-cplus</h3>'), true, 'formula-cplus leads the showcase');
+  assert.equal(cards[0].includes('id="project-formula-cplus"'), true, 'formula-cplus leads the showcase');
+  assert.ok(html.includes(MARKERS.controlsStart) && html.includes(MARKERS.controlsEnd), 'showcase needs search and category filter markers');
+  const sectionForControls = html.slice(start, end);
+  assert.match(sectionForControls, /id="showcase-search"/, 'catalogue needs a search input');
+  assert.match(sectionForControls, /data-category="all"/, 'catalogue needs category filters');
+  for (const category of ['Games 3D', 'Databases &amp; storage', 'CLI &amp; devtools', 'Editors, IDEs &amp; desktop apps']) {
+    assert.ok(sectionForControls.includes(`data-category="${category}"`), 'missing category filter: ' + category);
+  }
+  assert.ok(projects.some((p) => p.slug === 'cody'), 'cody (which replaced smoo) must be showcased');
+  assert.ok(!projects.some((p) => p.slug === 'smoo'), 'smoo was renamed to cody and must not remain');
 });
 
 test('every showcase card has a working screenshot, README, browser link and binary link', () => {
@@ -148,7 +157,7 @@ test('every showcase card has a working screenshot, README, browser link and bin
   const cards = section.split('<article').slice(1);
 
   for (const project of production) {
-    const card = cards.find((c) => c.includes(`<h3>${project.slug}</h3>`));
+    const card = cards.find((c) => c.includes(`id="project-${project.slug}"`));
     assert.ok(card, 'missing showcase card for ' + project.slug);
     assert.ok(project.summary && project.tags.length > 0, project.slug + ' needs a summary and tags');
     assert.ok(project.screenshotAlt, project.slug + ' needs screenshot alt text');
@@ -173,7 +182,8 @@ test('every showcase card has a working screenshot, README, browser link and bin
         'card must link its release binary: ' + project.slug
       );
     }
-    assert.ok(card.includes('Read the README'), 'card needs a README button: ' + project.slug);
+    assert.ok(card.includes('README'), 'card needs a README link: ' + project.slug);
+    assert.ok(card.includes(`href="projects/${project.slug}.html"`), 'card must link its project page: ' + project.slug);
   }
 
   const browserApps = [...section.matchAll(/https:\/\/haseeb-heaven\.github\.io\/awesome-c-plus\/\?app=([a-z0-9-]+)/g)].map((m) => m[1]);
@@ -183,11 +193,11 @@ test('every showcase card has a working screenshot, README, browser link and bin
     'browser-play links must match the production manifest'
   );
 
-  const doom = cards.find((card) => card.includes('<h3>doom-cplus</h3>'));
+  const doom = cards.find((card) => card.includes('id="project-doom-cplus"'));
   assert.match(doom, /href="https:\/\/haseeb-heaven\.github\.io\/awesome-c-plus\/\?app=doom"/, 'doom-cplus must be playable in the browser');
   assert.match(doom, /--wad \/path\/to\/doom1\.wad/, 'doom-cplus must keep its native run line');
 
-  const pacman = cards.find((card) => card.includes('<h3>pacman</h3>'));
+  const pacman = cards.find((card) => card.includes('id="project-pacman"'));
   assert.match(pacman, /href="https:\/\/haseeb-heaven\.github\.io\/awesome-c-plus\/\?app=pacman"/, 'pacman card must point at the pacman app slug');
 });
 

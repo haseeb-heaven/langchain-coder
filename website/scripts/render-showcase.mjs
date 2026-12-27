@@ -3,12 +3,14 @@
  * Regenerate the #showcase section of website/index.html from
  * website/showcase.projects.json.
  *
- *   node website/scripts/render-showcase.mjs          # rewrite the cards and count
+ *   node website/scripts/render-showcase.mjs          # rewrite the cards, filters and count
  *   node website/scripts/render-showcase.mjs --check  # exit 1 if index.html is stale
  *
  * Every entry in the manifest is rendered: the manifest lists only applications
  * and games (libraries, frameworks, parsers and demos are not eligible) and the
- * heading count is derived from the same list.
+ * heading count, category filters and card search text are derived from the same list.
+ * Project detail pages live under website/projects/ and are generated from the
+ * manifest plus awesome-c-plus by website/scripts/build-catalog.mjs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +27,8 @@ const RELEASE_TAG = 'v1.0.0';
 export const MARKERS = {
   countStart: '<!-- showcase:count:start -->',
   countEnd: '<!-- showcase:count:end -->',
+  controlsStart: '<!-- showcase:controls:start -->',
+  controlsEnd: '<!-- showcase:controls:end -->',
   cardsStart: '<!-- showcase:cards:start -->',
   cardsEnd: '<!-- showcase:cards:end -->'
 };
@@ -45,9 +49,26 @@ export function showcaseProjects(manifest) {
   return manifest.projects;
 }
 
+export function projectCategory(project) {
+  return project.tags.find((tag) => tag !== 'apps' && tag !== 'games') || project.tags[0];
+}
+
+export function categoriesOf(projects) {
+  const categories = [];
+  for (const project of projects) {
+    const name = projectCategory(project);
+    const existing = categories.find((c) => c.name === name);
+    if (existing) existing.count += 1;
+    else categories.push({ name, count: 1 });
+  }
+  return categories;
+}
+
 function renderCard(project, index) {
   const delay = [0, 80, 160][index % 3];
+  const pageUrl = `projects/${escapeHtml(project.slug)}.html`;
   const readmeUrl = `${REPO_URL}/blob/develop/${project.folder}/README.md`;
+  const category = projectCategory(project);
   const actions = [];
   if (project.browserApp) {
     actions.push(
@@ -60,16 +81,20 @@ function renderCard(project, index) {
     );
   }
   actions.push(
-    `              <a class="text-link" href="${readmeUrl}" target="_blank" rel="noopener noreferrer">Read the README \u2192</a>`
+    `              <a class="text-link" href="${pageUrl}">Project page →</a>`
+  );
+  actions.push(
+    `              <a class="text-link" href="${readmeUrl}" target="_blank" rel="noopener noreferrer">README →</a>`
   );
 
+  const search = [project.slug, project.summary, ...project.tags].join(' ').toLowerCase();
   const lines = [
-    `          <article class="feature-card showcase-item" data-reveal data-reveal-delay="${delay}">`,
-    `            <img class="showcase-shot" src="assets/showcase/${escapeHtml(project.screenshot)}" alt="${escapeHtml(project.screenshotAlt)}" width="${project.screenshotWidth}" height="${project.screenshotHeight}" loading="lazy">`,
+    `          <article class="feature-card showcase-item" id="project-${escapeHtml(project.slug)}" data-slug="${escapeHtml(project.slug)}" data-category="${escapeHtml(category)}" data-search="${escapeHtml(search)}" data-reveal data-reveal-delay="${delay}">`,
+    `            <a class="showcase-shot-link" href="${pageUrl}" aria-label="${escapeHtml(project.slug)} project page"><img class="showcase-shot" src="assets/showcase/${escapeHtml(project.screenshot)}" alt="${escapeHtml(project.screenshotAlt)}" width="${project.screenshotWidth}" height="${project.screenshotHeight}" loading="lazy"></a>`,
     '            <div class="showcase-item-meta">',
     ...project.tags.map((tag) => `              <span class="tag">${escapeHtml(tag)}</span>`),
     '            </div>',
-    `            <h3>${escapeHtml(project.slug)}</h3>`,
+    `            <h3><a href="${pageUrl}">${escapeHtml(project.slug)}</a></h3>`,
     `            <p>${escapeHtml(project.summary)}</p>`,
     '            <div class="showcase-item-actions">',
     ...actions,
@@ -82,14 +107,41 @@ function renderCard(project, index) {
   return lines.join('\n');
 }
 
+function renderControls(projects) {
+  const categories = categoriesOf(projects);
+  const chips = [
+    `            <button type="button" class="filter-chip is-active" data-category="all" aria-pressed="true">All <span class="chip-count">${projects.length}</span></button>`,
+    ...categories.map(
+      (category) =>
+        `            <button type="button" class="filter-chip" data-category="${escapeHtml(category.name)}" aria-pressed="false">${escapeHtml(category.name)} <span class="chip-count">${category.count}</span></button>`
+    )
+  ];
+  return [
+    '        <div class="showcase-controls" data-showcase-controls>',
+    '          <label class="showcase-search">',
+    '            <span class="sr-only">Search apps and games</span>',
+    `            <input id="showcase-search" type="search" placeholder="Search ${projects.length} apps &amp; games…" autocomplete="off" aria-controls="showcase-cards">`,
+    '          </label>',
+    '          <div class="showcase-filters" role="group" aria-label="Filter by category">',
+    ...chips,
+    '          </div>',
+    `          <p class="showcase-status" id="showcase-status" role="status" aria-live="polite">Showing ${projects.length} of ${projects.length} apps &amp; games</p>`,
+    '        </div>'
+  ].join('\n');
+}
+
 export function renderShowcase(manifest) {
   const projects = showcaseProjects(manifest);
   const count = `${projects.length} apps &amp; games built in C+`;
+  const controls = [
+    '          <!-- Generated from website/showcase.projects.json by website/scripts/render-showcase.mjs. -->',
+    renderControls(projects)
+  ].join('\n');
   const cards = [
     '          <!-- Generated from website/showcase.projects.json by website/scripts/render-showcase.mjs. Lists only applications and games; libraries, frameworks, parsers and demos are excluded. -->',
     ...projects.map(renderCard)
   ].join('\n');
-  return { count, cards, projects };
+  return { count, controls, cards, projects };
 }
 
 export function replaceBetween(html, startMarker, endMarker, body) {
@@ -103,8 +155,9 @@ export function replaceBetween(html, startMarker, endMarker, body) {
 }
 
 export function buildIndex(html, manifest) {
-  const { count, cards } = renderShowcase(manifest);
+  const { count, controls, cards } = renderShowcase(manifest);
   let next = replaceBetween(html, MARKERS.countStart, MARKERS.countEnd, count);
+  next = replaceBetween(next, MARKERS.controlsStart, MARKERS.controlsEnd, controls);
   next = replaceBetween(next, MARKERS.cardsStart, MARKERS.cardsEnd, cards);
   return next;
 }

@@ -1421,3 +1421,251 @@ pre {
     grid-template-columns: 1fr;
   }
 }
+
+/* Showcase catalogue: search, category filters and project pages */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.showcase-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 4px 0 22px;
+}
+
+.showcase-search input {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-card);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.92rem;
+}
+
+.showcase-search input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.showcase-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--subtle-bg);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.filter-chip:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.filter-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.chip-count {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+.showcase-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.showcase-empty {
+  margin: 20px 0 0;
+  color: var(--text-muted);
+}
+
+.showcase-item.is-hidden,
+.showcase-cards.is-filtered .showcase-item.is-hidden {
+  display: none;
+}
+
+.showcase-shot-link {
+  display: block;
+}
+
+.showcase-item h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.showcase-item h3 a:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+}
+
+/* Project detail pages */
+
+.project-page {
+  padding-top: 104px;
+}
+
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.breadcrumb a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.breadcrumb a:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+}
+
+.project-head {
+  margin-bottom: 22px;
+}
+
+.project-head h1 {
+  margin: 6px 0 8px;
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.1;
+}
+
+.project-head .lead {
+  max-width: 780px;
+  margin: 0 0 16px;
+  color: var(--text-muted);
+}
+
+.project-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.project-gallery .project-figure:first-child {
+  grid-column: 1 / -1;
+}
+
+.project-figure {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  overflow: hidden;
+}
+
+.project-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.project-figure figcaption {
+  padding: 7px 10px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.project-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.project-main,
+.project-meta {
+  min-width: 0;
+}
+
+.project-main h2,
+.project-meta h2 {
+  margin: 26px 0 10px;
+  font-size: 1.1rem;
+}
+
+.project-main h2:first-child,
+.project-meta h2:first-child {
+  margin-top: 0;
+}
+
+.project-meta .showcase-item-actions {
+  margin: 0 0 8px;
+}
+
+.project-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.project-table th,
+.project-table td {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.project-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.project-list {
+  margin: 10px 0;
+  padding-left: 18px;
+  font-size: 0.88rem;
+}
+
+.project-main pre,
+.project-meta pre {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--inline-code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  overflow-x: auto;
+}
+
+@media (max-width: 900px) {
+  .project-layout {
+    grid-template-columns: 1fr;
+  }
+}
