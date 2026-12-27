@@ -69,7 +69,7 @@
  * value.  Combine with stdlib_size_normalize_zero / rounding helpers below
  * before calling the allocator; stdlib_calloc performs its own independent
  * check. */
-static inline int stdlib_count_size_overflow(size_t count, size_t size,
+internal static inline int stdlib_count_size_overflow(size_t count, size_t size,
                                              size_t *total) {
     size_t product = (size_t)0;
     if (total == (size_t *)0)
@@ -154,7 +154,7 @@ static inline int stdlib_align_down(size_t size, size_t alignment,
  * Kept as the size-class entry point for existing callers; it now delegates to
  * stdlib_align_up so the power-of-two and overflow rules have one definition.
  * 0 on success, -1 on invalid argument or overflow (out untouched). */
-static inline int stdlib_size_class_round_up(size_t size, size_t alignment,
+internal static inline int stdlib_size_class_round_up(size_t size, size_t alignment,
                                              size_t *out) {
     return stdlib_align_up(size, alignment, out);
 }
@@ -165,7 +165,7 @@ static inline int stdlib_size_class_round_up(size_t size, size_t alignment,
  * untouched) if `words == NULL` or `size` is within sizeof(uintptr_t)-1 of
  * SIZE_MAX (the addition would wrap).  There is no zero-size special case:
  * zero maps to zero words, and callers should normalize separately. */
-static inline int stdlib_size_class_words(size_t size, size_t *words) {
+internal static inline int stdlib_size_class_words(size_t size, size_t *words) {
     const size_t w = sizeof(uintptr_t);
     if (words == (size_t *)0 || size > SIZE_MAX - (w - (size_t)1))
         return -1;
@@ -180,7 +180,7 @@ static inline int stdlib_size_class_words(size_t size, size_t *words) {
  * rule, or `1u` to mirror this repository's `stdlib_calloc` (error.hp:412),
  * which maps a zero product to one tracked byte.  Non-zero sizes are returned
  * unchanged: this helper never rounds or clamps. */
-static inline int stdlib_size_normalize_zero(size_t size, size_t zero_size,
+internal static inline int stdlib_size_normalize_zero(size_t size, size_t zero_size,
                                              size_t *out) {
     if (out == (size_t *)0)
         return -1;
