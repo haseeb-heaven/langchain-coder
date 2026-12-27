@@ -588,6 +588,8 @@ public:
     if (!expr)
       return false;
     expr = expr->IgnoreParenCasts();
+    if (isa<CXXNullPtrLiteralExpr>(expr) || isa<GNUNullExpr>(expr))
+      return true;
     Expr::EvalResult result;
     if (expr->EvaluateAsInt(result, ctx_) && result.Val.isInt())
       return result.Val.getInt().isZero();
@@ -5782,33 +5784,46 @@ public:
         return false;
       }
       bool VisitIfStmt(IfStmt *ifs) {
-        const Expr *cond = ifs->getCond() ? ifs->getCond()->IgnoreParenCasts()
-                                          : nullptr;
-        if (const auto *uo = dyn_cast_or_null<UnaryOperator>(cond))
-          if (uo->getOpcode() == UO_LNot) {
-            unsigned s = slotOf(uo->getSubExpr());
-            if (s != UINT_MAX && returnsIn(ifs->getThen()))
-              tolerant.insert(s);
-          }
-        if (const auto *bo = dyn_cast_or_null<BinaryOperator>(cond)) {
-          if (bo->getOpcode() == BO_EQ || bo->getOpcode() == BO_NE) {
-            const Expr *other = nullptr;
-            const Expr *l = bo->getLHS()->IgnoreParenCasts();
-            const Expr *rh = bo->getRHS()->IgnoreParenCasts();
-            if (const auto *il = dyn_cast<IntegerLiteral>(l))
-              if (il->getValue().isZero()) other = bo->getRHS();
-            if (const auto *ir = dyn_cast<IntegerLiteral>(rh))
-              if (ir->getValue().isZero()) other = bo->getLHS();
-            if (other && returnsIn(ifs->getThen()))
-              if (unsigned s = slotOf(other); s != UINT_MAX)
-                tolerant.insert(s);
-          }
-        }
+        if (!ifs->getCond() || !returnsIn(ifs->getThen()))
+          return true;
+        std::function<void(const Expr *)> inspect =
+            [&](const Expr *cond) {
+              cond = cond->IgnoreParenCasts();
+              if (const auto *uo = dyn_cast<UnaryOperator>(cond)) {
+                if (uo->getOpcode() == UO_LNot)
+                  if (unsigned s = slotOf(uo->getSubExpr()); s != UINT_MAX)
+                    tolerant.insert(s);
+                return;
+              }
+              const auto *bo = dyn_cast<BinaryOperator>(cond);
+              if (!bo)
+                return;
+              if (bo->getOpcode() == BO_LOr) {
+                inspect(bo->getLHS());
+                inspect(bo->getRHS());
+                return;
+              }
+              if (bo->getOpcode() != BO_EQ && bo->getOpcode() != BO_NE)
+                return;
+              const Expr *l = bo->getLHS()->IgnoreParenCasts();
+              const Expr *rh = bo->getRHS()->IgnoreParenCasts();
+              const Expr *other = nullptr;
+              if (owner.isNullConstant(l))
+                other = bo->getRHS();
+              else if (owner.isNullConstant(rh))
+                other = bo->getLHS();
+              if (other)
+                if (unsigned s = slotOf(other); s != UINT_MAX)
+                  tolerant.insert(s);
+            };
+        inspect(ifs->getCond());
         return true;
       }
     };
     NullGuardFinder ng(*this, nullTolerant);
     ng.TraverseStmt(fd->getBody());
+    for (unsigned slot : nullTolerant)
+      nullTolerantParams_.insert({fd->getNameAsString(), slot});
     for (unsigned slot : derefSlots)
       if (!nullTolerant.count(slot))
         derefParams_.insert({fd->getNameAsString(), slot});
@@ -8242,7 +8257,9 @@ public:
         for (const auto &pr : derefParams_)
           if (pr.first == target && pr.second < call->getNumArgs()) {
             int ps = paramIndexOf(call->getArg(pr.second));
-            if (ps >= 0)
+            if (ps >= 0 &&
+                !nullTolerantParams_.count(
+                    {currentFunction_, (unsigned)ps}))
               addDerefs.insert({currentFunction_, (unsigned)ps});
           }
         // A callback argument binds the callee's function-pointer parameter.
@@ -10280,6 +10297,7 @@ private:
   std::set<std::string> functionsReturningFreed_;
   std::set<std::string> nullReturningFunctions_;
   std::set<std::pair<std::string, unsigned>> derefParams_;
+  std::set<std::pair<std::string, unsigned>> nullTolerantParams_;
   /// Parameter slots the callee WRITES through (not merely reads). Used for
   /// Rust-style exclusive mutable borrow checks at call sites.
   std::set<std::pair<std::string, unsigned>> paramWriteSlots_;
