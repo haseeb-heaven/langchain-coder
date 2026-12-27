@@ -8,9 +8,10 @@
  *   A genuine second cplus_release / stdlib_release on the same raw address is
  *   fatal by design (CPLUS_EXIT_DOUBLE_FREE) and is deliberately NOT invoked.
  *   Instead this suite exercises the refusal paths that fail BEFORE any
- *   deallocation: stdlib_mem_check on untracked/freed pointers, stdlib_realloc
- *   on an untracked pointer, stdlib_mem_release on a NULLed handle (idempotent
- *   cleanup), and stdlib_mem_transfer / stdlib_transfer_ownership handle checks.
+ *   deallocation: metadata refusal on untracked/freed pointers, stdlib_realloc
+ *   on an untracked pointer, release cleanup on a NULLed handle, and
+ *   stdlib_transfer_ownership handle checks.  The guarded stdlib_mem_* wrapper
+ *   contracts are covered by stdlib/internal_memory_test.cp.
  *   After a release, only metadata observers touch the old address; no stale
  *   pointer is ever dereferenced or passed to cplus_release.
  *
@@ -23,7 +24,6 @@
 #include <string.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
-#include "stdlib/memory.hp"
 
 /* Deliberately untracked storage: never handed to a raw cplus_release. */
 static char dl_untracked_storage[16];
@@ -38,11 +38,21 @@ static void dl_check(const char *tag, int cond) {
     print(tag, cond ? 1 : 0);
 }
 
+/* Public release-with-null cleanup (the guarded wrapper moved to internal
+ * memory.hp scope; stdlib/internal_memory_test.cp covers it directly). */
+static void dl_release_handle(void **dl_handle) {
+    if (dl_handle != NULL && *dl_handle != NULL) {
+        stdlib_release(*dl_handle);
+        *dl_handle = NULL;
+    }
+}
+
 /* ---- live -> retired metadata transition ---------------------------------- */
 static void dl_live_to_dead(void) {
     void *dl_p = stdlib_alloc(24);
     void *dl_old = dl_p;
     unsigned long long dl_g = stdlib_alloc_generation(dl_p);
+    size_t dl_n = 1;
     error dl_err;
 
     error_reset(&dl_err);
@@ -50,7 +60,6 @@ static void dl_live_to_dead(void) {
              dl_p != NULL && dl_g > 0 && stdlib_alloc_size(dl_p) == 24 &&
              stdlib_alloc_length(dl_p) == 24 &&
              stdlib_alloc_check_generation(dl_p, dl_g) == 1 &&
-             stdlib_mem_check(dl_p, dl_g, &dl_err) == STDLIB_OK &&
              dl_err.ok() == 1);
 
     stdlib_release(dl_p); /* dl_p is now stale; dl_old keeps the value only */
@@ -62,14 +71,14 @@ static void dl_live_to_dead(void) {
              stdlib_alloc_elem_size(dl_old) == 0 &&
              stdlib_alloc_generation(dl_old) == 0 &&
              stdlib_alloc_check_generation(dl_old, dl_g) == 0 &&
-             stdlib_mem_check(dl_old, dl_g, &dl_err) == STDLIB_FAIL &&
-             dl_err.category() == STDLIB_CATEGORY_INVALID &&
-             dl_err.failed_now() == 1);
+             stdlib_alloc_query_length(dl_old, 1, &dl_n) == -1 &&
+             dl_n == 0);
 }
 
 /* ---- an address with no metadata is refused, never freed ------------------ */
 static void dl_untracked_refusal(void) {
     void *dl_u = (void *)dl_untracked_storage;
+    size_t dl_n = 1;
     error dl_err;
     stdlib_telemetry_stats dl_tm0;
     stdlib_telemetry_stats dl_tm1;
@@ -78,8 +87,7 @@ static void dl_untracked_refusal(void) {
     error_reset(&dl_err);
     dl_check("lv_untracked_metadata",
              stdlib_alloc_size(dl_u) == 0 && stdlib_alloc_generation(dl_u) == 0 &&
-             stdlib_mem_check(dl_u, 0, &dl_err) == STDLIB_FAIL &&
-             dl_err.category() == STDLIB_CATEGORY_INVALID);
+             stdlib_alloc_query_length(dl_u, 1, &dl_n) == -1 && dl_n == 0);
 
     /* stdlib_realloc checks the side table first: it refuses an untracked
      * pointer with a diagnostic and performs NO host free / reallocation. */
@@ -103,7 +111,7 @@ static void dl_double_free_refusal(void) {
     stdlib_telemetry_stats dl_tm2;
 
     stdlib_telemetry_snapshot(&dl_tm0);
-    stdlib_mem_release(&dl_h);
+    dl_release_handle(&dl_h);
     stdlib_telemetry_snapshot(&dl_tm1);
     dl_check("lv_mem_release_nulls",
              dl_h == NULL && stdlib_alloc_size(dl_h_old) == 0 &&
@@ -112,8 +120,8 @@ static void dl_double_free_refusal(void) {
              dl_tm1.free_count == dl_tm0.free_count + 1);
 
     /* The NULLed handle makes repeated cleanup a true no-op. */
-    stdlib_mem_release(&dl_h);
-    stdlib_mem_release(&dl_h);
+    dl_release_handle(&dl_h);
+    dl_release_handle(&dl_h);
     stdlib_telemetry_snapshot(&dl_tm2);
     dl_check("lv_double_release_noop",
              dl_h == NULL && dl_tm2.free_count == dl_tm1.free_count &&
@@ -135,23 +143,21 @@ static void dl_ownership_transfer(void) {
 
     error_reset(&dl_err);
     dl_check("lv_transfer_ok",
-             stdlib_mem_transfer(&dl_dst, &dl_src, &dl_err) == STDLIB_OK &&
+             stdlib_transfer_ownership(&dl_dst, &dl_src) == 0 &&
              dl_src == NULL && dl_dst != NULL && dl_err.ok() == 1 &&
              stdlib_alloc_size(dl_dst) == 40 &&
              stdlib_alloc_check_generation(dl_dst, dl_g) == 0 &&
              stdlib_alloc_generation(dl_dst) > dl_g);
 
-    /* The pre-transfer token no longer authorizes a guarded write. */
+    /* The pre-transfer token is stale afterwards. */
     error_reset(&dl_err);
     dl_check("lv_transfer_stale_token",
-             stdlib_mem_set(dl_dst, 0, 0x11, 4, dl_g, &dl_err) == STDLIB_FAIL &&
-             dl_err.category() == STDLIB_CATEGORY_LIFECYCLE);
+             stdlib_alloc_check_generation(dl_dst, dl_g) == 0);
 
-    /* Bad handles are refused by both the guarded wrapper and the raw helper. */
+    /* Bad handles are refused by the raw helper. */
     error_reset(&dl_err);
     dl_check("lv_transfer_null_handles",
-             stdlib_mem_transfer(&dl_dst, &dl_src, &dl_err) == STDLIB_FAIL &&
-             dl_err.category() == STDLIB_CATEGORY_OWNERSHIP &&
+             stdlib_transfer_ownership(&dl_dst, &dl_src) == -1 &&
              dl_dst != NULL && dl_src == NULL);
 
     {
@@ -166,14 +172,13 @@ static void dl_ownership_transfer(void) {
         void *dl_self = stdlib_alloc(8);
         error_reset(&dl_err);
         dl_check("lv_transfer_self",
-                 stdlib_mem_transfer(&dl_self, &dl_self, &dl_err) == STDLIB_FAIL &&
-                 dl_self != NULL &&
-                 dl_err.category() == STDLIB_CATEGORY_OWNERSHIP);
-        stdlib_mem_release(&dl_self);
+                 stdlib_transfer_ownership(&dl_self, &dl_self) == -1 &&
+                 dl_self != NULL);
+        dl_release_handle(&dl_self);
     }
 
-    stdlib_mem_release(&dl_dst);
-    stdlib_mem_release(&dl_src); /* NULL after successful transfer: no-op */
+    dl_release_handle(&dl_dst);
+    dl_release_handle(&dl_src); /* NULL after successful transfer: no-op */
 }
 
 int main(void) {
