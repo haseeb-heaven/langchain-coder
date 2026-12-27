@@ -55,8 +55,8 @@ def main():
         report(s, ok, f"fixed rc={rc}")
 
     ok, rc, out = check(["race_main_writer_reader.cp"],
-                        ["--strict", "--sanitize=none"], 1,
-                        want=("[CPLUS-RACE] DETECTED",))
+                        ["--strict", "--sanitize=none"], 0,
+                        forbid=("[CPLUS-RACE] DETECTED",))
     report("race_main_writer_reader.cp", ok, f"fixed rc={rc}")
 
     ok, rc, out = check(["race_positive_unlocked.cp"],

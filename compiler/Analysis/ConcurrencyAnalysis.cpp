@@ -44,6 +44,7 @@ struct AccessEvent {
   bool write = false;
   bool atomic = false;
   bool host = false;
+  bool beforeSpawn = false;
   bool afterJoin = false;
   std::set<std::string> locks;
   SourceLocation loc;
@@ -77,7 +78,33 @@ bool isKnownRaceExternal(const std::string &n) {
       "realloc",       "free",         "memcpy",       "memmove",
       "memset",        "memcmp",       "strlen",       "strcmp",
       "strncmp",       "strcpy",       "strncpy",      "strcat",
-      "strncat",       "assert_fail",  "__assert_fail"};
+      "strncat",       "assert_fail",  "__assert_fail",
+      "memchr",        "strchr",       "strrchr",      "strstr",
+      "strspn",        "strcspn",      "strpbrk",      "atoi",
+      "atol",          "atoll",        "strtol",       "strtoul",
+      "strtoll",       "strtoull",     "strtod",       "strtof",
+      "strtold",       "abs",          "labs",         "llabs",
+      "div",           "ldiv",         "lldiv",        "time",
+      "clock",         "difftime",     "mktime",       "gmtime",
+      "localtime",     "strftime",     "timespec_get", "clock_gettime",
+      "gettimeofday",  "rand",         "srand",        "random",
+      "srandom",       "sqrt",         "sqrtf",        "sqrtl",
+      "pow",           "powf",         "powl",         "floor",
+      "floorf",        "floorl",       "ceil",         "ceilf",
+      "ceill",         "round",        "roundf",       "roundl",
+      "fabs",          "fabsf",        "fabsl",        "sin",
+      "cos",           "tan",          "exp",          "log",
+      "tolower",       "toupper",      "isalpha",      "isdigit",
+      "isalnum",       "isspace",      "isxdigit",     "islower",
+      "isupper",       "isprint",      "ispunct",      "fopen",
+      "fclose",        "fflush",       "fread",        "fwrite",
+      "fgets",         "fgetc",        "fputc",        "fseek",
+      "ftell",         "rewind",       "feof",         "ferror",
+      "clearerr",      "getenv",       "clock_nanosleep",
+      "pthread_equal", "pthread_cond_init", "pthread_cond_destroy",
+      "pthread_cond_wait", "pthread_cond_signal",
+      "pthread_cond_broadcast", "pthread_mutex_init",
+      "pthread_mutex_destroy"};
   if (kKnown.count(n))
     return true;
   return n.rfind("__cplus_", 0) == 0 || n.rfind("cplus_", 0) == 0;
@@ -172,6 +199,7 @@ private:
   std::map<std::string, std::string> localAlias_;
   std::set<const FunctionDecl *> active_;
   bool hostMode_ = false;
+  bool hostSpawnSeen_ = false;
   bool hostJoined_ = false;
   int depth_ = 0;
 
@@ -527,6 +555,7 @@ private:
     ev.write = write;
     ev.atomic = atomic;
     ev.host = hostMode_;
+    ev.beforeSpawn = hostMode_ && !hostSpawnSeen_;
     ev.afterJoin = hostMode_ && hostJoined_;
     ev.locks = locks_;
     ev.loc = srcLoc;
@@ -832,6 +861,8 @@ private:
     }
     for (const Expr *arg : call->arguments())
       walkExpr(arg);
+    if (hostMode_ && (name == "pthread_create" || name == "thrd_create"))
+      hostSpawnSeen_ = true;
     if (hostMode_ && name == "pthread_join")
       hostJoined_ = true;
   }
@@ -960,11 +991,13 @@ private:
     localAlias_.clear();
     active_.clear();
     hostMode_ = true;
+    hostSpawnSeen_ = false;
     hostJoined_ = false;
     depth_ = 0;
     active_.insert(fd);
     walkStmt(fd->getBody());
     hostMode_ = false;
+    hostSpawnSeen_ = false;
     hostJoined_ = false;
   }
 
@@ -987,6 +1020,8 @@ private:
       bool hasWrite = false, hasRead = false, hasPlain = false, hasAtomic = false;
       std::map<std::string, std::vector<std::set<std::string>>> protectedLocks;
       for (const AccessEvent *ev : kv.second) {
+        if (ev->host && (ev->beforeSpawn || ev->afterJoin))
+          continue;
         if (ev->atomic) {
           hasAtomic = true;
           continue;
@@ -1016,7 +1051,8 @@ private:
         for (const AccessEvent *ev : kv.second) {
           if (ev->atomic || ev->write || !ev->locks.empty())
             continue;
-          if (ev->host && (!hasThreadWrite || ev->afterJoin))
+          if (ev->host &&
+              (!hasThreadWrite || ev->beforeSpawn || ev->afterJoin))
             continue;
           const std::string who =
               ev->host ? "host function '" : "thread function '";

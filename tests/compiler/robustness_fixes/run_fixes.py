@@ -42,10 +42,20 @@ def main():
                         "cannot resolve thread entry")
     report("race_wrapper_unresolved.cp", ok, f"rc={rc}")
 
-    ok, rc, out = check(["race_main_writer_reader.cp"],
+    rc, out = run([BIN, "check", "--strict", "--sanitize=none",
+                   os.path.join(HERE, "race_main_writer_reader.cp")])
+    report("race_main_writer_reader.cp",
+           rc == 0 and "[CPLUS-RACE] DETECTED" not in out, f"rc={rc}")
+
+    ok, rc, out = check(["race_main_writer_after_spawn.cp"],
                         ["--strict", "--sanitize=none"], 1,
                         "unsynchronized read of shared location 'g.value'")
-    report("race_main_writer_reader.cp", ok, f"rc={rc}")
+    report("race_main_writer_after_spawn.cp", ok, f"rc={rc}")
+
+    rc, out = run([BIN, "check", "--strict", "--sanitize=none",
+                   os.path.join(HERE, "race_worker_libc_ok.cp")])
+    report("race_worker_libc_ok.cp",
+           rc == 0 and "[CPLUS-RACE] DETECTED" not in out, f"rc={rc}")
 
     ok, rc, out = check(["race_xtu_main.cp", "race_xtu_bump.cp"],
                         ["--strict", "--sanitize=none"], 1,
