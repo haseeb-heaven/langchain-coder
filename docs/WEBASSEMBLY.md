@@ -210,21 +210,25 @@ node website/tests/compiler-wasm.test.mjs
 These are properties of the current pipeline, not bugs in it. Read them before
 treating a playground `PASS` as equivalent to a `c+` `PASS`.
 
-- **Reduced analysis.** The browser frontend runs the lowering passes plus two
+- **Reduced analysis.** The browser frontend runs the lowering passes plus
   token-level checks: `compiler/Sema/SourceLifetimeCheck.cpp` rejects a
   same-function use-after-release, a double release, and a one-step pointer
   alias reuse (`q = p; free(p); *q`); `compiler/Sema/SourceEscapeCheck.cpp`
   rejects a frame-local address escaping through an out-parameter (direct
   store, member store, parameter alias, cast, local pointer copy, struct/union
   field or copy, and local array elements with constant or non-constant
-  indices). Both report `[CPLUS-LIFETIME]`. The native Clang AST safety checks
-  and the ownership analysis in `compiler/Sema/*` are not part of this path
-  (`FEASIBILITY.md`; `build.sh` compiles an explicit source list that excludes
-  `Driver.cpp`, `SourceManager.cpp`, the AST passes and `SemaCPlus.cpp`), so
-  borrow/aliasing rules, interprocedural and cross-TU checks stay native-only.
-  Where the HTTP API reports `frontend.parity: reduced_lowering_only` for this
-  front end, it is being literal: a playground PASS does not mean the native
-  Safe-mode analysis ran.
+  indices) and returning the address of a local; `compiler/Sema/SourceBorrowCheck.cpp`
+  rejects same-call write/write aliasing against a same-TU callee
+  (`both(&x, &x)`, `[CPLUS-BORROW]`) and fails closed on thread creation
+  (`[CPLUS-WASM]`, since the WASI target is single-threaded). Read/write
+  aliasing (`fill(p, p)`) stays accepted in DEFAULT mode, matching native. The
+  native Clang AST safety checks and the ownership analysis in
+  `compiler/Sema/*` are not part of this path (`FEASIBILITY.md`; `build.sh`
+  compiles an explicit source list that excludes `Driver.cpp`,
+  `SourceManager.cpp`, the AST passes and `SemaCPlus.cpp`), so interprocedural
+  and cross-TU checks stay native-only. Where the HTTP API reports
+  `frontend.parity: reduced_lowering_only` for this front end, it is being
+  literal: a playground PASS does not mean the native Safe-mode analysis ran.
 - **Warnings are errors.** The playground's lowering path treats any C+ warning
   as a failure (`cplus-lowering.js`), matching Safe mode's default
   warnings-as-errors policy. There is no switch for `--strict`, `--legacy-c`,
@@ -366,7 +370,7 @@ What is guaranteed, and how it is evidenced:
 | Guarantee | Native | Browser WASM | CLI `wasm32-wasi` |
 | --- | --- | --- | --- |
 | C+ lowering, static bounds/non-null checks | yes | yes | yes |
-| Clang AST safety + ownership analysis | yes | **no** (bounds/non-null/lifetime/escape token checks only) | yes |
+| Clang AST safety + ownership analysis | yes | **no** (bounds/non-null/lifetime/escape/alias token checks only) | yes |
 | STRICT fail-closed mode | yes | no (fixed Safe lowering) | yes |
 | Dynamic bounds / checked arithmetic runtime checks | yes | yes | yes |
 | UBSan/ASan runtime sanitizers | backend-dependent | no | **no**, rejected |

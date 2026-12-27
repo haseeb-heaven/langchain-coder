@@ -614,8 +614,8 @@ Stated so a reader does not infer a guarantee the code does not enforce:
 - **Rate limiting is a per-process concurrency gate**, not a per-tenant quota.
 - **The hosted `/api` deployment is not this service.** It runs the WebAssembly
   lowering path, so `safety.memory_safety_checked` is always `false` there: the
-  static bounds, non-null, RAII and token-level lifetime/escape checks run, the
-  native AST ownership analysis does not. Its toolchain identity names that front end as
+  static bounds, non-null, RAII and token-level lifetime/escape/borrow checks
+  run, the native AST ownership analysis does not. Its toolchain identity names that front end as
   `wasm_frontend_llvm_free` / `reduced_lowering_only`, and its fixed compiler
   flags pass no `-Werror`, so `safety.warnings_as_errors` is `false` there. It
   also takes no compiler flags (`options.strict`, `opt`, `sanitizers`, `defines`

@@ -203,6 +203,23 @@ private:
                            toks_[begin].text == ";"))
       ++begin;
     if (begin >= end) return;
+    if (toks_[begin].text == "return") {
+      if (taintedRhs(begin + 1, end)) {
+        Diag d;
+        const Token &at = toks_[begin];
+        d.level = DiagLevel::Error;
+        d.file = filename_;
+        d.line = at.line;
+        d.column = at.column;
+        d.message = "[CPLUS-PROVENANCE] local-address escape: returned "
+                    "pointer is the address of stack memory associated with "
+                    "a local variable";
+        d.help = "suggested correction: return a heap allocation or a "
+                 "caller-owned pointer instead of a frame-local address";
+        diags_.report(std::move(d));
+      }
+      return;
+    }
     if (isControl(toks_[begin].text)) return;
     size_t eq = kNPos;
     int paren = 0, brack = 0;
