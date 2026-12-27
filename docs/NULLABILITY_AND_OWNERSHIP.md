@@ -52,8 +52,9 @@ some path; a plain `Node *find(...)` that returns `NULL` is rejected with
 | `if (p == NULL)` / `if (p != 0)` | accepted (comparisons are not assignments) |
 | `node->next = NULL;` on a field declared in a struct | accepted (member writes are outside the check); annotate the field for readability |
 | `CPLUS_NULLABLE` before the type or after the star | accepted |
-| `nullptr` (`int *p = nullptr;`) | accepted – documented divergence NULL-2: `nullptr` lowers to `((void *)0)` and is not an "exact null constant" for this check. Prefer `CPLUS_NULLABLE … = NULL` when you want the check to cover the declaration |
-| brace/designated initializer `Node n = { 1, NULL };` | accepted (false negative: initializers are not scanned) |
+| `nullptr` (`int *p = nullptr;`) in a direct assignment, return, or argument | accepted – deliberate documented divergence NULL-2: `nullptr` lowers to `((void *)0)` and is not an "exact null constant" for the direct-pointer scan. Prefer `CPLUS_NULLABLE … = NULL` when you want the check to cover the declaration |
+| `nullptr` in a non-nullable pointer member of a brace/designated aggregate initializer, e.g. `Node n = { 1, nullptr };` or `{ .ptr = nullptr }` | rejected (aggregate initializers use the declared member type and recognise `nullptr`) |
+| brace/designated initializer `Node n = { 1, NULL };`, nested or array-of-aggregate initializers | rejected when a non-nullable pointer member receives a null constant; nullable members and universal `{0}` zero-initialization are accepted |
 | `#define NOTHING NULL` then `int *p = NOTHING;` | accepted (false negative: the check is token-level, before preprocessing) |
 | `int *p = (0);` | accepted (false negative: parenthesized zero is not recognized) |
 
