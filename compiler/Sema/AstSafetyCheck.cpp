@@ -74,6 +74,8 @@ struct ScanfStringConversion {
   int width = -1;
   bool haveWidth = false;
   bool widthOverflow = false;
+  /// True for wide-character destinations (`%ls`, `%l[`, `%S`).
+  bool wide = false;
   /// Conversion spelling for diagnostics, e.g. "%s" or "%[a-z]".
   std::string spelling;
 };
@@ -122,9 +124,12 @@ parseScanfStringConversions(const StringLiteral *fmt) {
       }
       ++i;
     }
+    bool longModifier = false;
     while (i < s.size()) {
       const char c = s[i];
       if (c == 'h' || c == 'l') {
+        if (c == 'l')
+          longModifier = true;
         while (i < s.size() && s[i] == c)
           ++i;
       } else if (c == 'L' || c == 'j' || c == 'z' || c == 't') {
@@ -152,9 +157,11 @@ parseScanfStringConversions(const StringLiteral *fmt) {
     } else if (conv == 's' || conv == 'S') {
       stringConv = true;
     }
+    const bool wide = stringConv && (conv == 'S' || longModifier);
     std::string spelling = (conv == '[')
                                ? "%" + s.slice(start + 1, i + 1).str()
-                               : std::string("%") + conv;
+                               : std::string("%") +
+                                     (wide && conv != 'S' ? "l" : "") + conv;
     if (!suppress) {
       if (stringConv) {
         ScanfStringConversion c;
@@ -162,6 +169,7 @@ parseScanfStringConversions(const StringLiteral *fmt) {
         c.haveWidth = haveWidth;
         c.width = haveWidth ? width : -1;
         c.widthOverflow = widthOverflow;
+        c.wide = wide;
         c.spelling = spelling;
         out.push_back(std::move(c));
       }
@@ -1599,15 +1607,24 @@ public:
     return (unsigned long long)(ctx_.getTypeSize(t) / 8u);
   }
 
-  /// Resolve a `%s` destination to its base object and fixed byte capacity.
+  /// Resolve a `%s` destination to its base object and fixed capacity
+  /// (bytes for narrow conversions, elements for wide conversions).
   /// Accepts the forms used to hide a fixed buffer from a naive DeclRefExpr
   /// check: `buf`, `&buf[0]`, `s.buf`, and a pointer alias of a stack array.
-  /// Unknown forms return nullptr so no bounded-write claim is made.
+  /// For wide conversions (`%ls`, `%l[`, `%S`) the element must be wchar_t and
+  /// the capacity is counted in wchar_t elements. Unknown forms return
+  /// nullptr so no bounded-write claim is made.
   const VarDecl *charDestOf(const Expr *arg, unsigned long long &cap,
-                            bool allowPointerAlias = true) const {
+                            bool allowPointerAlias = true,
+                            bool wide = false) const {
     cap = 0;
     if (!arg)
       return nullptr;
+    auto isDestElement = [wide](QualType t) {
+      if (!t.isNull())
+        return wide ? t.getAsString() == "wchar_t" : t->isCharType();
+      return false;
+    };
     const Expr *e = arg->IgnoreParenImpCasts();
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() != UO_AddrOf)
@@ -1620,7 +1637,7 @@ public:
     const VarDecl *vd = nullptr;
     if (const auto *me = dyn_cast<MemberExpr>(e)) {
       const auto *at = ctx_.getAsConstantArrayType(me->getType());
-      if (!at || !at->getElementType()->isCharType())
+      if (!at || !isDestElement(at->getElementType()))
         return nullptr;
       const auto *ref = dyn_cast<DeclRefExpr>(me->getBase()->IgnoreParenCasts());
       vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
@@ -1634,7 +1651,7 @@ public:
     if (!vd)
       return nullptr;
     if (const auto *at = ctx_.getAsConstantArrayType(vd->getType())) {
-      if (!at->getElementType()->isCharType())
+      if (!isDestElement(at->getElementType()))
         return nullptr;
       cap = at->getSize().getZExtValue();
       return vd;
@@ -1644,16 +1661,30 @@ public:
     // this path: we cannot see a pointee's bytes through a pointer variable.
     if (!allowPointerAlias)
       return nullptr;
+    unsigned long long elemBytes = 1;
+    if (wide) {
+      QualType pointee = vd->getType()->isPointerType()
+                             ? vd->getType()->getPointeeType()
+                             : vd->getType();
+      if (!isDestElement(pointee))
+        return nullptr;
+      unsigned bits = ctx_.getTypeSize(pointee);
+      if (bits == 0)
+        return nullptr;
+      elemBytes = (unsigned long long)(bits / 8u);
+    }
     const std::string &n = vd->getNameAsString();
     auto sit = stackArrayExtents_.find(n);
     if (sit != stackArrayExtents_.end() && sit->second > 0) {
-      cap = (unsigned long long)sit->second;
+      const unsigned long long bytes = (unsigned long long)sit->second;
+      cap = wide ? bytes / elemBytes : bytes;
       return vd;
     }
     auto hit = heapAllocs_.find(n);
     if (hit != heapAllocs_.end() && hit->second.bytes > 0 &&
         hit->second.origin == ExtentOrigin::Stack) {
-      cap = (unsigned long long)hit->second.bytes;
+      const unsigned long long bytes = (unsigned long long)hit->second.bytes;
+      cap = wide ? bytes / elemBytes : bytes;
       return vd;
     }
     return nullptr;
@@ -8704,10 +8735,12 @@ public:
                 if (pos >= call->getNumArgs())
                   continue;
                 unsigned long long cap = 0;
-                const VarDecl *vd = charDestOf(call->getArg(pos), cap);
+                const VarDecl *vd =
+                    charDestOf(call->getArg(pos), cap, true, spec.wide);
                 if (!vd || !cap)
                   continue;
                 std::string msg;
+                const std::string unit = spec.wide ? "elements" : "bytes";
                 if (!spec.haveWidth) {
                   msg = "unbounded '" + spec.spelling + "' in " + name +
                         " writes into fixed-size array '" +
@@ -8718,12 +8751,12 @@ public:
                             ? "scanf field width for '" + spec.spelling +
                                   "' overflows and may exceed destination '" +
                                   vd->getNameAsString() + "' of " +
-                                  std::to_string(cap) + " bytes"
+                                  std::to_string(cap) + " " + unit
                             : "scanf field width " +
                                   std::to_string(spec.width) + " for '" +
                                   spec.spelling + "' exceeds destination '" +
                                   vd->getNameAsString() + "' of " +
-                                  std::to_string(cap) + " bytes";
+                                  std::to_string(cap) + " " + unit;
                 } else {
                   continue;
                 }

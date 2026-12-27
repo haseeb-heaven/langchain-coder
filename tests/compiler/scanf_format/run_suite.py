@@ -51,6 +51,14 @@ CASES = [
     # A width that cannot be represented is rejected without wrapping.
     ("neg_huge_width.cp", True,
      "scanf field width for '%s' overflows", 1),
+    # Wide-character destinations are measured in wchar_t elements.
+    ("neg_unbounded_ls.cp", True, "unbounded '%ls' in scanf", 1),
+    ("pos_bounded_ls.cp", False, "", 0),
+    ("neg_width_ls_exceeds.cp", True,
+     "scanf field width 8 for '%ls' exceeds destination 'wbuf' of 8 elements",
+     1),
+    ("neg_unbounded_lscanset.cp", True, "unbounded '%l[a-z]' in scanf", 1),
+    ("pos_bounded_lscanset.cp", False, "", 0),
 ]
 
 
