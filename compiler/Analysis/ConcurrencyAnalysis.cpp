@@ -66,48 +66,106 @@ bool isUnlockCall(const std::string &n) {
          n == "cplus_mutex_unlock";
 }
 
-bool isKnownRaceExternal(const std::string &n) {
-  static const std::set<std::string> kKnown = {
-      "pthread_join",  "pthread_self", "pthread_exit", "pthread_detach",
-      "pthread_cancel", "sched_yield",  "sleep",        "usleep",
-      "nanosleep",     "printf",       "fprintf",      "vprintf",
-      "vfprintf",      "snprintf",     "sprintf",      "puts",
-      "fputs",         "putchar",      "perror",       "write",
-      "read",          "close",        "abort",        "exit",
-      "quick_exit",    "_Exit",        "malloc",       "calloc",
-      "realloc",       "free",         "memcpy",       "memmove",
-      "memset",        "memcmp",       "strlen",       "strcmp",
-      "strncmp",       "strcpy",       "strncpy",      "strcat",
-      "strncat",       "assert_fail",  "__assert_fail",
-      "memchr",        "strchr",       "strrchr",      "strstr",
-      "strspn",        "strcspn",      "strpbrk",      "atoi",
-      "atol",          "atoll",        "strtol",       "strtoul",
-      "strtoll",       "strtoull",     "strtod",       "strtof",
-      "strtold",       "abs",          "labs",         "llabs",
-      "div",           "ldiv",         "lldiv",        "time",
-      "clock",         "difftime",     "mktime",       "gmtime",
-      "localtime",     "strftime",     "timespec_get", "clock_gettime",
-      "gettimeofday",  "rand",         "srand",        "random",
-      "srandom",       "sqrt",         "sqrtf",        "sqrtl",
-      "pow",           "powf",         "powl",         "floor",
-      "floorf",        "floorl",       "ceil",         "ceilf",
-      "ceill",         "round",        "roundf",       "roundl",
-      "fabs",          "fabsf",        "fabsl",        "sin",
-      "cos",           "tan",          "exp",          "log",
-      "tolower",       "toupper",      "isalpha",      "isdigit",
-      "isalnum",       "isspace",      "isxdigit",     "islower",
-      "isupper",       "isprint",      "ispunct",      "fopen",
-      "fclose",        "fflush",       "fread",        "fwrite",
-      "fgets",         "fgetc",        "fputc",        "fseek",
-      "ftell",         "rewind",       "feof",         "ferror",
-      "clearerr",      "getenv",       "clock_nanosleep",
-      "pthread_equal", "pthread_cond_init", "pthread_cond_destroy",
-      "pthread_cond_wait", "pthread_cond_signal",
-      "pthread_cond_broadcast", "pthread_mutex_init",
-      "pthread_mutex_destroy"};
-  if (kKnown.count(n))
-    return true;
-  return n.rfind("__cplus_", 0) == 0 || n.rfind("cplus_", 0) == 0;
+enum class ExternalThreadSafety {
+  kThreadSafe,              // stateless or caller-owned memory only
+  kInternallySynchronized,  // implementation serializes shared state
+  kTerminating,             // terminates the process
+  kSyncPrimitive,           // synchronization / thread-management primitive
+  kSharedStorage,           // returns or mutates shared static storage
+  kSharedGlobalState,       // mutates hidden process-global state unsynced
+  kCPlusRuntime,            // C+ runtime helper
+  kUnknown                  // not classified: cannot establish safety
+};
+
+struct ExternalClass {
+  ExternalThreadSafety safety = ExternalThreadSafety::kUnknown;
+  bool writesShared = false;
+  const char *sharedStorage = nullptr;
+  const char *reason = nullptr;
+};
+
+const std::map<std::string, ExternalClass> &externalClassTable() {
+  static const std::map<std::string, ExternalClass> table = [] {
+    std::map<std::string, ExternalClass> m;
+    auto safe = [&m](std::initializer_list<const char *> names,
+                     ExternalThreadSafety safety, const char *why) {
+      for (const char *n : names)
+        m[n] = {safety, false, nullptr, why};
+    };
+    auto stateful = [&m](std::initializer_list<const char *> names,
+                         bool writes, const char *storage,
+                         ExternalThreadSafety safety, const char *why) {
+      for (const char *n : names)
+        m[n] = {safety, writes, storage, why};
+    };
+    safe({"pthread_join", "pthread_self", "pthread_exit", "pthread_detach",
+          "pthread_cancel", "pthread_equal", "sched_yield", "sleep", "usleep",
+          "nanosleep", "clock_nanosleep", "pthread_cond_init",
+          "pthread_cond_destroy", "pthread_cond_wait", "pthread_cond_signal",
+          "pthread_cond_broadcast", "pthread_mutex_init",
+          "pthread_mutex_destroy", "pthread_mutex_lock",
+          "pthread_mutex_unlock", "pthread_mutex_trylock"},
+         ExternalThreadSafety::kSyncPrimitive,
+         "synchronization primitive with analyzer-visible effects");
+    safe({"memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp",
+          "strncmp", "strcpy", "strncpy", "strcat", "strncat", "memchr",
+          "strchr", "strrchr", "strstr", "strspn", "strcspn", "strpbrk",
+          "atoi", "atol", "atoll", "strtol", "strtoul", "strtoll",
+          "strtoull", "strtod", "strtof", "strtold", "abs", "labs", "llabs",
+          "div", "ldiv", "lldiv", "time", "clock", "difftime", "mktime",
+          "strftime", "timespec_get", "clock_gettime", "gettimeofday",
+          "sqrt", "sqrtf", "sqrtl", "pow", "powf", "powl", "floor",
+          "floorf", "floorl", "ceil", "ceilf", "ceill", "round", "roundf",
+          "roundl", "fabs", "fabsf", "fabsl", "sin", "cos", "tan", "exp",
+          "log", "tolower", "toupper", "isalpha", "isdigit", "isalnum",
+          "isspace", "isxdigit", "islower", "isupper", "isprint", "ispunct",
+          "snprintf", "sprintf", "write", "read", "close", "localtime_r",
+          "gmtime_r", "asctime_r", "ctime_r", "strtok_r", "strerror_r",
+          "rand_r"},
+         ExternalThreadSafety::kThreadSafe,
+         "caller-owned memory or stateless computation; no shared mutable "
+         "state");
+    safe({"printf", "fprintf", "vprintf", "vfprintf", "puts", "fputs",
+          "putchar", "perror", "fopen", "fclose", "fflush", "fread", "fwrite",
+          "fgets", "fgetc", "fputc", "fseek", "ftell", "rewind", "feof",
+          "ferror", "clearerr", "malloc", "calloc", "realloc", "free"},
+         ExternalThreadSafety::kInternallySynchronized,
+         "internally synchronized (stdio stream locks / allocator arena locks)");
+    safe({"abort", "exit", "quick_exit", "_Exit", "assert_fail",
+          "__assert_fail"},
+         ExternalThreadSafety::kTerminating, "terminates the process");
+    stateful({"localtime", "gmtime", "asctime", "ctime"}, true,
+             "libc.shared_tm", ExternalThreadSafety::kSharedStorage,
+             "returns a pointer to shared static struct tm / char storage "
+             "that concurrent calls overwrite (use localtime_r/gmtime_r)");
+    stateful({"strtok"}, true, "libc.strtok_state",
+             ExternalThreadSafety::kSharedStorage,
+             "keeps parsing state in shared static storage (use strtok_r)");
+    stateful({"strerror"}, true, "libc.strerror_buffer",
+             ExternalThreadSafety::kSharedStorage,
+             "may return a pointer to a shared static buffer (use strerror_r)");
+    stateful({"getenv"}, false, "libc.environment",
+             ExternalThreadSafety::kSharedStorage,
+             "returns a pointer into shared mutable environment storage; "
+             "concurrent modification or use cannot be established safe");
+    stateful({"rand", "srand", "random", "srandom"}, true, "libc.prng_state",
+             ExternalThreadSafety::kSharedGlobalState,
+             "mutates hidden process-global PRNG state without synchronization "
+             "(use a thread-local or rand_r generator)");
+    return m;
+  }();
+  return table;
+}
+
+ExternalClass classifyExternal(const std::string &n) {
+  if (n.rfind("__cplus_", 0) == 0 || n.rfind("cplus_", 0) == 0)
+    return {ExternalThreadSafety::kCPlusRuntime, false, nullptr,
+            "C+ runtime helper"};
+  const auto &table = externalClassTable();
+  auto it = table.find(n);
+  if (it != table.end())
+    return it->second;
+  return {};
 }
 
 int memoryOrderValue(llvm::StringRef name) {
@@ -552,10 +610,34 @@ private:
     return {};
   }
 
+  // Returns the shared storage aliased by the result of an external call
+  // that is classified as returning or exposing shared mutable storage.
+  std::string sharedResultStorage(const Expr *e) const {
+    e = stripParenCasts(e);
+    if (!e)
+      return {};
+    const auto *call = dyn_cast<CallExpr>(e);
+    if (!call)
+      return {};
+    const FunctionDecl *fd = call->getDirectCallee();
+    if (!fd)
+      return {};
+    const ExternalClass cls = classifyExternal(fd->getNameAsString());
+    if ((cls.safety == ExternalThreadSafety::kSharedStorage ||
+         cls.safety == ExternalThreadSafety::kSharedGlobalState) &&
+        cls.sharedStorage && *cls.sharedStorage)
+      return cls.sharedStorage;
+    return {};
+  }
+
   std::string sharedLocation(const Expr *e) const {
     e = stripParenCasts(e);
     if (!e)
       return {};
+    if (const auto *call = dyn_cast<CallExpr>(e)) {
+      (void)call;
+      return sharedResultStorage(e);
+    }
     if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
       if (!vd)
@@ -888,18 +970,41 @@ private:
                        entryName_ + "' without required lock '" + m + "'");
       }
     }
-    // Same-TU callee: continue with the caller's lockset so a lock taken in a
-    // helper protects accesses after the call and inside the callee.
-    if (strict_ && !hostMode_ && !name.empty()) {
-      auto fit = funcs_.find(name);
-      if (fit == funcs_.end() && !isKnownRaceExternal(name)) {
+    // Externals (no body in this TU) are judged by their explicit
+    // thread-safety classification rather than by name membership alone.
+    auto extFit = funcs_.find(name);
+    if (extFit == funcs_.end() && !name.empty()) {
+      const ExternalClass cls = classifyExternal(name);
+      if (cls.safety == ExternalThreadSafety::kSharedStorage ||
+          cls.safety == ExternalThreadSafety::kSharedGlobalState) {
+        if (cls.sharedStorage && *cls.sharedStorage) {
+          recordAccess(cls.sharedStorage, cls.writesShared, false,
+                       call->getBeginLoc());
+          if (!hostMode_ && locks_.empty())
+            raceDiag(call->getBeginLoc(),
+                     "external-shared:" + entryName_ + ":" + name + ":" +
+                         cls.sharedStorage,
+                     "call to '" + name + "' in thread function '" +
+                         entryName_ + "' accesses " +
+                         (cls.safety == ExternalThreadSafety::kSharedStorage
+                              ? "shared static storage '"
+                              : "shared global state '") +
+                         cls.sharedStorage + "' without synchronization; " +
+                         (cls.reason ? cls.reason : "not thread-safe") +
+                         "; possible data race");
+        }
+      } else if (cls.safety == ExternalThreadSafety::kUnknown &&
+                 !hostMode_ && strict_) {
         emit(call->getBeginLoc(), DiagLevel::Error, "CPLUS-RACE",
              "function '" + name + "' called from thread function '" +
                  entryName_ +
-                 "' has no body in this translation unit; STRICT cannot "
-                 "establish data-race freedom for its effects");
+                 "' has no body in this translation unit and no classified "
+                 "thread-safety effect; STRICT cannot establish data-race "
+                 "freedom for its effects");
       }
     }
+    // Same-TU callee: continue with the caller's lockset so a lock taken in a
+    // helper protects accesses after the call and inside the callee.
     if (!name.empty() && depth_ < 8) {
       auto fit = funcs_.find(name);
       if (fit != funcs_.end() && !active_.count(fit->second)) {
