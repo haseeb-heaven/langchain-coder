@@ -54,6 +54,8 @@ CHECKS = [
     ("race_neg", ["check", "--strict", "race_neg.cp"], 1, "unsynchronized write to shared global 'g'", "FIXED"),
     ("race_byvalue_ok_default", ["check", "race_byvalue_ok.cp"], 0, "ok", "FIXED"),
     ("race_byvalue_ok_strict", ["check", "--strict", "race_byvalue_ok.cp"], 0, "ok", "FIXED"),
+    ("race_param_write_ok_default", ["check", "race_param_write_ok.cp"], 0, "ok", "FIXED"),
+    ("race_param_write_ok_strict", ["check", "--strict", "race_param_write_ok.cp"], 0, "ok", "FIXED"),
     ("leak_global_transfer_ok", ["check", "--strict", "leak_global_transfer_ok.cp"], 0, "ok", "FIXED"),
     ("leak_array_transfer_ok", ["check", "--strict", "leak_array_transfer_ok.cp"], 0, "ok", "FIXED"),
     ("exception_ok", None, 0, "D1 caught\n", "FIXED"),
