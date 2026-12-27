@@ -5227,6 +5227,7 @@ private:
 
   void collectGlobals() {
     int depth = 0;
+    int parenDepth = 0;
     static const char *const kTypes[] = {
         "int", "char", "short", "long", "float", "double", "void",
         "unsigned", "signed", "struct", "union", "enum", "static",
@@ -5234,7 +5235,14 @@ private:
     for (size_t i = 0; i < toks_.size(); ++i) {
       if (isPunct(i, "{")) { ++depth; continue; }
       if (isPunct(i, "}")) { --depth; continue; }
-      if (depth != 0 || toks_[i].kind != TokKind::Identifier)
+      if (isPunct(i, "(")) { ++parenDepth; continue; }
+      if (isPunct(i, ")")) {
+        if (parenDepth > 0)
+          --parenDepth;
+        continue;
+      }
+      if (depth != 0 || parenDepth != 0 ||
+          toks_[i].kind != TokKind::Identifier)
         continue;
       size_t next = nextSig(i);
       if (next >= toks_.size() || isPunct(next, "("))
