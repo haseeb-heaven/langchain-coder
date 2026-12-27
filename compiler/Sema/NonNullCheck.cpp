@@ -387,6 +387,90 @@ private:
     }
   }
 
+  DeclType parseDeclarationBefore(size_t eqIdx) const {
+    DeclType out;
+    size_t start = 0;
+    for (size_t k = eqIdx; k > 0; --k) {
+      const std::string &p = toks_[k - 1].text;
+      if (p == ";" || p == "{" || p == "}" || p == ":") { start = k; break; }
+    }
+    size_t i = start;
+    bool sawType = false;
+    std::string baseAgg;
+    bool basePtrTypedef = false;
+    bool pointer = false, nullable = false;
+    int arrayDims = 0;
+    std::string name;
+    while (i < eqIdx) {
+      const Token &tk = toks_[i];
+      const std::string &t = tk.text;
+      if (t == ",") {
+        pointer = false; nullable = false; arrayDims = 0; name.clear();
+        ++i;
+        continue;
+      }
+      if (isMark(tk)) { nullable = true; ++i; continue; }
+      if (isQualifierWord(t)) { ++i; continue; }
+      if (!sawType) {
+        if (t == "struct" || t == "union") {
+          if (i + 1 < eqIdx && toks_[i + 1].kind == TokKind::Identifier) {
+            baseAgg = toks_[i + 1].text;
+            sawType = true;
+            i += 2;
+            continue;
+          }
+          return out;
+        }
+        if (t == "enum") {
+          if (i + 1 < eqIdx && toks_[i + 1].kind == TokKind::Identifier) {
+            sawType = true;
+            i += 2;
+            continue;
+          }
+          return out;
+        }
+        if (isTypeWord(t)) { sawType = true; ++i; continue; }
+        if (tk.kind == TokKind::Identifier &&
+            (typedefAggregate_.count(t) || aggregates_.count(t) ||
+             typedefs_.count(t) || isPointerTypedef(t))) {
+          sawType = true;
+          if (isPointerTypedef(t)) basePtrTypedef = true;
+          auto ta = typedefAggregate_.find(t);
+          if (ta != typedefAggregate_.end()) baseAgg = ta->second;
+          else if (aggregates_.count(t)) baseAgg = t;
+          ++i;
+          continue;
+        }
+        return out;
+      }
+      if (t == "struct" || t == "union" || t == "enum") return out;
+      if (isTypeWord(t)) { ++i; continue; }
+      if (t == "*") { pointer = true; ++i; continue; }
+      if (t == "[") {
+        size_t close = findClose(i, "[", "]");
+        if (close == kNPos || close >= eqIdx) return out;
+        ++arrayDims;
+        i = close + 1;
+        continue;
+      }
+      if (tk.kind == TokKind::Identifier && name.empty()) {
+        name = t;
+        ++i;
+        continue;
+      }
+      return out;
+    }
+    if (!sawType || name.empty()) return out;
+    out.name = name;
+    out.pointer = pointer || basePtrTypedef;
+    out.nullable = nullable;
+    out.aggregate = !out.pointer && !baseAgg.empty();
+    out.aggregateName = baseAgg;
+    out.arrayDims = arrayDims;
+    out.valid = true;
+    return out;
+  }
+
   std::vector<ParamInfo> parseParams(size_t begin, size_t end) const {
     std::vector<ParamInfo> out;
     if (end <= begin) return out;
