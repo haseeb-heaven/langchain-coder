@@ -10,7 +10,7 @@
 
 STL_ASSOC_DEF(stl_flat_multimap_int_int_stack, int, int, stack, STL_M_SORTED, 1u)
 STL_ASSOC_DEF(stl_flat_multimap_int_int_data_stack, int, int, data_stack, STL_M_SORTED, 1u)
-STL_ASSOC_DEF(stl_flat_multimap_int_int_arena, int, int, cplus_stl_policy_arena, STL_M_SORTED, 1u)
+STL_ASSOC_DEF(stl_flat_multimap_int_int_arena, int, int, arena, STL_M_SORTED, 1u)
 STL_ASSOC_DEF(stl_flat_multimap_int_int_scope, int, int, scope, STL_M_SORTED, 1u)
 
 #define flat_multimap(T, U, P) assoc_type2(stl_flat_multimap, T, U, P)

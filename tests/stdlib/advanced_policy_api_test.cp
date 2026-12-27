@@ -53,10 +53,10 @@ int main(void) {
     /* stl_adaptors.hp */
     {
         int out = 0;
-        stl_stack stack = stl_stack(arena, 8u);
-        stl_queue queue = stl_queue(arena, 8u);
-        stl_priority_queue pqueue = stl_priority_queue(arena, 8u);
-        stl_hive hive = stl_hive(arena, 8u);
+        stl_stack stack = stl_stack(cplus_stl_policy_arena, 8u);
+        stl_queue queue = stl_queue(cplus_stl_policy_arena, 8u);
+        stl_priority_queue pqueue = stl_priority_queue(cplus_stl_policy_arena, 8u);
+        stl_hive hive = stl_hive(cplus_stl_policy_arena, 8u);
         ck(stack.push(1) == 0 && stack.push(5) == 0 && stack.push(3) == 0,
            "adaptor_stack_push");
         ck(stl_adaptor_scan_max(stack.handle, &out) == 0 && out == 5,
