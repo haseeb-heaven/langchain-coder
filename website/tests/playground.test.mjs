@@ -238,6 +238,40 @@ test('checked-access example uses try/catch with a bad index', () => {
   assert.match(checked.code, /\.at\(/);
 });
 
+test('memory API examples cover datastack, pool, arena and their combination', () => {
+  const examples = loadExamples();
+  const headers = {
+    'memory-datastack': /#include "stdlib\/datastack\.hp"/,
+    'memory-pool': /#include "stdlib\/mempool\.hp"/,
+    'memory-arena': /#include "stdlib\/arena\.hp"/,
+    'memory-apis-all-in-one': /#include "stdlib\/datastack\.hp"[\s\S]*#include "stdlib\/mempool\.hp"[\s\S]*#include "stdlib\/arena\.hp"/
+  };
+  for (const [id, header] of Object.entries(headers)) {
+    const example = examples.find((item) => item.id === id);
+    assert.ok(example, id + ' example is missing');
+    assert.match(example.name, /^Memory API:/, id + ' needs a descriptive title');
+    assert.match(example.code, header, id + ' must include its memory API header');
+    assert.match(example.code, /Expected stdout \(exact\):/, id + ' must document its exact stdout');
+    assert.equal(typeof example.source, 'string');
+    assert.ok(example.source.length > 0, id + ' needs a source note');
+  }
+
+  const datastack = examples.find((item) => item.id === 'memory-datastack');
+  assert.match(datastack.code, /datastack<int>/);
+  assert.match(datastack.code, /\.allocate\(\)/);
+  assert.match(datastack.code, /\.deallocate\(/);
+
+  const pool = examples.find((item) => item.id === 'memory-pool');
+  assert.match(pool.code, /pool<int>/);
+  assert.match(pool.code, /\.allocate\(\)/);
+  assert.match(pool.code, /\.deallocate\(/);
+
+  const arena = examples.find((item) => item.id === 'memory-arena');
+  assert.match(arena.code, /\barena\b/);
+  assert.match(arena.code, /\.allocate\(/);
+  assert.match(arena.code, /\.reset\(\)/);
+});
+
 // ---------- Config and preview mode ----------
 
 test('WASM config uses the documented entry path and stays off without compiler.js', () => {
