@@ -20,6 +20,9 @@ bool isMark(const Token &t) {
   return t.kind == TokKind::Identifier &&
          (t.text == "CPLUS_NULLABLE" || t.text == "cplus_nullable");
 }
+bool isNonNullMark(const Token &t) {
+  return t.kind == TokKind::Identifier && t.text == "cplus_nonnull";
+}
 bool isNullConstant(const Token &t) {
   if (t.kind == TokKind::Identifier) return t.text == "NULL";
   if (t.kind != TokKind::Number) return false;
@@ -58,6 +61,7 @@ struct MemberInfo {
   std::string name;
   bool pointer = false;
   bool nullable = false;
+  bool nonNullContract = false;
   bool aggregate = false;
   std::string aggregateName;
   int arrayDims = 0;
@@ -68,6 +72,7 @@ struct AggregateInfo {
 struct InitTarget {
   bool pointer = false;
   bool nullable = false;
+  bool nonNullContract = false;
   bool aggregate = false;
   std::string aggregateName;
   int arrayDims = 0;
@@ -227,13 +232,17 @@ private:
         if (paren != 0 || bracket != 0 || brace != 0) continue;
         if (t == "*") m.pointer = true;
         if (isMark(tk)) m.nullable = true;
-        if (tk.kind == TokKind::Identifier && !isMark(tk)) ids.push_back(i);
+        if (isNonNullMark(tk)) m.nonNullContract = true;
+        if (tk.kind == TokKind::Identifier && !isMark(tk) &&
+            !isNonNullMark(tk))
+          ids.push_back(i);
       }
     }
     std::string name;
     for (size_t idx : ids) {
       const std::string &w = toks_[idx].text;
-      if (isTypeWord(w) || isPointerTypedef(w)) continue;
+      if (isTypeWord(w) || isPointerTypedef(w) || isNonNullMark(toks_[idx]))
+        continue;
       if (idx > s && (toks_[idx - 1].text == "struct" ||
                       toks_[idx - 1].text == "union" ||
                       toks_[idx - 1].text == "enum"))
@@ -410,6 +419,7 @@ private:
         continue;
       }
       if (isMark(tk)) { nullable = true; ++i; continue; }
+      if (isNonNullMark(tk)) { ++i; continue; }
       if (isQualifierWord(t)) { ++i; continue; }
       if (!sawType) {
         if (t == "struct" || t == "union") {
@@ -644,6 +654,7 @@ private:
     InitTarget t;
     t.pointer = m.pointer;
     t.nullable = m.nullable;
+    t.nonNullContract = m.nonNullContract;
     t.aggregate = m.aggregate;
     t.aggregateName = m.aggregateName;
     t.arrayDims = m.arrayDims;
@@ -658,7 +669,7 @@ private:
                    (label.empty() ? std::string() : " '" + label + "'"));
   }
   void checkPointerValue(const InitTarget &t, size_t begin, size_t end) {
-    if (t.nullable || begin >= end) return;
+    if (t.nullable || !t.nonNullContract || begin >= end) return;
     if (!isNullExpr(begin, end, true)) return;
     reportPointerInit(begin, end, t.label);
   }

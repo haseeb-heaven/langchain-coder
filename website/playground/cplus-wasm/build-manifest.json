@@ -12,7 +12,7 @@
     "clang 24.0.0git",
     "node v26.15.1"
   ],
-  "wasmTag": "v12",
+  "wasmTag": "v13",
   "loweringFrontend": {
     "sources": {
       "website/playground/cplus-wasm/src/frontend.cpp": "4060c80d718b62766b41488a33da4ee624068bd25b76ca1b4a99203949878c56",
@@ -22,7 +22,7 @@
       "compiler/Sema/StlTemplateLowering.cpp": "74e32880f72da9e67657886eb8f2ef3c406cabade153aa108ff699e9b365f3b7",
       "compiler/Sema/RaiiLowering.cpp": "5d78d4689c117da48044006686aec39821272f198a9829d7536e9d6bf85c6b93",
       "compiler/Sema/StaticBoundsCheck.cpp": "29e5a1bc479f5ce6cacbac33a4b77e9da343eb70ff1825c26f5a1ac316f4acec",
-      "compiler/Sema/NonNullCheck.cpp": "0166fc4080986a00aea980a86580dca913a73e0f472716d9bf3aa7ff122dc42d",
+      "compiler/Sema/NonNullCheck.cpp": "2d395df32f95805812e286c56a8ff30b619eccd145f4b24df4885b87378be179",
       "compiler/Sema/SourceLifetimeCheck.cpp": "ae1474c03477f7cce677700c5711ba5f7f1d9c3d24d4cee999677abf6f8b2616",
       "compiler/Sema/SourceEscapeCheck.cpp": "98f277d8986b3aa6c7321613c0e1d9ed2c35493aef00fc51f89f60938d558725",
       "compiler/Sema/SourceBorrowCheck.cpp": "26ae15f6f538dd3a72934a9dfae0fef8ea7d9e98025f0a41dc6965df1550c396"
@@ -33,7 +33,7 @@
     ]
   },
   "sdkHeaders": {
-    "aggregate": "f3779bf9a93eb5c4cf674cf0e8ab903c9600e202a49456c0b6372ec95bbc9ce9",
+    "aggregate": "d4b06405e59ce0ad569b5a629c3b9e377e66790d933cf92e59573776ce6ffa38",
     "files": 181,
     "roots": [
       "stdlib",
@@ -42,9 +42,9 @@
     ]
   },
   "outputs": {
-    "cplus-frontend.js": "765049765b9bc35d2d67af4602bf5c7cfe357cc87cf756c2d5d395ddfd659602",
-    "cplus-frontend.v12.wasm": "7495cf87c5331c8c188c9b8df7574cca4305e379c4f3e5cba2ad2d09389b2006",
-    "cplus-sdk.js": "10a53af3fce1bdd34c8be82bf46909271b861b569d000ad93b5942de82f565f2"
+    "cplus-frontend.js": "fa0ebf32774f61f8ef5405453c77ade6bcb2d3f1c6947246a6b19f04c42dd239",
+    "cplus-frontend.v13.wasm": "5f4b2f8e1d34d2c2043bb43bac5fe9a1e58d6b701a8db1b67155b380317977d5",
+    "cplus-sdk.js": "26c0920c684d87422b4b679fbd1c65c88cc3bc61887604f4c4075e3851a534a2"
   },
   "pinned": {
     "vendor/browsercc/clang.wasm": "d574339640a9764544f405d4b5ae79ef7d05e49725b416fba74f5b15c00f8ee5",

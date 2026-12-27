@@ -26,6 +26,9 @@
 #ifndef cplus_nullable
 #define cplus_nullable
 #endif
+#ifndef cplus_nonnull
+#define cplus_nonnull
+#endif
 
 /* -------------------------------------------------------------------------
  * Optional logging/telemetry (disabled unless c+ is invoked with --log).
