@@ -51,5 +51,17 @@ for src in "$D"/pos_*.cp "$D"/pos_*.c; do
   expect_accept "$src"
 done
 
+# --- issue #813: no unconditional debug output on stderr ------------------
+for mode in --default --strict; do
+  "$CPLUS" -fsyntax-only "$mode" --sanitize=none "$D/gput_regression.cp" \
+      >"$OUT.stdout" 2>"$OUT.stderr" ||
+    { cat "$OUT.stderr" >&2; fail "gs_qput regression rejected under $mode"; }
+  if grep -qF "DBG qput" "$OUT.stderr"; then
+    cat "$OUT.stderr" >&2
+    fail "gs_qput compiled with residual debug output under $mode"
+  fi
+done
+rm -f "$OUT.stdout" "$OUT.stderr"
+
 echo "nonnull static diagnostics: PASS"
 exit 0

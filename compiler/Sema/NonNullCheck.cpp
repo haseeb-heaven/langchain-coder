@@ -195,8 +195,6 @@ private:
         if (toks_[q].text == "*") f.ptrReturn = true;
         if (toks_[q].kind == TokKind::Identifier && isPointerTypedef(toks_[q].text)) f.ptrReturn = true;
       }
-      if (name == "gs_qput")
-        std::fprintf(stderr, "DBG qput s=%zu lp=%zu ptr=%d nullable=%d\n", s, lp, (int)f.ptrReturn, (int)f.nullableReturn);
       f.params = parseParams(lp + 1, rp);
       if (rp + 1 < toks_.size() && toks_[rp + 1].text == "{") f.bodyOpen = rp + 1;
       funcs_[name] = f;
