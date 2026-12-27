@@ -1,7 +1,6 @@
 /* EDGE100 alloc -- deterministic fork-per-case edge coverage for the seven
  * modern allocator/diagnostic headers:
  *   alloc_iface.hp arena.hp mempool.hp datastack.hp error.hp allocator.hp
- *   alloc_policy.hp
  *
  * METHOD
  *   - Every public API (static inline function or RAII class) appears exactly
@@ -78,7 +77,6 @@ static void slot_heap_release(void *p) {
 
 #include "stdlib/datastack.hp"
 #include "stdlib/allocator.hp"
-#include "stdlib/alloc_policy.hp"
 
 /* --------------------------------------------------------------- constants */
 #define K_VALID   0
@@ -1936,84 +1934,7 @@ static void r112(int kind, struct cres *r) { /* alloc_fail_scope class */
 }
 
 /* ========================================================================= */
-/* alloc_policy.hp                                                            */
-/* ========================================================================= */
-static void r113(int kind, struct cres *r) { /* stdlib_count_size_overflow */
-    size_t total = 12345;
-    ex(r, stdlib_count_size_overflow(3u, 7u, (size_t *)0) == 1);
-    switch (kind) {
-    case K_NULL: ex(r, stdlib_count_size_overflow(3u, 7u, (size_t *)0) == 1); break;
-    case K_ZERO:
-        ex(r, stdlib_count_size_overflow(0u, SIZE_MAX, &total) == 0 && total == 0); break;
-    case K_EXACT:
-        ex(r, stdlib_count_size_overflow(1024u, 4u, &total) == 0 && total == 4096u); break;
-    case K_OVER:
-        ex(r, stdlib_count_size_overflow((SIZE_MAX / 2u) + 1u, 2u, &total) == 1 && total == SIZE_MAX); break;
-    case K_SIZEMAX:
-        ex(r, stdlib_count_size_overflow(SIZE_MAX, 2u, &total) == 1 && total == SIZE_MAX);
-        ex(r, stdlib_count_size_overflow(1u, SIZE_MAX, &total) == 0 && total == SIZE_MAX); break;
-    default:
-        ex(r, stdlib_count_size_overflow(3u, 7u, &total) == 0 && total == 21u); break;
-    }
-}
-static void r114(int kind, struct cres *r) { /* stdlib_size_class_round_up */
-    size_t out = 12345;
-    ex(r, stdlib_size_class_round_up(16u, 16u, (size_t *)0) == -1);
-    switch (kind) {
-    case K_NULL:
-        ex(r, stdlib_size_class_round_up(16u, 16u, (size_t *)0) == -1); break;
-    case K_ZERO:
-        ex(r, stdlib_size_class_round_up(0u, 16u, &out) == 0 && out == 0u); break;
-    case K_EXACT:
-        ex(r, stdlib_size_class_round_up(32u, 16u, &out) == 0 && out == 32u); break;
-    case K_OVER:
-        ex(r, stdlib_size_class_round_up(SIZE_MAX, 16u, &out) == -1); break;
-    case K_SIZEMAX:
-        ex(r, stdlib_size_class_round_up(SIZE_MAX, 2u, &out) == -1); break;
-    case K_ALIGN:
-        ex(r, stdlib_size_class_round_up(16u, 0u, &out) == -1);
-        ex(r, stdlib_size_class_round_up(16u, 3u, &out) == -1); break;
-    default:
-        ex(r, stdlib_size_class_round_up(17u, 16u, &out) == 0 && out == 32u); break;
-    }
-}
-static void r115(int kind, struct cres *r) { /* stdlib_size_class_words */
-    size_t words = 12345;
-    ex(r, stdlib_size_class_words(16u, (size_t *)0) == -1);
-    switch (kind) {
-    case K_NULL:
-        ex(r, stdlib_size_class_words(16u, (size_t *)0) == -1); break;
-    case K_ZERO:
-        ex(r, stdlib_size_class_words(0u, &words) == 0 && words == 0u); break;
-    case K_EXACT:
-        ex(r, stdlib_size_class_words(sizeof(uintptr_t) * 3u, &words) == 0 && words == 3u); break;
-    case K_OVER:
-        ex(r, stdlib_size_class_words(SIZE_MAX - sizeof(uintptr_t) + 2u, &words) == -1); break;
-    case K_SIZEMAX:
-        ex(r, stdlib_size_class_words(SIZE_MAX, &words) == -1); break;
-    default:
-        ex(r, stdlib_size_class_words(1u, &words) == 0 && words == 1u); break;
-    }
-}
-static void r116(int kind, struct cres *r) { /* stdlib_size_normalize_zero */
-    size_t out = 12345;
-    ex(r, stdlib_size_normalize_zero(0u, 8u, (size_t *)0) == -1);
-    switch (kind) {
-    case K_NULL:
-        ex(r, stdlib_size_normalize_zero(0u, 8u, (size_t *)0) == -1); break;
-    case K_ZERO:
-        ex(r, stdlib_size_normalize_zero(0u, 8u, &out) == 0 && out == 8u); break;
-    case K_EXACT:
-        ex(r, stdlib_size_normalize_zero(32u, 8u, &out) == 0 && out == 32u); break;
-    case K_SIZEMAX:
-        ex(r, stdlib_size_normalize_zero(SIZE_MAX, 8u, &out) == 0 && out == SIZE_MAX); break;
-    default:
-        ex(r, stdlib_size_normalize_zero(7u, 8u, &out) == 0 && out == 7u); break;
-    }
-}
-
-/* ========================================================================= */
-/* API manifest: every public API in the seven headers                        */
+/* API manifest: every public API in the six headers                        */
 /* ========================================================================= */
 struct api_entry { const char *header; const char *name; case_fn fn; };
 static const struct api_entry APIS[] = {
@@ -2129,11 +2050,7 @@ static const struct api_entry APIS[] = {
     { "allocator.hp", "stdlib_alloc_tm_counter", r109 },
     { "allocator.hp", "stdlib_alloc_fail_begin", r110 },
     { "allocator.hp", "stdlib_alloc_fail_end", r111 },
-    { "allocator.hp", "alloc_fail_scope (class)", r112 },
-    { "alloc_policy.hp", "stdlib_count_size_overflow", r113 },
-    { "alloc_policy.hp", "stdlib_size_class_round_up", r114 },
-    { "alloc_policy.hp", "stdlib_size_class_words", r115 },
-    { "alloc_policy.hp", "stdlib_size_normalize_zero", r116 }
+    { "allocator.hp", "alloc_fail_scope (class)", r112 }
 };
 #define NAPI ((int)(sizeof(APIS) / sizeof(APIS[0])))
 

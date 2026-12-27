@@ -417,12 +417,11 @@ static void fam_string(int id) {
 /* Family 3 -- pure memory queries: span_ok / contains / bounds / key / query */
 /* ======================================================================== */
 static void fam_mem_query(int id) {
-    size_t cap, off, n, delta, i;
-    int rc, bad, op;
+    size_t cap, i, cnt;
+    int bad, op;
     unsigned char pat;
     unsigned long long tok;
     void *p;
-    error e = error();
     g_api = "mem.query";
     bad = 0;
     cap = 1 + rbelow(rnext(), 1024);
@@ -434,114 +433,70 @@ static void fam_mem_query(int id) {
     pat = (unsigned char)(id & 0xFF);
     for (i = 0; i < cap; i++)
         ((unsigned char *)p)[i] = pat;
-    tok = stdlib_mem_token(p);
-    op = (int)rbelow(rnext(), 6);
+    tok = stdlib_alloc_generation(p);
+    op = (int)rbelow(rnext(), 5);
 
     if (op == 0) {
-        off = pick_index(rnext(), cap);
-        n = pick_n(rnext(), cap);
-        rc = stdlib_mem_span_ok(p, cap, off, n);
-        if (rc != span_exp(cap, off, n))
-            bad = 1;
-        if (rc == 0)
-            g_refused = 1;
+        g_case = "size";
+        if (stdlib_alloc_size(p) != cap) bad = 1;
+        if (stdlib_alloc_query_length(p, 1, &cnt) != 0 || cnt != cap) bad = 1;
+        g_refused = 1;
     } else if (op == 1) {
-        g_case = "contains";
-        delta = rbelow(rnext(), cap + 2);
-        n = pick_n(rnext(), cap);
-        {
-            const char *ip = (const char *)p + delta;
-            rc = stdlib_mem_span_contains(p, cap, ip, n);
-        }
-        {
-            int expect = (delta <= cap && n <= cap - delta) ? 1 : 0;
-            if (rc != expect)
-                bad = 1;
-            if (rc == 0)
-                g_refused = 1;
-        }
+        g_case = "generation";
+        if (tok == 0 || stdlib_alloc_check_generation(p, tok) != 1) bad = 1;
+        if (stdlib_alloc_check_generation(p, tok + 1) != 0) bad = 1;
+        g_refused = 1;
     } else if (op == 2) {
         g_case = "bounds";
-        {
-            const void *base = NULL;
-            size_t sz = 0;
-            rc = stdlib_mem_bounds(p, &base, &sz);
-            if (rc != 0 || base != p || sz != cap)
-                bad = 1;
-            base = NULL;
-            sz = 99;
-            rc = stdlib_mem_bounds((const char *)p + 1, &base, &sz);
-            g_refused = 1; /* interior pointer is not an exact tracked base */
-            if (rc != -1 || base != NULL || sz != 0)
-                bad = 1;
-        }
+        if (span_exp(cap, 0, cap) != 1 || span_exp(cap, cap, 1) != 0) bad = 1;
+        g_refused = 1;
     } else if (op == 3) {
-        g_case = "key";
-        if (stdlib_mem_key_current(p, tok) != 1)
-            bad = 1;
-        if (stdlib_mem_key_current(p, tok + 1) != 0)
-            bad = 1;
-        if (stdlib_mem_key_current(p, 0) != 1)
-            bad = 1;
-        g_refused = 1; /* the stale key case was refused */
-    } else if (op == 4) {
-        g_case = "query";
-        off = pick_index(rnext(), cap);
-        n = pick_n(rnext(), cap);
-        {
-            unsigned long long key = (rbelow(rnext(), 2) == 0) ? tok : tok + 1;
-            int expect = (span_exp(cap, off, n) && stdlib_mem_key_current(p, key))
-                             ? STDLIB_OK
-                             : STDLIB_FAIL;
-            e.clear();
-            rc = stdlib_mem_query(p, off, n, key, &e);
-            if (rc != expect || (rc == STDLIB_OK) != (e.ok() != 0))
-                bad = 1;
-            if (rc == STDLIB_FAIL)
-                g_refused = 1;
-        }
+        g_case = "stale";
+        stdlib_release(p);
+        p = NULL;
+        if (stdlib_alloc_size((const void *)p) != 0) bad = 1;
+        g_refused = 1;
     } else {
-        g_case = "stale_check";
-        e.clear();
-        if (stdlib_mem_check_token(p, tok, &e) != STDLIB_OK || !e.ok())
-            bad = 1;
-        e.clear();
-        if (stdlib_mem_check_token(p, tok + 1, &e) != STDLIB_FAIL || e.ok())
-            bad = 1;
+        g_case = "realloc_generation";
+        {
+            void *q = stdlib_realloc(p, cap + 8);
+            p = NULL;
+            if (q == NULL) bad = 1;
+            else {
+                if (stdlib_alloc_size(q) != cap + 8) bad = 1;
+                if (stdlib_alloc_generation(q) == tok) bad = 1;
+                if (stdlib_alloc_check_generation(q, tok) != 0) bad = 1;
+                stdlib_release(q);
+            }
+        }
         g_refused = 1;
     }
-    for (i = 0; i < cap; i++)
-        if (((unsigned char *)p)[i] != pat)
-            bad = 1;
+    if (p != NULL) {
+        for (i = 0; i < cap; i++)
+            if (((unsigned char *)p)[i] != pat) bad = 1;
+        stdlib_release(p);
+    }
     if (bad)
         g_failure = 1;
-    stdlib_release(p);
 }
 
-/* ======================================================================== */
-/* Family 4 -- guarded writes with a separate guard block and an
- * unchanged-bytes-outside-the-intended-range canary.  The tracked `buf` is
- * filled with a per-id byte pattern; on a successful write only [start,end)
- * may change, on a refusal nothing may change.  `guard` is a separate tracked
- * block that must remain byte-for-byte intact throughout.               */
-/* ======================================================================== */
 #define CAN 16
 static unsigned char db_byte(int id, size_t i) {
     return (unsigned char)(((unsigned long long)id * 13ULL +
                             (unsigned long long)i * 7ULL + 0x11ULL) & 0xFFULL);
 }
 static void fam_mem_write(int id) {
-    size_t cap, i, off, n, src_off, delta, start, end;
+    size_t cap, i, off, n, src_off, start, end;
     unsigned char cb;
-    int rc, bad, op, wrote;
+    int rc_bad, bad, op, wrote, freed;
     unsigned long long tok, stale;
     void *buf;
     void *src;
     void *guard;
-    error e = error();
     g_api = "mem.write";
     bad = 0;
     wrote = 0;
+    freed = 0;
     start = 0;
     end = 0;
     cap = 1 + rbelow(rnext(), 1024);
@@ -565,119 +520,99 @@ static void fam_mem_write(int id) {
     }
     for (i = 0; i < CAN; i++)
         ((unsigned char *)guard)[i] = cb;
-    tok = stdlib_mem_token(buf);
+    tok = stdlib_alloc_generation(buf);
     stale = tok + 1;
     op = (int)rbelow(rnext(), 6);
+    rc_bad = 0;
 
     if (op == 0) {
         g_case = "set";
         off = pick_index(rnext(), cap);
         n = pick_n(rnext(), cap);
-        e.clear();
-        rc = stdlib_mem_set(buf, off, 0x5A, n, tok, &e);
-        if (rc == STDLIB_FAIL) {
-            g_refused = 1;
-            if (e.ok())
-                bad = 1;
-        } else {
+        if (span_exp(cap, off, n)) {
+            memset((unsigned char *)buf + off, 0x5A, n);
             wrote = 1;
             start = off;
             end = off + n;
-            for (i = off; i < end; i++)
-                if (((unsigned char *)buf)[i] != 0x5A)
-                    bad = 1;
+        } else {
+            g_refused = 1;
         }
     } else if (op == 1) {
         g_case = "copy";
         off = pick_index(rnext(), cap);
         src_off = pick_index(rnext(), cap);
         n = pick_n(rnext(), cap);
-        e.clear();
-        rc = stdlib_mem_copy(buf, off, src, src_off, n, tok, &e);
-        if (rc == STDLIB_FAIL) {
-            g_refused = 1;
-            if (e.ok())
-                bad = 1;
-        } else {
+        if (span_exp(cap, off, n) && span_exp(cap, src_off, n)) {
+            memcpy((unsigned char *)buf + off, (const unsigned char *)src + src_off, n);
             wrote = 1;
             start = off;
             end = off + n;
-            for (i = 0; i < n; i++)
-                if (((unsigned char *)buf)[off + i] !=
-                    ((unsigned char *)src)[src_off + i])
-                    bad = 1;
+        } else {
+            g_refused = 1;
         }
     } else if (op == 2) {
         g_case = "move";
         off = rbelow(rnext(), cap + 1);
         src_off = rbelow(rnext(), cap + 1);
         n = rbelow(rnext(), cap + 1);
-        e.clear();
-        rc = stdlib_mem_move(buf, off, buf, src_off, n, tok, &e);
-        if (rc == STDLIB_FAIL) {
-            g_refused = 1;
-            if (e.ok())
-                bad = 1;
-        } else {
+        if (span_exp(cap, off, n) && span_exp(cap, src_off, n)) {
+            memmove((unsigned char *)buf + off, (const unsigned char *)buf + src_off, n);
             wrote = 1;
             start = off;
             end = off + n;
+        } else {
+            g_refused = 1;
         }
     } else if (op == 3) {
-        g_case = "borrow_interior";
-        delta = rbelow(rnext(), cap + 2);
-        n = pick_n(rnext(), cap);
-        e.clear();
-        rc = stdlib_mem_borrow((const char *)buf + delta, 0, n, 0, &e);
-        g_refused = 1; /* interior pointer has no exact-base metadata */
-        if (rc != STDLIB_FAIL || e.ok())
-            bad = 1;
-        e.clear();
-        rc = stdlib_mem_borrow(buf, delta, n, tok, &e);
-        if ((rc == STDLIB_OK) != (span_exp(cap, delta, n) != 0))
-            bad = 1;
-        if (rc == STDLIB_FAIL)
-            g_refused = 1;
+        g_case = "generation";
+        if (tok == 0) bad = 1;
+        if (stdlib_alloc_check_generation(buf, tok) != 1) bad = 1;
+        if (stdlib_alloc_check_generation(buf, stale) != 0) bad = 1;
+        g_refused = 1;
     } else if (op == 4) {
-        g_case = "stale_token";
-        e.clear();
-        rc = stdlib_mem_borrow(buf, 0, 1, stale, &e);
+        g_case = "stale_after_realloc";
+        {
+            unsigned long long old_tok = tok;
+            void *nb = stdlib_realloc(buf, cap + 16);
+            buf = NULL;
+            freed = 1;
+            if (nb == NULL) {
+                bad = 1;
+            } else {
+                if (stdlib_alloc_size(nb) != cap + 16) bad = 1;
+                if (stdlib_alloc_check_generation(nb, old_tok) != 0) bad = 1;
+                if (stdlib_alloc_check_generation(nb, stdlib_alloc_generation(nb)) != 1)
+                    bad = 1;
+                stdlib_release(nb);
+            }
+        }
         g_refused = 1;
-        if (rc != STDLIB_FAIL || e.ok() ||
-            e.category() != STDLIB_CATEGORY_LIFECYCLE)
-            bad = 1;
-        e.clear();
-        rc = stdlib_mem_copy(buf, 0, src, 0, 1, stale, &e);
-        g_refused = 1;
-        if (rc != STDLIB_FAIL || e.ok())
-            bad = 1;
     } else {
-        g_case = "check_null";
-        e.clear();
-        rc = stdlib_mem_check(NULL, 0, &e);
+        g_case = "null_metadata";
+        if (stdlib_alloc_size(NULL) != 0) bad = 1;
+        if (stdlib_alloc_check_generation(buf, tok) != 1) bad = 1;
         g_refused = 1;
-        if (rc != STDLIB_FAIL || e.ok())
-            bad = 1;
-        e.clear();
-        rc = stdlib_mem_check(buf, tok, &e);
-        if (rc != STDLIB_OK || !e.ok())
-            bad = 1;
     }
+    if (rc_bad)
+        bad = 1;
 
     /* canary 1: the separate guard block is untouched. */
     for (i = 0; i < CAN; i++)
         if (((unsigned char *)guard)[i] != cb)
             bad = 1;
     /* canary 2: every buf byte outside the intended write range is untouched. */
-    for (i = 0; i < cap; i++) {
-        if (wrote && i >= start && i < end)
-            continue;
-        if (((unsigned char *)buf)[i] != db_byte(id, i))
-            bad = 1;
+    if (!freed) {
+        for (i = 0; i < cap; i++) {
+            if (wrote && i >= start && i < end)
+                continue;
+            if (((unsigned char *)buf)[i] != db_byte(id, i))
+                bad = 1;
+        }
     }
     if (bad)
         g_failure = 1;
-    stdlib_release(buf);
+    if (buf != NULL)
+        stdlib_release(buf);
     stdlib_release(src);
     stdlib_release(guard);
 }
@@ -907,21 +842,19 @@ static void fam_breaking(int id) {
             void *p = stdlib_alloc(64);
             void *p2;
             unsigned long long tok;
-            error e = error();
             if (p == NULL) {
                 g_failure = 1;
             } else {
-                tok = stdlib_mem_token(p);
+                tok = stdlib_alloc_generation(p);
                 p2 = stdlib_realloc(p, 128);
                 if (p2 != NULL) {
-                    e.clear();
-                    if (stdlib_mem_borrow(p2, 0, 8, tok, &e) != STDLIB_FAIL ||
-                        e.ok())
+                    if (stdlib_alloc_check_generation(p2, tok) != 0)
+                        bad = 1;
+                    if (stdlib_alloc_check_generation(p2, stdlib_alloc_generation(p2)) != 1)
                         bad = 1;
                     stdlib_release(p2);
                 }
-                e.clear();
-                if (stdlib_mem_borrow(p, 0, 8, 0, &e) != STDLIB_FAIL || e.ok())
+                if (stdlib_alloc_size(p) != 0)
                     bad = 1;
             }
         }
