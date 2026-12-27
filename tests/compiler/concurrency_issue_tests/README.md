@@ -26,8 +26,9 @@ the same warning (non-fatal) in DEFAULT.
 External cases (`localtime_two_threads`, `gmtime_two_threads`) must be rejected
 in STRICT with a `[CPLUS-RACE]` diagnostic naming the external call, because
 both functions return a shared static `struct tm` and are not known
-thread-safe. DEFAULT must stay non-fatal and print a race warning or the
-existing NOT ESTABLISHED note.
+thread-safe. DEFAULT must emit the `[CPLUS-RACE] DETECTED` warning for the
+stateful external; the warning may be fatal in DEFAULT mode, so the runner
+does not require a zero exit code.
 
 Safe controls (`kind: safe`) must be accepted in both modes with no DETECTED
 race: local objects reached through address-of, stale-alias clearing on
