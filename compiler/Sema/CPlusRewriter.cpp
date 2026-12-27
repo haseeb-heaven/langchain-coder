@@ -61,6 +61,71 @@ std::set<std::string> &externalResources() {
   return names;
 }
 
+/// File-scope visibility of a free function marked with the contextual
+/// `private` (declaring file only) or `internal` (declaring directory only)
+/// specifier.  Kept out of band so the lowered C and every ABI layout are
+/// unchanged.
+struct VisibilityDecl {
+  std::string name;
+  bool fileOnly = true; ///< true: private (file), false: internal (directory)
+  std::string file;
+  unsigned line = 0;
+  unsigned column = 0;
+};
+
+std::map<std::string, std::vector<VisibilityDecl>> &externalVisibility() {
+  static std::map<std::string, std::vector<VisibilityDecl>> decls;
+  return decls;
+}
+
+std::string normalizedPath(const std::string &path) {
+  std::string unified;
+  for (char c : path)
+    unified += c == '\\' ? '/' : c;
+  const bool absolute = !unified.empty() && unified[0] == '/';
+  std::vector<std::string> parts;
+  size_t i = 0;
+  while (i < unified.size()) {
+    while (i < unified.size() && unified[i] == '/')
+      ++i;
+    size_t j = i;
+    while (j < unified.size() && unified[j] != '/')
+      ++j;
+    if (j > i) {
+      const std::string part = unified.substr(i, j - i);
+      if (part == ".") {
+      } else if (part == "..") {
+        if (!parts.empty() && parts.back() != "..")
+          parts.pop_back();
+        else if (!absolute)
+          parts.push_back(part);
+      } else {
+        parts.push_back(part);
+      }
+    }
+    i = j;
+  }
+  std::string out = absolute ? "/" : "";
+  for (size_t k = 0; k < parts.size(); ++k) {
+    if (k)
+      out += "/";
+    out += parts[k];
+  }
+  if (out.empty())
+    out = absolute ? "/" : ".";
+  return out;
+}
+
+std::string directoryOf(const std::string &path) {
+  const std::string p = normalizedPath(path);
+  size_t slash = p.find_last_of('/');
+  if (slash == std::string::npos)
+    return ".";
+  if (slash == 0)
+    return "/";
+  return p.substr(0, slash);
+}
+
 struct MethodInfo {
   std::string name;
   size_t itemStart = 0;
@@ -320,6 +385,8 @@ public:
     collectNonClassBindings();
     collectArrays();
     collectDynamicPointers();
+    collectVisibilityDeclarations();
+    checkVisibilityCalls();
     emitTranslationUnit();
 
     RewrittenSource result;
@@ -1848,6 +1915,12 @@ private:
   void emit(const std::string &s) { out_ += s; }
 
   void emitToken(size_t i) {
+    // Visibility specifiers are compiler metadata: strip the word but keep its
+    // width so Clang diagnostics on the same line keep their columns.
+    if (visibilityTokens_.count(i)) {
+      out_.append(ts[i].text.size(), ' ');
+      return;
+    }
     // A by-value class parameter is a borrowed reference in C+: emit the
     // pointer in the declaration while keeping the C+ spelling in source.
     if (byRefStarAt_.count(i))
@@ -3612,6 +3685,198 @@ private:
     return true;
   }
 
+  bool isPreprocessorLine(size_t i) const {
+    size_t k = ts.prevSig(i);
+    while (k != kNPos && ts[k].line == ts[i].line) {
+      if (ts.isPunct(k, "#"))
+        return true;
+      k = ts.prevSig(k);
+    }
+    return false;
+  }
+
+  /// Recognise `private <ret> name(params) { ... }` / `internal ...` at file
+  /// scope.  Returns false for an ordinary identifier named private/internal.
+  bool visibilityTokenAt(size_t i, std::string *name) const {
+    if (!ts.isIdent(i, "private") && !ts.isIdent(i, "internal"))
+      return false;
+    if (isPreprocessorLine(i))
+      return false;
+    size_t prev = ts.prevSig(i);
+    if (prev != kNPos &&
+        (ts.isPunct(prev, ".") || ts.isPunct(prev, "->") ||
+         ts.isPunct(prev, "::") || ts.isPunct(prev, "#") ||
+         ts.isPunct(prev, "=") || ts.isPunct(prev, ",") ||
+         ts.isPunct(prev, "(") || ts.isPunct(prev, ")") ||
+         ts.isPunct(prev, "[")))
+      return false;
+    size_t next = ts.nextSig(i);
+    if (next >= ts.size())
+      return false;
+    if (ts.isPunct(next, "(") || ts.isPunct(next, "=") ||
+        ts.isPunct(next, ";") || ts.isPunct(next, ",") ||
+        ts.isPunct(next, ")") || ts.isPunct(next, "{"))
+      return false;
+    size_t lparen = kNPos;
+    for (size_t j = next; j < ts.size(); ++j) {
+      if (ts.isTrivia(j))
+        continue;
+      if (ts.isPunct(j, "(")) {
+        lparen = j;
+        break;
+      }
+      if (ts.isPunct(j, ";") || ts.isPunct(j, "=") || ts.isPunct(j, "{") ||
+          ts.isPunct(j, "}") || ts.isPunct(j, ",") || ts.isPunct(j, "["))
+        break;
+    }
+    if (lparen == kNPos)
+      return false;
+    size_t nm = ts.prevSig(lparen);
+    if (nm == kNPos || nm <= i || ts[nm].kind != TokKind::Identifier)
+      return false;
+    for (size_t j = next; j < nm; ++j)
+      if (ts.isPunct(j, "::"))
+        return false;
+    size_t rp = ts.matchParen(lparen);
+    if (rp == kNPos)
+      return false;
+    size_t after = ts.nextSig(rp);
+    if (after >= ts.size())
+      return false;
+    if (!ts.isPunct(after, "{") && !ts.isPunct(after, ";"))
+      return false;
+    name->assign(ts[nm].text);
+    return true;
+  }
+
+  void collectVisibilityDeclarations() {
+    int brace = 0;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isPunct(i, "{")) {
+        ++brace;
+        continue;
+      }
+      if (ts.isPunct(i, "}")) {
+        if (brace > 0)
+          --brace;
+        continue;
+      }
+      if (brace != 0)
+        continue;
+      std::string name;
+      if (!visibilityTokenAt(i, &name))
+        continue;
+      VisibilityDecl decl;
+      decl.name = name;
+      decl.fileOnly = ts.isIdent(i, "private");
+      decl.file = normalizedPath(filename_);
+      decl.line = ts[i].line;
+      decl.column = ts[i].column;
+      visibilityTokens_.insert(i);
+      changed_ = true;
+      if (headerMode_) {
+        std::vector<VisibilityDecl> &decls = externalVisibility()[name];
+        bool duplicate = false;
+        for (const VisibilityDecl &existing : decls)
+          if (existing.file == decl.file && existing.line == decl.line &&
+              existing.column == decl.column &&
+              existing.fileOnly == decl.fileOnly)
+            duplicate = true;
+        if (!duplicate)
+          decls.push_back(decl);
+      }
+    }
+  }
+
+  bool visibilityAllowed(const VisibilityDecl &decl,
+                         const std::string &caller) const {
+    const std::string normalizedCaller = normalizedPath(caller);
+    if (decl.file == normalizedCaller)
+      return true;
+    if (!decl.fileOnly && directoryOf(decl.file) == directoryOf(normalizedCaller))
+      return true;
+    return false;
+  }
+
+  void checkVisibilityCalls() {
+    if (externalVisibility().empty())
+      return;
+    int brace = 0;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isPunct(i, "{")) {
+        ++brace;
+        continue;
+      }
+      if (ts.isPunct(i, "}")) {
+        if (brace > 0)
+          --brace;
+        continue;
+      }
+      if (ts[i].kind != TokKind::Identifier || visibilityTokens_.count(i))
+        continue;
+      auto entry = externalVisibility().find(ts[i].text);
+      if (entry == externalVisibility().end())
+        continue;
+      size_t next = ts.nextSig(i);
+      if (next >= ts.size() || !ts.isPunct(next, "("))
+        continue;
+      size_t prev = ts.prevSig(i);
+      if (prev != kNPos &&
+          (ts.isPunct(prev, ".") || ts.isPunct(prev, "->") ||
+           ts.isPunct(prev, "::") || ts.isPunct(prev, "#") ||
+           ts.isIdent(prev, "define") || ts.isIdent(prev, "sizeof") ||
+           ts.isIdent(prev, "typeof") || ts.isIdent(prev, "__typeof__")))
+        continue;
+      if (isPreprocessorLine(i))
+        continue;
+      // A file-scope function declarator (prototype or definition) is not a
+      // call: `int foo(int);` / `private int foo(int) { ... }`.
+      if (brace == 0) {
+        size_t rp = ts.matchParen(next);
+        size_t after = rp == kNPos ? kNPos : ts.nextSig(rp);
+        bool declaratorTail =
+            after != kNPos &&
+            (ts.isPunct(after, "{") || ts.isPunct(after, ";"));
+        bool declaratorHead =
+            prev != kNPos &&
+            (ts[prev].kind == TokKind::Identifier || ts.isPunct(prev, "*") ||
+             ts.isPunct(prev, "]") || ts.isPunct(prev, ")"));
+        if (declaratorTail && declaratorHead && !ts.isIdent(prev, "return"))
+          continue;
+      }
+      bool allowed = false;
+      const VisibilityDecl *denied = nullptr;
+      for (const VisibilityDecl &decl : entry->second) {
+        if (visibilityAllowed(decl, filename_)) {
+          allowed = true;
+          break;
+        }
+        if (!denied)
+          denied = &decl;
+      }
+      if (allowed || !denied)
+        continue;
+      const char *scope = denied->fileOnly ? "private" : "internal";
+      Diag diag;
+      diag.level = DiagLevel::Error;
+      diag.message = std::string("[CPLUS-VISIBILITY] function '") + ts[i].text +
+                     "' is " + scope + " and cannot be called from '" +
+                     normalizedPath(filename_) + "'";
+      diag.file = filename_;
+      diag.line = ts[i].line;
+      diag.column = ts[i].column;
+      diag.help =
+          std::string("declared '") + scope + "' at " + denied->file + ":" +
+          std::to_string(denied->line) + ":" +
+          std::to_string(denied->column) + "; " +
+          (denied->fileOnly
+               ? "a private function may only be called from that file"
+               : "an internal function may only be called from files in '" +
+                     directoryOf(denied->file) + "'");
+      diags_.report(std::move(diag));
+    }
+  }
+
   TokenStream ts;
   DiagnosticEngine &diags_;
   std::string filename_;
@@ -3639,6 +3904,7 @@ private:
   std::set<std::string> classNamesWithCtor_;
   std::map<std::string, std::map<size_t, std::string>> ctorSymbols_;
   std::set<std::string> externalClassNames_;
+  std::set<size_t> visibilityTokens_;
   std::set<std::string> typedefNames_;
   std::map<std::string, std::string> varClasses_;
   std::vector<VarBinding> varBindings_;
@@ -3946,6 +4212,7 @@ void clearExternalClasses() {
   externalClasses().clear();
   externalCtors().clear();
   externalResources().clear();
+  externalVisibility().clear();
 }
 
 namespace {
