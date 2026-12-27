@@ -68,7 +68,7 @@ static void * CPLUS_NULLABLE rf_writer(void *arg) {
         left -= (unsigned long)w;
     }
     close(fd);
-    rf_write_rc = rc;
+    __atomic_store_n(&rf_write_rc, rc, __ATOMIC_SEQ_CST);
     return NULL;
 }
 
@@ -146,7 +146,8 @@ int main(void) {
          * early-stop (2) is folded into "writer_ok" since it is the expected
          * outcome when the reader takes only a bounded prefix. */
         int stream_ok = (n > 0 && n < (long long)RF_FILE_BYTES);
-        int writer_ok = (rf_write_rc == 0 || rf_write_rc == 2);
+        int writer_rc = __atomic_load_n(&rf_write_rc, __ATOMIC_SEQ_CST);
+        int writer_ok = (writer_rc == 0 || writer_rc == 2);
         printf("read_file-short stream positive=%d bounded=%d writer_ok=%d\n",
                n > 0 ? 1 : 0, stream_ok, writer_ok);
         if (!stream_ok || !writer_ok)

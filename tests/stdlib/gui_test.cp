@@ -26,6 +26,17 @@ int main(void) {
         return 4;
     }
     print("context", ui.valid(), ui.native() != NULL);
+    {
+        int s1 = ui.style_window_color(20, 20, 20);
+        int s2 = ui.style_button_text_color(240, 240, 240);
+        int s3 = ui.style_button_rounding(4);
+        int s4 = ui.style_button_padding(4, 4);
+        int s5 = ui.style_window_padding(4, 4);
+        int s6 = ui.style_window_spacing(4, 4);
+        print("styles", s1, s2, s3, s4, s5, s6);
+        if (!s1 || !s2 || !s3 || !s4 || !s5 || !s6)
+            return 5;
+    }
 
     /* Frame 1: layout, no input. */
     ui.input_begin();
@@ -38,6 +49,7 @@ int main(void) {
     if (shown) {
         ui.layout_row_dynamic(24.0f, 1);
         ui.label("hello nuklear");
+        ui.label_right("right aligned");
         ui.layout_row_dynamic(30.0f, 1);
         ui.widget_bounds(&x, &y, &w, &h);
         ui.button("OK");

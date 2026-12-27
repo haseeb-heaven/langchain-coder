@@ -109,6 +109,18 @@ if [ ! -f "$CLIP" ] && command -v ffmpeg >/dev/null 2>&1; then
   fi
 fi
 
+# Thread DataStack TLS definition for tests that include datastack.hp.
+# Prefer the libc object when that target was built; otherwise compile the
+# one-line TLS definition so a plain `c+` build does not fail to link.
+if [ ! -f "$ROOT/build/libc/datastack_tls.o" ] && \
+   [ ! -f "$ROOT/build/compat/cmake/CMakeFiles/cplus_hardened_libc.dir/src/stdlib/datastack_tls.c.o" ]; then
+  if [ ! -f "$OUT/datastack_tls.o" ] || \
+     [ "$ROOT/stdlib/cplus_stl/seq_runtime.cp" -nt "$OUT/datastack_tls.o" ]; then
+    "$CPLUS" -c "$ROOT/stdlib/cplus_stl/seq_runtime.cp" -o "$OUT/datastack_tls.o" \
+      >"$OUT/datastack_tls.build.log" 2>&1 || true
+  fi
+fi
+
 # Libraries a test needs, decided by the C+ headers it includes.
 libs_for() {
   _src="$1"
@@ -168,6 +180,8 @@ libs_for() {
       _out="$_out $ROOT/build/libc/datastack_tls.o"
     elif [ -f "$ROOT/build/compat/cmake/CMakeFiles/cplus_hardened_libc.dir/src/stdlib/datastack_tls.c.o" ]; then
       _out="$_out $ROOT/build/compat/cmake/CMakeFiles/cplus_hardened_libc.dir/src/stdlib/datastack_tls.c.o"
+    elif [ -f "$OUT/datastack_tls.o" ]; then
+      _out="$_out $OUT/datastack_tls.o"
     fi
   fi
   echo "$_out"
