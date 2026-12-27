@@ -3,7 +3,7 @@
 
 int main(void) {
     cplus_stl_string_state *value = cplus_stl_string_create(
-        arena, "this text cannot fit in the reserved string region");
+        cplus_stl_policy_arena, "this text cannot fit in the reserved string region");
     if (value != (cplus_stl_string_state*)0) {
         cplus_stl_string_release(value);
         return 1;

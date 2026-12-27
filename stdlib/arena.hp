@@ -765,4 +765,70 @@ static inline stdlib_allocator stdlib_arena_as_allocator(stdlib_arena *a) {
     return v;
 }
 
+/* C+ class facade: `arena memory;`.
+ *
+ * Raw storage only: allocate(size) returns zero-initialised, 16-byte aligned
+ * bytes from the arena's single VM-backed block and never runs a constructor.
+ * Objects with a drop() are not automatically destroyed by reset() or drop();
+ * the caller must destroy live objects before calling reset() or drop().
+ * reset() reclaims every allocation and invalidates every pointer previously
+ * returned by this arena (the bytes are handed out again on later calls).
+ * Exhaustion fails closed: allocate() returns NULL and never grows the block.
+ * drop() releases the descriptor resources; call reset() to reuse an arena. */
+class arena {
+    stdlib_arena impl;
+    int initialized;
+
+    int open(size_t capacity) {
+        error e = error();
+        if (this->initialized != 0) return -1;
+        if (stdlib_arena_init(&this->impl,
+                              capacity == 0u ? (size_t)65536u : capacity,
+                              &e) != STDLIB_OK)
+            return -1;
+        this->initialized = 1;
+        return 0;
+    }
+
+    int init(size_t capacity) {
+        return this->open(capacity);
+    }
+
+    void *allocate(size_t bytes) {
+        error e = error();
+        if (this->initialized == 0 && this->open(0u) != 0)
+            return (void *)0;
+        return stdlib_arena_alloc(&this->impl, bytes, 16u, &e);
+    }
+
+    void *allocate_aligned(size_t bytes, size_t align) {
+        error e = error();
+        if (this->initialized == 0 && this->open(0u) != 0)
+            return (void *)0;
+        return stdlib_arena_alloc(&this->impl, bytes, align, &e);
+    }
+
+    void reset(void) {
+        error e = error();
+        if (this->initialized != 0)
+            stdlib_arena_do_reset(&this->impl, &e);
+    }
+
+    size_t used(void) {
+        return this->initialized != 0 ? stdlib_arena_used(&this->impl) : 0u;
+    }
+
+    size_t capacity(void) {
+        return this->initialized != 0 ? this->impl.first_capacity : 0u;
+    }
+
+    void drop(void) {
+        error e = error();
+        if (this->initialized != 0) {
+            stdlib_arena_destroy(&this->impl, &e);
+            this->initialized = 0;
+        }
+    }
+};
+
 #endif /* CPLUS_STD_ARENA_HP */

@@ -57,8 +57,10 @@ for tag in arena stack data_stack scope; do
   bin="$WORK_DIR/$tag.bin"
   out="$WORK_DIR/$tag.out"
   log="$WORK_DIR/$tag.log"
+  enum_tag=$tag
+  [ "$tag" = arena ] && enum_tag=cplus_stl_policy_arena
   if ! "$COMPILER" "$SRC" --default --sanitize=none -I. \
-        -DPOLICY_TAG=$tag -o "$bin" >"$log" 2>&1; then
+        -DPOLICY_TAG=$enum_tag -o "$bin" >"$log" 2>&1; then
     note "$tag build failed"
     tail -6 "$log" >&2
     fail=$((fail + 1))
@@ -70,7 +72,7 @@ for tag in arena stack data_stack scope; do
     fail=$((fail + 1))
     continue
   fi
-  expected="POLICY $tag alloc=1 grown=1 stable=1 reused=1 alloc_calls=0 release_calls=0"
+  expected="POLICY $enum_tag alloc=1 grown=1 stable=1 reused=1 alloc_calls=0 release_calls=0"
   if ! grep -qx "$expected" "$out"; then
     note "$tag output mismatch"
     cat "$out" >&2

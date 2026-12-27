@@ -508,7 +508,7 @@ static inline cplus_stl_string_state *cplus_stl_string_clone(
     copy = cplus_stl_string_create(
         state == (cplus_stl_string_state*)0 ? data_stack : state->policy,
         cplus_stl_string_c_str(state));
-    if (cplus_stl_ctl_current >= arena && cplus_stl_ctl_current <= scope)
+    if (cplus_stl_ctl_current >= cplus_stl_policy_arena && cplus_stl_ctl_current <= scope)
         copy = cplus_stl_string_adopt(copy, cplus_stl_ctl_current);
     return copy;
 }

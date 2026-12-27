@@ -47,7 +47,7 @@ static inline void cplus_stl_ctl_refuse(const char *message) {
 }
 
 static inline int cplus_stl_ctl_can_alloc(size_t bytes) {
-    if (cplus_stl_ctl_current < arena || cplus_stl_ctl_current > pool ||
+    if (cplus_stl_ctl_current < cplus_stl_policy_arena || cplus_stl_ctl_current > pool ||
         bytes > (size_t)-1 - 16u)
         return 0;
     return cplus_stl_can_alloc(cplus_stl_ctl_current, bytes + 16u, 16u);
@@ -57,7 +57,7 @@ static inline void *cplus_stl_ctl_alloc(size_t bytes) {
     error e = error();
     unsigned char *raw;
     size_t requested;
-    if (cplus_stl_ctl_current < arena || cplus_stl_ctl_current > pool ||
+    if (cplus_stl_ctl_current < cplus_stl_policy_arena || cplus_stl_ctl_current > pool ||
         bytes > (size_t)-1 - 16u) {
         cplus_stl_ctl_refuse("CTL allocation has no active STL policy");
         return (void*)0;

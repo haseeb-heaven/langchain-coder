@@ -16,10 +16,10 @@ static vector<int, stack> *null_vec_ptr(volatile int z, vector<int, stack> *fall
 int main(void) {
     error acct_err = error();
     stdlib_datastack *ds_ds = cplus_stl_ds(data_stack, &acct_err);
-    stdlib_datastack *ar_ds = cplus_stl_ds(arena, &acct_err);
+    stdlib_datastack *ar_ds = cplus_stl_ds(cplus_stl_policy_arena, &acct_err);
     stdlib_datastack *st_ds = cplus_stl_ds(stack, &acct_err);
     size_t ds_depth0 = cplus_stl_state_table[data_stack].depth;
-    size_t ar_depth0 = cplus_stl_state_table[arena].depth;
+    size_t ar_depth0 = cplus_stl_state_table[cplus_stl_policy_arena].depth;
     size_t st_depth0 = cplus_stl_state_table[stack].depth;
     unsigned char *ds_top0 = ds_ds->top;
     unsigned char *ar_top0 = ar_ds->top;
@@ -281,7 +281,7 @@ int main(void) {
     }
 
     if (cplus_stl_state_table[data_stack].depth != ds_depth0 ||
-        cplus_stl_state_table[arena].depth != ar_depth0 ||
+        cplus_stl_state_table[cplus_stl_policy_arena].depth != ar_depth0 ||
         cplus_stl_state_table[stack].depth != st_depth0)
         return 60;
     if (ds_ds->top != ds_top0 || ar_ds->top != ar_top0 || st_ds->top != st_top0)

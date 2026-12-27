@@ -10,7 +10,7 @@
 #include "stdlib/stl_policies.hp"
 
 #ifndef POLICY_TAG
-#define POLICY_TAG arena
+#define POLICY_TAG cplus_stl_policy_arena
 #endif
 #define STR_IMPL(x) #x
 #define STR(x) STR_IMPL(x)

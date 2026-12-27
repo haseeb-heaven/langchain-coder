@@ -36,14 +36,14 @@ int main(void) {
         cplus_stl_mark held[CPLUS_STL_MAX_SCOPES];
         size_t held_n = 0u;
         while (held_n < CPLUS_STL_MAX_SCOPES) {
-            cplus_stl_mark mk = cplus_stl_enter(arena, &e);
+            cplus_stl_mark mk = cplus_stl_enter(cplus_stl_policy_arena, &e);
             if (mk.policy < 0) break;
             held[held_n++] = mk;
         }
         map<int, int, arena> failed_m;
         while (held_n > 0u) {
             --held_n;
-            cplus_stl_leave(arena, held[held_n], &e);
+            cplus_stl_leave(cplus_stl_policy_arena, held[held_n], &e);
         }
         if (failed_m.size() != 0u || !failed_m.empty() || !failed_m.is_empty())
             return 10;
