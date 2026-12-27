@@ -528,6 +528,19 @@ if matches "cli_compat"; then
   fi
 fi
 
+# --- no unconditional debug output on a normal compile (issue #813) --------
+
+if matches "clean_stderr"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/clean_stderr_test.sh" \
+      >"$OUT/clean_stderr.suite.log" 2>&1; then
+    pass "clean_stderr"
+  else
+    cat "$OUT/clean_stderr.suite.log" >&2
+    fail "clean_stderr" "see $OUT/clean_stderr.suite.log"
+  fi
+fi
+
 # --- function visibility (private/internal call-site rejection) -------------
 
 if matches "visibility"; then
