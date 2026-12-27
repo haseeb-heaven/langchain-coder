@@ -54,6 +54,39 @@ struct FuncInfo {
   std::vector<ParamInfo> params;
 };
 struct VarInfo { bool nullable = false; };
+struct MemberInfo {
+  std::string name;
+  bool pointer = false;
+  bool nullable = false;
+  bool aggregate = false;
+  std::string aggregateName;
+  int arrayDims = 0;
+};
+struct AggregateInfo {
+  std::vector<MemberInfo> members;
+};
+struct InitTarget {
+  bool pointer = false;
+  bool nullable = false;
+  bool aggregate = false;
+  std::string aggregateName;
+  int arrayDims = 0;
+  std::string label;
+};
+struct DeclType {
+  std::string name;
+  bool pointer = false;
+  bool nullable = false;
+  bool aggregate = false;
+  std::string aggregateName;
+  int arrayDims = 0;
+  bool valid = false;
+};
+bool isQualifierWord(const std::string &w) {
+  return w == "const" || w == "volatile" || w == "restrict" ||
+         w == "__restrict" || w == "__restrict__" || w == "static" ||
+         w == "extern" || w == "register" || w == "auto" || w == "inline";
+}
 class Checker {
 public:
   Checker(const std::string &source, DiagnosticEngine &diags,
@@ -62,7 +95,12 @@ public:
       if (t.kind != TokKind::Whitespace && t.kind != TokKind::Comment &&
           t.kind != TokKind::EndOfFile) toks_.push_back(t);
   }
-  void run() { collectTypedefs(); collectFunctions(); scan(); }
+  void run() {
+    collectTypedefs();
+    collectAggregates();
+    collectFunctions();
+    scan();
+  }
 private:
   bool isTypeName(const std::string &w) const { return isTypeWord(w) || typedefIsPointer_.count(w) != 0 || typedefs_.count(w) != 0; }
   bool isPointerTypedef(const std::string &w) const {
@@ -128,6 +166,227 @@ private:
     }
     return false;
   }
+  size_t findClose(size_t open, const char *o, const char *c) const {
+    int depth = 0;
+    for (size_t i = open; i < toks_.size(); ++i) {
+      if (toks_[i].text == o) ++depth;
+      else if (toks_[i].text == c && --depth == 0) return i;
+    }
+    return kNPos;
+  }
+  size_t findStatementEnd(size_t start) const {
+    int brace = 0, paren = 0, bracket = 0;
+    for (size_t i = start; i < toks_.size(); ++i) {
+      const std::string &t = toks_[i].text;
+      if (t == "{") ++brace;
+      else if (t == "}") { if (brace > 0) --brace; }
+      else if (t == "(") ++paren;
+      else if (t == ")") { if (paren > 0) --paren; }
+      else if (t == "[") ++bracket;
+      else if (t == "]") { if (bracket > 0) --bracket; }
+      else if (t == ";" && brace == 0 && paren == 0 && bracket == 0) return i;
+    }
+    return toks_.size();
+  }
+  MemberInfo parseMemberSegment(size_t s, size_t e, bool first,
+                                std::string &baseAgg,
+                                bool &basePtrTypedef) const {
+    MemberInfo m;
+    {
+      int paren = 0, bracket = 0, brace = 0;
+      for (size_t i = s; i < e; ++i) {
+        const std::string &t = toks_[i].text;
+        if (t == "(") ++paren;
+        else if (t == ")") { if (paren > 0) --paren; }
+        else if (t == "[") ++bracket;
+        else if (t == "]") { if (bracket > 0) --bracket; }
+        else if (t == "{") ++brace;
+        else if (t == "}") { if (brace > 0) --brace; }
+        else if (t == ":" && paren == 0 && bracket == 0 && brace == 0) {
+          e = i;
+          break;
+        }
+      }
+    }
+    std::vector<size_t> ids;
+    {
+      int paren = 0, bracket = 0, brace = 0;
+      for (size_t i = s; i < e; ++i) {
+        const Token &tk = toks_[i];
+        const std::string &t = tk.text;
+        if (t == "(") { ++paren; continue; }
+        if (t == ")") { if (paren > 0) --paren; continue; }
+        if (t == "[") {
+          if (paren == 0 && brace == 0 && bracket == 0) ++m.arrayDims;
+          ++bracket;
+          continue;
+        }
+        if (t == "]") { if (bracket > 0) --bracket; continue; }
+        if (t == "{") { ++brace; continue; }
+        if (t == "}") { if (brace > 0) --brace; continue; }
+        if (paren != 0 || bracket != 0 || brace != 0) continue;
+        if (t == "*") m.pointer = true;
+        if (isMark(tk)) m.nullable = true;
+        if (tk.kind == TokKind::Identifier && !isMark(tk)) ids.push_back(i);
+      }
+    }
+    std::string name;
+    for (size_t idx : ids) {
+      const std::string &w = toks_[idx].text;
+      if (isTypeWord(w) || isPointerTypedef(w)) continue;
+      if (idx > s && (toks_[idx - 1].text == "struct" ||
+                      toks_[idx - 1].text == "union" ||
+                      toks_[idx - 1].text == "enum"))
+        continue;
+      if (isTypeName(w) || aggregates_.count(w) || typedefAggregate_.count(w))
+        continue;
+      name = w;
+    }
+    if (first) {
+      for (size_t k = 0; k < ids.size(); ++k) {
+        size_t idx = ids[k];
+        const std::string &w = toks_[idx].text;
+        if (w == "struct" || w == "union") {
+          if (idx + 1 < e && toks_[idx + 1].kind == TokKind::Identifier)
+            baseAgg = toks_[idx + 1].text;
+          continue;
+        }
+        if (w == "enum") continue;
+        if (idx > s && (toks_[idx - 1].text == "struct" ||
+                        toks_[idx - 1].text == "union"))
+          continue;
+        if (isPointerTypedef(w)) { basePtrTypedef = true; continue; }
+        if (!w.empty() && w == name) continue;
+        auto ta = typedefAggregate_.find(w);
+        if (ta != typedefAggregate_.end()) { baseAgg = ta->second; continue; }
+        if (aggregates_.count(w)) baseAgg = w;
+      }
+    }
+    m.name = name;
+    m.pointer = m.pointer || basePtrTypedef;
+    if (!m.pointer && !baseAgg.empty()) {
+      m.aggregate = true;
+      m.aggregateName = baseAgg;
+    }
+    return m;
+  }
+  std::vector<MemberInfo> parseMembers(size_t begin, size_t end) const {
+    std::vector<MemberInfo> members;
+    size_t declStart = begin;
+    int brace = 0, paren = 0, bracket = 0;
+    auto flushDecl = [&](size_t declEnd) {
+      std::string baseAgg;
+      bool basePtrTypedef = false;
+      bool first = true;
+      size_t segStart = declStart;
+      auto flushSeg = [&](size_t segEnd) {
+        MemberInfo m = parseMemberSegment(segStart, segEnd, first, baseAgg,
+                                          basePtrTypedef);
+        first = false;
+        if (!m.name.empty()) members.push_back(m);
+      };
+      int p = 0, b = 0, br = 0;
+      for (size_t k = declStart; k < declEnd; ++k) {
+        const std::string &t = toks_[k].text;
+        if (t == "(") ++p;
+        else if (t == ")") { if (p > 0) --p; }
+        else if (t == "[") ++b;
+        else if (t == "]") { if (b > 0) --b; }
+        else if (t == "{") ++br;
+        else if (t == "}") { if (br > 0) --br; }
+        else if (t == "," && p == 0 && b == 0 && br == 0) {
+          flushSeg(k);
+          segStart = k + 1;
+        }
+      }
+      flushSeg(declEnd);
+    };
+    for (size_t i = begin; i < end; ++i) {
+      const std::string &t = toks_[i].text;
+      if (t == "{") ++brace;
+      else if (t == "}") { if (brace > 0) --brace; }
+      else if (t == "(") ++paren;
+      else if (t == ")") { if (paren > 0) --paren; }
+      else if (t == "[") ++bracket;
+      else if (t == "]") { if (bracket > 0) --bracket; }
+      else if (t == ";" && brace == 0 && paren == 0 && bracket == 0) {
+        flushDecl(i);
+        declStart = i + 1;
+      }
+    }
+    return members;
+  }
+  void collectAggregates() {
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      const std::string &kw = toks_[i].text;
+      if (kw != "struct" && kw != "union") continue;
+      size_t j = i + 1;
+      std::string tag;
+      if (j < toks_.size() && toks_[j].kind == TokKind::Identifier) {
+        tag = toks_[j].text;
+        ++j;
+      }
+      if (j >= toks_.size() || toks_[j].text != "{") continue;
+      size_t close = findClose(j, "{", "}");
+      if (close == kNPos) continue;
+      size_t declEnd = close + 1;
+      while (declEnd < toks_.size() && toks_[declEnd].text != ";") ++declEnd;
+      bool isTypedef = i > 0 && toks_[i - 1].text == "typedef";
+      std::vector<std::string> declarators;
+      {
+        int bracket = 0;
+        for (size_t k = close + 1; k < declEnd; ++k) {
+          const std::string &s = toks_[k].text;
+          if (s == "[") ++bracket;
+          else if (s == "]") { if (bracket > 0) --bracket; }
+          else if (bracket == 0 && toks_[k].kind == TokKind::Identifier &&
+                   !isMark(toks_[k]) && !isTypeWord(s)) {
+            declarators.push_back(s);
+          }
+        }
+      }
+      std::string key = tag;
+      if (key.empty() && isTypedef && !declarators.empty())
+        key = declarators.front();
+      if (key.empty()) continue;
+      AggregateInfo info;
+      info.members = parseMembers(j + 1, close);
+      aggregates_[key] = info;
+      if (isTypedef)
+        for (const std::string &d : declarators) typedefAggregate_[d] = key;
+    }
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (toks_[i].text != "typedef") continue;
+      size_t end = findStatementEnd(i + 1);
+      std::string alias;
+      std::string target;
+      int depth = 0;
+      for (size_t k = i + 1; k < end; ++k) {
+        const std::string &s = toks_[k].text;
+        if (s == "{") { ++depth; continue; }
+        if (s == "}") { if (depth > 0) --depth; continue; }
+        if (depth != 0) continue;
+        if ((s == "struct" || s == "union") && k + 1 < end &&
+            toks_[k + 1].kind == TokKind::Identifier) {
+          if (aggregates_.count(toks_[k + 1].text)) target = toks_[k + 1].text;
+          ++k;
+          continue;
+        }
+        if (toks_[k].kind != TokKind::Identifier || isMark(toks_[k]) ||
+            isTypeWord(s) || isTagWord(s))
+          continue;
+        if (aggregates_.count(s)) {
+          if (target.empty()) target = s;
+        } else if (typedefAggregate_.count(s)) {
+          if (target.empty()) target = typedefAggregate_[s];
+        } else if (!isTypeName(s)) {
+          alias = s;
+        }
+      }
+      if (!alias.empty() && !target.empty()) typedefAggregate_[alias] = target;
+    }
+  }
+
   std::vector<ParamInfo> parseParams(size_t begin, size_t end) const {
     std::vector<ParamInfo> out;
     if (end <= begin) return out;
@@ -373,6 +632,8 @@ private:
   std::vector<Token> toks_;
   std::set<std::string> typedefs_;
   std::map<std::string, bool> typedefIsPointer_;
+  std::map<std::string, AggregateInfo> aggregates_;
+  std::map<std::string, std::string> typedefAggregate_;
   std::map<std::string, FuncInfo> funcs_;
   DiagnosticEngine &diags_;
   std::string filename_;
