@@ -41,9 +41,12 @@ private static inline int helper2(int x) { return x + 2; }
 internal int shared_helper(int x);
 ```
 
-`private` and `internal` are contextual: they are recognised only in a
-file-scope function declarator. In `.c`/`.h` sources and in expressions they
-remain ordinary identifiers, so existing C code keeps compiling.
+`private` and `internal` are contextual: they are recognised only in
+`.cp`/`.hp` sources and only in a file-scope function declarator. In
+`.c`/`.h` sources and in expressions they remain ordinary identifiers, and a
+name that is a macro name or typedef name in that source is an ordinary
+identifier too (so `#define internal static` and `typedef int private;` work
+unchanged). Existing C code keeps compiling and keeps its linkage.
 
 Calls inside the declaring file are always allowed for both specifiers.
 `internal` additionally allows files whose directory equals the declaring

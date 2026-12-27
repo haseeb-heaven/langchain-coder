@@ -176,7 +176,7 @@ function type, the C declaration nor any object layout or ABI. A call to a
 the declaration, with
 `[CPLUS-VISIBILITY] function '<name>' is private and cannot be called from
 '<file>'` and a `help:` line naming the declaration's file, line and column
-([compiler/Sema/CPlusRewriter.cpp:3752](../../compiler/Sema/CPlusRewriter.cpp#L3752)).
+([compiler/Sema/CPlusRewriter.cpp:3779](../../compiler/Sema/CPlusRewriter.cpp#L3779)).
 
 *Enforcement:* `s02-translation-units/pass/vis_public.cp`,
 `s02-translation-units/fail/vis_private_call.cp`,
@@ -202,13 +202,16 @@ undocumented header.
 separately compiled positive link/run case).
 
 **VIS-4.** C compatibility is preserved: visibility specifiers are recognised
-only in file-scope function declarations. In plain C sources and everywhere an
-expression is expected, `private` and `internal` remain ordinary identifiers,
-and the specifiers do not change linkage (`static`/`extern` keep their C
-meaning) or `sizeof`/`alignof`.
+only in `.cp`/`.hp` sources and only in file-scope function declarations. In
+`.c`/`.h` sources, everywhere an expression is expected, and whenever the word
+is a macro name (`#define internal static`) or a typedef name
+(`typedef int private; private f(void);`), `private` and `internal` remain
+ordinary identifiers. The specifiers do not change linkage (`static`/`extern`
+keep their C meaning) or `sizeof`/`alignof`.
 
 *Enforcement:* `s02-translation-units/pass/vis_plain_c_identifier.c`,
-`tests/visibility/cases/legacy_identifier.c`.
+`tests/visibility/cases/legacy_identifier.c`, `plain_c_macro.c`,
+`plain_c_typedef.c`, `cplus_shadowed_specifiers.cp`.
 
 **VIS-5.** Visibility is a C+ front-end call-site check, not link-time hiding.
 It does not cover: calls made through a function pointer or other indirect
