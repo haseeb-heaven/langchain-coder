@@ -172,18 +172,16 @@ def check_case(case):
                      "CPLUS-RACE" in strict["output"] and
                      sym in strict["output"])
         default_warned = "warning: [CPLUS-RACE] DETECTED" in default["output"]
-        default_diag = (default_warned or
-                        "[CPLUS-RACE] NOT ESTABLISHED" in default["output"])
-        default_ok = (not default["timed_out"] and default["rc"] == 0 and
-                      default_diag)
+        default_ok = not default["timed_out"] and default_warned
         strict_note = ("REJECT" if strict["rc"] not in (0, None)
                        else "ACCEPT")
-        default_note = ("WARN" if default_warned
-                        else ("NOTE" if default_diag else "NO-DIAG"))
+        default_note = "WARN" if default_warned else "NO-DIAG"
         detail = (f"strict={strict_note}(rc={strict['rc']}) "
                   f"default={default_note}(rc={default['rc']})")
         if not strict_ok:
             detail += f" expected_strict=CPLUS-RACE+{sym}"
+        if not default_ok:
+            detail += " expected_default=CPLUS-RACE-warning"
         ok = strict_ok and default_ok
     else:
         det = "CPLUS-RACE] DETECTED"
