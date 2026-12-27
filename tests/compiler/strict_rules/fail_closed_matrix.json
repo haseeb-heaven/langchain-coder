@@ -591,6 +591,33 @@
         "bypasses C+ cleanup"
       ],
       "documented": "advisory when no live C+ owner exists: a plain goto carries no cleanup obligation and remains accepted"
+    },
+    {
+      "id": "race-external-shared-storage",
+      "tag": "CPLUS-RACE",
+      "expect": "error",
+      "fixture": [
+        "fc_race_external_shared.c"
+      ],
+      "positive_fixture": "fc_race_external_safe.c",
+      "must_contain": [
+        "DETECTED",
+        "shared static storage 'libc.shared_tm'"
+      ],
+      "documented": "ConcurrencyAnalysis: localtime/gmtime return shared static storage (#809)"
+    },
+    {
+      "id": "race-indirect-call-not-established",
+      "tag": "CPLUS-RACE",
+      "expect": "error",
+      "fixture": [
+        "fc_race_indirect_call.c"
+      ],
+      "must_contain": [
+        "indirect call",
+        "STRICT cannot establish"
+      ],
+      "documented": "ConcurrencyAnalysis: indirect calls fail closed in STRICT (#809)"
     }
   ],
   "untested_categories": [

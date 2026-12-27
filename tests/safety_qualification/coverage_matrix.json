@@ -281,6 +281,24 @@
       "notes": "strict-adversarial 18/18 pass after correcting 5 near-miss fixtures to check pthread_create return (the strict uninitialized-output rule was not weakened)"
     },
     {
+      "id": "concurrency.external-thread-safety",
+      "subsystem": "concurrency",
+      "property": "external function thread-safety classification (localtime/gmtime shared static storage, strtok/strerror/getenv, rand PRNG state, safe externals accepted)",
+      "target": "macos-arm64",
+      "status": "PASS",
+      "evidence_gate": "strict-adversarial",
+      "notes": "tests/compiler/concurrency/run_suite.py DEFAULT and STRICT cases for localtime/gmtime two-thread calls and returned storage, rand rejection and a safe-external control"
+    },
+    {
+      "id": "concurrency.call-chain-alias-fail-closed",
+      "subsystem": "concurrency",
+      "property": "multi-level helper effects, address-of/pointer/aggregate aliases, thread-argument aliases, try-lock branches, condition-variable control, unresolved/indirect/host-live fail-closed",
+      "target": "macos-arm64",
+      "status": "PASS",
+      "evidence_gate": "strict-adversarial",
+      "notes": "tests/compiler/concurrency/run_suite.py (#809/#814) + strict_rules fail-closed matrix entries"
+    },
+    {
       "id": "api.contract",
       "subsystem": "api",
       "property": "API contract and validation",
