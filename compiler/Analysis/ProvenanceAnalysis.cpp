@@ -702,7 +702,9 @@ private:
       if (const auto *fref = dyn_cast<DeclRefExpr>(finit))
         if (const auto *fdecl = dyn_cast<FunctionDecl>(fref->getDecl()))
           fnPtrs_[name] = fdecl->getNameAsString();
-      int r = evalExpr(vd->getInit(), true);
+      const Expr *plain = vd->getInit()->IgnoreParenImpCasts();
+      const bool copyingHandle = isa<DeclRefExpr>(plain);
+      int r = evalExpr(vd->getInit(), !copyingHandle);
       if (r != 0) {
         varRoot_[name] = r;
         nullVars_.erase(name);
