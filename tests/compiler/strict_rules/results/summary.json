@@ -1,7 +1,7 @@
 {
-  "generated_utc": "2026-11-25T19:05:03.314829+00:00",
+  "generated_utc": "2026-12-26T10:43:05.210974+00:00",
   "spec_version": "0.1",
-  "compiler_binary": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
+  "compiler_binary": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
   "mode": "STRICT (--strict --sanitize=none)",
   "hard_timeout_s": 45,
   "totals": {
@@ -29,19 +29,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_arith_overflow.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_arith_overflow.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_arith_overflow.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_arith_overflow.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.513
+        "duration_s": 0.49
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_arith_overflow.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_arith_overflow.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -58,19 +58,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_arith_overflow.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_arith_overflow.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_arith_overflow.c:2:46: error: [CPLUS-ARITH] signed integer overflow in addition\n  int main(void) { int x = 2147483647; int y = x + 1; return y == 0; }\n                                               ^\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_arith_overflow.c:2:46: error: [CPLUS-ARITH] signed integer overflow in addition\n  int main(void) { int x = 2147483647; int y = x + 1; return y == 0; }\n                                               ^\n",
         "timed_out": false,
-        "duration_s": 0.54
+        "duration_s": 0.039
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_arith_overflow.c:2:46: error: [CPLUS-ARITH] signed integer overflow in addition\n  int main(void) { int x = 2147483647; int y = x + 1; return y == 0; }\n                                               ^\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_arith_overflow.c:2:46: error: [CPLUS-ARITH] signed integer overflow in addition\n  int main(void) { int x = 2147483647; int y = x + 1; return y == 0; }\n                                               ^\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -87,19 +87,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_arith_divzero.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_arith_divzero.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_arith_divzero.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_arith_divzero.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.607
+        "duration_s": 0.065
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_arith_divzero.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_arith_divzero.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -116,19 +116,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_arith_divzero.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_arith_divzero.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_arith_divzero.c:2:37: error: [CPLUS-ARITH] division by zero\n  int main(void) { int z = 0; int x = 10 / z; return x; }\n                                      ^~\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_arith_divzero.c:2:37: error: [CPLUS-ARITH] division by zero\n  int main(void) { int z = 0; int x = 10 / z; return x; }\n                                      ^~\n",
         "timed_out": false,
-        "duration_s": 0.44
+        "duration_s": 0.042
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_arith_divzero.c:2:37: error: [CPLUS-ARITH] division by zero\n  int main(void) { int z = 0; int x = 10 / z; return x; }\n                                      ^~\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_arith_divzero.c:2:37: error: [CPLUS-ARITH] division by zero\n  int main(void) { int z = 0; int x = 10 / z; return x; }\n                                      ^~\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -145,19 +145,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_fixed.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_fixed.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_fixed.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_fixed.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.513
+        "duration_s": 0.07
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_fixed.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_fixed.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -174,19 +174,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:41: error: [CPLUS-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                          ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:58: error: [CPLUS-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                                           ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:40: error: [CPLUS-SAFE-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                         ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:57: error: [CPLUS-SAFE-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                                          ^\nhelp: array contains 3 elements; valid indices are 0..2\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:41: error: [CPLUS-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                          ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:58: error: [CPLUS-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                                           ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:40: error: [CPLUS-SAFE-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                         ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:57: error: [CPLUS-SAFE-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                                          ^\nhelp: array contains 3 elements; valid indices are 0..2\n",
         "timed_out": false,
-        "duration_s": 0.351
+        "duration_s": 0.042
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:41: error: [CPLUS-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                          ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:58: error: [CPLUS-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                                           ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:40: error: [CPLUS-SAFE-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                         ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:57: error: [CPLUS-SAFE-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                                          ^\nhelp: array contains 3 elements; valid indices are 0..2\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:41: error: [CPLUS-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                          ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:58: error: [CPLUS-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                                           ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:40: error: [CPLUS-SAFE-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                         ^\nhelp: array contains 3 elements; valid indices are 0..2\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_fixed.c:2:57: error: [CPLUS-SAFE-BOUNDS] constant array index 5 is outside the bounds of 'a'\n  int main(void) { int a[3] = {1, 2, 3}; a[5] = 9; return a[5]; }\n                                                          ^\nhelp: array contains 3 elements; valid indices are 0..2\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -203,19 +203,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_heap.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_heap.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_heap.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_heap.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.709
+        "duration_s": 0.113
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_heap.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_heap.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -232,19 +232,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_heap.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_heap.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_heap.c:3:35: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 4 exceeds heap allocation 'p' of 16 bytes\n  static int first(int *p) { return p[4]; }\n                                    ^\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_heap.c:3:35: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 4 exceeds heap allocation 'p' of 16 bytes\n  static int first(int *p) { return p[4]; }\n                                    ^\n",
         "timed_out": false,
-        "duration_s": 0.631
+        "duration_s": 0.071
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_heap.c:3:35: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 4 exceeds heap allocation 'p' of 16 bytes\n  static int first(int *p) { return p[4]; }\n                                    ^\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_heap.c:3:35: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 4 exceeds heap allocation 'p' of 16 bytes\n  static int first(int *p) { return p[4]; }\n                                    ^\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -261,19 +261,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_vla.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_vla.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_vla.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_vla.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.462
+        "duration_s": 0.058
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_vla.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_vla.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -290,19 +290,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_vla.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_vla.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_vla.c:3:40: error: [CPLUS-BOUNDS] sizeof on a VLA evaluates the expression at run time\n  int main(void) { int n = 4; size_t s = sizeof(int[n++]); printf(\"%zu %d\\n\", s, n); return 0; }\n                                         ^~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_vla.c:3:40: error: [CPLUS-BOUNDS] sizeof on a VLA evaluates the expression at run time\n  int main(void) { int n = 4; size_t s = sizeof(int[n++]); printf(\"%zu %d\\n\", s, n); return 0; }\n                                         ^~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n",
         "timed_out": false,
-        "duration_s": 0.593
+        "duration_s": 0.063
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_vla.c:3:40: error: [CPLUS-BOUNDS] sizeof on a VLA evaluates the expression at run time\n  int main(void) { int n = 4; size_t s = sizeof(int[n++]); printf(\"%zu %d\\n\", s, n); return 0; }\n                                         ^~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_vla.c:3:40: error: [CPLUS-BOUNDS] sizeof on a VLA evaluates the expression at run time\n  int main(void) { int n = 4; size_t s = sizeof(int[n++]); printf(\"%zu %d\\n\", s, n); return 0; }\n                                         ^~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -318,29 +318,28 @@
       "expect": "accept",
       "build": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "build",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_bounds_dynamic.c",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_bounds_dynamic.c",
           "-o",
-          "/var/folders/q0/rj0k1xgn28x14thfz4gnbm5c0000gn/T/cplus_strict_rules_zs6cxd59/pos_bounds_dynamic.bin"
+          "/var/folders/q0/rj0k1xgn28x14thfz4gnbm5c0000gn/T/cplus_strict_rules_5r7sfsko/pos_bounds_dynamic.bin"
         ],
         "exit_code": 0,
         "stdout": "",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.699
+        "duration_s": 0.129
       },
       "run": {
         "command": [
-          "/var/folders/q0/rj0k1xgn28x14thfz4gnbm5c0000gn/T/cplus_strict_rules_zs6cxd59/pos_bounds_dynamic.bin"
+          "/var/folders/q0/rj0k1xgn28x14thfz4gnbm5c0000gn/T/cplus_strict_rules_5r7sfsko/pos_bounds_dynamic.bin"
         ],
         "exit_code": 0,
         "stdout": "",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.32
+        "duration_s": 0.323
       },
       "combined_output": "",
       "missing_substrings": [],
@@ -358,29 +357,28 @@
       "expect": "reject",
       "build": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "build",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_bounds_dynamic.c",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_bounds_dynamic.c",
           "-o",
-          "/var/folders/q0/rj0k1xgn28x14thfz4gnbm5c0000gn/T/cplus_strict_rules_zs6cxd59/neg_bounds_dynamic.bin"
+          "/var/folders/q0/rj0k1xgn28x14thfz4gnbm5c0000gn/T/cplus_strict_rules_5r7sfsko/neg_bounds_dynamic.bin"
         ],
         "exit_code": 0,
         "stdout": "",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.64
+        "duration_s": 0.136
       },
       "run": {
         "command": [
-          "/var/folders/q0/rj0k1xgn28x14thfz4gnbm5c0000gn/T/cplus_strict_rules_zs6cxd59/neg_bounds_dynamic.bin"
+          "/var/folders/q0/rj0k1xgn28x14thfz4gnbm5c0000gn/T/cplus_strict_rules_5r7sfsko/neg_bounds_dynamic.bin"
         ],
         "exit_code": -6,
         "stdout": "",
         "stderr": "C+ error: index 101 is outside the bounds of 'p' (length 4)\n",
         "timed_out": false,
-        "duration_s": 0.357
+        "duration_s": 0.345
       },
       "combined_output": "C+ error: index 101 is outside the bounds of 'p' (length 4)\n",
       "missing_substrings": [],
@@ -399,19 +397,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_null_deref.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_null_deref.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_null_deref.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_null_deref.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.436
+        "duration_s": 0.065
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_null_deref.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_null_deref.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -428,19 +426,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_null_deref.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_null_deref.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_null_deref.c:3:46: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer dereference\n  int main(void) { struct Point *p = 0; return p->x; }\n                                               ^\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_null_deref.c:3:46: error: [CPLUS-SAFECC] definite null dereference of 'p': null pointer dereference on every path to this access\n  int main(void) { struct Point *p = 0; return p->x; }\n                                               ^\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_null_deref.c:3:46: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer dereference\n  int main(void) { struct Point *p = 0; return p->x; }\n                                               ^\n",
         "timed_out": false,
-        "duration_s": 0.381
+        "duration_s": 0.043
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_null_deref.c:3:46: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer dereference\n  int main(void) { struct Point *p = 0; return p->x; }\n                                               ^\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_null_deref.c:3:46: error: [CPLUS-SAFECC] definite null dereference of 'p': null pointer dereference on every path to this access\n  int main(void) { struct Point *p = 0; return p->x; }\n                                               ^\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_null_deref.c:3:46: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer dereference\n  int main(void) { struct Point *p = 0; return p->x; }\n                                               ^\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -457,19 +455,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_uninit_join.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_uninit_join.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_uninit_join.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_uninit_join.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.339
+        "duration_s": 0.067
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_uninit_join.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_uninit_join.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -486,19 +484,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_uninit_join.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_uninit_join.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_uninit_join.c:3:33: error: variable 'count' is uninitialized when used here [-Werror,-Wuninitialized]\n    3 | int main(void) { int count; if (count > 0) printf(\"positive\\n\"); return 0; }\n      |                                 ^~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_uninit_join.c:3:27: note: initialize the variable 'count' to silence this warning\n    3 | int main(void) { int count; if (count > 0) printf(\"positive\\n\"); return 0; }\n      |                           ^\n      |                            = 0\n1 error generated.\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_uninit_join.c:3:33: error: variable 'count' is uninitialized when used here [-Werror,-Wuninitialized]\n    3 | int main(void) { int count; if (count > 0) printf(\"positive\\n\"); return 0; }\n      |                                 ^~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_uninit_join.c:3:27: note: initialize the variable 'count' to silence this warning\n    3 | int main(void) { int count; if (count > 0) printf(\"positive\\n\"); return 0; }\n      |                           ^\n      |                            = 0\n1 error generated.\n",
         "timed_out": false,
-        "duration_s": 0.854
+        "duration_s": 0.087
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_uninit_join.c:3:33: error: variable 'count' is uninitialized when used here [-Werror,-Wuninitialized]\n    3 | int main(void) { int count; if (count > 0) printf(\"positive\\n\"); return 0; }\n      |                                 ^~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_uninit_join.c:3:27: note: initialize the variable 'count' to silence this warning\n    3 | int main(void) { int count; if (count > 0) printf(\"positive\\n\"); return 0; }\n      |                           ^\n      |                            = 0\n1 error generated.\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_uninit_join.c:3:33: error: variable 'count' is uninitialized when used here [-Werror,-Wuninitialized]\n    3 | int main(void) { int count; if (count > 0) printf(\"positive\\n\"); return 0; }\n      |                                 ^~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_uninit_join.c:3:27: note: initialize the variable 'count' to silence this warning\n    3 | int main(void) { int count; if (count > 0) printf(\"positive\\n\"); return 0; }\n      |                           ^\n      |                            = 0\n1 error generated.\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -515,19 +513,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_alias_typepun.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_alias_typepun.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_alias_typepun.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_alias_typepun.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.551
+        "duration_s": 0.089
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_alias_typepun.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_alias_typepun.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -544,19 +542,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_alias_typepun.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_alias_typepun.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_alias_typepun.c:3:51: error: [CPLUS-FFI] type-punned dereference violates strict aliasing; use memcpy\n  int main(void) { float f = 3.14f; uint32_t bits = *(uint32_t *)&f; return bits != 0 ? 0 : 1; }\n                                                    ^\nhelp: use C+ managed allocations and cplus_* helpers\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_alias_typepun.c:3:51: error: [CPLUS-FFI] type-punned dereference violates strict aliasing; use memcpy\n  int main(void) { float f = 3.14f; uint32_t bits = *(uint32_t *)&f; return bits != 0 ? 0 : 1; }\n                                                    ^\nhelp: use C+ managed allocations and cplus_* helpers\n",
         "timed_out": false,
-        "duration_s": 0.451
+        "duration_s": 0.051
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_alias_typepun.c:3:51: error: [CPLUS-FFI] type-punned dereference violates strict aliasing; use memcpy\n  int main(void) { float f = 3.14f; uint32_t bits = *(uint32_t *)&f; return bits != 0 ? 0 : 1; }\n                                                    ^\nhelp: use C+ managed allocations and cplus_* helpers\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_alias_typepun.c:3:51: error: [CPLUS-FFI] type-punned dereference violates strict aliasing; use memcpy\n  int main(void) { float f = 3.14f; uint32_t bits = *(uint32_t *)&f; return bits != 0 ? 0 : 1; }\n                                                    ^\nhelp: use C+ managed allocations and cplus_* helpers\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -573,19 +571,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c ok\n",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_release', 'cplus_zalloc' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_release', 'cplus_zalloc' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 0.894
+        "duration_s": 0.108
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c ok\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_release', 'cplus_zalloc' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_provenance_escape.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_release', 'cplus_zalloc' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -602,19 +600,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c:5:88: error: managed pointer 'b' cannot escape its owning scope\n  int main(void) { return make() != 0 ? 0 : 1; }\nhelp: managed memory is released at scope exit; copy the data or use an explicit resource\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_release', 'cplus_zalloc' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c:5:88: error: managed pointer 'b' cannot escape its owning scope\n  int main(void) { return make() != 0 ? 0 : 1; }\nhelp: managed memory is released at scope exit; copy the data or use an explicit resource\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c:4:137: error: [CPLUS-PROVENANCE] stale pointer: use of pointer whose provenance 'heap allocation from 'cplus_zalloc'' was released by 'b' via cplus_release''; the alias is invalidated by that release\n  static Buf *make(void) { managed Buf *b = cplus_new(Buf); b->size = 1; return b; }\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_release', 'cplus_zalloc' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 1.006
+        "duration_s": 0.082
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c:5:88: error: managed pointer 'b' cannot escape its owning scope\n  int main(void) { return make() != 0 ? 0 : 1; }\nhelp: managed memory is released at scope exit; copy the data or use an explicit resource\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_release', 'cplus_zalloc' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c:5:88: error: managed pointer 'b' cannot escape its owning scope\n  int main(void) { return make() != 0 ? 0 : 1; }\nhelp: managed memory is released at scope exit; copy the data or use an explicit resource\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c:4:137: error: [CPLUS-PROVENANCE] stale pointer: use of pointer whose provenance 'heap allocation from 'cplus_zalloc'' was released by 'b' via cplus_release''; the alias is invalidated by that release\n  static Buf *make(void) { managed Buf *b = cplus_new(Buf); b->size = 1; return b; }\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_provenance_escape.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_release', 'cplus_zalloc' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -631,19 +629,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c ok\n",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 0.925
+        "duration_s": 0.101
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c ok\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_uaf.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -660,19 +658,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c:3:98: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: liveness check on released pointer 'p'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; *p = 42; cplus_release(p); cplus_check_live(p); return 0; }\n                                                                                                   ^~~~~~~~~~~~~~~~\nhelp: suggested correction: do not dereference after release; copy the data or transfer ownership with cplus_move()\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_check_live', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c:3:98: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: liveness check on released pointer 'p'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; *p = 42; cplus_release(p); cplus_check_live(p); return 0; }\n                                                                                                   ^~~~~~~~~~~~~~~~\nhelp: suggested correction: do not dereference after release; copy the data or transfer ownership with cplus_move()\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_check_live', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 0.633
+        "duration_s": 0.07
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c:3:98: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: liveness check on released pointer 'p'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; *p = 42; cplus_release(p); cplus_check_live(p); return 0; }\n                                                                                                   ^~~~~~~~~~~~~~~~\nhelp: suggested correction: do not dereference after release; copy the data or transfer ownership with cplus_move()\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_check_live', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c:3:98: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: liveness check on released pointer 'p'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; *p = 42; cplus_release(p); cplus_check_live(p); return 0; }\n                                                                                                   ^~~~~~~~~~~~~~~~\nhelp: suggested correction: do not dereference after release; copy the data or transfer ownership with cplus_move()\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_uaf.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_check_live', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -689,19 +687,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c ok\n",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 1.063
+        "duration_s": 0.097
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c ok\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_double_free.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -718,19 +716,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c:3:89: error: [CPLUS-OWNER] double free of 'p'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; cplus_release(p); cplus_release(p); return 0; }\n                                                                                          ^~~~~~~~~~~~~\nhelp: suggested correction: release each owner exactly once; use cplus_move() to transfer ownership\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c:3:89: error: [CPLUS-OWNER] double free of 'p'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; cplus_release(p); cplus_release(p); return 0; }\n                                                                                          ^~~~~~~~~~~~~\nhelp: suggested correction: release each owner exactly once; use cplus_move() to transfer ownership\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c:3:103: error: [CPLUS-PROVENANCE] stale pointer: use of pointer whose provenance 'heap allocation from 'cplus_alloc'' was released by 'p' via cplus_release''; the alias is invalidated by that release\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; cplus_release(p); cplus_release(p); return 0; }\n                                                                                                        ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c:3:89: error: [CPLUS-PROVENANCE] double release: 'cplus_release' frees pointer 'p' with provenance 'heap allocation from 'cplus_alloc'' that was already released by 'p' via cplus_release''\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; cplus_release(p); cplus_release(p); return 0; }\n                                                                                          ^~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 1.036
+        "duration_s": 0.077
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c:3:89: error: [CPLUS-OWNER] double free of 'p'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; cplus_release(p); cplus_release(p); return 0; }\n                                                                                          ^~~~~~~~~~~~~\nhelp: suggested correction: release each owner exactly once; use cplus_move() to transfer ownership\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c:3:89: error: [CPLUS-OWNER] double free of 'p'\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; cplus_release(p); cplus_release(p); return 0; }\n                                                                                          ^~~~~~~~~~~~~\nhelp: suggested correction: release each owner exactly once; use cplus_move() to transfer ownership\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c:3:103: error: [CPLUS-PROVENANCE] stale pointer: use of pointer whose provenance 'heap allocation from 'cplus_alloc'' was released by 'p' via cplus_release''; the alias is invalidated by that release\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; cplus_release(p); cplus_release(p); return 0; }\n                                                                                                        ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c:3:89: error: [CPLUS-PROVENANCE] double release: 'cplus_release' frees pointer 'p' with provenance 'heap allocation from 'cplus_alloc'' that was already released by 'p' via cplus_release''\n  int main(void) { int *p = cplus_alloc(sizeof(int)); if (!p) return 1; cplus_release(p); cplus_release(p); return 0; }\n                                                                                          ^~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_double_free.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_alloc', 'cplus_fatal', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -747,19 +745,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c ok\n",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_realloc', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_realloc', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 1.087
+        "duration_s": 0.097
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c ok\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_realloc', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_lifetime_realloc.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal', 'cplus_realloc', 'cplus_release' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -776,19 +774,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c:3:61: error: [CPLUS-REALLOC] raw realloc can lose the original block on failure; use cplus_realloc\n  int main(void) { int *a = malloc(40); if (!a) return 1; a = realloc(a, 1000); free(a); return 0; }\n                                                              ^~~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c:3:61: error: [CPLUS-ALIAS] realloc result and original pointer require explicit success/failure handling; alias state is unknown\n  int main(void) { int *a = malloc(40); if (!a) return 1; a = realloc(a, 1000); free(a); return 0; }\n                                                              ^~~~~~~\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c:3:61: error: [CPLUS-REALLOC] raw realloc can lose the original block on failure; use cplus_realloc\n  int main(void) { int *a = malloc(40); if (!a) return 1; a = realloc(a, 1000); free(a); return 0; }\n                                                              ^~~~~~~\nhelp: suggested correction: a failed nonzero-size realloc returns NULL and leaves the original allocation valid, so assigning the result to the same pointer leaks it; use a temporary pointer, check it for NULL, and only then replace the original (or use cplus_realloc). Zero-size realloc has separate semantics.\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c:3:61: error: [CPLUS-ALIAS] realloc result and original pointer require explicit success/failure handling; alias state is unknown\n  int main(void) { int *a = malloc(40); if (!a) return 1; a = realloc(a, 1000); free(a); return 0; }\n                                                              ^~~~~~~\n",
         "timed_out": false,
-        "duration_s": 0.911
+        "duration_s": 0.061
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c:3:61: error: [CPLUS-REALLOC] raw realloc can lose the original block on failure; use cplus_realloc\n  int main(void) { int *a = malloc(40); if (!a) return 1; a = realloc(a, 1000); free(a); return 0; }\n                                                              ^~~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c:3:61: error: [CPLUS-ALIAS] realloc result and original pointer require explicit success/failure handling; alias state is unknown\n  int main(void) { int *a = malloc(40); if (!a) return 1; a = realloc(a, 1000); free(a); return 0; }\n                                                              ^~~~~~~\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c:3:61: error: [CPLUS-REALLOC] raw realloc can lose the original block on failure; use cplus_realloc\n  int main(void) { int *a = malloc(40); if (!a) return 1; a = realloc(a, 1000); free(a); return 0; }\n                                                              ^~~~~~~\nhelp: suggested correction: a failed nonzero-size realloc returns NULL and leaves the original allocation valid, so assigning the result to the same pointer leaks it; use a temporary pointer, check it for NULL, and only then replace the original (or use cplus_realloc). Zero-size realloc has separate semantics.\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_lifetime_realloc.c:3:61: error: [CPLUS-ALIAS] realloc result and original pointer require explicit success/failure handling; alias state is unknown\n  int main(void) { int *a = malloc(40); if (!a) return 1; a = realloc(a, 1000); free(a); return 0; }\n                                                              ^~~~~~~\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -805,19 +803,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_ffi_format.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_ffi_format.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_ffi_format.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_ffi_format.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.52
+        "duration_s": 0.075
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_ffi_format.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_ffi_format.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -834,19 +832,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_ffi_format.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_ffi_format.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_ffi_format.c:3:51: error: [CPLUS-FFI] format string is not a string literal (potentially insecure)\n  int main(void) { char user[] = \"%x %x %s\"; printf(user); return 0; }\n                                                    ^~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_ffi_format.c:3:44: error: [CPLUS-FFI] format string in printf is not a string literal (CWE-134; attacker-controlled format)\n  int main(void) { char user[] = \"%x %x %s\"; printf(user); return 0; }\n                                             ^~~~~~\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_ffi_format.c:3:51: error: [CPLUS-FFI] format string is not a string literal (potentially insecure)\n  int main(void) { char user[] = \"%x %x %s\"; printf(user); return 0; }\n                                                    ^~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_ffi_format.c:3:44: error: [CPLUS-FFI] format string in printf is not a string literal (CWE-134; attacker-controlled format)\n  int main(void) { char user[] = \"%x %x %s\"; printf(user); return 0; }\n                                             ^~~~~~\n",
         "timed_out": false,
-        "duration_s": 0.416
+        "duration_s": 0.049
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_ffi_format.c:3:51: error: [CPLUS-FFI] format string is not a string literal (potentially insecure)\n  int main(void) { char user[] = \"%x %x %s\"; printf(user); return 0; }\n                                                    ^~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_ffi_format.c:3:44: error: [CPLUS-FFI] format string in printf is not a string literal (CWE-134; attacker-controlled format)\n  int main(void) { char user[] = \"%x %x %s\"; printf(user); return 0; }\n                                             ^~~~~~\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_ffi_format.c:3:51: error: [CPLUS-FFI] format string is not a string literal (potentially insecure)\n  int main(void) { char user[] = \"%x %x %s\"; printf(user); return 0; }\n                                                    ^~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_ffi_format.c:3:44: error: [CPLUS-FFI] format string in printf is not a string literal (CWE-134; attacker-controlled format)\n  int main(void) { char user[] = \"%x %x %s\"; printf(user); return 0; }\n                                             ^~~~~~\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -863,19 +861,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_raii_signal_callback.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_raii_signal_callback.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_raii_signal_callback.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_raii_signal_callback.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.587
+        "duration_s": 0.079
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_raii_signal_callback.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_raii_signal_callback.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -892,19 +890,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_raii_signal_callback.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_signal_callback.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_raii_signal_callback.c:4:39: error: [CPLUS-FFI] 'printf' is not async-signal-safe\n  static void handler(int s) { (void)s; printf(\"caught\\n\"); }\n                                        ^~~~~~\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_signal_callback.c:4:39: error: [CPLUS-FFI] 'printf' is not async-signal-safe\n  static void handler(int s) { (void)s; printf(\"caught\\n\"); }\n                                        ^~~~~~\n",
         "timed_out": false,
-        "duration_s": 0.613
+        "duration_s": 0.056
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_raii_signal_callback.c:4:39: error: [CPLUS-FFI] 'printf' is not async-signal-safe\n  static void handler(int s) { (void)s; printf(\"caught\\n\"); }\n                                        ^~~~~~\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_signal_callback.c:4:39: error: [CPLUS-FFI] 'printf' is not async-signal-safe\n  static void handler(int s) { (void)s; printf(\"caught\\n\"); }\n                                        ^~~~~~\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -921,19 +919,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c ok\n",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
         "timed_out": false,
-        "duration_s": 1.06
+        "duration_s": 0.101
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c ok\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_raii_defer_jump.c: note: [CPLUS-MULTITU] STRICT analysis is per-translation-unit: functions 'cplus_fatal' have no definition in this TU; cross-TU control/data flow is not safety-checked here\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -950,19 +948,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c:3:26: error: 'return' cannot jump out of a defer cleanup\n  int main(void) { return test(); }\n                           ^~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c: error: [CPLUS-ANALYSIS] cannot build the C+ safety AST for this translation unit; STRICT would silently skip all safety analysis\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c:3:26: error: 'return' cannot jump out of a defer cleanup\n  int main(void) { return test(); }\n                           ^~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c: error: [CPLUS-ABI] cannot extract interface manifest for '/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c': lowered source did not parse for interface extraction\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c: error: [CPLUS-ANALYSIS] cannot build the C+ safety AST for this translation unit; STRICT would silently skip all safety analysis\n",
         "timed_out": false,
-        "duration_s": 0.475
+        "duration_s": 0.037
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c:3:26: error: 'return' cannot jump out of a defer cleanup\n  int main(void) { return test(); }\n                           ^~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c: error: [CPLUS-ANALYSIS] cannot build the C+ safety AST for this translation unit; STRICT would silently skip all safety analysis\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c:3:26: error: 'return' cannot jump out of a defer cleanup\n  int main(void) { return test(); }\n                           ^~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c: error: [CPLUS-ABI] cannot extract interface manifest for '/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c': lowered source did not parse for interface extraction\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_raii_defer_jump.c: error: [CPLUS-ANALYSIS] cannot build the C+ safety AST for this translation unit; STRICT would silently skip all safety analysis\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -979,19 +977,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_join_phi_bounds.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_join_phi_bounds.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_join_phi_bounds.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_join_phi_bounds.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.749
+        "duration_s": 0.081
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_join_phi_bounds.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_join_phi_bounds.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -1008,19 +1006,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_join_phi_bounds.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_join_phi_bounds.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_join_phi_bounds.c:2:53: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 6 chosen by conditional expression is out of bounds of 'p' of length 4\n  static void wr(int *p, int c) { int i = c ? 1 : 6; p[i] = 1; }\n                                                      ^\nhelp: use C+ managed allocations and cplus_* helpers\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_join_phi_bounds.c:2:53: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 6 chosen by conditional expression is out of bounds of 'p' of length 4\n  static void wr(int *p, int c) { int i = c ? 1 : 6; p[i] = 1; }\n                                                      ^\nhelp: use C+ managed allocations and cplus_* helpers\n",
         "timed_out": false,
-        "duration_s": 0.328
+        "duration_s": 0.046
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_join_phi_bounds.c:2:53: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 6 chosen by conditional expression is out of bounds of 'p' of length 4\n  static void wr(int *p, int c) { int i = c ? 1 : 6; p[i] = 1; }\n                                                      ^\nhelp: use C+ managed allocations and cplus_* helpers\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_join_phi_bounds.c:2:53: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 6 chosen by conditional expression is out of bounds of 'p' of length 4\n  static void wr(int *p, int c) { int i = c ? 1 : 6; p[i] = 1; }\n                                                      ^\nhelp: use C+ managed allocations and cplus_* helpers\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -1037,19 +1035,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_thread_race.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_thread_race.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_thread_race.c ok\n",
-        "stderr": "",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_thread_race.c ok\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_thread_race.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n",
         "timed_out": false,
-        "duration_s": 0.537
+        "duration_s": 0.083
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_thread_race.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_thread_race.c ok\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_thread_race.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -1066,19 +1064,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_thread_race.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_thread_race.c:4:76: error: [CPLUS-FFI] unsynchronized write to shared global 'shared_counter' in thread function 'worker'\n  static void *worker(void *arg) { (void)arg; for (int i = 0; i < 1000; i++) shared_counter++; return 0; }\n                                                                             ^~~~~~~~~~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_thread_race.c:5:68: error: [CPLUS-FFI] multiple threads mutate shared global 'shared_counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                     ^~~~~~~~~~~~~~\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:4:76: error: [CPLUS-FFI] unsynchronized write to shared global 'shared_counter' in thread function 'worker'\n  static void *worker(void *arg) { (void)arg; for (int i = 0; i < 1000; i++) shared_counter++; return 0; }\n                                                                             ^~~~~~~~~~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:4:76: error: [CPLUS-RACE] DETECTED unsynchronized write to shared location 'shared_counter' in thread function 'worker' while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; for (int i = 0; i < 1000; i++) shared_counter++; return 0; }\n                                                                             ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:4:76: error: [CPLUS-RACE] DETECTED unsynchronized read of shared location 'shared_counter' in thread function 'worker' concurrent with a write while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; for (int i = 0; i < 1000; i++) shared_counter++; return 0; }\n                                                                             ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:5:68: error: [CPLUS-FFI] multiple threads mutate shared global 'shared_counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                     ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:5:115: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:5:135: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                                        ^\n",
         "timed_out": false,
-        "duration_s": 0.622
+        "duration_s": 0.06
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_thread_race.c:4:76: error: [CPLUS-FFI] unsynchronized write to shared global 'shared_counter' in thread function 'worker'\n  static void *worker(void *arg) { (void)arg; for (int i = 0; i < 1000; i++) shared_counter++; return 0; }\n                                                                             ^~~~~~~~~~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_thread_race.c:5:68: error: [CPLUS-FFI] multiple threads mutate shared global 'shared_counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                     ^~~~~~~~~~~~~~\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:4:76: error: [CPLUS-FFI] unsynchronized write to shared global 'shared_counter' in thread function 'worker'\n  static void *worker(void *arg) { (void)arg; for (int i = 0; i < 1000; i++) shared_counter++; return 0; }\n                                                                             ^~~~~~~~~~~~~~\nhelp: use C+ managed allocations and cplus_* helpers\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c: note: [CPLUS-RACE] NOT ESTABLISHED: full data-race freedom for thread function 'worker' is not established; only conflicting unsynchronized accesses to known shared locations are reported (DETECTED)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:4:76: error: [CPLUS-RACE] DETECTED unsynchronized write to shared location 'shared_counter' in thread function 'worker' while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; for (int i = 0; i < 1000; i++) shared_counter++; return 0; }\n                                                                             ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:4:76: error: [CPLUS-RACE] DETECTED unsynchronized read of shared location 'shared_counter' in thread function 'worker' concurrent with a write while no mutex is held; possible data race\n  static void *worker(void *arg) { (void)arg; for (int i = 0; i < 1000; i++) shared_counter++; return 0; }\n                                                                             ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:5:68: error: [CPLUS-FFI] multiple threads mutate shared global 'shared_counter' without synchronization\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                     ^~~~~~~~~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:5:115: error: [CPLUS-LIFETIME] variable 'a' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                    ^\n/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_thread_race.c:5:135: error: [CPLUS-LIFETIME] variable 'b' is uninitialized (read before it is initialized)\n  int main(void) { pthread_t a, b; pthread_create(&a, 0, worker, 0); pthread_create(&b, 0, worker, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n                                                                                                                                        ^\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -1095,19 +1093,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_func_boundary_null.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_func_boundary_null.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_func_boundary_null.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_func_boundary_null.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.555
+        "duration_s": 0.067
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_func_boundary_null.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_func_boundary_null.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -1124,19 +1122,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_func_boundary_null.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_func_boundary_null.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_func_boundary_null.c:4:18: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer argument 0 passed to 'deref'\n  int main(void) { deref(NULL); return 0; }\n                   ^~~~~\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_func_boundary_null.c:4:18: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer argument 0 passed to 'deref'\n  int main(void) { deref(NULL); return 0; }\n                   ^~~~~\n",
         "timed_out": false,
-        "duration_s": 0.663
+        "duration_s": 0.039
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_func_boundary_null.c:4:18: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer argument 0 passed to 'deref'\n  int main(void) { deref(NULL); return 0; }\n                   ^~~~~\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_func_boundary_null.c:4:18: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer argument 0 passed to 'deref'\n  int main(void) { deref(NULL); return 0; }\n                   ^~~~~\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -1153,19 +1151,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_field_resource_copy.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_field_resource_copy.c"
         ],
         "exit_code": 0,
-        "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_field_resource_copy.c ok\n",
+        "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_field_resource_copy.c ok\n",
         "stderr": "",
         "timed_out": false,
-        "duration_s": 0.713
+        "duration_s": 0.072
       },
-      "combined_output": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/pos_field_resource_copy.c ok\n",
+      "combined_output": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/pos_field_resource_copy.c ok\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
@@ -1182,19 +1180,19 @@
       "build": null,
       "run": {
         "command": [
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-          "check",
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+",
+          "-fsyntax-only",
           "--strict",
           "--sanitize=none",
-          "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_field_resource_copy.c"
+          "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_field_resource_copy.c"
         ],
         "exit_code": 1,
         "stdout": "",
-        "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_field_resource_copy.c:10:45: error: resource 'b' cannot be copied from 'a'\nhelp: transfer ownership with cplus_move(a)\n",
+        "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_field_resource_copy.c:10:45: error: resource 'b' cannot be copied from 'a'\nhelp: transfer ownership with cplus_move(a)\n",
         "timed_out": false,
-        "duration_s": 0.783
+        "duration_s": 0.059
       },
-      "combined_output": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/strict_rules/fixtures/neg_field_resource_copy.c:10:45: error: resource 'b' cannot be copied from 'a'\nhelp: transfer ownership with cplus_move(a)\n",
+      "combined_output": "/Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/tests/compiler/strict_rules/fixtures/neg_field_resource_copy.c:10:45: error: resource 'b' cannot be copied from 'a'\nhelp: transfer ownership with cplus_move(a)\n",
       "missing_substrings": [],
       "forbidden_substrings": [],
       "timed_out": false,
