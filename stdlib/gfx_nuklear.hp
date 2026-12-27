@@ -13,7 +13,7 @@
 #define CPLUS_STD_GFX_NUKLEAR_HP
 
 #include "cplus/cplus.h"
-#include "nuklear_gui_api.h"
+#include "stdlib/nuklear/nuklear_gui_api.h"
 
 /* C+ RAII facade over the plain-C backend in stdlib/nuklear/. */
 class nuklear_gui {

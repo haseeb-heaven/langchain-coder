@@ -36,9 +36,8 @@ TMP=${TMPDIR:-/tmp}/cplus_syntax_adv_$$
 mkdir -p "$TMP" || exit 2
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
-# The gfx_nuklear facade includes a plain-C header from stdlib/nuklear.
-CPATH=$R/stdlib/nuklear${CPATH:+:$CPATH}
-export CPATH
+# The gfx_nuklear facade resolves its plain-C backend header from the repo
+# root, so no extra CPATH entry is required.
 
 total=0
 pass=0

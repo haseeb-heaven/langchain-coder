@@ -12,7 +12,8 @@
 #ifndef CPLUS_STD_GFX_SDL3_HP
 #define CPLUS_STD_GFX_SDL3_HP
 
-/* Headless lifecycle tests supply equivalent declarations and define this
+/* Pull in SDL3 so a caller only needs "#include "stdlib/gfx_sdl3.hp"".
+ * Headless lifecycle tests supply equivalent declarations and define this
  * macro, so no display or system SDL development files are needed. */
 #ifndef CPLUS_GFX_SDL3_SDL_DECLARED
 #include <SDL3/SDL.h>

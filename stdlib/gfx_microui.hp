@@ -12,7 +12,7 @@
 #define CPLUS_STD_GFX_MICROUI_HP
 
 #include "cplus/cplus.h"
-#include "microui_sdl3_backend.h"
+#include "stdlib/microui/microui_sdl3_backend.h"
 
 /* C+ RAII facade over the microui SDL3 backend. */
 class microui_gui {
