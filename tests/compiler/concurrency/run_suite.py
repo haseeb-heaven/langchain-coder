@@ -22,7 +22,8 @@ OUT = os.path.join(HERE, "results")
 CASE_DIR = os.path.join(OUT, "cases")
 
 PRE = (
-    "#include <stdio.h>\n#include <pthread.h>\n#include <stdatomic.h>\n\n"
+    "#include <stdio.h>\n#include <pthread.h>\n#include <stdatomic.h>\n"
+    "#include <stdlib.h>\n#include <time.h>\n#include <math.h>\n\n"
 )
 TWO = (
     "int main(void) { pthread_t a = 0, b = 0; "
@@ -286,6 +287,71 @@ ALIAS_SAFE = [
 ]
 
 
+# External function thread-safety classification (#809 localtime/gmtime
+# finding). Unsafe externals are reported in DEFAULT (warning) and rejected in
+# STRICT (error); classified-safe externals stay accepted in both modes.
+EXTERNAL_UNSAFE = [
+    (
+        "localtime_two_thread_entries",
+        wrap(
+            "static time_t now = 1700000000;\n"
+            "static void *w1(void *arg) { (void)arg; "
+            "struct tm *t = localtime(&now); int y = t->tm_year; "
+            "(void)y; return 0; }\n"
+            "static void *w2(void *arg) { (void)arg; "
+            "struct tm *t = localtime(&now); int y = t->tm_mon; "
+            "(void)y; return 0; }\n",
+            "w1",
+            "w2",
+        ),
+        "shared static storage 'libc.shared_tm'",
+    ),
+    (
+        "localtime_gmtime_returned_storage",
+        wrap(
+            "static time_t now = 1700000000;\n"
+            "static void *w1(void *arg) { (void)arg; "
+            "struct tm *t = localtime(&now); int y = t->tm_year; "
+            "(void)y; return 0; }\n"
+            "static void *w2(void *arg) { (void)arg; "
+            "struct tm *t = gmtime(&now); int y = t->tm_mday; "
+            "(void)y; return 0; }\n",
+            "w1",
+            "w2",
+        ),
+        "shared static storage 'libc.shared_tm'",
+    ),
+    (
+        "rand_two_thread_entries",
+        wrap(
+            "static void *w1(void *arg) { (void)arg; int r = rand(); "
+            "(void)r; return 0; }\n"
+            "static void *w2(void *arg) { (void)arg; int r = rand(); "
+            "(void)r; return 0; }\n",
+            "w1",
+            "w2",
+        ),
+        "shared global state 'libc.prng_state'",
+    ),
+]
+
+EXTERNAL_SAFE = [
+    (
+        "safe_external_time_sqrt",
+        wrap(
+            "static void *w1(void *arg) { (void)arg; "
+            "time_t t = time((time_t *)0); double d = sqrt((double)t); "
+            "(void)d; return 0; }\n"
+            "static void *w2(void *arg) { (void)arg; "
+            "time_t t = time((time_t *)0); double d = sqrt((double)t); "
+            "(void)d; return 0; }\n",
+            "w1",
+            "w2",
+        ),
+    ),
+]
+
+
 def run(cmd, timeout=90, env=None):
     p = subprocess.run(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -373,6 +439,64 @@ def main():
             rc == 0 and "[CPLUS-RACE] DETECTED" not in combined,
             f"rc={rc} output={combined[:200]}",
         )
+
+    for name, src, want in EXTERNAL_UNSAFE:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        strict_rc, strict_out, strict_err = run(
+            [BIN, "-fsyntax-only", "--strict", "--sanitize=none", path]
+        )
+        strict_combined = (strict_out + strict_err).strip()
+        strict_ok = (
+            strict_rc != 0
+            and "error: [CPLUS-RACE] DETECTED" in strict_combined
+            and want in strict_combined
+        )
+        record(
+            name + "_strict",
+            strict_ok,
+            f"rc={strict_rc} want={want!r} found={want in strict_combined}",
+        )
+        def_rc, def_out, def_err = run(
+            [BIN, "-fsyntax-only", "--sanitize=none", path]
+        )
+        def_combined = (def_out + def_err).strip()
+        def_ok = (
+            def_rc != 0
+            and "warning: [CPLUS-RACE] DETECTED" in def_combined
+            and want in def_combined
+        )
+        record(
+            name + "_default",
+            def_ok,
+            f"rc={def_rc} want={want!r} found={want in def_combined}",
+        )
+        nowarn_rc, nowarn_out, nowarn_err = run(
+            [BIN, "-fsyntax-only", "--no-werror", "--sanitize=none", path]
+        )
+        nowarn_combined = (nowarn_out + nowarn_err).strip()
+        record(
+            name + "_default_warn_only",
+            nowarn_rc == 0
+            and "warning: [CPLUS-RACE] DETECTED" in nowarn_combined,
+            f"rc={nowarn_rc} warning={'warning: [CPLUS-RACE] DETECTED' in nowarn_combined}",
+        )
+
+    for name, src in EXTERNAL_SAFE:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        for mode, extra in (("strict", ["--strict"]), ("default", [])):
+            rc, out, err = run(
+                [BIN, "-fsyntax-only"] + extra + ["--sanitize=none", path]
+            )
+            combined = (out + err).strip()
+            record(
+                name + "_" + mode,
+                rc == 0 and "[CPLUS-RACE] DETECTED" not in combined,
+                f"rc={rc} output={combined[:200]}",
+            )
 
     # ThreadSanitizer runtime validation where it actually works on this host.
     trivial = os.path.join(CASE_DIR, "tsan_trivial.c")
