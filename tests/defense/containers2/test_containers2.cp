@@ -593,82 +593,54 @@ static int fam_ring(void) {
     return canary_ok() ? 1 : 0;
 }
 
-/* ---- family 7: memory queries + LARGE counts --------------------------- */
+/* ---- family 7: public memory metadata, ownership and stale-handle checks --- */
 static int fam_memory(void) {
     size_t bytes = 70000 + rbelow(g_rng, 50000);
     void *p = stdlib_alloc(bytes);
     unsigned long long tok;
-    const void *base = (const void *)0;
-    size_t size = 0;
-    size_t cnt = 12345;
-    size_t off;
-    error err = error();
+    size_t cap;
     void *fresh;
 
     if (p == (void *)0)
         return 0;
-    tok = stdlib_mem_token(p);
+    tok = stdlib_alloc_generation(p);
     if (tok == 0)
         return 0;
-    if (stdlib_mem_capacity(p) != bytes)
+    cap = stdlib_alloc_size(p);
+    if (cap != bytes)
         return 0;
-    if (stdlib_mem_bounds(p, &base, &size) != 0)
+    if (stdlib_alloc_check_generation(p, tok) != 1)
         return 0;
-    if (base != p || size != bytes)
-        return 0;
-    if (!stdlib_mem_span_ok(base, size, 0, bytes))
-        return 0;
-    if (stdlib_mem_span_ok(base, size, bytes, 1))
-        return 0;
-    off = bytes - 8;
-    if (!stdlib_mem_span_contains(base, size, (const char *)base + off, 8))
-        return 0;
-    if (stdlib_mem_span_contains(base, size, (const char *)base + off, 9))
-        return 0;
-    /* THE REGRESSION: exact element count for a large tracked block. */
-    if (stdlib_mem_count(p, 1, &cnt) != 0 || cnt != bytes)
-        return 0;
-    /* elem_size 8 keeps the quotient below 2^16 (passes before and after). */
-    if (stdlib_mem_count(p, 8, &cnt) != 0 || cnt != bytes / 8u)
-        return 0;
-    /* A small block must remain exact (guards against over-correction). */
+    /* A small live block keeps an exact public metadata view. */
     fresh = stdlib_alloc(4096);
     if (fresh == (void *)0)
         return 0;
-    if (stdlib_mem_count(fresh, 1, &cnt) != 0 || cnt != 4096)
+    if (stdlib_alloc_size(fresh) != 4096 ||
+        stdlib_alloc_generation(fresh) == 0)
         return 0;
     stdlib_release(fresh);
-    if (stdlib_mem_query(p, off, 8, tok, &err) != STDLIB_OK)
-        return 0;
-    if (stdlib_mem_query(p, bytes, 1, tok, &err) != STDLIB_FAIL)
-        return 0;
-    if (stdlib_mem_query(p, 0, bytes + 1, tok, &err) != STDLIB_FAIL)
-        return 0;
-    /* Stale token detection. */
-    if (stdlib_mem_check(p, tok, &err) != STDLIB_OK)
-        return 0;
+    /* Released metadata is retired: size/generation read back as zero. */
     stdlib_release(p);
-    if (stdlib_mem_key_current(p, tok) != 0)
+    if (stdlib_alloc_size(p) != 0 || stdlib_alloc_generation(p) != 0)
         return 0;
-    if (stdlib_mem_check(p, tok, &err) != STDLIB_FAIL)
-        return 0;
-    if (stdlib_mem_count(p, 1, &cnt) != -1 || cnt != 0)
+    if (stdlib_alloc_check_generation(p, tok) != 0)
         return 0;
     {
         void *src = stdlib_alloc(128);
         void *dst = (void *)0;
         void *alias;
         unsigned long long old_token;
+        error err = error();
         if (src == (void *)0)
             return 0;
-        old_token = stdlib_mem_token(src);
-        if (stdlib_mem_transfer(&dst, &src, &err) != STDLIB_OK)
+        old_token = stdlib_alloc_generation(src);
+        if (stdlib_transfer_ownership(&dst, &src) != 0)
             return 0;
         if (src != (void *)0 || dst == (void *)0)
             return 0;
-        if (stdlib_mem_key_current(dst, old_token) != 0)
+        if (stdlib_alloc_check_generation(dst, old_token) != 0)
             return 0;
-        if (stdlib_mem_check(dst, old_token, &err) != STDLIB_FAIL)
+        if (stdlib_alloc_generation(dst) == old_token)
             return 0;
         /* a stale alias whose address is still tracked must be refused */
         alias = dst;

@@ -4,8 +4,7 @@
  *   stdlib/gsl_adapt.hp       -- 29 static inline functions
  *   stdlib/lifetime_adapt.hp  --  9 static inline functions
  *   stdlib/alloc_iface.hp     --  5 modern allocator interface helpers
- *   stdlib/alloc_policy.hp    --  4 modern allocator policy helpers
- *   Total: 47 APIs.
+ *   Total: 43 public APIs (the four alloc_policy helpers are internal).
  *
  * METHOD
  * ------
@@ -40,7 +39,6 @@
 #include "stdlib/gsl_adapt.hp"
 #include "stdlib/lifetime_adapt.hp"
 #include "stdlib/alloc_iface.hp"
-#include "stdlib/alloc_policy.hp"
 
 /* ---- API registry -------------------------------------------------------- */
 
@@ -58,8 +56,7 @@ enum {
     API_LT_BORROW_FROM, API_LT_BORROW_LIVE, API_LT_OWNER_LIVE,
     API_LT_READ, API_LT_WRITE,
     API_ALLOCATE, API_REALLOCATE, API_DEALLOCATE, API_ALLOCATOR_RESET,
-    API_HEAP_ALLOCATOR, API_COUNT_SIZE, API_ROUND_UP, API_SIZE_WORDS,
-    API_NORMALIZE_ZERO,
+    API_HEAP_ALLOCATOR,
     API_COUNT
 };
 
@@ -79,9 +76,7 @@ static const char *g_api_name[API_COUNT] = {
     "lifetime_transfer", "lifetime_borrow_from", "lifetime_borrow_is_live",
     "lifetime_owner_is_live", "lifetime_read", "lifetime_write",
     "stdlib_allocate", "stdlib_reallocate", "stdlib_deallocate",
-    "stdlib_allocator_reset", "stdlib_heap_allocator",
-    "stdlib_count_size_overflow", "stdlib_size_class_round_up",
-    "stdlib_size_class_words", "stdlib_size_normalize_zero"
+    "stdlib_allocator_reset", "stdlib_heap_allocator"
 };
 
 struct case_def {
@@ -919,7 +914,7 @@ static int d_lt_write(int kind) {
 }
 
 /* =========================================================================
- * 6. modern allocator helpers (alloc_iface.hp + alloc_policy.hp)
+ * 6. modern allocator helpers (alloc_iface.hp)
  * ========================================================================= */
 
 static int g_dispatch_count;
@@ -1074,60 +1069,6 @@ static int d_heap_allocator(int kind) {
     return stdlib_alloc_size(p) == 0u;
 }
 
-static int d_count_size(int kind) {
-    size_t total = 0;
-    int rc;
-    if (kind == 0) { rc = stdlib_count_size_overflow(3, 4, &total);
-        return rc == 0 && total == 12u; }
-    if (kind == 1) return stdlib_count_size_overflow(3, 4, (size_t *)0) == 1;
-    if (kind == 2) { rc = stdlib_count_size_overflow(SIZE_MAX, 2, &total);
-        return rc == 1 && total == SIZE_MAX; }
-    if (kind == 3) { rc = stdlib_count_size_overflow(1, SIZE_MAX, &total);
-        return rc == 0 && total == SIZE_MAX; }
-    if (kind == 4) { rc = stdlib_count_size_overflow(0, 5, &total);
-        return rc == 0 && total == 0u; }
-    rc = stdlib_count_size_overflow(SIZE_MAX, 1, &total);
-    return rc == 0 && total == SIZE_MAX;
-}
-
-static int d_round_up(int kind) {
-    size_t out = 0;
-    int rc;
-    if (kind == 0) { rc = stdlib_size_class_round_up(13, 8, &out);
-        return rc == 0 && out == 16u; }
-    if (kind == 1) return stdlib_size_class_round_up(8, 8, (size_t *)0) == -1;
-    if (kind == 2) return stdlib_size_class_round_up(8, 0, &out) == -1;
-    if (kind == 3) return stdlib_size_class_round_up(8, 3, &out) == -1;
-    if (kind == 4) return stdlib_size_class_round_up(SIZE_MAX, 2, &out) == -1;
-    rc = stdlib_size_class_round_up(0, 16, &out);
-    return rc == 0 && out == 0u;
-}
-
-static int d_size_words(int kind) {
-    size_t out = 999;
-    int rc;
-    if (kind == 0) { rc = stdlib_size_class_words(0, &out);
-        return rc == 0 && out == 0u; }
-    if (kind == 1) { rc = stdlib_size_class_words(1, &out);
-        return rc == 0 && out == 1u; }
-    if (kind == 2) { rc = stdlib_size_class_words(sizeof(uintptr_t) + 1u, &out);
-        return rc == 0 && out == 2u; }
-    if (kind == 3) return stdlib_size_class_words(8, (size_t *)0) == -1;
-    rc = stdlib_size_class_words(SIZE_MAX, &out);
-    return rc == -1 && out == 999u; /* out untouched on failure */
-}
-
-static int d_normalize_zero(int kind) {
-    size_t out = 999;
-    int rc;
-    if (kind == 0) { rc = stdlib_size_normalize_zero(0, 8, &out);
-        return rc == 0 && out == 8u; }
-    if (kind == 1) { rc = stdlib_size_normalize_zero(5, 8, &out);
-        return rc == 0 && out == 5u; }
-    rc = stdlib_size_normalize_zero(7, 8, (size_t *)0);
-    return rc == -1;
-}
-
 /* =========================================================================
  * case registration
  * ========================================================================= */
@@ -1235,14 +1176,6 @@ static void register_cases(void) {
     R(API_ALLOCATOR_RESET, 0, d_allocator_reset); R(API_ALLOCATOR_RESET, 1, d_allocator_reset);
     R(API_ALLOCATOR_RESET, 2, d_allocator_reset); R(API_ALLOCATOR_RESET, 3, d_allocator_reset);
     R(API_HEAP_ALLOCATOR, 0, d_heap_allocator); R(API_HEAP_ALLOCATOR, 1, d_heap_allocator);
-    R(API_COUNT_SIZE, 0, d_count_size); R(API_COUNT_SIZE, 1, d_count_size); R(API_COUNT_SIZE, 2, d_count_size);
-    R(API_COUNT_SIZE, 3, d_count_size); R(API_COUNT_SIZE, 4, d_count_size); R(API_COUNT_SIZE, 5, d_count_size);
-    R(API_ROUND_UP, 0, d_round_up); R(API_ROUND_UP, 1, d_round_up); R(API_ROUND_UP, 2, d_round_up);
-    R(API_ROUND_UP, 3, d_round_up); R(API_ROUND_UP, 4, d_round_up); R(API_ROUND_UP, 5, d_round_up);
-    R(API_SIZE_WORDS, 0, d_size_words); R(API_SIZE_WORDS, 1, d_size_words); R(API_SIZE_WORDS, 2, d_size_words);
-    R(API_SIZE_WORDS, 3, d_size_words); R(API_SIZE_WORDS, 4, d_size_words);
-    R(API_NORMALIZE_ZERO, 0, d_normalize_zero); R(API_NORMALIZE_ZERO, 1, d_normalize_zero);
-    R(API_NORMALIZE_ZERO, 2, d_normalize_zero);
 }
 
 /* ---- main: fork-per-case driver ------------------------------------------ */

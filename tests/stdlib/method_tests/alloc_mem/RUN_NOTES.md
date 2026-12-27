@@ -11,7 +11,7 @@ declaration, or unrelated call: every manifest entry is invoked and checked.
 
 | File | Purpose |
 | --- | --- |
-| `all_methods.cp` | 87 dedicated test functions + `main()`; prints one `<header> <method> PASS\|FAIL` line per method and the final `METHOD_TEST alloc_mem <total> <passed> <failed> <skipped>` line. |
+| `all_methods.cp` | 66 dedicated test functions + `main()`; prints one `<header> <method> PASS\|FAIL` line per method and the final `METHOD_TEST alloc_mem <total> <passed> <failed> <skipped>` line. |
 | `methods.txt` | Manifest, exactly 87 lines, one `<header> <method>` per line. |
 | `RUN_NOTES.md` | This file: commands, evidence, per-method results, totals. |
 | `bin/` | Build/runtime logs and both binaries (evidence only). |

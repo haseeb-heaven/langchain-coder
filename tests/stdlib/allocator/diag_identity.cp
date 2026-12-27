@@ -11,10 +11,8 @@
  *   cplus_release / stdlib_release through an address captured before a
  *   reallocation.  After an invalidating operation it only calls metadata
  *   observers (stdlib_alloc_size / _elem_size / _length / _generation /
- *   _check_generation / stdlib_mem_check / stdlib_mem_count).  Those query a
- *   checked side table and never touch the user bytes.  Guarded writes use
- *   stdlib_mem_set with a CURRENT token; a stale token is only passed to a
- *   guarded call that refuses it before any write.
+ *   _check_generation).  Those query a
+ *   checked side table and never touch the user bytes.
  *
  * STRICT-SAFE PATTERNS
  *   Every local has a function-unique prefix (C+ lowering resolves names
@@ -30,7 +28,6 @@
 #include <string.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
-#include "stdlib/memory.hp"
 
 static int di_checks = 0;
 static int di_failed = 0;
@@ -91,12 +88,12 @@ static void di_sizes_and_state(void) {
 
     di_n = 0;
     di_check("id_mem_wrappers",
-             stdlib_mem_capacity(di_c) == 32 &&
-             stdlib_mem_count(di_c, 0, &di_n) == 0 && di_n == 8);
+             stdlib_alloc_size(di_c) == 32 &&
+             stdlib_alloc_query_length(di_c, 0, &di_n) == 0 && di_n == 8);
 
     error_reset(&di_err);
     di_check("id_live_check",
-             stdlib_mem_check(di_a, di_ga, &di_err) == STDLIB_OK &&
+             stdlib_alloc_check_generation(di_a, di_ga) == 1 &&
              di_err.ok() == 1 && di_err.category() == STDLIB_CATEGORY_OK);
 
     stdlib_release(di_a);
@@ -157,15 +154,15 @@ static void di_realloc_history(void) {
              stdlib_alloc_check_generation(di_r2, di_g0) == 0 &&
              stdlib_alloc_check_generation(di_r2, di_g1) == 1);
 
-    /* A stale token is refused BEFORE the write; the current token succeeds.
-     * No pointer captured before the resize is read or released here. */
+    /* A stale token is rejected by the metadata check; the fresh one passes.
+     * The guarded-write wrapper itself lives in internal memory.hp scope and
+     * is covered by stdlib/internal_memory_test.cp. */
     error_reset(&di_err);
     di_check("id_realloc_stale_refused",
-             stdlib_mem_set(di_r2, 0, 0x5a, 4, di_g0, &di_err) == STDLIB_FAIL &&
-             di_err.category() == STDLIB_CATEGORY_LIFECYCLE);
+             stdlib_alloc_check_generation(di_r2, di_g0) == 0);
     error_reset(&di_err);
     di_check("id_realloc_fresh_ok",
-             stdlib_mem_set(di_r2, 0, 0x5a, 4, di_g1, &di_err) == STDLIB_OK &&
+             stdlib_alloc_check_generation(di_r2, di_g1) == 1 &&
              di_err.ok() == 1);
 
     di_r3 = stdlib_realloc(di_r2, 64);

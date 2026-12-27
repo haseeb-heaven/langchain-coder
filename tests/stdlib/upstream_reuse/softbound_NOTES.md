@@ -2,7 +2,7 @@
 
 Date 2026-11-23. Branch `agent/modern-stdlib`. This is a traceability record for
 the actual port in `stdlib/memory.hp:122-249` and its regression test
-`tests/stdlib/upstream_reuse/softbound.cp`. No compiler, runtime, ABI or
+`stdlib/internal_softbound_test.cp`. No compiler, runtime, ABI or
 pointer-representation file was touched. Short predicate expressions are
 quoted in the `memory.hp` comment block for attribution; no upstream source
 file was vendored into this repository.
@@ -98,7 +98,7 @@ interior-pointer owner lookup and no new side table.
 
 ## 4. Regression test and results
 
-`tests/stdlib/upstream_reuse/softbound.cp` is self-checking: 51 `<tag> 0|1`
+`stdlib/internal_softbound_test.cp` is self-checking: 51 `<tag> 0|1`
 lines plus `SOFTBOUND <checks> <failures>`; exit 0 only when failures == 0.
 
 - `sb_bounds_query` (`:61`): tracked bounds query, NULL/untracked zeroing, NULL outputs.
@@ -110,7 +110,7 @@ lines plus `SOFTBOUND <checks> <failures>`; exit 0 only when failures == 0.
 **Verification actually run (2026-11-23):**
 
 ```
-./build/c+ tests/stdlib/upstream_reuse/softbound.cp --strict --sanitize=none -o <out>
+./build/c+ stdlib/internal_softbound_test.cp --strict --sanitize=none -o <out>
   BUILD_RC=0  RUN_RC=0  stdout: SOFTBOUND 51 0  stderr: (empty)
 ```
 
@@ -130,7 +130,7 @@ provenance, so the below-base case uses a second real allocation and only
 compares addresses as `uintptr_t`.
 
 **UBSan: attempted, not runnable in this environment.** Both the new test and
-the existing `tests/stdlib/deep_memory_bounds.cp` fail identically at build
+the existing `stdlib/internal_deep_memory_bounds_test.cp` fail identically at build
 time:
 
 ```

@@ -355,6 +355,15 @@ if matches "class_linkage"; then
   fi
 fi
 
+# --- internal-scope visibility helpers -------------------------------------
+
+if CPLUS_BIN="$CPLUS" sh "$ROOT/tests/stdlib/run_internal_visibility_tests.sh" \
+    >"$OUT/internal_visibility.log" 2>&1; then
+  pass "internal_visibility"
+else
+  fail "internal_visibility" "see build/stdlib-tests/internal_visibility.log"
+fi
+
 echo
 echo "C+ stdlib tests: $PASS passed, $FAIL failed, $SKIPPED skipped"
 if [ "$FAIL" -ne 0 ]; then

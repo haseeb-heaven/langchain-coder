@@ -16,9 +16,8 @@
  *                    slice refusal (metadata only, no stale dereference).
  *   collections.hp - NULL out args on get/pop/top/front/at_checked, NULL keys,
  *                    empty-container refusals, repeated clear/drop.
- *   memory.hp      - NULL capacity/count/token/check/copy/move/set/borrow/
- *                    transfer/release, zero-length operations, untracked
- *                    pointers, stale generation tokens (metadata/refusal).
+  *   memory.hp      - NULL/zero/stale coverage moved to
+ *                    stdlib/internal_memory_test.cp (internal scope).
  *
  * Every check is deterministic and self-checking: it prints "<tag> <0|1>" and
  * accumulates counters.  Final line: "ADV_NULL_ZERO <checks> <failures>".
@@ -35,7 +34,6 @@
 #include "stdlib/string.hp"
 #include "stdlib/vector.hp"
 #include "stdlib/collections.hp"
-#include "stdlib/memory.hp"
 
 static int nz_checks = 0;
 static int nz_failures = 0;
@@ -480,133 +478,6 @@ static void nz_collections_api(void) {
     nz_check("nz_queue_double_drop", nz_queue.size() == 0);
 }
 
-/* ---- memory.hp ---------------------------------------------------------- */
-
-static void nz_memory_api(void) {
-    error e = error();
-    size_t cnt = 999;
-    void *hold = (void *)0;
-    unsigned char *p;
-    void *nz_q;
-    unsigned long long tok;
-    int rc;
-
-    nz_check("nz_mem_cap_null", stdlib_mem_capacity((void *)0) == 0);
-    nz_check("nz_mem_count_null",
-             stdlib_mem_count((void *)0, 1, &cnt) == -1 && cnt == 0);
-    nz_check("nz_mem_token_null", stdlib_mem_token((void *)0) == 0);
-    nz_check("nz_mem_check_null",
-             stdlib_mem_check((void *)0, 0, &e) == STDLIB_FAIL &&
-             e.category() == STDLIB_CATEGORY_INVALID &&
-             e.code() == (int)CPLUS_EXIT_TYPE_CONFUSION);
-    nz_check("nz_mem_range_null",
-             stdlib_mem_check_range((void *)0, 0, 0, 1, &e) == STDLIB_FAIL &&
-             e.category() == STDLIB_CATEGORY_INVALID &&
-             e.code() == (int)CPLUS_EXIT_NULL_POINTER);
-    nz_check("nz_mem_copy_null",
-             stdlib_mem_copy((void *)0, 0, (void *)0, 0, 0, 0, &e) ==
-                 STDLIB_FAIL &&
-             e.code() == (int)CPLUS_EXIT_NULL_POINTER);
-    nz_check("nz_mem_move_null_src",
-             stdlib_mem_move((void *)0, 0, (void *)0, 0, 0, 0, &e) ==
-                 STDLIB_FAIL &&
-             e.code() == (int)CPLUS_EXIT_NULL_POINTER);
-    nz_check("nz_mem_set_null",
-             stdlib_mem_set((void *)0, 0, 0x41, 1, 0, &e) == STDLIB_FAIL &&
-             e.code() == (int)CPLUS_EXIT_NULL_POINTER);
-    nz_check("nz_mem_borrow_null",
-             stdlib_mem_borrow((void *)0, 0, 0, 0, &e) == STDLIB_FAIL &&
-             e.category() == STDLIB_CATEGORY_INVALID);
-    nz_check("nz_mem_transfer_null",
-             stdlib_mem_transfer((void **)0, &hold, &e) == STDLIB_FAIL &&
-             e.category() == STDLIB_CATEGORY_OWNERSHIP);
-    stdlib_mem_release((void **)0);
-    stdlib_mem_release(&hold);
-    nz_check("nz_mem_release_null", hold == (void *)0);
-
-    p = (unsigned char *)stdlib_alloc(8);
-    if (p == (unsigned char *)0) {
-        nz_check("nz_mem_alloc", 0);
-        return;
-    }
-    nz_check("nz_mem_alloc", 1);
-    {
-        size_t i;
-        for (i = 0; i < 8; i++)
-            p[i] = 0x5A;
-    }
-    tok = stdlib_mem_token(p);
-    nz_check("nz_mem_token_nonzero", tok != 0);
-
-    /* Zero-length operations at the exact end of the block are valid no-ops.
-     * Guarded helpers do not reset `error`, so clear it first and confirm the
-     * successful call leaves it clear. */
-    e.clear();
-    rc = stdlib_mem_set(p, 8, 0x00, 0, tok, &e);
-    nz_check("nz_mem_zero_at_end",
-             rc == STDLIB_OK && nz_err_is(&e, 0, 0, 0) &&
-             nz_all_byte(p, 8, 0x5A));
-    rc = stdlib_mem_copy(p, 0, p, 0, 0, tok, &e);
-    nz_check("nz_mem_zero_copy",
-             rc == STDLIB_OK && nz_all_byte(p, 8, 0x5A));
-    rc = stdlib_mem_move(p, 0, p, 0, 0, tok, &e);
-    nz_check("nz_mem_zero_move",
-             rc == STDLIB_OK && nz_all_byte(p, 8, 0x5A));
-    rc = stdlib_mem_borrow(p, 8, 0, tok, &e);
-    nz_check("nz_mem_borrow_zero_at_end", rc == STDLIB_OK);
-
-    /* Offset beyond capacity is refused; sentinel bytes stay untouched. */
-    rc = stdlib_mem_set(p, 9, 0x00, 0, tok, &e);
-    nz_check("nz_mem_off_gt_cap",
-             rc == STDLIB_FAIL && e.category() == STDLIB_CATEGORY_BOUNDS &&
-             e.code() == (int)CPLUS_EXIT_BOUNDS && nz_all_byte(p, 8, 0x5A));
-
-    /* Resizing bumps the generation; the OLD token is refused by metadata.
-     * The possibly-moved old pointer is never read again. */
-    nz_q = stdlib_realloc(p, 16);
-    if (nz_q != (void *)0) {
-        nz_check("nz_mem_stale_token",
-                 stdlib_mem_check_token(nz_q, tok, &e) == STDLIB_FAIL &&
-                 e.category() == STDLIB_CATEGORY_LIFECYCLE &&
-                 e.code() == (int)CPLUS_EXIT_USE_AFTER_FREE);
-        nz_check("nz_mem_fresh_token",
-                 stdlib_mem_check(nz_q, stdlib_mem_token(nz_q), &e) ==
-                     STDLIB_OK);
-        nz_check("nz_mem_cap_after_realloc", stdlib_mem_capacity(nz_q) == 16);
-        stdlib_mem_release(&nz_q);
-    } else {
-        nz_check("nz_mem_realloc", 0);
-        {
-            void *nz_old = p;
-            stdlib_mem_release(&nz_old);
-        }
-    }
-    nz_check("nz_mem_release_idempotent", nz_q == (void *)0);
-
-    /* realloc(NULL, n) allocates; realloc(ptr, 0) maps to one backing byte. */
-    nz_q = stdlib_realloc((void *)0, 3);
-    nz_check("nz_mem_realloc_null", nz_q != (void *)0 &&
-                                    stdlib_mem_capacity(nz_q) == 3);
-    if (nz_q != (void *)0) {
-        void *r = stdlib_realloc(nz_q, 0);
-        nz_check("nz_mem_realloc_zero", r != (void *)0 &&
-                                        stdlib_mem_capacity(r) == 1);
-        if (r != (void *)0)
-            nz_q = r;
-        stdlib_mem_release(&nz_q);
-    }
-    /* An untracked (stack) pointer is refused, not dereferenced. */
-    {
-        char stackbuf[4] = {0, 0, 0, 0};
-        /* stdlib_realloc() reports untracked pointers through stdlib_note()
-         * (telemetry/callback), not through the error object; the refusal is
-         * observed as a NULL return with no metadata created. */
-        nz_check("nz_mem_untracked",
-                 stdlib_realloc(stackbuf, 8) == (void *)0 &&
-                 stdlib_mem_capacity(stackbuf) == 0);
-    }
-}
-
 int main(void) {
     nz_error_api();
     nz_io_api();
@@ -614,7 +485,6 @@ int main(void) {
     nz_string_api();
     nz_vector_api();
     nz_collections_api();
-    nz_memory_api();
     print("ADV_NULL_ZERO", nz_checks, nz_failures);
     return nz_failures == 0 ? 0 : 1;
 }

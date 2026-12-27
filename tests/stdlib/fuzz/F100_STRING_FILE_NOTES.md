@@ -17,8 +17,8 @@ once on success.  No source outside `tests/stdlib/fuzz/` was touched.
 | F-081 | `f100_file_write_read.cp` | `write_bytes`/`write`/`read` with NUL + high bytes, partial reads | `0xF081C0DE` | byte-exact file image + position | `07d376f5c2debb08` |
 | F-082 | `f100_file_lines.cp` | `read_line` replay: empty, exact-fit, CRLF, overlong, EOF | `0xF082C0DE` | 32-line corpus model (status + text) | `7c4ac7387828c908` |
 | F-083 | `f100_file_lifecycle.cp` | named/anonymous temp files, flush/seek, double close/drop, invalid handles | `0xF083C0DE` | per-case status + post-cleanup path absence | `6f2a7c923ca3603c` |
-| F-084 | `f100_mem_guarded.cp` | `stdlib_mem_copy`/`move`/`set`/`borrow`, capacity, bounds refusal | `0xF084C0DE` | two byte-exact buffers + capacity/token checks | `44290440dbd30560` |
-| F-085 | `f100_mem_tokens.cp` | generation tokens across realloc/transfer, stale refusal, untracked pointers | `0xF085C0DE` | buffer bytes + capacity + stale-token boolean | `dd1b9460d3b0b0cf` |
+| F-084 | `stdlib/internal_f100_mem_guarded_test.cp` | `stdlib_mem_copy`/`move`/`set`/`borrow`, capacity, bounds refusal | `0xF084C0DE` | two byte-exact buffers + capacity/token checks | `44290440dbd30560` |
+| F-085 | `stdlib/internal_f100_mem_tokens_test.cp` | generation tokens across realloc/transfer, stale refusal, untracked pointers | `0xF085C0DE` | buffer bytes + capacity + stale-token boolean | `dd1b9460d3b0b0cf` |
 
 All sources mirror `fuzz_hp.cp`: LCG `state = state * 6364136223846793005 +
 1442695040888963407`, high 32 bits; bounded lengths/capacities; no UB inputs;

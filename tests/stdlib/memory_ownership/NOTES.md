@@ -24,7 +24,7 @@ strict-mode + UBSan check only.
 | file | purpose |
 |---|---|
 | `mo_alloc_edges.cp` | zero-size, NULL, alloc/calloc overflow, realloc success/refusal metadata, injected-failure cleanup, telemetry balance, fixed-seed LCG (24 bounded iterations, seed `0x13572468`) |
-| `mo_ownership_lifetime.cp` | invalid/double-free refusal via metadata only, UAF detection limits, interior pointers, stale generation, ownership transfer, logging/callback parity, cleanup |
+| `stdlib/internal_memory_ownership_test.cp` (internal scope) | invalid/double-free refusal via metadata only, UAF detection limits, interior pointers, stale generation, ownership transfer, logging/callback parity, cleanup |
 | `mo_alloc_edges.expected`, `mo_alloc_edges.stderr.expected` | byte-exact stdout (62 lines) / empty stderr fixture |
 | `mo_ownership_lifetime.expected`, `mo_ownership_lifetime.stderr.expected` | byte-exact stdout (49 lines) / empty stderr fixture |
 | `run.sh` | runs strict/no-sanitizer **first**, then UBSan; every build and run wrapped in `timeout -k 5 30`; diffs against fixtures; non-zero on any failure |
@@ -85,11 +85,11 @@ Expanded commands the runner executed, in this exact order:
 ```
 timeout -k 5 30 ./build/c+ --strict --sanitize=none tests/stdlib/memory_ownership/mo_alloc_edges.cp -o tests/stdlib/memory_ownership/results/mo_alloc_edges_strict_none
 timeout -k 5 30 tests/stdlib/memory_ownership/results/mo_alloc_edges_strict_none
-timeout -k 5 30 ./build/c+ --strict --sanitize=none tests/stdlib/memory_ownership/mo_ownership_lifetime.cp -o tests/stdlib/memory_ownership/results/mo_ownership_lifetime_strict_none
+timeout -k 5 30 ./build/c+ --strict --sanitize=none stdlib/internal_memory_ownership_test.cp -o tests/stdlib/memory_ownership/results/mo_ownership_lifetime_strict_none
 timeout -k 5 30 tests/stdlib/memory_ownership/results/mo_ownership_lifetime_strict_none
 timeout -k 5 30 ./build/c+ --strict --sanitize=undefined tests/stdlib/memory_ownership/mo_alloc_edges.cp -o tests/stdlib/memory_ownership/results/mo_alloc_edges_ubsan
 timeout -k 5 30 tests/stdlib/memory_ownership/results/mo_alloc_edges_ubsan
-timeout -k 5 30 ./build/c+ --strict --sanitize=undefined tests/stdlib/memory_ownership/mo_ownership_lifetime.cp -o tests/stdlib/memory_ownership/results/mo_ownership_lifetime_ubsan
+timeout -k 5 30 ./build/c+ --strict --sanitize=undefined stdlib/internal_memory_ownership_test.cp -o tests/stdlib/memory_ownership/results/mo_ownership_lifetime_ubsan
 timeout -k 5 30 tests/stdlib/memory_ownership/results/mo_ownership_lifetime_ubsan
 ```
 
@@ -142,7 +142,7 @@ test**, corrected after reading `stdlib/error.hp`:
 
 After those two edits, the same strict/no-sanitizer command exited 0 with
 `MEMORY_OWNERSHIP 61 0`; the fixtures were captured from that verified run.
-`mo_ownership_lifetime.cp` passed on its first run (`MEMORY_OWNERSHIP 48 0`).
+`stdlib/internal_memory_ownership_test.cp` (internal scope) passed on its first run (`MEMORY_OWNERSHIP 48 0`).
 
 ## Detection limits (documented, deliberate — not silently accepted)
 
