@@ -167,6 +167,10 @@ const EXPECTED = {
   'checked-access': 'Caught: STL container index out of bounds\n',
   'raii-drop': 'counter=15\nCounter drop value=15\n',
   'generic-swap': 'i=2,1 d=2.5,1.5\n',
+  'memory-datastack': 'datastack value=42 deallocate_rc=0\n',
+  'memory-pool': 'pool deallocate_rc=0\n',
+  'memory-arena': 'arena value=99 used_before=4 used_after=0\n',
+  'memory-apis-all-in-one': '=== datastack<int> ===\nallocated first=10 second=20\nout-of-order deallocate(first) rc=-1 (expected -1)\nLIFO deallocate(second) rc=0 deallocate(first) rc=0 (expected 0 0)\n=== pool<int> ===\nallocated first=100 live=1\nforeign deallocate(stack local) rc=-1 (expected -1)\npool deallocate(first) rc=0 live=0 (expected 0 0)\n=== arena ===\nallocated first=200 used=4\nafter reset used=0 (expected 0)\nallocate(0) rejected=1 (expected 1)\nALL MEMORY APIS OK\n',
   'viz-factorial': '4! = 24\n',
   'viz-array-sum': 'sum = 15\nmax = 5\n',
   'viz-fizzbuzz': '1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n'
