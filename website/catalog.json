@@ -4,8 +4,8 @@
   "source": {
     "manifest": "showcase.projects.json",
     "awesomeRepo": "haseeb-heaven/awesome-c-plus",
-    "awesomeCommit": "ad7342a7a1837829e5317d6c30aeb18d897dff11",
-    "releaseTag": "v1.0.0"
+    "awesomeCommit": "f6d48d0db68c888bd179d83e40cfb4cf1dbba2f1",
+    "releaseTag": "v2.0.0"
   },
   "counts": {
     "projects": 62,
@@ -133,20 +133,7 @@
         "wasm": null,
         "browserApp": "formula",
         "runtimeDeps": "libSDL3.0.dylib",
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "formula-cplus-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/formula-cplus-macos-arm64.tar.gz"
-          },
-          {
-            "label": "Linux x86_64",
-            "platform": "linux",
-            "asset": "formula-cplus-linux-x86_64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/formula-cplus-linux-x86_64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -168,7 +155,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/formula-cplus",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/formula-cplus/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=formula",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -274,7 +261,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/doom-cplus",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/doom-cplus/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=doom",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -357,7 +344,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/tic-tac-toe",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/tic-tac-toe/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=tic-tac-toe",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -421,7 +408,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/snake",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/snake/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=snake",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -497,7 +484,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/maze-3d",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/maze-3d/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=maze-3d",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -568,7 +555,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/retro-maze-3d",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/retro-maze-3d/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=retro-maze-3d",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -680,7 +667,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/pacman",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/pacman/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=pacman",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -734,26 +721,14 @@
         "wasm": "cplusdb.wasm",
         "browserApp": "cplusdb",
         "runtimeDeps": null,
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "cplusdb-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/cplusdb-macos-arm64.tar.gz"
-          },
-          {
-            "label": "Linux x86_64",
-            "platform": "linux",
-            "asset": "cplusdb-linux-x86_64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/cplusdb-linux-x86_64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
-          "test_cplusdb.py"
+          "test_cplusdb.py",
+          "test_recovery.py"
         ],
-        "testFunctions": 23,
+        "testFunctions": 27,
         "command": "python3 -m pytest tests/cplusdb -q      # 23 end-to-end tests",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cplusdb/README.md"
       },
@@ -769,7 +744,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cplusdb",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cplusdb/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=cplusdb",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -831,10 +806,11 @@
           "test_cli.py",
           "test_concurrency.py",
           "test_constraints.py",
+          "test_csqlite_robustness.py",
           "test_sql.py",
           "test_transactions.py"
         ],
-        "testFunctions": 58,
+        "testFunctions": 67,
         "command": "python3 -m pytest tests/csqlite -q       # 58 tests",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/csqlite/README.md"
       },
@@ -850,7 +826,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/csqlite",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/csqlite/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -908,9 +884,10 @@
       },
       "tests": {
         "files": [
-          "test_cleveldb.py"
+          "test_cleveldb.py",
+          "test_cleveldb_robustness.py"
         ],
-        "testFunctions": 49,
+        "testFunctions": 53,
         "command": "python3 -m pytest tests/cleveldb -q",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cleveldb/README.md"
       },
@@ -926,7 +903,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cleveldb",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cleveldb/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -979,9 +956,10 @@
       },
       "tests": {
         "files": [
-          "test_cduck.py"
+          "test_cduck.py",
+          "test_corruption.py"
         ],
-        "testFunctions": 43,
+        "testFunctions": 50,
         "command": "python3 -m pytest tests/cduck -q",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cduck/README.md"
       },
@@ -997,7 +975,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cduck",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cduck/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1056,12 +1034,13 @@
           "test_concurrency.py",
           "test_persistence.py",
           "test_protocol.py",
+          "test_protocol_robustness.py",
           "test_psql_compat.py",
           "test_sql.py",
           "test_transactions.py",
           "test_unit.py"
         ],
-        "testFunctions": 112,
+        "testFunctions": 117,
         "command": "python3 -m pytest -q tests/cpg          # from the repository root",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cpg/README.md"
       },
@@ -1077,7 +1056,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cpg",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpg/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1136,6 +1115,7 @@
       },
       "tests": {
         "files": [
+          "test_aof_recovery.py",
           "test_cli.py",
           "test_collections.py",
           "test_expiry.py",
@@ -1146,7 +1126,7 @@
           "test_server.py",
           "test_strings_keys.py"
         ],
-        "testFunctions": 130,
+        "testFunctions": 136,
         "command": "python3 -m pytest tests/credis -v          # 130 tests",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/credis/README.md"
       },
@@ -1162,7 +1142,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/credis",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/credis/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1262,7 +1242,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cdbstudio",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cdbstudio/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1316,20 +1296,7 @@
         "wasm": null,
         "browserApp": null,
         "runtimeDeps": null,
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "rivet-actors-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/rivet-actors-macos-arm64.tar.gz"
-          },
-          {
-            "label": "Linux x86_64",
-            "platform": "linux",
-            "asset": "rivet-actors-linux-x86_64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/rivet-actors-linux-x86_64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -1351,7 +1318,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/rivet-actors",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/rivet-actors/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1406,20 +1373,7 @@
         "wasm": null,
         "browserApp": null,
         "runtimeDeps": null,
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "stillroom-backend-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/stillroom-backend-macos-arm64.tar.gz"
-          },
-          {
-            "label": "Linux x86_64",
-            "platform": "linux",
-            "asset": "stillroom-backend-linux-x86_64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/stillroom-backend-linux-x86_64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -1441,7 +1395,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/stillroom-backend",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/stillroom-backend/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1518,7 +1472,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cprometheus",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cprometheus/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1571,9 +1525,10 @@
       },
       "tests": {
         "files": [
-          "test_ccurl.py"
+          "test_ccurl.py",
+          "test_ccurl_robustness.py"
         ],
-        "testFunctions": 108,
+        "testFunctions": 119,
         "command": "python3 -m unittest tests/ccurl/test_ccurl.py -v",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/ccurl/README.md"
       },
@@ -1589,7 +1544,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/ccurl",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ccurl/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1647,9 +1602,10 @@
       },
       "tests": {
         "files": [
-          "test_cmemcached.py"
+          "test_cmemcached.py",
+          "test_cmemcached_robustness.py"
         ],
-        "testFunctions": 54,
+        "testFunctions": 59,
         "command": "python3 -m pytest tests/cmemcached -q       # 77 tests, one real server per test",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cmemcached/README.md"
       },
@@ -1665,7 +1621,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cmemcached",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cmemcached/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1722,9 +1678,10 @@
           "test_chaproxy_failover.py",
           "test_chaproxy_health.py",
           "test_chaproxy_http.py",
+          "test_chaproxy_robustness.py",
           "test_chaproxy_tcp.py"
         ],
-        "testFunctions": 121,
+        "testFunctions": 126,
         "command": "python3 -m unittest discover -s tests/chaproxy -p 'test_*.py'",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/chaproxy/README.md"
       },
@@ -1740,7 +1697,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/chaproxy",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/chaproxy/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1798,9 +1755,10 @@
       },
       "tests": {
         "files": [
-          "test_cnginx.py"
+          "test_cnginx.py",
+          "test_hardening.py"
         ],
-        "testFunctions": 26,
+        "testFunctions": 31,
         "command": "python3 -m pytest tests/cnginx -q     # 26 tests",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cnginx/README.md"
       },
@@ -1816,7 +1774,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cnginx",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cnginx/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1868,9 +1826,10 @@
       },
       "tests": {
         "files": [
-          "test_ckafka.py"
+          "test_ckafka.py",
+          "test_protocol_fuzz.py"
         ],
-        "testFunctions": 30,
+        "testFunctions": 35,
         "command": "python3 -m pytest tests/ckafka -q            # 30 tests, ~10 s",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/ckafka/README.md"
       },
@@ -1886,7 +1845,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/ckafka",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ckafka/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -1974,9 +1933,10 @@
       },
       "tests": {
         "files": [
-          "test_cwireshark.py"
+          "test_cwireshark.py",
+          "test_malformed_fuzz.py"
         ],
-        "testFunctions": 84,
+        "testFunctions": 90,
         "command": "python3 -m unittest tests/cwireshark/test_cwireshark.py -v     # 84 end-to-end tests",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cwireshark/README.md"
       },
@@ -1992,7 +1952,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cwireshark",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwireshark/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2064,7 +2024,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/crsync",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/crsync/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2116,9 +2076,10 @@
       },
       "tests": {
         "files": [
-          "test_cwget.py"
+          "test_cwget.py",
+          "test_cwget_robustness.py"
         ],
-        "testFunctions": 49,
+        "testFunctions": 57,
         "command": "python3 -m pytest tests/cwget -q",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cwget/README.md"
       },
@@ -2134,7 +2095,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cwget",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwget/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2204,7 +2165,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cpostman",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpostman/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2274,7 +2235,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cssh",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cssh/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2348,7 +2309,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cgit",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgit/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2418,7 +2379,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cformat",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cformat/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2468,20 +2429,7 @@
         "wasm": "cpip.wasm",
         "browserApp": "cpip",
         "runtimeDeps": null,
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "cpip-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/cpip-macos-arm64.tar.gz"
-          },
-          {
-            "label": "Linux x86_64",
-            "platform": "linux",
-            "asset": "cpip-linux-x86_64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/cpip-linux-x86_64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -2503,7 +2451,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cpip",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cpip/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=cpip",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2551,20 +2499,7 @@
         "wasm": "uq.wasm",
         "browserApp": "uq",
         "runtimeDeps": null,
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "uq-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/uq-macos-arm64.tar.gz"
-          },
-          {
-            "label": "Linux x86_64",
-            "platform": "linux",
-            "asset": "uq-linux-x86_64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/uq-linux-x86_64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -2587,7 +2522,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/uq",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/uq/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=uq",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2657,7 +2592,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cgrep",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgrep/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2727,7 +2662,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cfd",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cfd/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2797,7 +2732,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cdu",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cdu/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2867,7 +2802,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cjq",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cjq/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -2937,7 +2872,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cawk",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cawk/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3007,7 +2942,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/ctools",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ctools/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3113,7 +3048,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cmc",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cmc/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3165,9 +3100,10 @@
       },
       "tests": {
         "files": [
-          "test_cbash.py"
+          "test_cbash.py",
+          "test_signals_quoting.py"
         ],
-        "testFunctions": 222,
+        "testFunctions": 231,
         "command": "python3 -m pytest tests/cbash -q          # 222 end-to-end tests",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cbash/README.md"
       },
@@ -3183,7 +3119,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cbash",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cbash/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3236,9 +3172,10 @@
       },
       "tests": {
         "files": [
-          "test_csh.py"
+          "test_csh.py",
+          "test_posix_compat.py"
         ],
-        "testFunctions": 141,
+        "testFunctions": 150,
         "command": "python3 -m pytest tests/csh/test_csh.py -q      # 141 tests",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/csh/README.md"
       },
@@ -3254,7 +3191,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/csh",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/csh/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3330,7 +3267,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/ctmux",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ctmux/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3412,7 +3349,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/chtop",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/chtop/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3464,9 +3401,10 @@
       },
       "tests": {
         "files": [
-          "test_ccoreutils.py"
+          "test_ccoreutils.py",
+          "test_posix_edges.py"
         ],
-        "testFunctions": 114,
+        "testFunctions": 123,
         "command": "python3 -m pytest tests/ccoreutils -q",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/ccoreutils/README.md"
       },
@@ -3482,7 +3420,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/ccoreutils",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/ccoreutils/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3558,7 +3496,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/celf",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/celf/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3629,9 +3567,10 @@
       },
       "tests": {
         "files": [
-          "test_cedit.py"
+          "test_cedit.py",
+          "test_cedit_headless.py"
         ],
-        "testFunctions": 1,
+        "testFunctions": 6,
         "command": "# or: python3 -m pytest tests/cedit -q",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cedit/README.md"
       },
@@ -3640,7 +3579,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cedit",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cedit/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3688,20 +3627,7 @@
         "wasm": "mu.wasm",
         "browserApp": "mu",
         "runtimeDeps": null,
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "mu-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/mu-macos-arm64.tar.gz"
-          },
-          {
-            "label": "Linux x86_64",
-            "platform": "linux",
-            "asset": "mu-linux-x86_64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/mu-linux-x86_64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -3723,7 +3649,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/mu",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/mu/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=mu",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3772,19 +3698,12 @@
       "platform": {
         "macosDist": "yes",
         "macos": "yes",
-        "linux": "macOS only (build.sh exits on non-Darwin)",
+        "linux": "macOS only (build.sh and tests skip on non-Darwin)",
         "windows": "documented unsupported",
         "wasm": null,
         "browserApp": null,
         "runtimeDeps": null,
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "macos-computer-use-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/macos-computer-use-macos-arm64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -3806,7 +3725,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/macos-computer-use",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/macos-computer-use/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -3912,9 +3831,10 @@
       },
       "tests": {
         "files": [
-          "test_cody.py"
+          "test_cody.py",
+          "test_unicode_recovery.py"
         ],
-        "testFunctions": 33,
+        "testFunctions": 38,
         "command": "python3 -m pytest tests/cody/test_cody.py -q",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cody/README.md"
       },
@@ -3930,7 +3850,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cody",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cody/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=cody",
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4052,7 +3972,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/fleam-ide",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/fleam-ide/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4134,7 +4054,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cemacs",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cemacs/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4252,7 +4172,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cstudio",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cstudio/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4328,9 +4248,10 @@
       },
       "tests": {
         "files": [
-          "test_cvi.py"
+          "test_cvi.py",
+          "test_unicode_large_recovery.py"
         ],
-        "testFunctions": 94,
+        "testFunctions": 101,
         "command": "python3 -m pytest tests/cvi -q          # 94 end-to-end tests",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cvi/README.md"
       },
@@ -4346,7 +4267,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cvi",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cvi/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4447,7 +4368,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cgdb",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgdb/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4532,7 +4453,7 @@
       "platform": {
         "macosDist": "yes",
         "macos": "yes",
-        "linux": "macOS only (build.sh exits on non-Darwin)",
+        "linux": "macOS only (build.sh and tests skip on non-Darwin)",
         "windows": "documented unsupported",
         "wasm": null,
         "browserApp": null,
@@ -4559,7 +4480,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cbrowser",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cbrowser/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4608,19 +4529,12 @@
       "platform": {
         "macosDist": "yes",
         "macos": "yes",
-        "linux": "source; Homebrew paths hard-coded (+SDL3)",
+        "linux": "macOS only (build.sh and tests skip on non-Darwin)",
         "windows": "recipe only (exit 0, untested)",
         "wasm": null,
         "browserApp": null,
         "runtimeDeps": "libSDL3.0.dylib",
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "macos-launcher-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/macos-launcher-macos-arm64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -4642,7 +4556,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/macos-launcher",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/macos-launcher/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4720,14 +4634,7 @@
         "wasm": null,
         "browserApp": null,
         "runtimeDeps": "libSDL3.0.dylib",
-        "downloads": [
-          {
-            "label": "macOS arm64",
-            "platform": "macos",
-            "asset": "theos-reader-macos-arm64.tar.gz",
-            "url": "https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/theos-reader-macos-arm64.tar.gz"
-          }
-        ]
+        "downloads": []
       },
       "tests": {
         "files": [
@@ -4749,7 +4656,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/theos-reader",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/theos-reader/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4816,7 +4723,7 @@
       "platform": {
         "macosDist": "yes",
         "macos": "yes",
-        "linux": "macOS only (build.sh exits on non-Darwin)",
+        "linux": "macOS only (build.sh and tests skip on non-Darwin)",
         "windows": "documented unsupported",
         "wasm": null,
         "browserApp": null,
@@ -4847,7 +4754,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cobs",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cobs/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -4917,9 +4824,10 @@
       },
       "tests": {
         "files": [
-          "test_cwriter.py"
+          "test_cwriter.py",
+          "test_unicode_recovery.py"
         ],
-        "testFunctions": 29,
+        "testFunctions": 35,
         "command": "python3 -m pytest tests/cwriter -q",
         "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/cwriter/README.md"
       },
@@ -4935,7 +4843,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cwriter",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cwriter/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -5011,7 +4919,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/caudacity",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/caudacity/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -5101,7 +5009,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cgimp",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cgimp/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -5209,7 +5117,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cblender",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cblender/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
     {
@@ -5292,7 +5200,7 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cinkscape",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cinkscape/README.md",
         "browser": null,
-        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v1.0.0"
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     }
   ]

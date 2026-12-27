@@ -15,7 +15,7 @@
       "screenshotWidth": 960,
       "screenshotHeight": 540,
       "browserApp": "formula",
-      "releaseAsset": "formula-cplus-macos-arm64",
+      "releaseAsset": "formula-cplus-macos-arm64.tar.gz",
       "run": "cd games/formula-cplus && ./build.sh && ./bin/formula-cplus"
     },
     {
@@ -127,7 +127,7 @@
       "screenshotWidth": 1254,
       "screenshotHeight": 853,
       "browserApp": "cplusdb",
-      "releaseAsset": "cplusdb-macos-arm64",
+      "releaseAsset": "cplusdb-macos-arm64.tar.gz",
       "run": "cd apps/cplusdb && ./build.sh && ./bin/cplusdb"
     },
     {
@@ -239,7 +239,7 @@
       "screenshotWidth": 1254,
       "screenshotHeight": 853,
       "browserApp": null,
-      "releaseAsset": "rivet-actors-macos-arm64",
+      "releaseAsset": "rivet-actors-macos-arm64.tar.gz",
       "run": "cd apps/rivet-actors && ./build.sh && ./bin/rivet-actors"
     },
     {
@@ -255,7 +255,7 @@
       "screenshotWidth": 1254,
       "screenshotHeight": 587,
       "browserApp": null,
-      "releaseAsset": "stillroom-backend-macos-arm64",
+      "releaseAsset": "stillroom-backend-macos-arm64.tar.gz",
       "run": "cd apps/stillroom-backend && ./build.sh && ./bin/stillroom"
     },
     {
@@ -479,7 +479,7 @@
       "screenshotWidth": 1316,
       "screenshotHeight": 928,
       "browserApp": "cpip",
-      "releaseAsset": "cpip-macos-arm64",
+      "releaseAsset": "cpip-macos-arm64.tar.gz",
       "run": "cd apps/cpip && ./build.sh && ./bin/cpip"
     },
     {
@@ -495,7 +495,7 @@
       "screenshotWidth": 1600,
       "screenshotHeight": 403,
       "browserApp": "uq",
-      "releaseAsset": "uq-macos-arm64",
+      "releaseAsset": "uq-macos-arm64.tar.gz",
       "run": "cd apps/uq && ./build.sh && ./bin/uq"
     },
     {
@@ -735,7 +735,7 @@
       "screenshotWidth": 1600,
       "screenshotHeight": 1707,
       "browserApp": "mu",
-      "releaseAsset": "mu-macos-arm64",
+      "releaseAsset": "mu-macos-arm64.tar.gz",
       "run": "cd apps/mu && ./build.sh && ./bin/mu"
     },
     {
@@ -751,7 +751,7 @@
       "screenshotWidth": 1600,
       "screenshotHeight": 1707,
       "browserApp": null,
-      "releaseAsset": "macos-computer-use-macos-arm64",
+      "releaseAsset": "macos-computer-use-macos-arm64.tar.gz",
       "run": "cd apps/macos-computer-use && ./build.sh && ./bin/macos-computer-use"
     },
     {
@@ -879,7 +879,7 @@
       "screenshotWidth": 1320,
       "screenshotHeight": 860,
       "browserApp": null,
-      "releaseAsset": "macos-launcher-macos-arm64",
+      "releaseAsset": "macos-launcher-macos-arm64.tar.gz",
       "run": "cd apps/macos-launcher && ./build.sh && ./bin/macos-launcher"
     },
     {
@@ -895,7 +895,7 @@
       "screenshotWidth": 1600,
       "screenshotHeight": 1144,
       "browserApp": null,
-      "releaseAsset": "theos-reader-macos-arm64",
+      "releaseAsset": "theos-reader-macos-arm64.tar.gz",
       "run": "cd apps/theos-reader && ./build.sh && ./bin/theos-reader"
     },
     {

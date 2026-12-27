@@ -178,7 +178,7 @@ test('every showcase card has a working screenshot, README, browser link and bin
     }
     if (project.releaseAsset) {
       assert.ok(
-        card.includes(`https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v1.0.0/${project.releaseAsset}`),
+        card.includes(`https://github.com/haseeb-heaven/awesome-c-plus/releases/download/v2.0.0/${project.releaseAsset}`),
         'card must link its release binary: ' + project.slug
       );
     }

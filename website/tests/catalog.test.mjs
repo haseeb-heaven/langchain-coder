@@ -63,7 +63,7 @@ test('catalog is generated from the showcase manifest and matches its counts', (
   assert.equal(catalog.counts.projects, catalog.counts.apps + catalog.counts.games);
   assert.equal(catalog.source.manifest, 'showcase.projects.json');
   assert.equal(catalog.source.awesomeRepo, 'haseeb-heaven/awesome-c-plus');
-  assert.equal(catalog.source.releaseTag, 'v1.0.0');
+  assert.equal(catalog.source.releaseTag, 'v2.0.0');
 });
 
 test('catalog categories match the manifest tags', () => {

@@ -22,7 +22,7 @@ export const indexPath = path.join(websiteDir, 'index.html');
 
 const REPO_URL = 'https://github.com/haseeb-heaven/awesome-c-plus';
 const BROWSER_PLAY_URL = 'https://haseeb-heaven.github.io/awesome-c-plus/?app=';
-const RELEASE_TAG = 'v1.0.0';
+const RELEASE_TAG = 'v2.0.0';
 
 export const MARKERS = {
   countStart: '<!-- showcase:count:start -->',

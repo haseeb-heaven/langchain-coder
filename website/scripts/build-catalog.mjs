@@ -30,7 +30,7 @@ const REPO = 'haseeb-heaven/awesome-c-plus';
 const REPO_URL = `https://github.com/${REPO}`;
 const RAW_URL = `https://raw.githubusercontent.com/${REPO}/develop`;
 const BROWSER_PLAY_URL = 'https://haseeb-heaven.github.io/awesome-c-plus/?app=';
-const RELEASE_TAG = 'v1.0.0';
+const RELEASE_TAG = 'v2.0.0';
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 
 const args = process.argv.slice(2);
