@@ -24,6 +24,7 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <map>
 #include <set>
 #include <sstream>
@@ -57,8 +58,12 @@ struct ThreadSafetyAnnotations {
 };
 
 bool isLockCall(const std::string &n) {
-  return n == "pthread_mutex_lock" || n == "pthread_mutex_trylock" ||
-         n == "mtx_lock" || n == "mtx_trylock" || n == "cplus_mutex_lock";
+  return n == "pthread_mutex_lock" || n == "mtx_lock" ||
+         n == "cplus_mutex_lock";
+}
+
+bool isTryLockCall(const std::string &n) {
+  return n == "pthread_mutex_trylock" || n == "mtx_trylock";
 }
 
 bool isUnlockCall(const std::string &n) {
@@ -98,10 +103,12 @@ const std::map<std::string, ExternalClass> &externalClassTable() {
       for (const char *n : names)
         m[n] = {safety, writes, storage, why};
     };
-    safe({"pthread_join", "pthread_self", "pthread_exit", "pthread_detach",
-          "pthread_cancel", "pthread_equal", "sched_yield", "sleep", "usleep",
-          "nanosleep", "clock_nanosleep", "pthread_cond_init",
-          "pthread_cond_destroy", "pthread_cond_wait", "pthread_cond_signal",
+    safe({"pthread_create", "pthread_join", "pthread_self", "pthread_exit",
+          "pthread_detach", "pthread_cancel", "pthread_equal", "thrd_create",
+          "thrd_join", "thrd_exit", "thrd_yield", "mtx_lock", "mtx_unlock",
+          "mtx_trylock", "sched_yield", "sleep", "usleep", "nanosleep",
+          "clock_nanosleep", "pthread_cond_init", "pthread_cond_destroy",
+          "pthread_cond_wait", "pthread_cond_signal",
           "pthread_cond_broadcast", "pthread_mutex_init",
           "pthread_mutex_destroy", "pthread_mutex_lock",
           "pthread_mutex_unlock", "pthread_mutex_trylock"},
@@ -214,6 +221,11 @@ public:
         note("NOT ESTABLISHED: thread entry '" + entry.first +
              "' has no body in this translation unit; concurrent access "
              "analysis cannot establish its behavior here");
+        if (strict_)
+          emit(SourceLocation(), DiagLevel::Error, "CPLUS-RACE",
+               "thread entry '" + entry.first +
+                   "' has no body in this translation unit; STRICT cannot "
+                   "establish data-race freedom for its behavior");
         continue;
       }
       analyzeEntry(entry.first, fit->second);
@@ -249,6 +261,9 @@ private:
   std::vector<PendingEntry> pendingEntries_;
   std::map<std::string, std::vector<const CallExpr *>> callSites_;
   std::set<std::string> hostFuncs_;
+  std::map<std::string, std::string> globalPointerAlias_;
+  std::map<std::string, std::set<std::string>> entryArgCandidates_;
+  std::set<std::string> entryArgUnknown_;
   bool sawSpawn_ = false;
 
   // Per-thread-entry state.
@@ -397,6 +412,9 @@ private:
         if (!vd || vd->isImplicit() || !vd->isFileVarDecl())
           return true;
         A.globals_[vd->getNameAsString()] = vd;
+        if (vd->getInit())
+          A.collectGlobalPointerAliases(vd->getNameAsString(), vd->getType(),
+                                        vd->getInit());
         return true;
       }
     } c(*this);
@@ -457,10 +475,14 @@ private:
         if (fd->getBody())
           A.callSites_[name].push_back(call);
         unsigned idx = 99;
-        if (name == "pthread_create")
+        unsigned argIdx = 99;
+        if (name == "pthread_create") {
           idx = 2;
-        else if (name == "thrd_create")
+          argIdx = 3;
+        } else if (name == "thrd_create") {
           idx = 1;
+          argIdx = 2;
+        }
         if (idx < call->getNumArgs()) {
           A.sawSpawn_ = true;
           if (current)
@@ -468,6 +490,14 @@ private:
           EntryRef ref = A.resolveEntryExpr(call->getArg(idx));
           if (!ref.name.empty()) {
             A.entryCounts_[ref.name]++;
+            if (argIdx < call->getNumArgs()) {
+              std::string loc =
+                  A.pointeeValueLocation(call->getArg(argIdx));
+              if (loc.empty())
+                A.entryArgUnknown_.insert(ref.name);
+              else
+                A.entryArgCandidates_[ref.name].insert(loc);
+            }
           } else if (ref.param) {
             A.pendingEntries_.push_back(
                 {call->getBeginLoc(), name, ref.param,
@@ -575,6 +605,91 @@ private:
     return base + "[]";
   }
 
+  std::string resolvePointerAlias(const std::string &loc) const {
+    std::string cur = loc;
+    for (int hops = 0; hops < 4 && !cur.empty(); ++hops) {
+      auto it = globalPointerAlias_.find(cur);
+      if (it == globalPointerAlias_.end() || it->second == cur)
+        break;
+      cur = it->second;
+    }
+    return cur;
+  }
+
+  // Records the shared pointee of file-scope pointer objects whose
+  // initializer names a shared object, including pointer fields inside
+  // aggregate initializers.
+  void collectGlobalPointerAliases(const std::string &base, QualType ty,
+                                   const Expr *init) {
+    if (!init || base.empty())
+      return;
+    init = init->IgnoreParenImpCasts();
+    if (ty->isPointerType()) {
+      std::string pointee = pointeeValueLocation(init);
+      if (pointee.empty())
+        pointee = sharedResultStorage(init);
+      if (!pointee.empty() && pointee != base)
+        globalPointerAlias_[base] = pointee;
+      return;
+    }
+    const auto *rt = ty->getAs<RecordType>();
+    if (!rt)
+      return;
+    const auto *ile = dyn_cast<InitListExpr>(init);
+    if (!ile)
+      return;
+    const InitListExpr *sem = ile;
+    if (!ile->isSemanticForm())
+      if (const InitListExpr *sf = ile->getSemanticForm())
+        sem = sf;
+    if (!sem)
+      return;
+    unsigned idx = 0;
+    for (const FieldDecl *f : rt->getDecl()->fields()) {
+      if (idx < sem->getNumInits()) {
+        const Expr *child = sem->getInit(idx);
+        if (child)
+          collectGlobalPointerAliases(base + "." + f->getNameAsString(),
+                                      f->getType(), child);
+      }
+      ++idx;
+    }
+  }
+
+  // Resolves the value passed to a thread entry into the shared storage it
+  // points at, when that can be established from syntax alone.
+  std::string pointeeValueLocation(const Expr *e) const {
+    e = stripParenCasts(e);
+    if (!e)
+      return {};
+    if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
+      if (uo->getOpcode() == UO_AddrOf)
+        return addressableLocation(uo->getSubExpr());
+    }
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
+      const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
+      if (vd && vd->isFileVarDecl()) {
+        std::string loc = vd->getNameAsString();
+        auto at = globalPointerAlias_.find(loc);
+        if (at != globalPointerAlias_.end())
+          return at->second;
+        if (vd->getType()->isArrayType())
+          return appendSubscript(loc);
+        return loc;
+      }
+      return {};
+    }
+    if (const auto *me = dyn_cast<MemberExpr>(e)) {
+      std::string base = pointeeValueLocation(me->getBase());
+      if (base.empty())
+        return {};
+      if (const auto *fld = dyn_cast<FieldDecl>(me->getMemberDecl()))
+        return base + "." + fld->getNameAsString();
+      return base;
+    }
+    return {};
+  }
+
   // Resolves the storage designated by the operand of a unary '&'. Only a
   // file-scope object, its member/element, or a dereference that resolves to
   // such an object counts as shared; the address of a local object stays
@@ -598,7 +713,7 @@ private:
       return base;
     }
     if (const auto *ase = dyn_cast<ArraySubscriptExpr>(e)) {
-      std::string base = sharedLocation(ase->getBase());
+      std::string base = resolvePointerAlias(sharedLocation(ase->getBase()));
       if (base.empty())
         base = addressableLocation(ase->getBase());
       return appendSubscript(base);
@@ -653,16 +768,19 @@ private:
       std::string base = sharedLocation(me->getBase());
       if (base.empty())
         return {};
+      if (me->isArrow())
+        base = resolvePointerAlias(base);
       if (const auto *fld = dyn_cast<FieldDecl>(me->getMemberDecl()))
         return base + "." + fld->getNameAsString();
       return base;
     }
     if (const auto *ase = dyn_cast<ArraySubscriptExpr>(e)) {
-      return appendSubscript(sharedLocation(ase->getBase()));
+      return appendSubscript(
+          resolvePointerAlias(sharedLocation(ase->getBase())));
     }
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() == UO_Deref)
-        return sharedLocation(uo->getSubExpr());
+        return resolvePointerAlias(sharedLocation(uo->getSubExpr()));
       if (uo->getOpcode() == UO_AddrOf)
         return addressableLocation(uo->getSubExpr());
     }
@@ -903,9 +1021,83 @@ private:
     }
   }
 
+  bool tryLockMutex(const Expr *e, std::string &mutex) const {
+    e = stripParenCasts(e);
+    const auto *call = dyn_cast<CallExpr>(e);
+    if (!call)
+      return false;
+    const FunctionDecl *fd = call->getDirectCallee();
+    if (!fd || !isTryLockCall(fd->getNameAsString()))
+      return false;
+    if (call->getNumArgs() < 1)
+      return false;
+    mutex = mutexNameOf(call->getArg(0));
+    return !mutex.empty();
+  }
+
+  bool detectTryLockCondition(const Expr *cond, std::string &mutex,
+                              bool &successOnTrue) const {
+    cond = stripParenCasts(cond);
+    if (!cond)
+      return false;
+    if (const auto *uo = dyn_cast<UnaryOperator>(cond)) {
+      if (uo->getOpcode() == UO_LNot &&
+          tryLockMutex(uo->getSubExpr(), mutex)) {
+        successOnTrue = false;
+        return true;
+      }
+      return false;
+    }
+    if (const auto *bo = dyn_cast<BinaryOperator>(cond)) {
+      const auto op = bo->getOpcode();
+      if (op == BO_EQ || op == BO_NE) {
+        auto isZero = [&](const Expr *e) {
+          e = stripParenCasts(e);
+          if (const auto *il = dyn_cast<IntegerLiteral>(e))
+            return il->getValue() == 0;
+          return false;
+        };
+        if (isZero(bo->getRHS()) && tryLockMutex(bo->getLHS(), mutex)) {
+          successOnTrue = op == BO_EQ;
+          return true;
+        }
+        if (isZero(bo->getLHS()) && tryLockMutex(bo->getRHS(), mutex)) {
+          successOnTrue = op == BO_EQ;
+          return true;
+        }
+      }
+      return false;
+    }
+    if (tryLockMutex(cond, mutex)) {
+      successOnTrue = false;
+      return true;
+    }
+    return false;
+  }
+
   void walkCall(const CallExpr *call) {
     const FunctionDecl *fd = call->getDirectCallee();
-    const std::string name = fd ? fd->getNameAsString() : std::string();
+    if (!fd) {
+      const bool hostActive = hostMode_ && hostSpawnSeen_ && !hostJoined_;
+      if (!hostMode_ || hostActive) {
+        const std::string who =
+            hostMode_ ? "host function" : "thread function";
+        if (strict_) {
+          emit(call->getBeginLoc(), DiagLevel::Error, "CPLUS-RACE",
+               "indirect call in " + who + " '" + entryName_ +
+                   "' has no resolvable direct callee; STRICT cannot "
+                   "establish data-race freedom for its effects");
+        } else {
+          note("NOT ESTABLISHED: indirect call in " + who + " '" + entryName_ +
+               "' has no resolvable direct callee; cannot establish data-race "
+               "freedom");
+        }
+      }
+      for (const Expr *arg : call->arguments())
+        walkExpr(arg);
+      return;
+    }
+    const std::string name = fd->getNameAsString();
     if (!name.empty() && !funcs_.count(name)) {
       auto xt = xtuLockEffects().find(name);
       if (xt != xtuLockEffects().end()) {
@@ -934,6 +1126,13 @@ private:
     }
     if (isUnlockCall(name) && call->getNumArgs() >= 1) {
       locks_.erase(mutexNameOf(call->getArg(0)));
+      return;
+    }
+    if (isTryLockCall(name)) {
+      // A try-lock only holds on success; the surrounding if-statement
+      // decides which branch runs with the lock held.
+      for (const Expr *arg : call->arguments())
+        walkExpr(arg);
       return;
     }
     if (isAtomicCallName(name)) {
@@ -975,17 +1174,21 @@ private:
     auto extFit = funcs_.find(name);
     if (extFit == funcs_.end() && !name.empty()) {
       const ExternalClass cls = classifyExternal(name);
+      const bool hostActive = hostMode_ && hostSpawnSeen_ && !hostJoined_;
+      const bool live = !hostMode_ || hostActive;
+      const std::string who =
+          hostMode_ ? "host function" : "thread function";
       if (cls.safety == ExternalThreadSafety::kSharedStorage ||
           cls.safety == ExternalThreadSafety::kSharedGlobalState) {
         if (cls.sharedStorage && *cls.sharedStorage) {
           recordAccess(cls.sharedStorage, cls.writesShared, false,
                        call->getBeginLoc());
-          if (!hostMode_ && locks_.empty())
+          if (live && locks_.empty())
             raceDiag(call->getBeginLoc(),
                      "external-shared:" + entryName_ + ":" + name + ":" +
                          cls.sharedStorage,
-                     "call to '" + name + "' in thread function '" +
-                         entryName_ + "' accesses " +
+                     "call to '" + name + "' in " + who + " '" + entryName_ +
+                         "' accesses " +
                          (cls.safety == ExternalThreadSafety::kSharedStorage
                               ? "shared static storage '"
                               : "shared global state '") +
@@ -993,29 +1196,49 @@ private:
                          (cls.reason ? cls.reason : "not thread-safe") +
                          "; possible data race");
         }
-      } else if (cls.safety == ExternalThreadSafety::kUnknown &&
-                 !hostMode_ && strict_) {
-        emit(call->getBeginLoc(), DiagLevel::Error, "CPLUS-RACE",
-             "function '" + name + "' called from thread function '" +
-                 entryName_ +
-                 "' has no body in this translation unit and no classified "
-                 "thread-safety effect; STRICT cannot establish data-race "
-                 "freedom for its effects");
+      } else if (cls.safety == ExternalThreadSafety::kUnknown && live) {
+        if (strict_) {
+          emit(call->getBeginLoc(), DiagLevel::Error, "CPLUS-RACE",
+               "function '" + name + "' called from " + who + " '" +
+                   entryName_ +
+                   "' has no body in this translation unit and no classified "
+                   "thread-safety effect; STRICT cannot establish data-race "
+                   "freedom for its effects");
+        } else {
+          note("NOT ESTABLISHED: external call '" + name + "' in " + who +
+               " '" + entryName_ +
+               "' has no body or classified thread-safety effect; cannot "
+               "establish data-race freedom");
+        }
       }
     }
     // Same-TU callee: continue with the caller's lockset so a lock taken in a
-    // helper protects accesses after the call and inside the callee.
+    // helper protects accesses after the call and inside the callee. Bind
+    // pointer parameters to the shared location passed at the call site.
     if (!name.empty() && depth_ < 8) {
       auto fit = funcs_.find(name);
       if (fit != funcs_.end() && !active_.count(fit->second)) {
-        active_.insert(fit->second);
+        const FunctionDecl *callee = fit->second;
+        active_.insert(callee);
         auto savedAlias = localAlias_;
         localAlias_.clear();
+        const unsigned args = call->getNumArgs();
+        for (unsigned i = 0; i < callee->param_size() && i < args; ++i) {
+          const ParmVarDecl *param = callee->getParamDecl(i);
+          if (!param || !param->getType()->isPointerType())
+            continue;
+          const Expr *arg = call->getArg(i);
+          std::string loc = sharedLocation(arg);
+          if (loc.empty())
+            loc = sharedResultStorage(arg);
+          if (!loc.empty())
+            localAlias_[param] = loc;
+        }
         ++depth_;
-        walkStmt(fit->second->getBody());
+        walkStmt(callee->getBody());
         --depth_;
         localAlias_ = savedAlias;
-        active_.erase(fit->second);
+        active_.erase(callee);
       }
     }
     for (const Expr *arg : call->arguments())
@@ -1059,14 +1282,22 @@ private:
       return true;
     }
     if (const auto *ifs = dyn_cast<IfStmt>(s)) {
+      std::string tryMutex;
+      bool trySuccessOnTrue = false;
+      const bool condIsTryLock =
+          detectTryLockCondition(ifs->getCond(), tryMutex, trySuccessOnTrue);
       walkExpr(ifs->getCond());
       auto preLocks = locks_;
       auto preAlias = localAlias_;
+      if (condIsTryLock && trySuccessOnTrue)
+        locks_.insert(tryMutex);
       bool thenRet = ifs->getThen() ? walkStmt(ifs->getThen()) : false;
       auto thenLocks = locks_;
       auto thenAlias = localAlias_;
       locks_ = preLocks;
       localAlias_ = preAlias;
+      if (condIsTryLock && !trySuccessOnTrue)
+        locks_.insert(tryMutex);
       bool elseRet = ifs->getElse() ? walkStmt(ifs->getElse()) : false;
       auto elseLocks = locks_;
       auto elseAlias = localAlias_;
@@ -1137,6 +1368,13 @@ private:
     active_.clear();
     hostMode_ = false;
     depth_ = 0;
+    auto ait = entryArgCandidates_.find(name);
+    if (ait != entryArgCandidates_.end() && ait->second.size() == 1 &&
+        !entryArgUnknown_.count(name) && fd->param_size() >= 1) {
+      const ParmVarDecl *p0 = fd->getParamDecl(0);
+      if (p0 && p0->getType()->isPointerType())
+        localAlias_[p0] = *ait->second.begin();
+    }
     active_.insert(fd);
     walkStmt(fd->getBody());
     note("NOT ESTABLISHED: full data-race freedom for thread function '" +
