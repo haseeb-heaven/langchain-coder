@@ -14,7 +14,7 @@ ROOT=$(CDPATH= cd -- "$HERE/../../.." && pwd)
 cd "$ROOT"
 
 CPLUS=${CPLUS_BIN:-"$ROOT/build/c+"}
-SRC="$HERE/bounds_redteam.cp"
+SRC="$ROOT/stdlib/internal_bounds_redteam_test.cp"
 OUT="$HERE/out/bounds_redteam"
 
 if [ ! -x "$CPLUS" ]; then
