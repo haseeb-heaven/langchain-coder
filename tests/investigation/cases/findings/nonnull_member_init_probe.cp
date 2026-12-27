@@ -1,10 +1,11 @@
 #include <stdio.h>
 #include <stddef.h>
+#include <cplus/cplus.h>
 
 typedef struct Node Node;
 struct Node {
   int value;
-  Node *next;
+  cplus_nonnull Node *next;
 };
 
 int main(void) {
