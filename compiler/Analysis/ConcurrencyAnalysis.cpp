@@ -890,7 +890,7 @@ private:
     }
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() == UO_AddrOf) {
-        walkExpr(uo->getSubExpr());
+        // Computing an address is not itself an access to the object.
         return;
       }
       if (uo->getOpcode() == UO_Deref) {
@@ -1043,7 +1043,9 @@ private:
     if (const auto *uo = dyn_cast<UnaryOperator>(cond)) {
       if (uo->getOpcode() == UO_LNot &&
           tryLockMutex(uo->getSubExpr(), mutex)) {
-        successOnTrue = false;
+        // trylock returns 0 on success, so !trylock is true exactly when
+        // the lock was acquired.
+        successOnTrue = true;
         return true;
       }
       return false;

@@ -504,6 +504,16 @@ GAP_STRICT_REJECT = [
 
 GAP_STRICT_ACCEPT = [
     (
+        "safe_locked_addr_of_alias",
+        wrap(
+            "static int g;\n"
+            "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+            "static void *w(void *arg) { (void)arg; int *p = &g; "
+            "pthread_mutex_lock(&m); *p = 1; pthread_mutex_unlock(&m); "
+            "return 0; }\n"
+        ),
+    ),
+    (
         "nested_helper_lock_protects",
         wrap(
             "static int g;\n"
@@ -541,6 +551,26 @@ GAP_NO_RACE_DETECTED = [
             "static void *w(void *arg) { (void)arg; "
             "if (pthread_mutex_trylock(&m) == 0) { g++; "
             "pthread_mutex_unlock(&m); } return 0; }\n"
+        ),
+    ),
+    (
+        "trylock_negated_success_locked_control",
+        wrap(
+            "static int g;\n"
+            "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+            "static void *w(void *arg) { (void)arg; "
+            "if (!pthread_mutex_trylock(&m)) { g++; "
+            "pthread_mutex_unlock(&m); } return 0; }\n"
+        ),
+    ),
+    (
+        "locked_addr_of_alias_control",
+        wrap(
+            "static int g;\n"
+            "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+            "static void *w(void *arg) { (void)arg; int *p = &g; "
+            "pthread_mutex_lock(&m); *p = 1; pthread_mutex_unlock(&m); "
+            "return 0; }\n"
         ),
     ),
 ]
