@@ -89,6 +89,28 @@ test('wasm compiler reports a C+ lowering error as a diagnostic', async () => {
   assert.match(result.stderr, /error:/);
 });
 
+test('wasm compiler runs DataStack through the linked thread-local definition', async () => {
+  const src = [
+    '#include "stdlib/error.hp"',
+    '#include "stdlib/datastack.hp"',
+    '#include <stdio.h>',
+    'int main(void) {',
+    '  error e = error();',
+    '  stdlib_set_error_callback((stdlib_error_callback)0);',
+    '  stdlib_datastack *ds = stdlib_thread_datastack(&e);',
+    '  if (ds == 0) return 1;',
+    '  int *slot = (int *)stdlib_datastack_alloc(ds, sizeof(int), 8, &e);',
+    '  if (slot == 0) return 2;',
+    '  *slot = 42;',
+    '  printf("%d\\n", *slot);',
+    '  return 0;',
+    '}'
+  ].join('\n');
+  const result = await compiler.run(src);
+  assert.equal(result.success, true, result.stderr);
+  assert.equal(result.stdout, '42\n');
+});
+
 test('wasm compiler rejects a same-function use-after-free', async () => {
   const src = '#include <stdio.h>\n#include <stdlib.h>\nint main(void) { int *p = malloc(sizeof(int)); *p = 42; free(p); printf("%d\\n", *p); return 0; }\n';
   const result = await compiler.run(src);

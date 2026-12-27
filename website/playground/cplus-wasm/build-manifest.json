@@ -51,6 +51,7 @@
     "sysroot.tar": "6d64fab3ad3495e7b7e2cf2eb009bfcfd55177d80d9e5711e3c7c949a89ba326",
     "cplus-runtime.wasmobj": "6f0906f3f6caaced57673f14b37abe1112c26b8342c83020a3bfb00c26257a6b",
     "mman-shim.wasmobj": "53cd9546e32889260ab84555b47e6dade9998720be096037ca40355da761fdc1",
-    "safelibs-shim.wasmobj": "edaccf2c1192a85e7d3904b5e49557094a140d9318691f3cee220ae1b8b6310f"
+    "safelibs-shim.wasmobj": "edaccf2c1192a85e7d3904b5e49557094a140d9318691f3cee220ae1b8b6310f",
+    "datastack-tls.wasmobj": "a6d6dff66951720b5b285fc9d72c44eb5404ed6a5cb01b2d61b398db165bf8c9"
   }
 }

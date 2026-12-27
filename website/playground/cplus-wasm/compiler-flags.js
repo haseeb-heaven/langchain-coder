@@ -66,6 +66,7 @@ export const LINK_ARGS = [
   '/lib/wasm32-wasi/crt1.o',
   '/tmp/cplus-main.o',
   '/tmp/cplus-runtime.wasmobj',
+  '/tmp/cplus-datastack-tls.wasmobj',
   '/tmp/cplus-mman.o',
   '-lc',
   'lib/clang/20/lib/wasm32-unknown-wasi/libclang_rt.builtins.a',

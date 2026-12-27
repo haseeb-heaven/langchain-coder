@@ -28,7 +28,7 @@ Four stages run per request, all inside the page:
    (`compiler-flags.js`, `CC1_ARGS`) to `/tmp/cplus-main.o`.
 3. **Link** — `wasm-ld` (`vendor/browsercc/lld.wasm`, driver `lld.js`) links
    that object with `cplus-runtime.wasmobj`, `mman-shim.wasmobj`,
-   `safelibs-shim.wasmobj`, wasi-libc from `sysroot.tar`, compiler-rt builtins,
+   `safelibs-shim.wasmobj`, `datastack-tls.wasmobj`, wasi-libc from `sysroot.tar`, compiler-rt builtins,
    `libsetjmp` and libm into `/tmp/cplus-main.wasm` (`LINK_ARGS`).
 4. **Execute** — the vendored browser WASI shim
    (`cplus-wasm/vendor/wasi/index.js`, `@bjorn3/browser_wasi_shim`) instantiates
@@ -49,7 +49,7 @@ flowchart TB
   end
 
   sdk["cplus-sdk.js<br/>embedded stdlib / runtime / CTL headers"]
-  runtime["cplus-runtime.wasmobj<br/>mman-shim.wasmobj<br/>safelibs-shim.wasmobj"]
+  runtime["cplus-runtime.wasmobj<br/>mman-shim.wasmobj<br/>safelibs-shim.wasmobj<br/>datastack-tls.wasmobj"]
   sysroot["sysroot.tar<br/>wasm32-wasi libc"]
   lowered["lowered C"]
   obj["/tmp/cplus-main.o"]
@@ -102,6 +102,7 @@ therefore blocks the tab (see §5).
 | `cplus-runtime.wasmobj` | C+ runtime for `wasm32-wasi` | Built with `clang --target=wasm32-wasi` against `sysroot.tar`; pinned in the manifest |
 | `mman-shim.wasmobj` | Small `mmap` shim, because the WASI sysroot has no usable `mmap` | Built from `src/mman_shim.c`; pinned |
 | `safelibs-shim.wasmobj` | Safe-C (`*_s`) shim objects | Built from `src/safelibs_shim.c`; pinned |
+| `datastack-tls.wasmobj` | `stdlib_tls_datastack` TLS definition for DataStack | Built from `libc/src/stdlib/datastack_tls.c` with `clang --target=wasm32-wasi -D_WASI_EMULATED_MMAN`; pinned. `stdlib/cplus_stl/seq_runtime.cp` is not linked (duplicate symbol). |
 | `vendor/wasi/` | Browser WASI implementation that executes the linked module | Pinned (vendored, MIT/Apache-2.0) |
 
 `build.sh` regenerates the first three and **cannot** regenerate the rest. The

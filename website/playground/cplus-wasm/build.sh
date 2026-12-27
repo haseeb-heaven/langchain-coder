@@ -30,7 +30,8 @@
 #       cross toolchain is required or installed here.
 #   sysroot.tar
 #       wasm32-wasi sysroot taken from a wasi-sdk release.
-#   cplus-runtime.wasmobj, mman-shim.wasmobj, safelibs-shim.wasmobj
+#   cplus-runtime.wasmobj, mman-shim.wasmobj, safelibs-shim.wasmobj,
+#   datastack-tls.wasmobj
 #       Runtime objects for wasm32-wasi, built from runtime/ and src/ with
 #       clang --target=wasm32-wasi against sysroot.tar.  Their sources change
 #       with runtime work, not with lowering work; rebuild them with clang,

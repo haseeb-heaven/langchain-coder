@@ -30,6 +30,7 @@ const ASSETS = [
   "cplus-runtime.wasmobj",
   "mman-shim.wasmobj",
   "safelibs-shim.wasmobj",
+  "datastack-tls.wasmobj",
   "vendor/browsercc/clang.wasm",
   "vendor/browsercc/lld.wasm",
 ];

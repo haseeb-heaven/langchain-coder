@@ -42,7 +42,8 @@ const pinned = [
   'sysroot.tar',
   'cplus-runtime.wasmobj',
   'mman-shim.wasmobj',
-  'safelibs-shim.wasmobj'
+  'safelibs-shim.wasmobj',
+  'datastack-tls.wasmobj'
 ];
 
 function sdkHeaders() {

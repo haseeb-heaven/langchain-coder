@@ -57,9 +57,10 @@ function getAssets() {
       readAsset('sysroot.tar'),
       readAsset('cplus-runtime.wasmobj'),
       readAsset('mman-shim.wasmobj'),
-      readAsset('safelibs-shim.wasmobj')
+      readAsset('safelibs-shim.wasmobj'),
+      readAsset('datastack-tls.wasmobj')
     ]).then(function (values) {
-      return { sysroot: values[0], runtimeObj: values[1], shimObj: values[2], safelibsObj: values[3] };
+      return { sysroot: values[0], runtimeObj: values[1], shimObj: values[2], safelibsObj: values[3], datastackTlsObj: values[4] };
     });
   }
   return assetsPromise;
@@ -234,6 +235,7 @@ export async function runPipeline(input, hooks) {
     lld.FS.writeFile('/tmp/cplus-runtime.wasmobj', assets.runtimeObj);
     lld.FS.writeFile('/tmp/cplus-mman.o', assets.shimObj);
     lld.FS.writeFile('/tmp/cplus-safelibs.o', assets.safelibsObj);
+    lld.FS.writeFile('/tmp/cplus-datastack-tls.wasmobj', assets.datastackTlsObj);
     const linkArgs = LINK_ARGS.slice();
     linkArgs.push('--max-memory=' + memoryBytes);
     const outIdx = linkArgs.indexOf('-o');
