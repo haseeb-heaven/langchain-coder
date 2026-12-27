@@ -1,5 +1,6 @@
-#include "cplus/cplus.h"
-int main(void) {
-    managed int *p = cplus_new(int);
-    *p = 1;
-    return *p;
+#include <stdlib.h>
+#if 0
+void dead(void) {
+/*cplus$own:p:free_p*/
+int *p = malloc(4);
+#endif

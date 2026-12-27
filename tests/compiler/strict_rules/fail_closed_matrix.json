@@ -527,7 +527,12 @@
       "must_contain": [
         "could not be placed in an unbalanced scope"
       ],
-      "documented": "STRICT fails closed when owner cleanup cannot be placed; balanced scope is accepted"
+      "forbid_contain": [
+        "[CPLUS-ABI]",
+        "[CPLUS-ANALYSIS]",
+        "did not parse"
+      ],
+      "documented": "STRICT fails closed when owner cleanup cannot be placed; fixture stays syntactically valid via a disabled preprocessor block"
     },
     {
       "id": "raii-cleanup-return-no-semicolon",
@@ -539,7 +544,12 @@
       "must_contain": [
         "cannot place cleanup before this statement"
       ],
-      "documented": "STRICT rejects return cleanup that cannot be placed; well-formed return is accepted"
+      "forbid_contain": [
+        "[CPLUS-ABI]",
+        "[CPLUS-ANALYSIS]",
+        "did not parse"
+      ],
+      "documented": "STRICT rejects return cleanup that cannot be placed; the statement terminates with a macro-expanded semicolon so the source is syntactically valid"
     },
     {
       "id": "raii-cleanup-break-no-semicolon",
@@ -551,7 +561,12 @@
       "must_contain": [
         "cannot place cleanup before this statement"
       ],
-      "documented": "STRICT rejects break cleanup that cannot be placed; well-formed break is accepted"
+      "forbid_contain": [
+        "[CPLUS-ABI]",
+        "[CPLUS-ANALYSIS]",
+        "did not parse"
+      ],
+      "documented": "STRICT rejects break cleanup that cannot be placed; the statement terminates with a macro-expanded semicolon so the source is syntactically valid"
     },
     {
       "id": "raii-shadowed-owner-cleanup",

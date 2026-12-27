@@ -82,6 +82,8 @@ def main():
         rec = run(cmd, entry.get("env"))
         out = rec["stdout"] + rec["stderr"]
         missing = [s for s in entry.get("must_contain", []) if s not in out]
+        forbidden = [s for s in entry.get("forbid_contain", []) if s in out]
+        missing.extend("forbidden:" + s for s in forbidden)
         tag = entry.get("tag", "")
         if tag and ("[" + tag + "]") not in out:
             missing.append("[" + tag + "]")
