@@ -1,0 +1,11 @@
+/* spec: VIS-1, VIS-2 */
+#ifndef CPLUS_VISIBILITY_MODULE_HP
+#define CPLUS_VISIBILITY_MODULE_HP
+
+internal int mod_internal(int x) { return x + 1; }
+private int mod_private(int x) { return x * 2; }
+
+int mod_public_internal(int x) { return mod_internal(x) + 10; }
+int mod_public_private(int x) { return mod_private(x) + 100; }
+
+#endif

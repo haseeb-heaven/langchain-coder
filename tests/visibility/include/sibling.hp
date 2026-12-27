@@ -1,0 +1,8 @@
+/* spec: VIS-2: internal is visible to files in the declaring directory. */
+#ifndef CPLUS_VISIBILITY_SIBLING_HP
+#define CPLUS_VISIBILITY_SIBLING_HP
+#include "module.hp"
+
+static inline int sibling_uses_internal(int x) { return mod_internal(x) + 1000; }
+
+#endif

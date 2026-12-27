@@ -528,6 +528,19 @@ if matches "cli_compat"; then
   fi
 fi
 
+# --- function visibility (private/internal call-site rejection) -------------
+
+if matches "visibility"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/visibility/run_tests.sh" \
+      >"$OUT/visibility.suite.log" 2>&1; then
+    pass "function_visibility"
+  else
+    cat "$OUT/visibility.suite.log" >&2
+    fail "function_visibility" "see tests/out/visibility.suite.log"
+  fi
+fi
+
 # --- specification conformance (opt-in) ------------------------------------
 #
 # The C+ specification conformance suite (docs/spec/cplus-0.3-spec.md) is
