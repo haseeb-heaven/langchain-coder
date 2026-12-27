@@ -1,0 +1,5 @@
+#ifndef CPLUS_VIS_SAME_DIR_HELPER_HP
+#define CPLUS_VIS_SAME_DIR_HELPER_HP
+internal int vis_same_dir_helper(int x) { return x + 3; }
+static inline int vis_same_dir(int x) { return vis_same_dir_helper(x); }
+#endif
