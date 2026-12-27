@@ -364,6 +364,30 @@ test('wasm borrow check rejects same-call write/write aliasing', async () => {
   assert.match(result.stderr, /exclusive mutable borrow violated/);
 });
 
+test('wasm borrow check accepts an unnamed pointer prototype before the definition', async () => {
+  const src = [
+    '#include <stdio.h>',
+    'static void both(int *, int *);',
+    'static void both(int *a, int *b) { *a = 1; *b = 2; }',
+    'int main(void) { int x = 0, y = 0; both(&x, &y); printf("%d %d\\n", x, y); return 0; }'
+  ].join('\n');
+  const result = await compiler.run(src);
+  assert.equal(result.success, true, result.stderr);
+  assert.equal(result.stdout, '1 2\n');
+});
+
+test('wasm borrow check still rejects the aliased call after a prototype', async () => {
+  const src = [
+    '#include <stdio.h>',
+    'static void both(int *, int *);',
+    'static void both(int *a, int *b) { *a = 1; *b = 2; }',
+    'int main(void) { int x = 0; both(&x, &x); printf("%d\\n", x); return 0; }'
+  ].join('\n');
+  const result = await compiler.run(src);
+  assert.equal(result.success, false);
+  assert.match(result.stderr, /CPLUS-BORROW/);
+});
+
 test('wasm borrow check accepts disjoint objects and read/write aliasing', async () => {
   const disjoint = [
     '#include <stdio.h>',

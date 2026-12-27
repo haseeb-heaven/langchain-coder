@@ -25,7 +25,7 @@
       "compiler/Sema/NonNullCheck.cpp": "616c127aa03f44d7178d3d15cb80951b3687edb4c6e3a9d8174d26ab2aea5838",
       "compiler/Sema/SourceLifetimeCheck.cpp": "ae1474c03477f7cce677700c5711ba5f7f1d9c3d24d4cee999677abf6f8b2616",
       "compiler/Sema/SourceEscapeCheck.cpp": "98f277d8986b3aa6c7321613c0e1d9ed2c35493aef00fc51f89f60938d558725",
-      "compiler/Sema/SourceBorrowCheck.cpp": "a1a96079a3d409671bf493cba4678635cd8ef51fa250188879c4a87b58aae8a4"
+      "compiler/Sema/SourceBorrowCheck.cpp": "26ae15f6f538dd3a72934a9dfae0fef8ea7d9e98025f0a41dc6965df1550c396"
     },
     "includeDirs": [
       "compiler",
@@ -43,7 +43,7 @@
   },
   "outputs": {
     "cplus-frontend.js": "c1cba115dc7550454810c9cd97c66adf283e38c805a32ce9b69d560ea3e1efda",
-    "cplus-frontend.v10.wasm": "134e99f0774056c27a616ecf6adcbe9ce2750ed4f71ce819623f49cdf90e99e8",
+    "cplus-frontend.v10.wasm": "1e30628c74d3e4e63b2e800da48afc5a038a935bf999ed5338065821012f4727",
     "cplus-sdk.js": "39177bdd7e3ed5b08ff1a5a124949acd74f48c5d1e34c5b64d7b359d6c3ba406"
   },
   "pinned": {

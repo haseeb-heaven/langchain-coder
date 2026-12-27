@@ -157,6 +157,24 @@ int writtenParamIndex(const std::vector<Token> &toks, size_t begin, size_t end,
   return -1;
 }
 
+bool isDeclarator(const std::vector<Token> &toks, size_t nameIdx) {
+  size_t j = nameIdx;
+  while (j > 0 && (toks[j - 1].text == "*" || toks[j - 1].text == "&")) --j;
+  if (j == 0) return false;
+  const Token &prev = toks[j - 1];
+  if (prev.kind != TokKind::Identifier) return false;
+  if (isTypeWord(prev.text)) return true;
+  static const std::set<std::string> keywords = {
+      "return", "if", "while", "for", "switch", "else", "do", "case",
+      "goto", "sizeof"};
+  if (keywords.count(prev.text) != 0) return false;
+  if (j - 1 == 0) return true;
+  const std::string &before = toks[j - 2].text;
+  return before == ";" || before == "{" || before == "}" ||
+         before == "static" || before == "extern" || before == "struct" ||
+         before == "union" || before == "enum";
+}
+
 std::string normalizeArg(const std::vector<Token> &toks, size_t begin,
                          size_t end) {
   while (begin < end && (toks[begin].text == "(" || toks[begin].text == ")"))
@@ -244,6 +262,7 @@ void checkSameCallAliasing(const std::string &source, DiagnosticEngine &diags,
     if (toks[i].kind != TokKind::Identifier) continue;
     auto sit = summaries.find(toks[i].text);
     if (sit == summaries.end() || toks[i + 1].text != "(") continue;
+    if (isDeclarator(toks, i)) continue;
     size_t close = matchForward(toks, i + 1, "(", ")");
     if (close == kNPos || (close + 1 < toks.size() && toks[close + 1].text == "{"))
       continue;
