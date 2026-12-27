@@ -8485,6 +8485,49 @@ public:
         }
       }
     }
+    if (report_ && strict_) {
+      if (const FunctionDecl *dc = call->getDirectCallee()) {
+        std::string cn = dc->getNameAsString();
+        const SourceManager &sm = ctx_.getSourceManager();
+        if (!dc->isImplicit() && !dc->doesThisDeclarationHaveABody() &&
+            sm.getFileID(sm.getExpansionLoc(dc->getLocation())) ==
+                sm.getMainFileID() &&
+            !isReservedHelperName(cn) &&
+            cn.rfind("pthread_", 0) != 0 &&
+            !hasVerifiedEffectDeclaration(cn)) {
+          bool writeablePointerArg = false;
+          for (unsigned i = 0;
+               i < dc->getNumParams() && i < call->getNumArgs(); ++i) {
+            QualType pt = dc->parameters()[i]->getType();
+            if (!pt->isPointerType() ||
+                pt->getPointeeType().isConstQualified())
+              continue;
+            const Expr *arg = call->getArg(i);
+            if (!arg->getType()->isPointerType())
+              continue;
+            const Expr *e = arg->IgnoreParenImpCasts();
+            if (const UnaryOperator *uo = dyn_cast<UnaryOperator>(e))
+              if (uo->getOpcode() == UO_AddrOf)
+                e = uo->getSubExpr()->IgnoreParenImpCasts();
+            if (const DeclRefExpr *dr = dyn_cast<DeclRefExpr>(e))
+              if (const VarDecl *vd = dyn_cast<VarDecl>(dr->getDecl()))
+                if (vd->hasLocalStorage() && !isa<ParmVarDecl>(vd)) {
+                  writeablePointerArg = true;
+                  break;
+                }
+          }
+          if (writeablePointerArg &&
+              crossTuWriteReported_.insert(cn).second) {
+            report(call->getBeginLoc(),
+                   "cross-TU call to '" + cn +
+                       "' passes a pointer argument but has no definition or "
+                       "validated write contract in this translation unit; "
+                       "STRICT cannot verify whether it writes through that "
+                       "pointer");
+          }
+        }
+      }
+    }
     // Must run before the early return below: indirect calls have no direct
     // callee and would otherwise skip every release/effect check.
     applyReleaseEffects(call, name, call->getDirectCallee());
@@ -10247,6 +10290,7 @@ private:
   // Per-function pointer spellings already used to write through an object;
   // a second spelling in a later statement is an overlapping mutable borrow.
   std::map<std::string, std::string> borrowWriteSpellers_;
+  std::set<std::string> crossTuWriteReported_;
   // Lock discipline: mutexes currently held in the traversed function and
   // the nesting orders observed across functions (outer -> inner). The latter
   // catches opposite acquisition orders, a classic lock-order deadlock.
