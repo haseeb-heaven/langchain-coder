@@ -111,6 +111,57 @@ test('wasm compiler runs DataStack through the linked thread-local definition', 
   assert.equal(result.stdout, '42\n');
 });
 
+test('wasm compiler runs datastack, pool and default arena in one program', async () => {
+  const src = [
+    '#include <stdio.h>',
+    '#include <stdint.h>',
+    '#include "stdlib/datastack.hp"',
+    '#include "stdlib/mempool.hp"',
+    '#include "stdlib/arena.hp"',
+    'int main(void) {',
+    '  printf("=== datastack ===\\n");',
+    '  datastack<int> ds;',
+    '  int* d_first = ds.allocate();',
+    '  if (d_first == (int*)0) { printf("datastack: allocation failed\\n"); return 1; }',
+    '  *d_first = 100;',
+    '  printf("allocated first=%d\\n", *d_first);',
+    '  ds.deallocate(d_first);',
+    '  printf("=== pool ===\\n");',
+    '  pool<int> pool_mem;',
+    '  int* p_first = pool_mem.allocate();',
+    '  if (p_first == (int*)0) { printf("pool: allocation failed\\n"); return 1; }',
+    '  *p_first = 150;',
+    '  printf("allocated first=%d\\n", *p_first);',
+    '  pool_mem.deallocate(p_first);',
+    '  printf("=== arena ===\\n");',
+    '  arena arena_mem;',
+    '  int* a_first = (int*)arena_mem.allocate(sizeof(int));',
+    '  if (a_first == (int*)0) { printf("arena: allocation failed\\n"); return 1; }',
+    '  *a_first = 200;',
+    '  printf("allocated first=%d used=%zu\\n", *a_first, arena_mem.used());',
+    '  arena_mem.reset();',
+    '  if (arena_mem.used() != 0u) { printf("arena: reset failed\\n"); return 1; }',
+    '  int* a_again = (int*)arena_mem.allocate(sizeof(int));',
+    '  if (a_again != a_first || *a_again != 0) { printf("arena: reuse failed\\n"); return 1; }',
+    '  printf("reset reclaimed all\\n");',
+    '  return 0;',
+    '}'
+  ].join('\n');
+  const result = await compiler.run(src);
+  assert.equal(result.success, true, 'compile failed: ' + result.stderr);
+  assert.equal(result.exitCode, 0, 'stderr: ' + result.stderr);
+  assert.equal(result.stdout, [
+    '=== datastack ===',
+    'allocated first=100',
+    '=== pool ===',
+    'allocated first=150',
+    '=== arena ===',
+    'allocated first=200 used=4',
+    'reset reclaimed all',
+    ''
+  ].join('\n'));
+});
+
 test('wasm compiler rejects a same-function use-after-free', async () => {
   const src = '#include <stdio.h>\n#include <stdlib.h>\nint main(void) { int *p = malloc(sizeof(int)); *p = 42; free(p); printf("%d\\n", *p); return 0; }\n';
   const result = await compiler.run(src);

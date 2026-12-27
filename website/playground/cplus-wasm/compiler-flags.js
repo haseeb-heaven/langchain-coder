@@ -38,7 +38,7 @@ export const CC1_ARGS = [
   '-I', '/cplus/third_party/ctl',
   '-D', 'STDLIB_DATASTACK_RESERVE=(512u*1024u)',
   '-D', 'CPLUS_STL_STRING_RESERVE=(64u*1024u)',
-  '-D', 'STDLIB_ARENA_RESERVE=(64u*1024u)',
+  '-D', 'STDLIB_ARENA_RESERVE=(1024u*1024u)',
   '-internal-isystem', 'lib/clang/20/include',
   '-internal-isystem', '/include/wasm32-wasi',
   '-internal-isystem', '/include',
