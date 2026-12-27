@@ -176,6 +176,116 @@ SAFE = [
 ]
 
 
+# Issue #814: address-of global alias tracking. Each negative case must be
+# STRICT-rejected with the expected diagnostic and must not name a stale
+# location; local-object controls must stay accepted.
+ALIAS_NEGATIVE = [
+    (
+        "alias_addr_of_global_write",
+        wrap(
+            "static int shared;\n"
+            "static void *w(void *arg) { (void)arg; int *q = &shared; "
+            "*q = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'shared' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "alias_pointer_copy",
+        wrap(
+            "static int shared;\n"
+            "static void *w(void *arg) { (void)arg; int *p = &shared; "
+            "int *q = p; *q = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'shared' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "alias_addr_of_member",
+        wrap(
+            "struct box { int value; };\n"
+            "static struct box b;\n"
+            "static void *w(void *arg) { (void)arg; int *p = &b.value; "
+            "*p = 1; return 0; }\n"
+        ),
+        "shared location 'b.value' in thread function 'w'",
+        None,
+    ),
+    (
+        "alias_addr_of_array_element",
+        wrap(
+            "static int slots[4];\n"
+            "static void *w(void *arg) { (void)arg; int *p = &slots[2]; "
+            "*p = 1; return 0; }\n"
+        ),
+        "shared location 'slots[]' in thread function 'w'",
+        None,
+    ),
+    (
+        "alias_cast_and_parens",
+        wrap(
+            "static int shared;\n"
+            "static void *w(void *arg) { (void)arg; "
+            "void *raw = (void *)(&shared); int *p = (int *)raw; "
+            "*p = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'shared' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "alias_reassignment_replaces_stale",
+        wrap(
+            "static int first;\n"
+            "static int second;\n"
+            "static void *w(void *arg) { (void)arg; int *p = &first; "
+            "p = &second; *p = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'second' in thread "
+        "function 'w'",
+        "shared location 'first' in thread function 'w'",
+    ),
+    (
+        "alias_shadowed_pointer_scopes",
+        wrap(
+            "static int outer;\n"
+            "static int inner;\n"
+            "static void *w(void *arg) { (void)arg; int *p = &outer; "
+            "{ int *p = &inner; *p = 2; } *p = 1; return 0; }\n"
+        ),
+        "DETECTED unsynchronized write to shared location 'outer' in thread "
+        "function 'w'",
+        None,
+    ),
+    (
+        "alias_two_thread_conflict",
+        wrap(
+            "static int shared;\n"
+            "static void *w1(void *arg) { (void)arg; int *p = &shared; "
+            "*p = 1; return 0; }\n"
+            "static void *w2(void *arg) { (void)arg; shared = 2; return 0; }\n",
+            "w1",
+            "w2",
+        ),
+        "DETECTED unsynchronized write to shared location 'shared' in thread "
+        "function 'w1'",
+        None,
+    ),
+]
+
+ALIAS_SAFE = [
+    (
+        "alias_local_address_not_shared",
+        wrap(
+            "static void *w(void *arg) { (void)arg; int local = 0; "
+            "int *p = &local; *p = 5; return 0; }\n"
+        ),
+    ),
+]
+
+
 def run(cmd, timeout=90, env=None):
     p = subprocess.run(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -235,6 +345,34 @@ def main():
                            env=use_env)
         combined = (out + err).strip()
         record(name, rc == 0, f"rc={rc} output={combined[:200]}")
+
+    for name, src, want, forbid in ALIAS_NEGATIVE:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        rc, out, err = run([BIN, "-fsyntax-only", "--strict", "--sanitize=none", path])
+        combined = (out + err).strip()
+        ok = rc != 0 and want in combined and (
+            forbid is None or forbid not in combined
+        )
+        record(
+            name,
+            ok,
+            f"rc={rc} want={want!r} found={want in combined} "
+            f"stale={forbid is not None and forbid in combined}",
+        )
+
+    for name, src in ALIAS_SAFE:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        rc, out, err = run([BIN, "-fsyntax-only", "--strict", "--sanitize=none", path])
+        combined = (out + err).strip()
+        record(
+            name,
+            rc == 0 and "[CPLUS-RACE] DETECTED" not in combined,
+            f"rc={rc} output={combined[:200]}",
+        )
 
     # ThreadSanitizer runtime validation where it actually works on this host.
     trivial = os.path.join(CASE_DIR, "tsan_trivial.c")

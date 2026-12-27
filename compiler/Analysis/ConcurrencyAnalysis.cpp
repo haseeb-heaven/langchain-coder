@@ -196,7 +196,7 @@ private:
   // Per-thread-entry state.
   std::string entryName_;
   std::set<std::string> locks_;
-  std::map<std::string, std::string> localAlias_;
+  std::map<const VarDecl *, std::string> localAlias_;
   std::set<const FunctionDecl *> active_;
   bool hostMode_ = false;
   bool hostSpawnSeen_ = false;
@@ -498,20 +498,73 @@ private:
     return it != globals_.end() && isAtomicVar(it->second);
   }
 
-  std::string sharedLocation(const Expr *e) const {
+  static const Expr *stripParenCasts(const Expr *e) {
+    while (e) {
+      e = e->IgnoreParenImpCasts();
+      const auto *ce = dyn_cast<CastExpr>(e);
+      if (!ce)
+        break;
+      e = ce->getSubExpr();
+    }
+    return e;
+  }
+
+  static std::string appendSubscript(const std::string &base) {
+    if (base.empty())
+      return {};
+    if (base.size() >= 2 && base.compare(base.size() - 2, 2, "[]") == 0)
+      return base;
+    return base + "[]";
+  }
+
+  // Resolves the storage designated by the operand of a unary '&'. Only a
+  // file-scope object, its member/element, or a dereference that resolves to
+  // such an object counts as shared; the address of a local object stays
+  // local and unknown provenance is never promoted to a shared location.
+  std::string addressableLocation(const Expr *e) const {
+    e = stripParenCasts(e);
     if (!e)
       return {};
-    e = e->IgnoreParenImpCasts();
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
+      const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
+      if (!vd || !vd->isFileVarDecl())
+        return {};
+      return vd->getNameAsString();
+    }
+    if (const auto *me = dyn_cast<MemberExpr>(e)) {
+      std::string base = addressableLocation(me->getBase());
+      if (base.empty())
+        return {};
+      if (const auto *fld = dyn_cast<FieldDecl>(me->getMemberDecl()))
+        return base + "." + fld->getNameAsString();
+      return base;
+    }
+    if (const auto *ase = dyn_cast<ArraySubscriptExpr>(e)) {
+      std::string base = sharedLocation(ase->getBase());
+      if (base.empty())
+        base = addressableLocation(ase->getBase());
+      return appendSubscript(base);
+    }
+    if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
+      if (uo->getOpcode() == UO_Deref)
+        return sharedLocation(uo->getSubExpr());
+    }
+    return {};
+  }
+
+  std::string sharedLocation(const Expr *e) const {
+    e = stripParenCasts(e);
+    if (!e)
+      return {};
     if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
       if (!vd)
         return {};
-      const std::string name = vd->getNameAsString();
-      auto at = localAlias_.find(name);
+      auto at = localAlias_.find(vd);
       if (at != localAlias_.end())
         return at->second;
       if (vd->isFileVarDecl())
-        return name;
+        return vd->getNameAsString();
       return {};
     }
     if (const auto *me = dyn_cast<MemberExpr>(e)) {
@@ -523,12 +576,13 @@ private:
       return base;
     }
     if (const auto *ase = dyn_cast<ArraySubscriptExpr>(e)) {
-      std::string base = sharedLocation(ase->getBase());
-      return base.empty() ? std::string() : base + "[]";
+      return appendSubscript(sharedLocation(ase->getBase()));
     }
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() == UO_Deref)
         return sharedLocation(uo->getSubExpr());
+      if (uo->getOpcode() == UO_AddrOf)
+        return addressableLocation(uo->getSubExpr());
     }
     return {};
   }
@@ -668,9 +722,9 @@ private:
             if (vd->getType()->isPointerType() && !vd->isFileVarDecl()) {
               std::string root = sharedLocation(bo->getRHS());
               if (!root.empty())
-                localAlias_[vd->getNameAsString()] = root;
+                localAlias_[vd] = root;
               else
-                localAlias_.erase(vd->getNameAsString());
+                localAlias_.erase(vd);
             }
           }
         }
@@ -887,7 +941,7 @@ private:
           if (vd->getType()->isPointerType() && !vd->isFileVarDecl()) {
             std::string root = sharedLocation(vd->getInit());
             if (!root.empty())
-              localAlias_[vd->getNameAsString()] = root;
+              localAlias_[vd] = root;
           }
           walkExpr(vd->getInit());
         }
