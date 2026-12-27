@@ -579,7 +579,7 @@ private:
                  toks_[idx].column);
   }
 
-  bool isNullExpr(size_t start, size_t end) const {
+  bool isNullExpr(size_t start, size_t end, bool allowNullptr = false) const {
     size_t i = start;
     while (i < end && toks_[i].text == "(") {
       // cast: (type...)0
@@ -595,7 +595,195 @@ private:
       if (looksCast) { i = rp + 1; continue; }
       break;
     }
-    return i < end && isNullConstant(toks_[i]) && (i + 1 == end || isBoundary(toks_[i + 1]));
+    bool isNull = i < end && (isNullConstant(toks_[i]) ||
+                              (allowNullptr && toks_[i].text == "nullptr"));
+    return isNull && (i + 1 == end || isBoundary(toks_[i + 1]));
+  }
+
+
+  bool isBraceRange(size_t begin, size_t end) const {
+    return begin < end && toks_[begin].text == "{" &&
+           findClose(begin, "{", "}") == end - 1;
+  }
+  bool isZeroInitList(size_t begin, size_t end) const {
+    if (!isBraceRange(begin, end)) return false;
+    size_t s = begin + 1, e = end - 1;
+    if (s < e && toks_[e - 1].text == ",") --e;
+    return e == s + 1 && toks_[s].kind == TokKind::Number &&
+           isNullConstant(toks_[s]);
+  }
+  size_t findTopLevelComma(size_t start, size_t end) const {
+    int paren = 0, bracket = 0, brace = 0;
+    for (size_t i = start; i < end; ++i) {
+      const std::string &s = toks_[i].text;
+      if (s == "(") ++paren;
+      else if (s == ")") { if (paren > 0) --paren; }
+      else if (s == "[") ++bracket;
+      else if (s == "]") { if (bracket > 0) --bracket; }
+      else if (s == "{") ++brace;
+      else if (s == "}") { if (brace > 0) --brace; }
+      else if (s == "," && paren == 0 && bracket == 0 && brace == 0) return i;
+    }
+    return end;
+  }
+  size_t findTopLevelEquals(size_t start, size_t end) const {
+    int paren = 0, bracket = 0, brace = 0;
+    for (size_t i = start; i < end; ++i) {
+      const std::string &s = toks_[i].text;
+      if (s == "(") ++paren;
+      else if (s == ")") { if (paren > 0) --paren; }
+      else if (s == "[") ++bracket;
+      else if (s == "]") { if (bracket > 0) --bracket; }
+      else if (s == "{") ++brace;
+      else if (s == "}") { if (brace > 0) --brace; }
+      else if (s == "=" && paren == 0 && bracket == 0 && brace == 0) return i;
+    }
+    return kNPos;
+  }
+  InitTarget memberTarget(const MemberInfo &m) const {
+    InitTarget t;
+    t.pointer = m.pointer;
+    t.nullable = m.nullable;
+    t.aggregate = m.aggregate;
+    t.aggregateName = m.aggregateName;
+    t.arrayDims = m.arrayDims;
+    t.label = m.name;
+    return t;
+  }
+  void reportPointerInit(size_t begin, size_t end, const std::string &label) {
+    size_t at = begin;
+    for (size_t i = begin; i < end; ++i)
+      if (isNullConstant(toks_[i]) || toks_[i].text == "nullptr") { at = i; break; }
+    report(at, "null constant assigned to non-nullable pointer" +
+                   (label.empty() ? std::string() : " '" + label + "'"));
+  }
+  void checkPointerValue(const InitTarget &t, size_t begin, size_t end) {
+    if (t.nullable || begin >= end) return;
+    if (!isNullExpr(begin, end, true)) return;
+    reportPointerInit(begin, end, t.label);
+  }
+  void checkValue(const InitTarget &target, size_t begin, size_t end) {
+    if (begin >= end) return;
+    if (isBraceRange(begin, end)) {
+      if (target.arrayDims > 0 || target.aggregate) {
+        checkInitializer(target, begin, end);
+        return;
+      }
+      checkValue(target, begin + 1, end - 1);
+      return;
+    }
+    if (target.arrayDims > 0 || target.aggregate) return;
+    if (target.pointer) checkPointerValue(target, begin, end);
+  }
+  bool resolveDesignator(const InitTarget &base, size_t s, size_t end,
+                         InitTarget &out, int &topMemberIdx) const {
+    InitTarget cur = base;
+    topMemberIdx = -1;
+    size_t i = s;
+    while (i < end) {
+      const std::string &t = toks_[i].text;
+      if (t == ".") {
+        if (i + 1 >= end || toks_[i + 1].kind != TokKind::Identifier)
+          return false;
+        if (cur.arrayDims > 0 || !cur.aggregate) return false;
+        auto it = aggregates_.find(cur.aggregateName);
+        if (it == aggregates_.end()) return false;
+        int idx = -1;
+        for (size_t k = 0; k < it->second.members.size(); ++k)
+          if (it->second.members[k].name == toks_[i + 1].text) {
+            idx = static_cast<int>(k);
+            break;
+          }
+        if (idx < 0) return false;
+        if (topMemberIdx < 0) topMemberIdx = idx;
+        cur = memberTarget(it->second.members[static_cast<size_t>(idx)]);
+        i += 2;
+      } else if (t == "[") {
+        size_t close = findClose(i, "[", "]");
+        if (close == kNPos || close >= end) return false;
+        if (cur.arrayDims <= 0) return false;
+        --cur.arrayDims;
+        i = close + 1;
+      } else {
+        return false;
+      }
+    }
+    out = cur;
+    return true;
+  }
+  void checkAggregateElements(const std::string &aggName, size_t begin,
+                              size_t end) {
+    auto it = aggregates_.find(aggName);
+    if (it == aggregates_.end()) return;
+    const std::vector<MemberInfo> &members = it->second.members;
+    if (members.empty()) return;
+    size_t current = 0;
+    size_t pos = begin;
+    while (pos < end) {
+      size_t comma = findTopLevelComma(pos, end);
+      size_t s = pos, e = comma;
+      if (s < e) {
+        if (toks_[s].text == ".") {
+          size_t eq = findTopLevelEquals(s, e);
+          if (eq != kNPos) {
+            InitTarget base;
+            base.aggregate = true;
+            base.aggregateName = aggName;
+            InitTarget tgt;
+            int memberIdx = -1;
+            if (resolveDesignator(base, s, eq, tgt, memberIdx)) {
+              checkValue(tgt, eq + 1, e);
+              if (memberIdx >= 0)
+                current = static_cast<size_t>(memberIdx) + 1;
+            }
+          }
+        } else if (toks_[s].text != "[") {
+          if (current < members.size()) {
+            InitTarget tgt = memberTarget(members[current]);
+            checkValue(tgt, s, e);
+            ++current;
+          }
+        }
+      }
+      pos = (comma < end) ? comma + 1 : end;
+    }
+  }
+  void checkInitializer(const InitTarget &target, size_t begin, size_t end) {
+    if (begin >= end) return;
+    if (target.arrayDims > 0) {
+      if (!isBraceRange(begin, end)) return;
+      if (isZeroInitList(begin, end)) return;
+      InitTarget elem = target;
+      --elem.arrayDims;
+      size_t close = end - 1;
+      size_t pos = begin + 1;
+      while (pos < close) {
+        size_t comma = findTopLevelComma(pos, close);
+        size_t s = pos, e = comma;
+        if (s < e) {
+          if (toks_[s].text == "[" || toks_[s].text == ".") {
+            size_t eq = findTopLevelEquals(s, e);
+            if (eq != kNPos) {
+              InitTarget tgt;
+              int memberIdx = -1;
+              if (resolveDesignator(target, s, eq, tgt, memberIdx))
+                checkValue(tgt, eq + 1, e);
+            }
+          } else {
+            checkValue(elem, s, e);
+          }
+        }
+        pos = (comma < close) ? comma + 1 : close;
+      }
+      return;
+    }
+    if (target.aggregate) {
+      if (!isBraceRange(begin, end)) return;
+      if (isZeroInitList(begin, end)) return;
+      checkAggregateElements(target.aggregateName, begin + 1, end - 1);
+      return;
+    }
+    if (target.pointer) checkValue(target, begin, end);
   }
 
   void scan() {
@@ -628,6 +816,28 @@ private:
             declInfo(i - 1, nullable))
           scopes.back()[toks_[i - 1].text] = VarInfo{nullable};
         continue;
+      }
+      if (t.text == "=" && i > 0 && i + 1 < toks_.size()) {
+        DeclType dt = parseDeclarationBefore(i);
+        if (dt.valid && (dt.arrayDims > 0 || dt.aggregate)) {
+          size_t rhsEnd = i + 1;
+          int p = 0, b = 0, br = 0;
+          for (; rhsEnd < toks_.size(); ++rhsEnd) {
+            const std::string &s = toks_[rhsEnd].text;
+            if (s == "(") ++p; else if (s == ")") { if (p==0) break; --p; }
+            else if (s == "[") ++b; else if (s == "]") --b;
+            else if (s == "{") ++br; else if (s == "}") { if (br==0) break; --br; }
+            else if ((s == ";" || s == ",") && p == 0 && b == 0 && br == 0) break;
+          }
+          InitTarget target;
+          target.pointer = dt.pointer;
+          target.nullable = dt.nullable;
+          target.aggregate = dt.aggregate;
+          target.aggregateName = dt.aggregateName;
+          target.arrayDims = dt.arrayDims;
+          target.label = dt.name;
+          checkInitializer(target, i + 1, rhsEnd);
+        }
       }
       if (t.text == "=" && i > 0 && i + 1 < toks_.size() &&
           toks_[i - 1].kind == TokKind::Identifier) {

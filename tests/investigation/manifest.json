@@ -106,13 +106,13 @@
       "id": "nonnull_member_init_probe",
       "group": "findings",
       "file": "cases/findings/nonnull_member_init_probe.cp",
-      "kind": "run",
+      "kind": "check",
       "expect": {
-        "result": "stdout",
-        "stdout": "3\n"
+        "result": "reject",
+        "diagnostic": "CPLUS-NONNULL"
       },
       "note": {
-        "finding": "false_negative: designated/brace initializer with NULL is not diagnosed"
+        "finding": "fixed: aggregate brace initializer with NULL is diagnosed"
       }
     },
     {
