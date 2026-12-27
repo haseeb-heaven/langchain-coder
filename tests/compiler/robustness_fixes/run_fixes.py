@@ -49,7 +49,7 @@ def main():
 
     ok, rc, out = check(["race_main_writer_after_spawn.cp"],
                         ["--strict", "--sanitize=none"], 1,
-                        "unsynchronized read of shared location 'g.value'")
+                        "unsynchronized read of shared location 'obj.value'")
     report("race_main_writer_after_spawn.cp", ok, f"rc={rc}")
 
     rc, out = run([BIN, "check", "--strict", "--sanitize=none",

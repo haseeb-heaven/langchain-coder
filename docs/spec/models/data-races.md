@@ -9,7 +9,12 @@ approximate, and what a checker that enforced the model would need.
 
 | Rule | Diagnostic | Observed |
 | --- | --- | --- |
-| A thread entry function writes a shared global directly or through one same-TU callee level | `[CPLUS-FFI] unsynchronized write to shared global '<g>' in thread function '<f>'` and `multiple threads mutate shared global '<g>' without synchronization` | rejected (default safe mode and STRICT) |
+| A thread entry function writes a shared global directly or through same-TU callees (multiple levels, recursion guarded) | `[CPLUS-FFI] unsynchronized write to shared global '<g>' in thread function '<f>'` / `[CPLUS-RACE] DETECTED unsynchronized write to shared location '<loc>'` | rejected (default warning policy; STRICT error) |
+| Aliased access through `&global`, `&global.member`, `&array[i]`, casts, pointer copies, pointer-to-pointer, global pointer initializers, aggregate pointer members or a thread argument carrying `&global` | `[CPLUS-RACE] DETECTED ... shared location '<underlying location>'` | rejected (warning by default, error in STRICT) |
+| A thread entry calls a libc external with shared static storage or shared global state (`localtime`, `gmtime`, `asctime`, `ctime`, `strtok`, `strerror`, `getenv`, `rand`, `srand`, `random`, `srandom`) | `[CPLUS-RACE] DETECTED call to '<f>' ... accesses shared static storage '<loc>' ...` | warned by default, rejected in STRICT |
+| A thread entry calls an unclassified external, or the host calls one while a thread is live | `[CPLUS-RACE] ... has no body in this translation unit and no classified thread-safety effect; STRICT cannot establish data-race freedom` | DEFAULT `NOT ESTABLISHED` note; rejected in STRICT |
+| An indirect call (function pointer) in a thread entry or in the host while a thread is live | `[CPLUS-RACE] indirect call ... has no resolvable direct callee; STRICT cannot establish data-race freedom` | DEFAULT `NOT ESTABLISHED` note; rejected in STRICT |
+| A thread entry cannot be resolved, or has no body in this TU | `[CPLUS-RACE] ... cannot resolve thread entry` / `thread entry '<f>' has no body ...` | DEFAULT `NOT ESTABLISHED` note; rejected in STRICT |
 | The same object is passed to two `pthread_create` calls | `[CPLUS-BORROW] unsynchronized shared state passed to multiple threads: '<p>'` | rejected (STRICT) |
 | A stack object is passed to a thread | `[CPLUS-BORROW] stack borrow passed to thread: '<p>'` | rejected (STRICT) |
 | Unlock without a matching lock in the same function | `mutex '<m>' is unlocked without a matching lock in this function` | warned (fatal by default) |
@@ -17,17 +22,34 @@ approximate, and what a checker that enforced the model would need.
 | A resource released and then used, moved or aliased across a call | `CPLUS-OWNER` / `CPLUS-LIFETIME` rules (ownership model) | rejected |
 
 Direct unsynchronized writes to a shared global in a thread entry function are
-detected, and the check follows one level of same-TU callee write effects:
-a helper that writes a global or writes through a pointer parameter passed
-`&g` is treated as a write to `g`.
+detected, and the pass follows same-TU callee chains (up to its recursion/
+depth guard), binding pointer parameters to the shared location passed at the
+call site. Locksets carry through those helpers, and `pthread_mutex_trylock` /
+`mtx_trylock` only mark the lock held in the success branch of the surrounding
+condition; condition-variable wait/signal are accepted under the mutex that
+protects the shared accesses.
 
-These are heuristics over argument and global shapes, not a happens-before
-analysis. The remaining gap is deeper interprocedural flow and aliasing, for
-example a write reached through two or more helper levels, or conflicting
-accesses that are not writes to a named global. Those cases keep
-`[CPLUS-RACE] NOT ESTABLISHED` and are not claimed as race-free. Direct
-global-pointer dereferences (`g->field++`) are handled by the AST race pass in
-DEFAULT (warning) and STRICT (error).
+### External function classification
+
+Externals have an explicit thread-safety class instead of a flat allowlist:
+
+| Class | Examples | Effect |
+| --- | --- | --- |
+| stateless / caller-owned | `memcpy`, `strlen`, `atoi`, `sqrt`, `time`, `clock_gettime`, `strftime`, `localtime_r`, `gmtime_r`, `strtok_r`, `strerror_r`, `rand_r` | accepted in DEFAULT and STRICT |
+| internally synchronized | `printf`, `fopen`/`fread`/`fwrite`, `malloc`/`calloc`/`realloc`/`free` | accepted (implementation-provided locks) |
+| synchronization primitive | `pthread_create`/`join`, `pthread_mutex_*`, `pthread_cond_*`, `thrd_*`, `mtx_*` | handled by the lockset/thread analysis |
+| terminating | `abort`, `exit`, `quick_exit`, `_Exit`, `__assert_fail` | accepted |
+| shared static storage | `localtime`, `gmtime`, `asctime`, `ctime` (`libc.shared_tm`); `strtok` (`libc.strtok_state`); `strerror` (`libc.strerror_buffer`); `getenv` (`libc.environment`) | shared access event; returned storage is tracked as that shared location |
+| shared global state | `rand`, `srand`, `random`, `srandom` (`libc.prng_state`) | shared access event |
+| C+ runtime helper | `cplus_*`, `__cplus_*` | treated as runtime-provided |
+| unknown | anything else without a body in this TU | DEFAULT `NOT ESTABLISHED`; STRICT rejects |
+
+These are heuristics over syntax, aliases and explicit libc contracts, not a
+happens-before analysis. Locksets are local to one thread entry. Object identity
+through arbitrary pointer arithmetic, opaque callbacks and library-internal
+state not listed above keeps `[CPLUS-RACE] NOT ESTABLISHED` and is not claimed
+as race-free. Direct global-pointer dereferences (`g->field++`) are handled by
+the AST race pass in DEFAULT (warning) and STRICT (error).
 
 ## 2. The model
 
@@ -68,8 +90,10 @@ For R-1 (a race detector in the compiler, not a runtime tool):
    is per function.
 5. **Synchronisation contracts.** `pthread_mutex_lock/unlock`,
    `pthread_cond_wait`, `thrd_*` and C11 atomics need effect summaries: what
-   they order and what they read/write. This is the contract mechanism already
-   used for libc effects.
+   they order and what they read/write. The concurrency pass models mutex
+   locksets, try-lock success branches and atomic access classes; condition
+   variables are accepted through the surrounding mutex lockset rather than a
+   full handoff happens-before relation.
 6. **Interprocedural summaries.** A thread entry called from another TU, or a
    lock taken in a callee, has to reach the call site; sibling inputs can be
    summarized the way cross-TU free effects now are, libraries cannot.

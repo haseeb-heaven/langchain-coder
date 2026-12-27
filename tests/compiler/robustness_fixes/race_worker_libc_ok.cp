@@ -1,12 +1,13 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <time.h>
+#include <math.h>
 static void *w(void *p) {
   (void)p;
   time_t t = time((time_t *)0);
-  int r = rand();
+  double d = sqrt((double)t);
   (void)t;
-  (void)r;
+  (void)d;
   return p;
 }
 int main(void) {

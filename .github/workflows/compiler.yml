@@ -168,6 +168,8 @@ jobs:
         run: CPLUS_BIN="$PWD/build/c+" sh tests/verification/verify_cli_test.sh
       - name: CLI JSON diagnostics contract
         run: CPLUS_BIN="$PWD/build/c+" sh tests/cli/diagnostics_json_test.sh
+      - name: CLI clean stderr contract (issue #813)
+        run: CPLUS_BIN="$PWD/build/c+" sh tests/cli/clean_stderr_test.sh
       - name: CLI gcc-style driver contract
         run: CPLUS_BIN="$PWD/build/c+" sh tests/cli_compat_test.sh
       - name: C-ABI non-regression gate (issues #186/#187/#190)
