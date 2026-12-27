@@ -66,42 +66,44 @@ inline std::string normalizeFortifyName(std::string n) {
 /// (e.g. `__int128`). All narrowing call sites must check this first.
 inline bool fits64(const llvm::APSInt &v) { return v.getBitWidth() <= 64; }
 
-/// True when a scanf-style format contains an unbounded `%s` conversion
-/// (no field width), which can overflow any fixed-size destination array.
-inline bool hasUnboundedStringConversion(const StringLiteral *fmt) {
-  llvm::StringRef s = fmt->getBytes();
-  for (size_t i = 0; i + 1 < s.size(); ++i) {
-    if (s[i] != '%')
-      continue;
-    size_t j = i + 1;
-    bool width = false;
-    while (j < s.size() &&
-           (s[j] == '-' || s[j] == '+' || s[j] == '#' || s[j] == '0' ||
-            (s[j] >= '1' && s[j] <= '9')))
-      width = true, ++j;
-    if (j < s.size() && s[j] == 's' && !width)
-      return true;
-  }
-  return false;
-}
+/// One scanf conversion that writes a string (or scanset) destination.
+struct ScanfStringConversion {
+  /// Variadic argument slot; assignment-suppressed conversions consume none.
+  unsigned argIndex = 0;
+  /// Field width in characters; -1 when the conversion has no field width.
+  int width = -1;
+  bool haveWidth = false;
+  bool widthOverflow = false;
+  /// Conversion spelling for diagnostics, e.g. "%s" or "%[a-z]".
+  std::string spelling;
+};
 
-/// (argument index, field width) for every `%s`-style scanf conversion.
-/// A negative width means unbounded. Suppressed assignments (`%*s`) are
-/// skipped so argument indices stay aligned with the variadic arguments.
-inline std::vector<std::pair<unsigned, int>>
-scanfStringWidths(const StringLiteral *fmt) {
-  std::vector<std::pair<unsigned, int>> out;
+/// Parse a scanf-style format string into its string-writing conversions.
+/// Handles escaped percents (`%%`), assignment suppression (`%*`), decimal
+/// field widths with checked accumulation, length modifiers, `%s`/`%S` and
+/// bracket scansets (`%[...]`, `%[^...]`), so argument slots stay aligned with
+/// the variadic arguments. Malformed or truncated conversions stop parsing.
+inline std::vector<ScanfStringConversion>
+parseScanfStringConversions(const StringLiteral *fmt) {
+  std::vector<ScanfStringConversion> out;
   if (!fmt)
     return out;
   llvm::StringRef s = fmt->getBytes();
   unsigned arg = 0;
-  for (size_t i = 0; i < s.size(); ++i) {
-    if (s[i] != '%')
+  size_t i = 0;
+  while (i < s.size()) {
+    if (s[i] != '%') {
+      ++i;
       continue;
-    if (++i >= s.size())
+    }
+    const size_t start = i;
+    ++i;
+    if (i >= s.size())
       break;
-    if (s[i] == '%')
+    if (s[i] == '%') {
+      ++i;
       continue;
+    }
     bool suppress = false;
     if (s[i] == '*') {
       suppress = true;
@@ -109,22 +111,63 @@ scanfStringWidths(const StringLiteral *fmt) {
     }
     int width = 0;
     bool haveWidth = false;
+    bool widthOverflow = false;
     while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
-      width = width * 10 + (s[i] - '0');
+      const int digit = s[i] - '0';
       haveWidth = true;
+      if (widthOverflow || width > (INT_MAX - digit) / 10) {
+        widthOverflow = true;
+      } else {
+        width = width * 10 + digit;
+      }
       ++i;
     }
-    while (i < s.size() &&
-           (s[i] == 'h' || s[i] == 'l' || s[i] == 'L' || s[i] == 'z' ||
-            s[i] == 'j' || s[i] == 't'))
-      ++i;
+    while (i < s.size()) {
+      const char c = s[i];
+      if (c == 'h' || c == 'l') {
+        while (i < s.size() && s[i] == c)
+          ++i;
+      } else if (c == 'L' || c == 'j' || c == 'z' || c == 't') {
+        ++i;
+      } else {
+        break;
+      }
+    }
     if (i >= s.size())
       break;
     const char conv = s[i];
-    if (!suppress && (conv == 's' || conv == 'S'))
-      out.push_back({arg, haveWidth ? width : -1});
-    if (!suppress)
+    bool stringConv = false;
+    if (conv == '[') {
+      size_t k = i + 1;
+      if (k < s.size() && s[k] == '^')
+        ++k;
+      if (k < s.size() && s[k] == ']')
+        ++k;
+      while (k < s.size() && s[k] != ']')
+        ++k;
+      if (k >= s.size())
+        break;
+      i = k;
+      stringConv = true;
+    } else if (conv == 's' || conv == 'S') {
+      stringConv = true;
+    }
+    std::string spelling = (conv == '[')
+                               ? "%" + s.slice(start + 1, i + 1).str()
+                               : std::string("%") + conv;
+    if (!suppress) {
+      if (stringConv) {
+        ScanfStringConversion c;
+        c.argIndex = arg;
+        c.haveWidth = haveWidth;
+        c.width = haveWidth ? width : -1;
+        c.widthOverflow = widthOverflow;
+        c.spelling = spelling;
+        out.push_back(std::move(c));
+      }
       ++arg;
+    }
+    ++i;
   }
   return out;
 }
@@ -8655,40 +8698,38 @@ public:
               if (strict_) report(call->getBeginLoc(), msg);
               else warnAt(call->getBeginLoc(), msg);
             }
-            if (isScanf && hasUnboundedStringConversion(lit))
-              for (unsigned a = fmtIdx + 1; a < call->getNumArgs(); ++a) {
+            if (isScanf)
+              for (const auto &spec : parseScanfStringConversions(lit)) {
+                const unsigned pos = fmtIdx + 1 + spec.argIndex;
+                if (pos >= call->getNumArgs())
+                  continue;
                 unsigned long long cap = 0;
-                const VarDecl *vd = charDestOf(call->getArg(a), cap);
-                if (vd && cap) {
-                  std::string msg = "unbounded '%s' in " + name +
-                                    " writes into fixed-size array '" +
-                                    vd->getNameAsString() +
-                                    "'; add a field width";
-                  if (strict_) report(call->getBeginLoc(), msg);
-                  else warnAt(call->getBeginLoc(), msg);
+                const VarDecl *vd = charDestOf(call->getArg(pos), cap);
+                if (!vd || !cap)
+                  continue;
+                std::string msg;
+                if (!spec.haveWidth) {
+                  msg = "unbounded '" + spec.spelling + "' in " + name +
+                        " writes into fixed-size array '" +
+                        vd->getNameAsString() + "'; add a field width";
+                } else if (spec.widthOverflow ||
+                           (unsigned long long)spec.width + 1 > cap) {
+                  msg = spec.widthOverflow
+                            ? "scanf field width for '" + spec.spelling +
+                                  "' overflows and may exceed destination '" +
+                                  vd->getNameAsString() + "' of " +
+                                  std::to_string(cap) + " bytes"
+                            : "scanf field width " +
+                                  std::to_string(spec.width) + " for '" +
+                                  spec.spelling + "' exceeds destination '" +
+                                  vd->getNameAsString() + "' of " +
+                                  std::to_string(cap) + " bytes";
+                } else {
+                  continue;
                 }
+                if (strict_) report(call->getBeginLoc(), msg);
+                else warnAt(call->getBeginLoc(), msg);
               }
-             if (isScanf)
-               for (const auto &spec : scanfStringWidths(lit)) {
-                 if (spec.second <= 0)
-                   continue; // unbounded case reported above
-                 unsigned pos = fmtIdx + 1 + spec.first;
-                 if (pos >= call->getNumArgs())
-                   continue;
-                 unsigned long long cap = 0;
-                 const VarDecl *vd = charDestOf(call->getArg(pos), cap);
-                 if (!vd || !cap)
-                   continue;
-                 if ((unsigned long long)spec.second + 1 > cap) {
-                   std::string msg = "scanf field width " +
-                                     std::to_string(spec.second) + " for '%s' "
-                                     "exceeds destination '" +
-                                     vd->getNameAsString() + "' of " +
-                                     std::to_string(cap) + " bytes";
-                   if (strict_) report(call->getBeginLoc(), msg);
-                   else warnAt(call->getBeginLoc(), msg);
-                 }
-               }
             if (isPrintf) {
               // A fixed char array whose initializer has no NUL byte cannot be
               // passed to %s without an over-read.
