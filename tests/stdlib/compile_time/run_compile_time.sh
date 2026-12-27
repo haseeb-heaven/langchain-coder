@@ -36,14 +36,14 @@ for mf in manifests:
             extra = ['-I'+str(root/'third_party/yyjson'),
                      '-L'+str(root/'build/ext'), '-lyyjson']
         # Command 1: c+ -fsyntax-only --strict
-        r1 = subprocess.run([str(cplus), 'check', '--strict'] + extra + [str(src)],
+        r1 = subprocess.run([str(cplus), '-fsyntax-only', '--strict'] + extra + [str(src)],
                             capture_output=True, text=True, timeout=60)
         diag = r1.stdout + r1.stderr
         cplus_diag = '[CPLUS-' in diag
         rejected = r1.returncode != 0
         # Command 2: c+ --strict --sanitize=none
         exe = out/(src.stem+'_strict')
-        r2 = subprocess.run([str(cplus), 'build', '--strict', '--sanitize=none'] + extra + [str(src), '-o', str(exe)],
+        r2 = subprocess.run([str(cplus), '--strict', '--sanitize=none'] + extra + [str(src), '-o', str(exe)],
                             capture_output=True, text=True, timeout=60)
         build_rejected = r2.returncode != 0
         if rejected and build_rejected and cplus_diag:
