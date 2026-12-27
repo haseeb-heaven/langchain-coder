@@ -1,0 +1,5 @@
+#ifndef CPLUS_VISIBILITY_INTERNAL_SAME_DIR_HP
+#define CPLUS_VISIBILITY_INTERNAL_SAME_DIR_HP
+#include "same_dir_helpers.hp"
+static inline int provider_same_dir_call(int x) { return same_dir_internal(x); }
+#endif
