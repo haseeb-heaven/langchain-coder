@@ -21,6 +21,7 @@ by requirement id); the case column is the test under
 | Plain C17 source | `.c`, `.cp`, `.h`, `.hp` | Supported | TU-1, TU-2 | `s02/pass/tu_plain_c.c` |
 | C ABI / object layout unchanged | — | Supported | GEN-2 | `s02/pass/tu_abi_layout.c` |
 | C+ header import | `#include "x.hp"` | Supported | TU-4, TU-5 | `s02/pass/tu_hp_class.cp` |
+| Function visibility | `private` / `internal` before a free function | Supported (file / directory call-site rejection; header-tracked, no ABI change) | VIS-1, VIS-2, VIS-3, VIS-4 | `s02/pass/vis_public.cp`, `s02/fail/vis_private_call.cp`, `s02/fail/vis_internal_other_dir.cp` |
 | Null pointer constant | `nullptr` | Supported | DEC-2 | `s03/pass/dec_nullptr.cp` |
 | Type inference | `auto x = e;` | Supported | DEC-3 | `s03/pass/dec_auto.cp` |
 | For-range | `for (T v : arr)` | Supported (arrays, managed allocations) | DEC-4 | `s03/pass/dec_range_for.cp` |
@@ -125,7 +126,7 @@ by requirement id); the case column is the test under
 | Function templates | `template <typename T> T f(T)` | Supported | CLS-5 | `s11/pass/cls_function_template.cp` |
 | Explicit / partial specialisation | `template <> struct Box<int>` | Unsupported (rejected) | CLS-6 | `s11/fail/cls_template_specialisation.cp` |
 | Inheritance, virtual dispatch | `class D : public B`, `virtual` | Unsupported (rejected) | CLS-7, NIM-4 | `s11/fail/cls_inheritance.cp` |
-| Access control | `public:` / `private:` | Partial (accepted, not enforced) | CLS-7 | — |
+| Class-member access control | `public:` / `private:` in a class body | Partial (accepted, not enforced; function visibility is VIS-1–VIS-5) | CLS-7 | — |
 
 ## Library, FFI and targets
 

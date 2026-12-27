@@ -166,6 +166,60 @@ C+ pass and receives no automatic destruction (§17).
 `pass/tu_cross_unit_owner.cp` (a header-declared resource is destroyed in the
 including unit).
 
+### 2.4 Function visibility
+
+**VIS-1.** A free function declaration or definition at file scope MAY be
+prefixed by the contextual specifier `private`. The specifier is compiler
+metadata: it is stripped when the source is lowered and changes neither the C
+function type, the C declaration nor any object layout or ABI. A call to a
+`private` function MUST be rejected unless the call appears in the same file as
+the declaration, with
+`[CPLUS-VISIBILITY] function '<name>' is private and cannot be called from
+'<file>'` and a `help:` line naming the declaration's file, line and column
+([compiler/Sema/CPlusRewriter.cpp:3752](../../compiler/Sema/CPlusRewriter.cpp#L3752)).
+
+*Enforcement:* `s02-translation-units/pass/vis_public.cp`,
+`s02-translation-units/fail/vis_private_call.cp`,
+`tests/visibility/run_tests.sh` (positive, negative and cross-TU cases).
+
+**VIS-2.** The contextual specifier `internal` uses the same syntax and lowering
+and restricts calls to files in the directory of the declaring file (the
+module). A call from another directory MUST be rejected with
+`[CPLUS-VISIBILITY] function '<name>' is internal and cannot be called from
+'<file>'` and the same declaration location in `help:`.
+
+*Enforcement:* `s02-translation-units/pass/vis_internal_same_dir.cp`,
+`s02-translation-units/fail/vis_internal_other_dir.cp`.
+
+**VIS-3.** A declaration in a `.hp` header is registered when the header is
+lowered (TU-4), so the VIS-1/VIS-2 scope check runs in every translation unit
+that includes it, including separately compiled translation units. Enforcement
+does not rely on a naming convention, a comment, link-time symbol hiding or an
+undocumented header.
+
+*Enforcement:* `tests/visibility/run_tests.sh` cross-TU cases
+(`cross_tu/app/main_fail_private.cp`, `main_fail_internal.cp`, and the
+separately compiled positive link/run case).
+
+**VIS-4.** C compatibility is preserved: visibility specifiers are recognised
+only in file-scope function declarations. In plain C sources and everywhere an
+expression is expected, `private` and `internal` remain ordinary identifiers,
+and the specifiers do not change linkage (`static`/`extern` keep their C
+meaning) or `sizeof`/`alignof`.
+
+*Enforcement:* `s02-translation-units/pass/vis_plain_c_identifier.c`,
+`tests/visibility/cases/legacy_identifier.c`.
+
+**VIS-5.** Visibility is a C+ front-end call-site check, not link-time hiding.
+It does not cover: calls made through a function pointer or other indirect
+call; calls from raw C code or from a translation unit that does not see the
+declaration through a `.hp` include; or class members (the `public:`/`private:`
+labels of CLS-7 remain unenforced). A `private` declaration in a header is
+callable only from that header, not from a separate implementation `.cp` file;
+use `internal` when implementation files in the same directory must call it.
+
+*Enforcement:* limits are documented, not claimed as guarantees (§17).
+
 ## 3. Declarations, types and expressions
 
 C+ adds no new types. Every type is a C17 type; the additions below are
@@ -781,11 +835,13 @@ rejected with `explicit template specialisation is not supported`
 
 *Enforcement:* `s11-classes-templates/fail/cls_template_specialisation.cp`.
 
-**CLS-7.** Access specifiers (`public:`, `private:`, `protected:`) are accepted
-and carry no access control: after lowering, every field and method is a plain C
-struct member and a C function. Inheritance (`class D : public B`) and
-`virtual` are rejected by the C front end (`unknown type name 'class'` /
-`'virtual'`) and are not part of C+ (§17).
+**CLS-7.** Access specifiers (`public:`, `private:`, `protected:` inside a
+class body) are accepted and carry no access control: after lowering, every
+field and method is a plain C struct member and a C function. Function-level
+visibility (`private`/`internal` on free-function declarations) is a separate
+rule, §2 VIS-1–VIS-5. Inheritance (`class D : public B`) and `virtual` are
+rejected by the C front end (`unknown type name 'class'` / `'virtual'`) and
+are not part of C+ (§17).
 
 *Enforcement:* `s11-classes-templates/fail/cls_inheritance.cp`,
 `fail/cls_virtual.cp`.
@@ -1061,8 +1117,10 @@ unit escapes the analysis.
 through a separately compiled object receives no automatic destruction (§2,
 TU-7).
 
-**NIM-4.** No inheritance, virtual dispatch, access control, reflection,
-operator overloading, namespaces, references, or `new`/`delete` (§11, §16).
+**NIM-4.** No inheritance, virtual dispatch, class-member access control,
+reflection, operator overloading, namespaces, references, or `new`/`delete`
+(§11, §16). Free-function visibility is limited to the call-site rule VIS-1–VIS-5
+(§2); it is not link-time hiding.
 
 **NIM-5.** No working trust annotation: `cplus_trusted` is declared in
 `LangFeatures.h` but has no effect; the C compiler reports it as an unknown
