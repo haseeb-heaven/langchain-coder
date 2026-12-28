@@ -1978,6 +1978,12 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
       auto it = subs.find(t.text);
       if (it != subs.end()) {
         std::string rep = it->second;
+        // A function-pointer or array type argument needs a grouped
+        // type-name: substituting `double(*)(double)` directly into `F f`
+        // yields the invalid declaration `double(*)(double) f`.
+        if (rep.find('(') != std::string::npos ||
+            rep.find('[') != std::string::npos)
+          rep = "__typeof__(" + rep + ")";
         std::string cur;
         for (size_t c=0;c<=rep.size();c++) {
           char ch = (c<rep.size()?rep[c]:' ');
@@ -2092,6 +2098,16 @@ static bool parseClassTemplate(const std::vector<Token> &tokens, size_t keyword,
   size_t semi = next(tokens, end);
   if (punct(tokens, semi, ";")) end = semi + 1;
   return true;
+}
+
+/// A template argument written with a declarator the simple TypeNode grammar
+/// does not cover: a function pointer (`double (*)(double)`) or an array
+/// (`int[4]`).  Such types are valid template arguments and are substituted as
+/// grouped `__typeof__` type-names.
+static bool complexTemplateArgType(const std::string &arg) {
+  return arg.find("(*") != std::string::npos ||
+         (arg.find('[') != std::string::npos &&
+          arg.find(']') != std::string::npos);
 }
 
 /// First token of the top-level declaration that contains `use`, scanning from
@@ -2261,6 +2277,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       if (!punct(stream, lt, "<")) continue;
       std::vector<std::string> args;
       int depth = 1;
+      int parens = 0;
       size_t start = lt + 1;
       size_t gt = std::string::npos;
       bool wellFormed = true;
@@ -2269,15 +2286,22 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
         if (punct(stream, k, ">>")) splitDoubleCloserAt(stream, k);
         if (punct(stream, k, "<")) { ++depth; continue; }
         if (punct(stream, k, ">")) {
-          if (--depth == 0) { args.push_back(canonicalTypeText(stream, start, k)); gt = k; break; }
+          if (parens == 0 && --depth == 0) {
+            args.push_back(canonicalTypeText(stream, start, k));
+            gt = k;
+            break;
+          }
           continue;
         }
-        if (punct(stream, k, ",") && depth == 1) {
+        if (punct(stream, k, "(")) { ++parens; continue; }
+        if (punct(stream, k, ")")) { if (parens > 0) --parens; continue; }
+        if (parens == 0 && punct(stream, k, ",") && depth == 1) {
           args.push_back(canonicalTypeText(stream, start, k));
           start = k + 1;
           continue;
         }
-        if (punct(stream, k, "(") || punct(stream, k, ";") || punct(stream, k, "{")) {
+        if (parens == 0 &&
+            (punct(stream, k, ";") || punct(stream, k, "{"))) {
           wellFormed = false;
           break;
         }
@@ -2286,7 +2310,11 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       bool typeArgs = !args.empty();
       for (const std::string &a : args) {
         TypeNode node;
-        if (a.empty() || !parseTypeText(a, node)) { typeArgs = false; break; }
+        if (a.empty() || (!parseTypeText(a, node) &&
+                          !complexTemplateArgType(a))) {
+          typeArgs = false;
+          break;
+        }
       }
       if (!typeArgs) continue;
       if (firstUse == std::string::npos) firstUse = i;
