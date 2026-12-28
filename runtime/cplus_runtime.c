@@ -90,6 +90,10 @@ static CPLUS_TLS size_t cplus_print_cap[CPLUS_PRINT_MAX_DEPTH];
 static CPLUS_TLS size_t cplus_print_len[CPLUS_PRINT_MAX_DEPTH];
 static CPLUS_TLS int cplus_print_first[CPLUS_PRINT_MAX_DEPTH];
 static CPLUS_TLS int cplus_print_depth = 0;
+/* Number of nested begin() calls that could not reserve a slot because all
+ * CPLUS_PRINT_MAX_DEPTH slots were already in use.  Their matching end()
+ * calls consume this counter instead of popping/flushing a real slot. */
+static CPLUS_TLS int cplus_print_overflow = 0;
 
 /* Snapshot of the print nesting depth at each active try frame.  A throw
  * longjmps past cplus_print_end(), so without this the depth would leak and
@@ -99,6 +103,7 @@ static CPLUS_TLS int cplus_print_depth = 0;
 typedef struct cplus_exc_print_state {
   CPlusExceptionFrame *frame;
   int print_depth;
+  int print_overflow;
   struct cplus_exc_print_state *prev;
 } cplus_exc_print_state;
 static CPLUS_TLS cplus_exc_print_state *cplus_exc_print_stack = NULL;
@@ -110,6 +115,7 @@ static void cplus_exc_print_enter(CPlusExceptionFrame *frame) {
                       "cannot save print state for try frame");
   s->frame = frame;
   s->print_depth = cplus_print_depth;
+  s->print_overflow = cplus_print_overflow;
   s->prev = cplus_exc_print_stack;
   cplus_exc_print_stack = s;
 }
@@ -120,6 +126,7 @@ static void cplus_exc_print_leave(void) {
     return;
   cplus_exc_print_stack = s->prev;
   cplus_print_depth = s->print_depth;
+  cplus_print_overflow = s->print_overflow;
   free(s);
 }
 
@@ -1858,12 +1865,20 @@ void cplus_print_begin(void) {
     int d = cplus_print_depth++;
     cplus_print_len[d] = 0;
     cplus_print_first[d] = 1;
+  } else {
+    ++cplus_print_overflow;
   }
 }
 
 static void cplus_print_append(int d, const char *text, size_t n) {
   if (n == 0)
     return;
+  /* Fail closed before computing want: len + n + 1 can wrap around SIZE_MAX,
+   * which would skip reallocation and overflow cplus_print_buf[d] in memcpy. */
+  if (cplus_print_len[d] >= SIZE_MAX ||
+      n > SIZE_MAX - 1u - cplus_print_len[d])
+    cplus_print_fatal(CPLUS_EXIT_RESOURCE, "out of memory", NULL, 0,
+                      "print buffer size overflow");
   if (cplus_print_len[d] + n + 1 > cplus_print_cap[d]) {
     size_t want = cplus_print_len[d] + n + 1;
     size_t cap = cplus_print_cap[d] ? cplus_print_cap[d] : 128;
@@ -1893,6 +1908,12 @@ static void cplus_print_append(int d, const char *text, size_t n) {
  * One fwrite per call keeps independent per-thread buffers from interleaving.
  */
 static void cplus_print_flush(int with_newline) {
+  if (cplus_print_overflow > 0) {
+    /* This end matches a begin that reserved no slot; flushing the top slot
+     * here would clobber the enclosing print()'s buffered output. */
+    --cplus_print_overflow;
+    return;
+  }
   if (cplus_print_depth == 0)
     return;
   int d = cplus_print_depth - 1;

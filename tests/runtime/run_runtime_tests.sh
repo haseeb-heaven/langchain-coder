@@ -172,5 +172,19 @@ else
   tail -30 /tmp/rt11.log /tmp/rt11.out /tmp/rt11.err 2>/dev/null || true
 fi
 
+# 12) #824: print-buffer guards regressed by the alpha reconciliation.  A
+# nesting depth past CPLUS_PRINT_MAX_DEPTH must not clobber an enclosing slot,
+# and cplus_print_append() must fail closed (107) on size_t wrap, not crash.
+if "$CC" -std=gnu17 -O0 -g -I"$ROOT/runtime/include" \
+     "$ROOT/tests/runtime/test_print_buffer_guards.c" -lm -pthread \
+     -o "$OUT/test_print_buffer_guards" >/tmp/rt12.log 2>&1 \
+    && "$OUT/test_print_buffer_guards" >/tmp/rt12.out 2>/tmp/rt12.err \
+    && grep -q "print_buffer_guards: ok" /tmp/rt12.out; then
+  pass=$((pass+1)); echo "ok print_buffer_guards"
+else
+  fail=$((fail+1)); echo "FAIL print_buffer_guards"
+  tail -30 /tmp/rt12.log /tmp/rt12.out /tmp/rt12.err 2>/dev/null || true
+fi
+
 echo "runtime tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
