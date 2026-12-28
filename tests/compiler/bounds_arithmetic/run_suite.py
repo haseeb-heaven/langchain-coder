@@ -209,6 +209,38 @@ int main(void) {
   return 0;
 }
 '''
+        prefix_base_ok = r'''#include <stdio.h>
+int main(void) {
+  int zlib[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  int z = 1;
+  int *p = zlib + z;
+  printf("%d\n", p[0]);
+  return 0;
+}
+'''
+        for mode, flags in [("default", ["--default", "--sanitize=none"]),
+                            ("strict", ["--strict", "--sanitize=none"])]:
+            compile_and_run("pointer_base_index_prefix_" + mode,
+                            prefix_base_ok, flags, "2")
+        member_walk_ok = r'''#include <stdio.h>
+struct W { const char *s; };
+static size_t length(const char *s) {
+  size_t n = 0;
+  for (; *s; ++s) n++;
+  return n;
+}
+int main(void) {
+  char input[8] = "abc";
+  struct W w;
+  w.s = input;
+  printf("%zu %zu\n", length(w.s), sizeof(input));
+  return 0;
+}
+'''
+        for mode, flags in [("default", ["--default", "--sanitize=none"]),
+                            ("strict", ["--strict", "--sanitize=none"])]:
+            compile_and_run("member_pointer_walk_" + mode, member_walk_ok,
+                            flags, "3 8")
         for mode, flags in [("default", ["--default", "--sanitize=none"]),
                             ("strict", ["--strict", "--sanitize=none"])]:
             compile_and_run("pointer_increment_bounded_" + mode, inc_ok, flags, "6")

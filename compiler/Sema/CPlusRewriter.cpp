@@ -7193,6 +7193,10 @@ static void collectPointerExtents(
     size_t lhs = ts.prevSig(i);
     if (lhs == kNPos || ts[lhs].kind != TokKind::Identifier)
       continue;
+    size_t beforeLhs = ts.prevSig(lhs);
+    if (beforeLhs != kNPos && (ts.isPunct(beforeLhs, ".") ||
+                               ts.isPunct(beforeLhs, "->")))
+      continue; // member store, not a local pointer variable
     size_t semi = ts.statementEnd(i);
     if (semi == kNPos || semi > ts.size())
       semi = ts.size();
@@ -7333,10 +7337,18 @@ static void checkUnprovenPointerDerefs(
       size_t prev = ts.prevSig(i);
       size_t next = ts.nextSig(i);
       size_t varTok = kNPos;
-      if (prev != kNPos && ts[prev].kind == TokKind::Identifier)
-        varTok = prev;
-      else if (next != kNPos && ts[next].kind == TokKind::Identifier)
-        varTok = next;
+      if (prev != kNPos && ts[prev].kind == TokKind::Identifier) {
+        size_t before = ts.prevSig(prev);
+        if (before == kNPos || !(ts.isPunct(before, ".") ||
+                                 ts.isPunct(before, "->")))
+          varTok = prev;
+      } else if (next != kNPos && ts[next].kind == TokKind::Identifier) {
+        size_t after = ts.nextSig(next);
+        if (after == kNPos || !(ts.isPunct(after, ".") ||
+                                ts.isPunct(after, "->") ||
+                                ts.isPunct(after, "[")))
+          varTok = next;
+      }
       if (varTok == kNPos)
         continue;
       name = varTok;
@@ -8305,9 +8317,18 @@ std::string instrumentDynamicArrayBounds(
              (source[p] == ' ' || source[p] == '\t' || source[p] == '\n' ||
               source[p] == '\r'))
         ++p;
+      // Require an identifier boundary so `z` does not match the prefix of
+      // `zlib`.
       if (p + site.index.size() <= source.size() &&
-          source.compare(p, site.index.size(), site.index) == 0)
-        operandSwapped = true;
+          source.compare(p, site.index.size(), site.index) == 0) {
+        char after = p + site.index.size() < source.size()
+                         ? source[p + site.index.size()]
+                         : '\0';
+        if (!((after >= 'a' && after <= 'z') ||
+              (after >= 'A' && after <= 'Z') ||
+              (after >= '0' && after <= '9') || after == '_'))
+          operandSwapped = true;
+      }
     }
     const std::string macro =
         site.compound ? "CPLUS_PTR_CHECK_ASSIGN("
