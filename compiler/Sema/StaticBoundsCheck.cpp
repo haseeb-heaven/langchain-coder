@@ -1392,6 +1392,9 @@ private:
       long index = 0;
       if (indexExprValue(cursor + 1, rb, &index)) {
         long extent = static_cast<long>((*dims)[d]);
+        if (isOnePastAddressFormation(i, rb, index,
+                                      static_cast<size_t>(extent)))
+          continue;
         if (index < 0 &&
             hasNonNegativeGuard(toks_[nextSig(cursor)].text, i))
           continue;
@@ -2712,6 +2715,20 @@ private:
             isPunct(before2, "("));
   }
 
+  /// True when a constant index equal to the array extent is the operand of
+  /// `&`, which only forms the one-past pointer (`&a[N]`) rather than
+  /// accessing an element.  Only the final subscript in the chain qualifies;
+  /// `&m[rows][0]` still dereferences the one-past row.
+  bool isOnePastAddressFormation(size_t baseIdx, size_t rb, long index,
+                                 size_t extent) const {
+    if (index != static_cast<long>(extent))
+      return false;
+    if (isPunct(nextSig(rb), "["))
+      return false;
+    size_t amp = prevSig(baseIdx);
+    return amp != kNPos && isPunct(amp, "&");
+  }
+
   void checkFoldedIndexSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
     size_t memberPrev = prevSig(i);
@@ -2729,6 +2746,8 @@ private:
     if (!novelIndexValue(lb + 1, rb, &index)) return;
     if (index < 0 && hasNonNegativeGuard(toks_[nextSig(lb)].text, i)) return;
     long extent = static_cast<long>(dims->front());
+    if (isOnePastAddressFormation(i, rb, index, static_cast<size_t>(extent)))
+      return;
     if (index < 0)
       errorAt(toks_[lb], "negative array index " + std::to_string(index) +
                              " on '" + toks_[i].text + "'");
