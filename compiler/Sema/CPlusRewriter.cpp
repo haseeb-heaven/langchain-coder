@@ -1016,6 +1016,16 @@ private:
     return false;
   }
 
+  /// True when a local/parameter declaration visible at `useIdx` shadows a
+  /// file-scope function with the same spelling.
+  bool hasLocalBinding(const std::string &name, size_t useIdx) const {
+    for (const VarBinding &b : varBindings_)
+      if (b.name == name && b.declIdx < useIdx && useIdx >= b.from &&
+          useIdx <= b.to)
+        return true;
+    return false;
+  }
+
   static bool isDeclTypeWord(const std::string &s) {
     static const std::set<std::string> kWords = {
         "void",   "char",     "short",    "int",      "long",   "float",
@@ -3246,7 +3256,8 @@ private:
       emit("__typeof__(&" + ts[firstInit].text + "[0])");
     } else if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
                functionNames_.count(ts[firstInit].text) &&
-               ts.nextSig(firstInit) == end) {
+               ts.nextSig(firstInit) == end &&
+               !hasLocalBinding(ts[firstInit].text, i)) {
       emit("__typeof__(&" + ts[firstInit].text + ")");
     } else {
       emit("__typeof__(");
