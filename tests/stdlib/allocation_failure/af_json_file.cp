@@ -36,13 +36,13 @@ static void aj_ck(const char *tag, int cond) {
     aj_checks++;
     if (!cond)
         aj_failures++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 static void aj_skip(const char *tag, const char *reason) {
     aj_checks++;
-    print(tag, 1);
-    print("SKIP_REASON", tag, reason);
+    println(tag, 1);
+    println("SKIP_REASON", tag, reason);
 }
 
 /* ---- JSON: parse still works with every stdlib allocation failing -------- */
@@ -128,7 +128,7 @@ int main(void) {
     aj_json();
     aj_file();
     stdlib_alloc_fail_reset();
-    print("ALLOC_FAIL", aj_checks, aj_failures);
+    println("ALLOC_FAIL", aj_checks, aj_failures);
     stdlib_telemetry_set_enabled(0);
     return aj_failures ? 1 : 0;
 }

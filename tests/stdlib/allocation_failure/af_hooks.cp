@@ -37,13 +37,13 @@ static void hk_ck(const char *tag, int cond) {
     hk_checks++;
     if (!cond)
         hk_failures++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 /* ---- fail the first allocation ------------------------------------------- */
 static void hk_first(void) {
-    char *hk_p1 = (char *)0;
-    char *hk_p2 = (char *)0;
+    CPLUS_NULLABLE char *hk_p1 = (char *)0;
+    CPLUS_NULLABLE char *hk_p2 = (char *)0;
     long hk_seq = 0L;
     stdlib_telemetry_stats hk_tm;
 
@@ -76,10 +76,10 @@ static void hk_first(void) {
 
 /* ---- fail the Nth allocation (one-shot) ---------------------------------- */
 static void hk_nth(void) {
-    char *hk_a = (char *)0;
-    char *hk_b = (char *)0;
-    char *hk_c = (char *)0;
-    char *hk_d = (char *)0;
+    CPLUS_NULLABLE char *hk_a = (char *)0;
+    CPLUS_NULLABLE char *hk_b = (char *)0;
+    CPLUS_NULLABLE char *hk_c = (char *)0;
+    CPLUS_NULLABLE char *hk_d = (char *)0;
     long hk_seq = 0L;
     stdlib_telemetry_stats hk_tm;
 
@@ -116,10 +116,10 @@ static void hk_nth(void) {
 
 /* ---- fail_after(n): n succeed, every later one fails until reset ---------- */
 static void hk_after(void) {
-    char *hk_e = (char *)0;
-    char *hk_f = (char *)0;
-    char *hk_g = (char *)0;
-    char *hk_h = (char *)0;
+    CPLUS_NULLABLE char *hk_e = (char *)0;
+    CPLUS_NULLABLE char *hk_f = (char *)0;
+    CPLUS_NULLABLE char *hk_g = (char *)0;
+    CPLUS_NULLABLE char *hk_h = (char *)0;
     stdlib_telemetry_stats hk_tm;
 
     stdlib_telemetry_set_enabled(1);
@@ -218,6 +218,6 @@ int main(void) {
     hk_after();
     hk_realloc();
     stdlib_alloc_fail_reset();
-    print("ALLOC_FAIL", hk_checks, hk_failures);
+    println("ALLOC_FAIL", hk_checks, hk_failures);
     return hk_failures ? 1 : 0;
 }

@@ -21,7 +21,7 @@ static void check(const char *tag, int cond) {
     g_checks++;
     if (!cond)
         g_failed++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 /* Fixed-seed LCG: all "random" choices below are reproducible. */
@@ -303,6 +303,6 @@ int main(void) {
     check("s_growth_seen", cs_tm.container_growths > 0 && cs_tm.alloc_count > 0);
     check("s_terminated", 1);
     stdlib_telemetry_set_enabled(0);
-    print("CONTAINER_SAFETY", g_checks, g_failed);
+    println("CONTAINER_SAFETY", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

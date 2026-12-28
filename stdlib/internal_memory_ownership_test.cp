@@ -27,7 +27,7 @@ static void mol_check(const char *tag, int cond) {
     mol_checks++;
     if (!cond)
         mol_failures++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 static void mol_callback(int category, cplus_exit_code code,
@@ -44,9 +44,9 @@ static void mol_callback(int category, cplus_exit_code code,
  * dereferenced; a stale generation token is refused through the error object. */
 static void mol_parity_scenario(int enable, long *out, int n) {
     error e = error();
-    void *a = (void *)0;
-    void *b = (void *)0;
-    void *dst = (void *)0;
+    CPLUS_NULLABLE void *a = (void *)0;
+    CPLUS_NULLABLE void *b = (void *)0;
+    CPLUS_NULLABLE void *dst = (void *)0;
     unsigned long long tok;
     int k = 0;
     int rc;
@@ -77,8 +77,8 @@ static void mol_parity_scenario(int enable, long *out, int n) {
     out[k++] = (long)e.failed_now();   /* error object untouched */
 
     {
-        void *nil = (void *)0;
-        void *d2 = (void *)0;
+        CPLUS_NULLABLE void *nil = (void *)0;
+        CPLUS_NULLABLE void *d2 = (void *)0;
         error_reset(&e);
         rc = stdlib_transfer_ownership(&d2, &nil);
         out[k++] = (long)rc;
@@ -118,7 +118,7 @@ int main(void) {
     unsigned long long g1;
     void *p;
     void *alias;
-    void *dst;
+    CPLUS_NULLABLE void *dst;
     void *src;
     error e;
 
@@ -261,8 +261,8 @@ int main(void) {
 
         /* Refusal handles: NULL source, occupied destination, dst == src. */
         {
-            void *nil = (void *)0;
-            void *d2 = (void *)0;
+            CPLUS_NULLABLE void *nil = (void *)0;
+            CPLUS_NULLABLE void *d2 = (void *)0;
             mol_check("mol_xfer_null_src_refused",
                       stdlib_transfer_ownership(&d2, &nil) == -1 &&
                           nil == (void *)0 && d2 == (void *)0);
@@ -336,6 +336,6 @@ int main(void) {
     }
 
     mol_check("mol_final_live_balanced", stdlib_state.meta_live == base_live);
-    print("MEMORY_OWNERSHIP", mol_checks, mol_failures);
+    println("MEMORY_OWNERSHIP", mol_checks, mol_failures);
     return mol_failures == 0 ? 0 : 1;
 }
