@@ -1873,13 +1873,17 @@ static std::string deduceArgType(const std::vector<Token> &argToks,
   size_t e=argToks.size(); while(e>b && trivia(argToks[e-1])) e--;
   if (b>=e) return "";
   if (argToks[b].kind==TokKind::Punct && argToks[b].text=="&") {
-    size_t n=b+1; while(n<e && trivia(argToks[n])) n++;
-    if (n<e && argToks[n].kind==TokKind::Identifier) {
+    size_t n=next(argToks,b+1);
+    if (n<e && argToks[n].kind==TokKind::Identifier && next(argToks,n+1)>=e) {
       auto it = vars.find(argToks[n].text);
       if (it != vars.end()) return it->second;
     }
     return "";
   }
+  // Only a bare expression has a type known from the variable table or the
+  // literal itself.  A member access, call, subscript or any other trailing
+  // token (b.doubled()) is not the receiver's type.
+  if (next(argToks,b+1)<e) return "";
   if (argToks[b].kind==TokKind::Identifier) {
     auto it = vars.find(argToks[b].text);
     if (it != vars.end()) return it->second;
@@ -2438,9 +2442,15 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
             for (size_t ai=0; ai<paramTypes.size() && ai<callArgs.size(); ai++) {
               if (!typeMentionsParam(paramTypes[ai], tp.name)) continue;
               std::string at = deduceArgType(callArgs[ai], vars);
-              if (at.empty()) continue;
+              if (at.empty()) {
+                if (failedParam.empty()) { failedParam = tp.name; failedArg = ai; }
+                continue;
+              }
               TypeNode concrete;
-              if (!parseTypeText(at, concrete)) continue;
+              if (!parseTypeText(at, concrete)) {
+                if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
+                continue;
+              }
               std::string binding;
               if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) { deduced = binding; break; }
               if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
@@ -2448,11 +2458,12 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
             if (deduced.empty()) { ok=false; break; }
             args.push_back(deduced);
           }
-          if (!ok && !failedParam.empty() && callArgs.size()==paramTypes.size()) {
-            diags.error("cannot deduce template parameter '" + failedParam + "' of '" +
-                            ft.name + "' from argument " + std::to_string(failedArg+1) +
-                            " of type '" + failedType + "'",
-                        filename, out[i].line, out[i].column);
+          if (!ok && !failedParam.empty()) {
+            std::string message = "cannot deduce template parameter '" + failedParam +
+                                  "' of '" + ft.name + "' from argument " +
+                                  std::to_string(failedArg+1);
+            if (!failedType.empty()) message += " of type '" + failedType + "'";
+            diags.error(message, filename, out[i].line, out[i].column);
             return false;
           }
           if (!ok || args.size()!=ft.params.size()) continue;
