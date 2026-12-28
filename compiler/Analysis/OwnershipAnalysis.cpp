@@ -2763,23 +2763,36 @@ findUserDeclaredHelperSymbols(const std::string &source,
     llvm::StringRef file = entry->tryGetRealPathName();
     if (file.empty())
       return false;
+    auto underDir = [&](llvm::StringRef dir) {
+      dir = dir.rtrim('/');
+      if (dir.empty() || !file.starts_with(dir))
+        return false;
+      return file.size() == dir.size() || file[dir.size()] == '/';
+    };
 #ifdef CPLUS_INCLUDE_DIR
     // Trust only this compiler's resolved runtime include directory. A loose
     // substring test would trust any user header whose path happens to
     // contain `/include/cplus/`, allowing a reserved helper to be defined in
     // user code and bypass the STRICT FFI gate.
     llvm::SmallString<256> runtimeDir;
-    if (llvm::sys::fs::real_path(CPLUS_INCLUDE_DIR, runtimeDir))
-      return false;
-    llvm::StringRef dir = runtimeDir.str().rtrim('/');
-    if (!file.starts_with(dir))
-      return false;
-    return file.size() == dir.size() || file[dir.size()] == '/';
-#else
-    return file.contains("/runtime/include/") ||
-           file.contains("/include/cplus/") ||
-           file.ends_with("/cplus/cplus.h");
+    if (!llvm::sys::fs::real_path(CPLUS_INCLUDE_DIR, runtimeDir) &&
+        underDir(runtimeDir.str()))
+      return true;
 #endif
+    // A packaged/installed driver resolves headers from `<prefix>/include`
+    // next to its own `<prefix>/bin` directory; trust that tree as well.
+    std::string exe = llvm::sys::fs::getMainExecutable("c+", nullptr);
+    if (!exe.empty()) {
+      llvm::SmallString<256> prefix(exe);
+      llvm::sys::path::remove_filename(prefix);
+      llvm::sys::path::remove_filename(prefix);
+      llvm::sys::path::append(prefix, "include");
+      llvm::SmallString<256> realPrefix;
+      if (!llvm::sys::fs::real_path(prefix, realPrefix) &&
+          underDir(realPrefix.str()))
+        return true;
+    }
+    return false;
   };
   struct HelperCollector : clang::RecursiveASTVisitor<HelperCollector> {
     clang::SourceManager &sm;
