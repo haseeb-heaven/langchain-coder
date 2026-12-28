@@ -54,17 +54,36 @@ system and not flow-sensitive. Documented gaps that remain after
 [#812](https://github.com/haseeb-heaven/c-plus/issues/812) (PR #823 opt-in
 annotation) and [#851](https://github.com/haseeb-heaven/c-plus/issues/851):
 
-- **Macro-expanded null** — `#define NOTHING NULL` then `int *p = NOTHING;` is
-  accepted: the scan runs before preprocessing.
-- **Parenthesized zero** — `int *p = (0);` is accepted (only exact `0`, `NULL`,
-  casts and suffixed literals are recognised).
-- **Implicit zero-initialization and universal `{0}`** — aggregate members
-  and arrays without an explicit initializer, and `{0}` / `{}` zero-init, are
-  accepted even for `cplus_nonnull` members (compatibility with C idioms).
-- **`nullptr` divergence (NULL-2)** — `int *p = nullptr;` in direct
-  assignment/return/argument is accepted because `nullptr` lowers to
-  `((void *)0)`; in a brace/designated `cplus_nonnull` member initializer it is
-  rejected. Prefer `CPLUS_NULLABLE ... = NULL` for direct declarations.
+- **Macro-expanded null from included headers / function-like macros** —
+  object-like `#define` macros in the checked translation unit are resolved
+  (`#define NOTHING NULL`, `#define ZERO (0)`, chained definitions, and
+  `#if 0`/`#undef` handling), so `int *p = NOTHING;` is rejected. Still open:
+  a null alias defined in an *included* header (only the literal `NULL`
+  spelling is recognised across headers), and function-like macros such as
+  `#define NIL() (0)`.
+- **Parenthesized zero** — closed: `int *p = (0);`, `(((int *)0))`,
+  `(void *)(0)` and `(int)(0)` are rejected like `0` and `(int *)0`.
+- **Implicit zero-initialization and universal `{0}`** —
+  - Closed for brace initializers of `cplus_nonnull` structs/pointer arrays:
+    `{0}`, `{}`, an omitted top-level `cplus_nonnull` member, and uninitialized
+    elements of a fixed-length `cplus_nonnull` pointer array are rejected.
+    Union initializers are not checked for omitted members: only the active
+    member is initialized, so `union U { cplus_nonnull int *p; int *q; } u = { .q = &v };`
+    is accepted. `{0}`/`{}` zero-init checks only the active first union member
+    (`union U { int x; cplus_nonnull int *p; } u = {0};` is accepted;
+    `union U { cplus_nonnull int *p; } u = {};` is rejected).
+  - Still open for nested designated initializers that initialize a nested
+    leaf without touching sibling members (for example
+    `Outer o = { .in.p = &v }` does not report an omitted `Inner.q`), and for
+    an object declared **without any initializer** (`static struct Node g;` or
+    `struct Node n;`), where C zero-initializes the aggregate implicitly; that
+    is a plain-C declaration idiom (locals remain untracked well into the
+    function body) and is not part of the token scan. Unannotated aggregates
+    keep full plain-C `{0}` compatibility.
+- **`nullptr` divergence (NULL-2)** — closed: `nullptr` is treated as an exact
+  null constant in direct declarations, assignments, returns, arguments, and
+  `cplus_nonnull` member initializers alike (mark the pointer
+  `CPLUS_NULLABLE` to allow it).
 - **Macro array bounds in brace-elision traversal** fall back conservatively
   when the bound is not a literal.
 - **Member writes** (`node->next = NULL`) on unannotated fields are outside

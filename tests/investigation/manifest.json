@@ -131,10 +131,11 @@
       "file": "cases/findings/nonnull_macro_probe.cp",
       "kind": "check",
       "expect": {
-        "result": "accept"
+        "result": "reject",
+        "diagnostic": "CPLUS-NONNULL"
       },
       "note": {
-        "finding": "false_negative: NULL behind a macro is not expanded by the token-level check"
+        "finding": "fixed: null macros are expanded by the token-level check"
       }
     },
     {
@@ -143,10 +144,11 @@
       "file": "cases/findings/nonnull_paren_zero_probe.cp",
       "kind": "check",
       "expect": {
-        "result": "accept"
+        "result": "reject",
+        "diagnostic": "CPLUS-NONNULL"
       },
       "note": {
-        "finding": "false_negative: parenthesized (0) is not recognized as a cast/constant"
+        "finding": "fixed: parenthesized (0) is recognized as a null constant"
       }
     },
     {
@@ -165,10 +167,11 @@
       "file": "cases/findings/nonnull_nullptr_exempt.cp",
       "kind": "check",
       "expect": {
-        "result": "accept"
+        "result": "reject",
+        "diagnostic": "CPLUS-NONNULL"
       },
       "note": {
-        "finding": "documented asymmetry: nullptr is exempt from CPLUS-NONNULL"
+        "finding": "fixed: nullptr is a null constant for direct and aggregate checks alike"
       }
     },
     {
