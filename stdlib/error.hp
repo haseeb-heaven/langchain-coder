@@ -543,6 +543,7 @@ static inline void *stdlib_realloc(void *ptr, size_t bytes) {
         return NULL;
     (memcpy)(fresh, ptr, old_actual < actual ? old_actual : actual);
     stdlib_meta_forget(ptr);
+    stdlib_tm_add(STDLIB_TM_FREE, 1);
     cplus_release(ptr);
     stdlib_tm_add(STDLIB_TM_GROWTH, 1);
     return fresh;
