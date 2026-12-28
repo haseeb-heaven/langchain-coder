@@ -4182,14 +4182,19 @@ private:
         auto existing = arrayPtrs_.find(var);
         if (existing != arrayPtrs_.end() && !arrayPtrInvalid_.count(var)) {
           size_t rhs = nextSig(i);
-          if (rhs + 2 < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
-              toks_[rhs].text == var &&
-              (isPunct(rhs + 1, "+") || isPunct(rhs + 1, "-"))) {
-            long amount = 0;
-            if (indexExprValue(rhs + 2, stmtEnd(rhs + 2), &amount)) {
-              existing->second.offset += isPunct(rhs + 1, "+") ? amount : -amount;
-              existing->second.pos = i; // recorded at the `=` token
-              continue;
+          if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
+              toks_[rhs].text == var) {
+            size_t op = nextSig(rhs);
+            size_t num = nextSig(op);
+            if (op < toks_.size() &&
+                (isPunct(op, "+") || isPunct(op, "-"))) {
+              long amount = 0;
+              if (indexExprValue(num, stmtEnd(num), &amount)) {
+                existing->second.offset +=
+                    isPunct(op, "+") ? amount : -amount;
+                existing->second.pos = i; // recorded at the `=` token
+                continue;
+              }
             }
           }
         }
