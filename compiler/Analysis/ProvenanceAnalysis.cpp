@@ -41,10 +41,15 @@ struct Root {
   std::string freedBy;
 };
 
+// A pointer value stored in a struct/union field, keyed by the record's local
+// declaration and the member path (for example `o.i.p`).
+using FieldKey = std::pair<const VarDecl *, std::string>;
+
 struct Snapshot {
   std::map<int, Root> roots;
   std::map<const VarDecl *, int> varRoot;
   std::map<const VarDecl *, int> intRoot;
+  std::map<FieldKey, int> fieldRoot;
   std::map<const VarDecl *, const VarDecl *> pointeeVars;
   bool terminated = false;
 };
@@ -60,6 +65,7 @@ public:
     roots_.clear();
     varRoot_.clear();
     intRoot_.clear();
+    fieldRoot_.clear();
     addrRoots_.clear();
     unknownNoted_.clear();
     staleNoted_.clear();
@@ -92,6 +98,7 @@ private:
   std::map<int, Root> roots_;
   std::map<const VarDecl *, int> varRoot_;
   std::map<const VarDecl *, int> intRoot_;
+  std::map<FieldKey, int> fieldRoot_;
   std::map<const VarDecl *, int> addrRoots_;
   std::set<std::string> unknownNoted_;
   std::set<std::pair<int, unsigned>> staleNoted_;
@@ -394,6 +401,34 @@ private:
     return id;
   }
 
+  /// Resolve a direct record-field lvalue (`s.p`, `o.i.p`) to a stable key.
+  /// Reads through a pointer (`sp->p`) or an array element (`a[i].p`) are
+  /// deliberately not keyed because the storage they alias is not fixed.
+  static bool fieldKeyOf(const Expr *e, FieldKey &key) {
+    if (!e)
+      return false;
+    std::vector<std::string> names;
+    const Expr *cur = e->IgnoreParenCasts();
+    while (const auto *me = dyn_cast<MemberExpr>(cur)) {
+      if (me->isArrow())
+        return false;
+      names.push_back(me->getMemberNameInfo().getAsString());
+      cur = me->getBase()->IgnoreParenImpCasts();
+    }
+    const auto *ref = dyn_cast<DeclRefExpr>(cur->IgnoreParenImpCasts());
+    const auto *vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
+    if (!vd || names.empty())
+      return false;
+    std::string path;
+    for (auto it = names.rbegin(); it != names.rend(); ++it) {
+      if (!path.empty())
+        path += '.';
+      path += *it;
+    }
+    key = {vd, std::move(path)};
+    return true;
+  }
+
   static const VarDecl *varDeclOf(const Expr *e) {
     if (!e)
       return nullptr;
@@ -463,13 +498,15 @@ private:
   }
 
   Snapshot snapshot() const {
-    return Snapshot{roots_, varRoot_, intRoot_, pointeeVars_, terminated_};
+    return Snapshot{roots_, varRoot_, intRoot_, fieldRoot_, pointeeVars_,
+                    terminated_};
   }
 
   void restore(const Snapshot &s) {
     roots_ = s.roots;
     varRoot_ = s.varRoot;
     intRoot_ = s.intRoot;
+    fieldRoot_ = s.fieldRoot;
     pointeeVars_ = s.pointeeVars;
     terminated_ = s.terminated;
   }
@@ -534,6 +571,13 @@ private:
       else
         ++it;
     }
+    for (auto it = m.fieldRoot.begin(); it != m.fieldRoot.end();) {
+      auto bit = b.fieldRoot.find(it->first);
+      if (bit == b.fieldRoot.end() || bit->second != it->second)
+        it = m.fieldRoot.erase(it);
+      else
+        ++it;
+    }
     for (auto it = m.pointeeVars.begin(); it != m.pointeeVars.end();) {
       auto bit = b.pointeeVars.find(it->first);
       if (bit == b.pointeeVars.end() || bit->second != it->second)
@@ -544,6 +588,7 @@ private:
     roots_ = std::move(m.roots);
     varRoot_ = std::move(m.varRoot);
     intRoot_ = std::move(m.intRoot);
+    fieldRoot_ = std::move(m.fieldRoot);
     pointeeVars_ = std::move(m.pointeeVars);
     terminated_ = false;
   }
@@ -751,11 +796,21 @@ private:
     }
 
     if (const auto *me = dyn_cast<MemberExpr>(e)) {
-      int r = evalExpr(me->getBase(), check);
+      int baseR = evalExpr(me->getBase(), check);
       if (me->isArrow() && check)
-        checkStale(r, e->getExprLoc());
-      // The value loaded from a field is a different object than the base;
-      // its provenance is not tracked here.
+        checkStale(baseR, e->getExprLoc());
+      // A pointer stored in a directly named record field keeps its origin,
+      // so releasing `s.p` sees the allocation stored into that field.
+      if (me->getType()->isPointerType()) {
+        FieldKey key;
+        if (fieldKeyOf(me, key)) {
+          auto it = fieldRoot_.find(key);
+          int r = it == fieldRoot_.end() ? 0 : it->second;
+          if (check)
+            checkStale(r, e->getExprLoc());
+          return r;
+        }
+      }
       return 0;
     }
 
@@ -826,6 +881,13 @@ private:
               intRoot_.erase(vd);
           }
         } else {
+          FieldKey key;
+          if (lhs->getType()->isPointerType() && fieldKeyOf(lhs, key)) {
+            if (nr != 0)
+              fieldRoot_[key] = nr;
+            else
+              fieldRoot_.erase(key);
+          }
           // Write through a pointer/field: the deref is checked for staleness.
           evalExpr(lhs, check);
         }
