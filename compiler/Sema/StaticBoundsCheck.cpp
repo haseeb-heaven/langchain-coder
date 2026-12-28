@@ -1164,9 +1164,9 @@ private:
     if (isPunct(from, "(")) {
       size_t close = matchIn(from, to, "(", ")");
       if (close != kNPos) {
-        size_t last = close;
-        while (last > from + 1 && trivia(last - 1)) --last;
-        if (last == to)
+        size_t after = close + 1;
+        while (after < to && trivia(after)) ++after;
+        if (after == to)
           return evalTypedIndex(from + 1, close);
       }
     }
@@ -2725,8 +2725,16 @@ private:
       return false;
     if (isPunct(nextSig(rb), "["))
       return false;
-    size_t amp = prevSig(baseIdx);
-    return amp != kNPos && isPunct(amp, "&");
+    size_t outerL = prevSig(baseIdx);
+    size_t outerR = nextSig(rb);
+    while (outerL != kNPos && isPunct(outerL, "(") &&
+           match(outerL, "(", ")") == outerR) {
+      outerR = nextSig(outerR);
+      outerL = prevSig(outerL);
+    }
+    if (outerR < toks_.size() && isPunct(outerR, "["))
+      return false;
+    return outerL != kNPos && isPunct(outerL, "&");
   }
 
   void checkFoldedIndexSubscript(size_t i) {
@@ -4073,8 +4081,24 @@ private:
     if (rhs >= toks_.size())
       return false;
     size_t end = stmtEnd(rhs);
+    trim(&rhs, &end);
+    // Peel fully enclosing grouping parentheses so `p = (p + 4)` resolves
+    // like the unparenthesized spelling.
+    while (rhs < end && isPunct(rhs, "(")) {
+      size_t close = match(rhs, "(", ")");
+      if (close == kNPos || close >= end)
+        break;
+      size_t after = close + 1;
+      while (after < end && trivia(after))
+        ++after;
+      if (after < end)
+        break;
+      rhs = nextSig(rhs);
+      end = close;
+      trim(&rhs, &end);
+    }
     rhs = stripCast(rhs, end);
-    if (rhs >= toks_.size())
+    if (rhs >= toks_.size() || rhs >= end)
       return false;
     if (isPunct(rhs, "&")) {
       size_t id = nextSig(rhs);
@@ -4137,10 +4161,22 @@ private:
             }
       }
     }
-    if (toks_[rhs].kind != TokKind::Identifier)
+    size_t baseTok = rhs;
+    size_t after = nextSig(baseTok);
+    while (isPunct(baseTok, "(")) {
+      size_t close = match(baseTok, "(", ")");
+      if (close == kNPos)
+        break;
+      size_t inner = nextSig(baseTok);
+      if (inner >= close || toks_[inner].kind != TokKind::Identifier ||
+          nextSig(inner) != close)
+        break;
+      baseTok = inner;
+      after = nextSig(close);
+    }
+    if (toks_[baseTok].kind != TokKind::Identifier)
       return false;
-    const std::string &name = toks_[rhs].text;
-    size_t after = nextSig(rhs);
+    const std::string &name = toks_[baseTok].text;
     if (isPunct(after, "+") || isPunct(after, "-")) {
       long amount = 0;
       if (!constantIndexAt(after + 1, end, &amount))
@@ -4193,29 +4229,18 @@ private:
         continue;
       }
       if (arrayPtrInvalid_.count(var) || arrayPtrs_.count(var)) {
-        // Wave 2 (chained formation): `p = p + 6` moves the same pointer, it
-        // does not reassign a new provenance.  Fold the constant offset into
-        // the existing alias instead of invalidating it, so a one-past
-        // dereference after a chain remains provable.  Any other second write
-        // still invalidates the fact exactly as before.
+        // A reassignment whose new value parses as a constant-offset alias of
+        // the same fixed array (e.g. `p = p + 6`, `p = (p + 4)`) keeps the
+        // alias and updates its offset; any other second write still
+        // invalidates the fact.
         auto existing = arrayPtrs_.find(var);
-        if (existing != arrayPtrs_.end() && !arrayPtrInvalid_.count(var)) {
-          size_t rhs = nextSig(i);
-          if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
-              toks_[rhs].text == var) {
-            size_t op = nextSig(rhs);
-            size_t num = nextSig(op);
-            if (op < toks_.size() &&
-                (isPunct(op, "+") || isPunct(op, "-"))) {
-              long amount = 0;
-              if (indexExprValue(num, stmtEnd(num), &amount)) {
-                existing->second.offset +=
-                    isPunct(op, "+") ? amount : -amount;
-                existing->second.pos = i; // recorded at the `=` token
-                continue;
-              }
-            }
-          }
+        if (existing != arrayPtrs_.end() && !arrayPtrInvalid_.count(var) &&
+            tp.array == existing->second.array &&
+            tp.dims == existing->second.dims &&
+            tp.rowPointer == existing->second.rowPointer) {
+          existing->second.offset = tp.offset;
+          existing->second.pos = i; // recorded at the `=` token
+          continue;
         }
         arrayPtrInvalid_.insert(var);
         arrayPtrs_.erase(var);
