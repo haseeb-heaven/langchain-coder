@@ -8641,17 +8641,19 @@ std::string instrumentDynamicArrayBounds(
       const std::string tail = ", " + dst + ", " + bits + ", " + sgn +
                                ", 1, " + (postfix ? "1" : "0") +
                                (discarded ? "))" : ")");
+      const char *incMacro =
+          site.nonAddressable ? "CPLUS_INC_NA(" : "CPLUS_INC(";
       if (postfix) {
         // `a++`: prefix before `a`, convert the operator into macro args.
         insertions.push_back({site.begin, span, 0,
                               std::string(discarded ? "(void)(" : "") +
-                                  "CPLUS_INC(" + op + ", ", 0});
+                                  incMacro + op + ", ", 0});
         insertions.push_back({site.op, span, 1, tail, site.opLength});
       } else {
         // `++a`: swallow the operator, append macro args after the operand.
         insertions.push_back({site.begin, span, 0,
                               std::string(discarded ? "(void)(" : "") +
-                                  "CPLUS_INC(" + op + ", ", 0});
+                                  incMacro + op + ", ", 0});
         insertions.push_back({site.op, span, 1, "", site.opLength});
         insertions.push_back({site.end, span, 2, tail, 0});
       }
@@ -8695,7 +8697,8 @@ std::string instrumentDynamicArrayBounds(
       const bool discarded = inDiscardedCommaTail(site.begin, site.end);
       insertions.push_back({site.begin, span, 0,
                             std::string(discarded ? "(void)(" : "") +
-                                "CPLUS_CMPD_BIN(" +
+                                (site.nonAddressable ? "CPLUS_CMPD_BIN_NA("
+                                                     : "CPLUS_CMPD_BIN(") +
                                 std::string(checkedOpName(kind)) + ", ", 0});
       insertions.push_back({site.op, span, 1, ", " + dst + ", ",
                             site.opLength});
@@ -9370,6 +9373,18 @@ std::string instrumentDynamicArrayBounds(
         "     *__cplus_ap = (T)__cplus_inline_##OP##_i64( \\\n"
         "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
         "     (POST) ? __cplus_ov : *__cplus_ap; })\n"
+        // Non-addressable lvalues (bit-fields, vector elements): take a
+        // temporary copy, check, and write the result back.
+        "#define CPLUS_CMPD_BIN_NA(OP, P, T, B, BT, SG) \\\n"
+        "  ({ T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)(P), (int64_t)(B), (BT), (SG)); \\\n"
+        "     (P) = __cplus_nv; __cplus_nv; })\n"
+        "#define CPLUS_INC_NA(OP, P, T, BT, SG, D, POST) \\\n"
+        "  ({ T __cplus_ov = (T)(P); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
+        "     (P) = __cplus_nv; \\\n"
+        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
         "#else\n"
         "#define CPLUS_CMPD_BIN(OP, P, T, B, BT, SG) \\\n"
         "  ((P) = (T)__cplus_inline_##OP##_i64( \\\n"
@@ -9377,6 +9392,10 @@ std::string instrumentDynamicArrayBounds(
         "#define CPLUS_INC(OP, P, T, BT, SG, D, POST) \\\n"
         "  ((P) = (T)__cplus_inline_##OP##_i64((int64_t)(P), \\\n"
         "      (int64_t)(D), (BT), (SG)))\n"
+        "#define CPLUS_CMPD_BIN_NA(OP, P, T, B, BT, SG) \\\n"
+        "  CPLUS_CMPD_BIN(OP, P, T, B, BT, SG)\n"
+        "#define CPLUS_INC_NA(OP, P, T, BT, SG, D, POST) \\\n"
+        "  CPLUS_INC(OP, P, T, BT, SG, D, POST)\n"
         "#endif\n"
         "#define CPLUS_NEG(X, T, BT, SG) \\\n"
         "  ((T)__cplus_inline_sub_i64(0, (int64_t)(X), (BT), (SG)))\n";
