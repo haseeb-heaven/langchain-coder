@@ -304,6 +304,44 @@ test("a compile that exhausts its budget is UNKNOWN with limits_only and keeps t
   assert.equal(run.execution.timed_out_at_ms, 5);
 });
 
+test("a request queued behind a timed-out job still compiles once the worker is replaced", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const handlerUrl = new URL("../../api/_lib/handler.js", import.meta.url).href;
+  const executorUrl = new URL("../../api/_lib/executor.js", import.meta.url).href;
+  const script = `
+    process.env.CPLUS_API_RUN_BUDGET_MS = "2000";
+    process.env.CPLUS_API_COMPILE_BUDGET_MS = "20000";
+    const { handle } = await import(${JSON.stringify(handlerUrl)});
+    const { shutdown } = await import(${JSON.stringify(executorUrl)});
+    const post = (pathname, content) => {
+      const body = JSON.stringify({ source: { content } });
+      return handle({
+        method: "POST",
+        pathname,
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.78", "content-length": String(Buffer.byteLength(body)) },
+        body,
+      });
+    };
+    const loop = post("/api/run", "int main(void){for(;;);return 0;}\\n");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const compile = post("/api/compile", ${JSON.stringify(HELLO)});
+    const [first, second] = await Promise.all([loop, compile]);
+    await shutdown();
+    process.stdout.write(JSON.stringify({ loop: JSON.parse(first.body), compile: JSON.parse(second.body) }));
+    process.exit(0);
+  `;
+  const stdout = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 60000,
+    env: { ...process.env, CPLUS_API_RATE_LIMIT_REQUESTS: "100", CPLUS_API_DAILY_QUOTA: "100" },
+  });
+  const { loop, compile } = JSON.parse(stdout);
+  assert.equal(loop.execution && loop.execution.status, "TIMEOUT", JSON.stringify(loop));
+  assert.equal(compile.status, "PASS", JSON.stringify(compile));
+  assert.deepEqual(compile.diagnostics, []);
+  assert.equal(compile.artifact.kind, "wasm_module");
+});
+
 test("compile returns artifact metadata only by default and issues a retrieval handle", async () => {
   const response = await call("/api/compile", { body: { source: { content: HELLO } } });
   assert.equal(response.status, 200);

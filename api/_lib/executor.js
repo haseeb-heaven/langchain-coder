@@ -20,7 +20,9 @@ function failAll(error) {
 
 function ensureWorker() {
   if (worker) return worker;
-  const started = new Worker(new URL("./worker.js", import.meta.url));
+  // The worker must start from its own file, never inherit host flags such as
+  // `--input-type=module` that only apply to `--eval` input.
+  const started = new Worker(new URL("./worker.js", import.meta.url), { execArgv: [] });
   started.on("message", (message) => {
     const entry = pending.get(message.id);
     if (!entry) return;
@@ -45,6 +47,27 @@ function ensureWorker() {
   return worker;
 }
 
+/**
+ * Re-post every waiting job on a fresh worker. A job queued behind a job that
+ * ran out of budget must not be abandoned: its old worker was terminated, and
+ * its own timer would otherwise report a timeout for work that never started.
+ * Each job keeps the timer started when it was submitted.
+ */
+function restartPending() {
+  for (const entry of [...pending.values()]) {
+    let current;
+    try {
+      current = ensureWorker();
+    } catch (error) {
+      pending.delete(entry.id);
+      clearTimeout(entry.timer);
+      entry.reject(error);
+      continue;
+    }
+    current.postMessage({ ...entry.payload, id: entry.id });
+  }
+}
+
 /** Drop the worker and everything waiting on it; used by tests and on shutdown. */
 export async function shutdown() {
   const current = worker;
@@ -65,12 +88,14 @@ export function submit(payload, budgetMs) {
     }
     const id = `job_${++sequence}`;
     const timer = setTimeout(() => {
+      if (!pending.has(id)) return;
       pending.delete(id);
       if (worker === current) worker = null;
       current.terminate().catch(() => {});
       resolve({ timedOut: true });
+      restartPending();
     }, budgetMs);
-    pending.set(id, { resolve, reject, timer });
+    pending.set(id, { id, payload, resolve, reject, timer });
     current.postMessage({ ...payload, id });
   });
 }
