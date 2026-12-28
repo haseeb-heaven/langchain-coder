@@ -7554,6 +7554,174 @@ private:
   std::set<std::pair<size_t, int>> flowReported_;
   std::map<std::string, std::vector<FlowState>> pendingGotos_;
 
+  /// Declaration-keyed binding table for the function's token body: each
+  /// local/parameter declaration gets a unique key so a shadowing
+  /// declaration in an inner block never shares release/ownership state with
+  /// the outer name (#843).
+  struct FlowBinding {
+    std::string name;
+    std::string key;
+    size_t declPos = kNPos;
+    size_t scopeEnd = kNPos;
+  };
+  std::vector<FlowBinding> flowBindings_;
+  std::map<size_t, std::string> flowDeclAt_;
+  std::map<std::string, std::string> flowDisplay_;
+
+  std::string flowDisplayName(const std::string &key) const {
+    auto it = flowDisplay_.find(key);
+    return it == flowDisplay_.end() ? key : it->second;
+  }
+
+  std::string flowKeyAt(size_t tok) const {
+    if (tok == kNPos || tok >= toks_.size() ||
+        toks_[tok].kind != TokKind::Identifier)
+      return std::string();
+    auto dit = flowDeclAt_.find(tok);
+    if (dit != flowDeclAt_.end())
+      return dit->second;
+    const std::string &name = toks_[tok].text;
+    const FlowBinding *best = nullptr;
+    for (const auto &b : flowBindings_)
+      if (b.name == name && b.declPos < tok && tok <= b.scopeEnd &&
+          (!best || b.declPos > best->declPos))
+        best = &b;
+    return best ? best->key : name;
+  }
+
+  static bool flowDeclSpecifier(const Token &t, bool *isType) {
+    const std::string &s = t.text;
+    if (s == "const" || s == "volatile" || s == "register" || s == "auto" ||
+        s == "static" || s == "restrict" || s == "__restrict" ||
+        s == "__restrict__" || s == "inline" || s == "extern") {
+      if (isType) *isType = false;
+      return true;
+    }
+    if (s == "managed" || s == "owned") {
+      if (isType) *isType = true;
+      return true;
+    }
+    if (isTypeWord(s)) {
+      if (isType) *isType = true;
+      return true;
+    }
+    return false;
+  }
+
+  void flowAddBinding(size_t nameTok, size_t scopeEnd) {
+    const std::string &name = toks_[nameTok].text;
+    std::string key = name + "#" + std::to_string(nameTok);
+    flowBindings_.push_back({name, key, nameTok, scopeEnd});
+    flowDeclAt_[nameTok] = key;
+    flowDisplay_[key] = name;
+  }
+
+  void collectFlowBindings(const FuncSig &sig) {
+    flowBindings_.clear();
+    flowDeclAt_.clear();
+    flowDisplay_.clear();
+    for (const auto &kv : sig.paramDeclPos)
+      if (kv.second < toks_.size() && toks_[kv.second].kind == TokKind::Identifier) {
+        std::string key = kv.first + "#" + std::to_string(kv.second);
+        flowBindings_.push_back({kv.first, key, kv.second, sig.bodyClose});
+        flowDeclAt_[kv.second] = key;
+        flowDisplay_[key] = kv.first;
+      }
+    if (sig.bodyOpen >= sig.bodyClose || sig.bodyClose >= toks_.size())
+      return;
+    std::vector<size_t> scopeEnds;
+    scopeEnds.push_back(sig.bodyClose);
+    for (size_t i = sig.bodyOpen + 1; i < sig.bodyClose; ++i) {
+      if (trivia(i))
+        continue;
+      if (isPunct(i, "{")) {
+        size_t close = matchIn(i, sig.bodyClose + 1, "{", "}");
+        scopeEnds.push_back(close != kNPos ? close : sig.bodyClose);
+        continue;
+      }
+      if (isPunct(i, "}")) {
+        if (scopeEnds.size() > 1)
+          scopeEnds.pop_back();
+        continue;
+      }
+      size_t p = prevSig(i);
+      bool stmtStart = p == kNPos || isPunct(p, "{") || isPunct(p, "}") ||
+                       isPunct(p, ";") || isPunct(p, ":") ||
+                       (isPunct(p, "(") && prevSig(p) != kNPos &&
+                        isIdent(prevSig(p), "for"));
+      if (!stmtStart || toks_[i].kind != TokKind::Identifier)
+        continue;
+      size_t k = i;
+      bool sawType = false;
+      bool ok = true;
+      while (k < sig.bodyClose) {
+        if (toks_[k].kind != TokKind::Identifier)
+          break;
+        bool isType = false;
+        if (isIdent(k, "struct") || isIdent(k, "union") || isIdent(k, "enum")) {
+          sawType = true;
+          k = nextSig(k);
+          if (k < sig.bodyClose && toks_[k].kind == TokKind::Identifier)
+            k = nextSig(k);
+          continue;
+        }
+        if (!flowDeclSpecifier(toks_[k], &isType))
+          break;
+        if (isType)
+          sawType = true;
+        k = nextSig(k);
+      }
+      if (!sawType)
+        continue;
+      std::vector<size_t> names;
+      while (k < sig.bodyClose) {
+        while (k < sig.bodyClose &&
+               (isPunct(k, "*") || isIdent(k, "const") ||
+                isIdent(k, "volatile") || isIdent(k, "restrict")))
+          k = nextSig(k);
+        if (k >= sig.bodyClose || toks_[k].kind != TokKind::Identifier) {
+          ok = false;
+          break;
+        }
+        size_t nameTok = k;
+        names.push_back(nameTok);
+        k = nextSig(k);
+        while (k < sig.bodyClose && isPunct(k, "[")) {
+          size_t close = matchIn(k, sig.bodyClose + 1, "[", "]");
+          k = close != kNPos ? nextSig(close) : sig.bodyClose;
+        }
+        if (k < sig.bodyClose && isPunct(k, "=")) {
+          int paren = 0, bracket = 0, brace = 0;
+          k = nextSig(k);
+          while (k < sig.bodyClose) {
+            if (isPunct(k, "(")) ++paren;
+            else if (isPunct(k, ")")) --paren;
+            else if (isPunct(k, "[")) ++bracket;
+            else if (isPunct(k, "]")) --bracket;
+            else if (isPunct(k, "{")) ++brace;
+            else if (isPunct(k, "}")) --brace;
+            else if (paren == 0 && bracket == 0 && brace == 0 &&
+                     (isPunct(k, ",") || isPunct(k, ";")))
+              break;
+            k = nextSig(k);
+          }
+        }
+        if (k < sig.bodyClose && isPunct(k, ",")) {
+          k = nextSig(k);
+          continue;
+        }
+        if (k < sig.bodyClose && isPunct(k, ";"))
+          break;
+        ok = false;
+        break;
+      }
+      if (!ok || names.empty())
+        continue;
+      for (size_t nt : names)
+        flowAddBinding(nt, scopeEnds.back());
+    }
+  }
+
   static FlowFact flowOf(const FlowState &s, const std::string &n) {
     auto it = s.find(n);
     return it == s.end() ? FlowFact{} : it->second;
@@ -7840,11 +8008,11 @@ private:
     };
     if (s.size() == 2 && isPunct(s[0], "!") &&
         toks_[s[1]].kind == TokKind::Identifier) {
-      setNull(toks_[s[1]].text, truth ? FlowNull::Null : FlowNull::NonNull);
+      setNull(flowKeyAt(s[1]), truth ? FlowNull::Null : FlowNull::NonNull);
       return out;
     }
     if (s.size() == 1 && toks_[s[0]].kind == TokKind::Identifier) {
-      setNull(toks_[s[0]].text, truth ? FlowNull::NonNull : FlowNull::Null);
+      setNull(flowKeyAt(s[0]), truth ? FlowNull::NonNull : FlowNull::Null);
       return out;
     }
     size_t op = kNPos;
@@ -7899,25 +8067,27 @@ private:
       }
       return false;
     };
-    auto varName = [&](size_t a, size_t b, std::string *n) {
+    auto varName = [&](size_t a, size_t b, size_t *tokOut) {
       if (a >= b || b - a != 1)
         return false;
       if (toks_[s[a]].kind != TokKind::Identifier)
         return false;
-      *n = toks_[s[a]].text;
-      return out.count(*n) != 0;
+      if (out.count(flowKeyAt(s[a])) == 0)
+        return false;
+      *tokOut = s[a];
+      return true;
     };
-    std::string name;
-    bool leftVar = varName(0, op, &name) && nullConst(op + 1, s.size());
+    size_t nameTok = kNPos;
+    bool leftVar = varName(0, op, &nameTok) && nullConst(op + 1, s.size());
     if (!leftVar) {
-      name.clear();
-      leftVar = varName(op + 1, s.size(), &name) && nullConst(0, op);
+      nameTok = kNPos;
+      leftVar = varName(op + 1, s.size(), &nameTok) && nullConst(0, op);
     }
     if (!leftVar)
       return out;
     FlowNull whenTrue = equal ? FlowNull::Null : FlowNull::NonNull;
     FlowNull whenFalse = equal ? FlowNull::NonNull : FlowNull::Null;
-    setNull(name, truth ? whenTrue : whenFalse);
+    setNull(flowKeyAt(nameTok), truth ? whenTrue : whenFalse);
     return out;
   }
 
@@ -7958,7 +8128,7 @@ private:
             prior->second.own == FlowOwn::Live &&
             prior->second.allocPos != kNPos && prior->second.direct &&
             !flowDeclaresName(prevSig(eq)))
-          reportFlowReassignLeak(eq, name);
+          reportFlowReassignLeak(eq, flowDisplayName(name));
       }
       FlowFact f;
       f.null = FlowNull::Unknown; // allocation may fail; never assume non-null
@@ -7981,7 +8151,7 @@ private:
       return;
     }
     if (r.size() == 1 && toks_[r[0]].kind == TokKind::Identifier) {
-      const std::string &src = toks_[r[0]].text;
+      std::string src = flowKeyAt(r[0]);
       auto it = state.find(src);
       FlowFact f;
       if (it != state.end()) {
@@ -8501,7 +8671,7 @@ private:
         size_t value = nextSig(i);
         size_t stop = flowStatementEnd(i, end);
         if (value < stop && toks_[value].kind == TokKind::Identifier) {
-          auto it = out.find(toks_[value].text);
+          auto it = out.find(flowKeyAt(value));
           if (it != out.end()) {
             size_t ap = it->second.own == FlowOwn::Live
                             ? it->second.allocPos
@@ -8536,7 +8706,7 @@ private:
               arg = k;
             }
             if (arg != kNPos && toks_[arg].kind == TokKind::Identifier) {
-              auto it = state.find(toks_[arg].text);
+              auto it = state.find(flowKeyAt(arg));
               if (it != state.end() &&
                   (it->second.own == FlowOwn::Live ||
                    it->second.mayLive ||
@@ -8572,7 +8742,8 @@ private:
             for (auto &kv : state) {
               bool mentioned = false;
               for (size_t k = i + 1; k < rp; ++k) {
-                if (!isIdent(k, kv.first))
+                if (toks_[k].kind != TokKind::Identifier ||
+                    flowKeyAt(k) != kv.first)
                   continue;
                 mentioned = true;
                 break;
@@ -8606,7 +8777,7 @@ private:
 
       // `&p` lets the pointer be written from outside this path.
       if (toks_[i].kind == TokKind::Identifier && isPunct(prevSig(i), "&")) {
-        auto it = state.find(toks_[i].text);
+        auto it = state.find(flowKeyAt(i));
         if (it != state.end())
           flowKill(it->second);
       }
@@ -8629,7 +8800,7 @@ private:
           bool element = after < toks_.size() && isPunct(after, "[");
           bool global = globals_.count(toks_[lhs].text) != 0;
           if (!field && !throughPtr && !element && !global) {
-            flowAssign(state, toks_[lhs].text, i);
+            flowAssign(state, flowKeyAt(lhs), i);
           } else if (field || throughPtr || element || global) {
             // Storing an owned local into a struct field, an array element,
             // a global slot or an out-parameter transfers ownership out of
@@ -8649,7 +8820,7 @@ private:
               src = r.back();
             }
             if (src != kNPos) {
-              auto it = state.find(toks_[src].text);
+              auto it = state.find(flowKeyAt(src));
               if (it != state.end() &&
                   (it->second.own == FlowOwn::Live || it->second.mayLive)) {
                 size_t ap = it->second.allocPos;
@@ -8678,7 +8849,7 @@ private:
                    toks_[r.back()].kind == TokKind::Identifier)
             src = r.back();
           if (src != kNPos) {
-            auto it = state.find(toks_[src].text);
+            auto it = state.find(flowKeyAt(src));
             if (it != state.end() &&
                 (it->second.own == FlowOwn::Live || it->second.mayLive)) {
               size_t ap = it->second.allocPos;
@@ -8696,7 +8867,7 @@ private:
 
       // A dereference of a must-NULL pointer is a provable defect.
       if (toks_[i].kind == TokKind::Identifier && !flowInsideSizeof(i)) {
-        auto it = state.find(toks_[i].text);
+        auto it = state.find(flowKeyAt(i));
         if (it != state.end() && it->second.null == FlowNull::Null &&
             !flowInsideTernary(i, toks_[i].text)) {
           size_t prev = prevSig(i);
@@ -8738,6 +8909,7 @@ private:
           sig.bodyOpen >= sig.bodyClose)
         continue;
       pendingGotos_.clear();
+      collectFlowBindings(sig);
       std::vector<std::pair<size_t, FlowState>> exits;
       FlowBlockResult body =
           analyzeFlowRange(sig.bodyOpen + 1, sig.bodyClose, FlowState{},
@@ -8815,14 +8987,14 @@ private:
         if (isManaged)
           continue;
         if (!liveOnEveryExit) {
-          reportFlowPossibleLeak(reportPos, name);
+          reportFlowPossibleLeak(reportPos, flowDisplayName(name));
           continue;
         }
         // Do not blanket-exempt raw allocations inside loops; that hides leaks.
         // Only managed allocations (handled above) are RAII-exempt.
         if (allocPos == kNPos || allocPos >= toks_.size())
           allocPos = sig.bodyClose;
-        reportFlowLeak(allocPos, name);
+        reportFlowLeak(allocPos, flowDisplayName(name));
       }
     }
   }
