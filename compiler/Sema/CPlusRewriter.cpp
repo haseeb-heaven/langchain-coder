@@ -8204,6 +8204,30 @@ static bool collectArrayPointerAssignments(
   return true;
 }
 
+/// True when `name` is the target of an assignment or increment in [from, to].
+static bool identifierWrittenInRange(const TokenStream &ts,
+                                     const std::string &name, size_t from,
+                                     size_t to) {
+  for (size_t k = from; k <= to && k < ts.size(); ++k) {
+    if (ts[k].kind != TokKind::Identifier || ts[k].text != name) continue;
+    size_t next = ts.nextSig(k);
+    if (next < ts.size() &&
+        (ts.isPunct(next, "=") || ts.isPunct(next, "+=") ||
+         ts.isPunct(next, "-=") || ts.isPunct(next, "*=") ||
+         ts.isPunct(next, "/=") || ts.isPunct(next, "%=") ||
+         ts.isPunct(next, "&=") || ts.isPunct(next, "|=") ||
+         ts.isPunct(next, "^=") || ts.isPunct(next, "<<=") ||
+         ts.isPunct(next, ">>=") || ts.isPunct(next, "++") ||
+         ts.isPunct(next, "--")))
+      return true;
+    size_t prev = ts.prevSig(k);
+    if (prev != kNPos && (ts.isPunct(prev, "++") || ts.isPunct(prev, "--") ||
+                          ts.isPunct(prev, "&")))
+      return true;
+  }
+  return false;
+}
+
 /// True when `++p` at `incTok` is the increment clause of a `for` loop whose
 /// condition proves `p` stays at or before a provable one-past pointer for the
 /// fixed array it starts in, e.g. `for (int *p = a; p != end; ++p)` with
@@ -8335,13 +8359,15 @@ static bool isBoundedPointerWalkIncrement(
   for (const auto &f : pfacts)
     if (f.first != boundBase || f.second < 0 || f.second > boundOffset)
       return false;
+  size_t bs = ts.nextSig(rp);
+  size_t be = bs;
+  if (bs < ts.size()) {
+    be = ts.isPunct(bs, "{") ? ts.matchBrace(bs) : ts.statementEnd(bs);
+    if (be == kNPos) be = bs;
+  }
+  if (identifierWrittenInRange(ts, var, bs, be))
+    return false;
   if (namedBound) {
-    size_t bs = ts.nextSig(rp);
-    size_t be = bs;
-    if (bs < ts.size()) {
-      be = ts.isPunct(bs, "{") ? ts.matchBrace(bs) : ts.statementEnd(bs);
-      if (be == kNPos) be = bs;
-    }
     for (size_t k = bs; k <= be && k < ts.size(); ++k)
       if (ts[k].kind == TokKind::Identifier && ts[k].text == boundName)
         return false;
