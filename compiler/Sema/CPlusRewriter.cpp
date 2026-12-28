@@ -10454,6 +10454,44 @@ static bool hasAdjacentOperandsC(const std::string &expr) {
   return false;
 }
 
+/// True when the word at `pos` starts a statement rather than sitting inside
+/// an expression or declaration.  Only whitespace/comments may precede it, or
+/// a token that closes a preceding statement (`; { } :`) or control header
+/// (`)`, `else`, `do`).  This is what keeps ordinary C identifiers named
+/// `try`/`throw` from being rewritten as C+ exception syntax (issue #874).
+bool isStatementStartC(const std::string &s, size_t pos) {
+  size_t i = pos;
+  while (i > 0) {
+    char c = s[i - 1];
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+      --i;
+      continue;
+    }
+    if (i >= 2 && s[i - 2] == '*' && s[i - 1] == '/') {
+      size_t open = s.rfind("/*", i - 2);
+      if (open == std::string::npos)
+        return false;
+      i = open;
+      continue;
+    }
+    break;
+  }
+  if (i == 0)
+    return true;
+  const char prev = s[i - 1];
+  if (prev == ';' || prev == '{' || prev == '}' || prev == ':' || prev == ')')
+    return true;
+  if (isIdentCharC(prev)) {
+    size_t end = i;
+    size_t begin = end;
+    while (begin > 0 && isIdentCharC(s[begin - 1]))
+      --begin;
+    const std::string word = s.substr(begin, end - begin);
+    return word == "else" || word == "do";
+  }
+  return false;
+}
+
 std::string lowerThrows(const std::string &s, bool &changed) {
   std::string out;
   size_t pos = 0;
@@ -10462,6 +10500,18 @@ std::string lowerThrows(const std::string &s, bool &changed) {
     if (t == std::string::npos) {
       out += s.substr(pos);
       break;
+    }
+    const size_t after = skipSpace(s, t + 5);
+    const bool identifier =
+        !isStatementStartC(s, t) ||
+        (after < s.size() &&
+         (s[after] == '=' || s[after] == '.' || s[after] == '[' ||
+          (s[after] == '-' && after + 1 < s.size() && s[after + 1] == '>') ||
+          s[after] == ')' || s[after] == ',' || s[after] == ']'));
+    if (identifier) {
+      out += s.substr(pos, t - pos + 5);
+      pos = t + 5;
+      continue;
     }
     out += s.substr(pos, t - pos);
     size_t semi = findThrowSemicolon(s, t + 5);
@@ -10518,12 +10568,12 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
       break;
     }
     size_t open = skipSpace(source, t + 3);
-    if (open >= source.size() || source[open] != '{') {
-      // Malformed `try` (no compound statement).  Drop the keyword rather than
-      // emitting it verbatim into C, where it is not a valid identifier.
-      out += source.substr(pos, t - pos);
+    if (!isStatementStartC(source, t) || open >= source.size() ||
+        source[open] != '{') {
+      // An ordinary C identifier named `try` (or a malformed construct that
+      // is not a C+ `try { ... }` statement) is copied through unchanged.
+      out += source.substr(pos, t - pos + 3);
       pos = t + 3;
-      changed = true;
       continue;
     }
     size_t close = matchBrace(source, open);
