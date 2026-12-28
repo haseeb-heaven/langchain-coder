@@ -47,9 +47,26 @@
 
 namespace cplus {
 
+// Issue #179: qualifier facts recorded by this rewriter and consumed by the
+// AST safety checker. Defined in Analysis/OwnershipAnalysis.cpp; primitive
+// parameter types keep this boundary header-free.
+void cplusCakeClearQualifiers();
+void cplusCakeRecordQualifier(const std::string &name, unsigned line, int kind);
+
 namespace {
 
 constexpr size_t kNPos = static_cast<size_t>(-1);
+
+/// Cake pointer qualifier spelling -> stable kind code (0 = not a qualifier).
+inline int cakeQualifierKind(const std::string &text) {
+  if (text == "_Opt")
+    return 1;
+  if (text == "_Owner")
+    return 2;
+  if (text == "_View")
+    return 3;
+  return 0;
+}
 
 std::set<std::string> &externalClasses() {
   static std::set<std::string> names;
@@ -345,6 +362,43 @@ public:
 private:
   const std::vector<Token> &toks_;
 };
+
+/// Find the identifier introduced by the pointer declaration that carries the
+/// Cake qualifier at token `qi`. Handles both `_Opt T *p` (qualifier before
+/// the type) and `T *_Opt p` (qualifier after the star). Declaration
+/// specifiers, tag names and the declarator star run are skipped; the first
+/// remaining identifier is the declared binding.
+static std::string cakeDeclaredName(const TokenStream &ts, size_t qi) {
+  static const std::set<std::string> specifiers = {
+      "const", "volatile", "restrict", "static", "extern", "register",
+      "struct", "union", "enum", "unsigned", "signed", "long", "short",
+      "int", "char", "float", "double", "void", "_Bool", "_Atomic"};
+  size_t i = ts.nextSig(qi);
+  for (unsigned guard = 0; i < ts.size() && guard < 24; ++guard) {
+    const Token &t = ts[i];
+    if (ts.isPunct(i, "*") || ts.isPunct(i, "&")) {
+      i = ts.nextSig(i);
+      continue;
+    }
+    if (t.kind == TokKind::Identifier && cakeQualifierKind(t.text) != 0) {
+      i = ts.nextSig(i);
+      continue;
+    }
+    if (t.kind == TokKind::Identifier &&
+        (specifiers.count(t.text) ||
+         (!t.text.empty() && t.text[0] >= 'A' && t.text[0] <= 'Z'))) {
+      if ((t.text == "struct" || t.text == "union" || t.text == "enum") &&
+          ts.nextSig(i) < ts.size())
+        i = ts.nextSig(i); // skip the tag name
+      i = ts.nextSig(i);
+      continue;
+    }
+    if (t.kind == TokKind::Identifier)
+      return t.text;
+    break;
+  }
+  return std::string();
+}
 
 bool isTypeStarter(const std::string &s) {
   static const std::set<std::string> kStarters = {
@@ -2026,6 +2080,29 @@ private:
     if (visibilityTokens_.count(i)) {
       out_.append(ts[i].text.size(), ' ');
       return;
+    }
+    // Issue #179: Cake qualifiers are compile-time-only. Record the fact for
+    // the safety checker, then emit nothing: the generated C always has a
+    // bare `T *`, so layout, offsets and calling conventions are unchanged.
+    if (ts[i].kind == TokKind::Identifier) {
+      int qk = cakeQualifierKind(ts[i].text);
+      if (qk != 0) {
+        std::string name = cakeDeclaredName(ts, i);
+        if (!name.empty())
+          cplusCakeRecordQualifier(name, ts[i].line, qk);
+        changed_ = true;
+        return;
+      }
+      // cplus_move is a macro, so the safety AST has no CallExpr for it.
+      // Record the moved name at the token level for the Cake checker.
+      if (ts[i].text == "cplus_move") {
+        size_t lp = ts.nextSig(i);
+        if (ts.isPunct(lp, "(")) {
+          size_t arg = ts.nextSig(lp);
+          if (arg < ts.size() && ts[arg].kind == TokKind::Identifier)
+            cplusCakeRecordQualifier(ts[arg].text, ts[i].line, 4);
+        }
+      }
     }
     // A by-value class parameter is a borrowed reference in C+: emit the
     // pointer in the declaration while keeping the C+ spelling in source.
@@ -4342,6 +4419,9 @@ RewrittenSource rewriteCPlusSource(const std::string &source,
                                    DiagnosticEngine &diags,
                                    const std::string &filename,
                                    bool headerMode) {
+  // Facts are per-TU: a prior translation unit must not leak its qualifiers
+  // into this one's safety check.
+  cplusCakeClearQualifiers();
   std::vector<Token> toks = lexCPlus(source);
   lowerStlTemplates(toks, diags, filename,
                     externalClasses().count("string") == 0);
