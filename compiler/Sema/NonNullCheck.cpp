@@ -32,6 +32,28 @@ bool isNullConstant(const Token &t) {
                        s.compare(0, 2, "0X") == 0)) s = s.substr(2);
   return !s.empty() && s.find_first_not_of('0') == std::string::npos;
 }
+int parseArrayLen(const std::string &s) {
+  if (s.empty()) return 0;
+  int base = 10;
+  size_t i = 0;
+  if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+    base = 16;
+    i = 2;
+  }
+  int value = 0;
+  for (; i < s.size(); ++i) {
+    char c = s[i];
+    int digit = -1;
+    if (c >= '0' && c <= '9') digit = c - '0';
+    else if (base == 16 && c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+    else if (base == 16 && c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+    else if (c == 'u' || c == 'U' || c == 'l' || c == 'L') break;
+    else return 0;
+    if (digit >= base || value > 100000) return 0;
+    value = value * base + digit;
+  }
+  return value;
+}
 bool isTagWord(const std::string &w) { return w == "struct" || w == "union" || w == "enum"; }
 bool isTypeWord(const std::string &w) {
   static const std::set<std::string> words = {
@@ -65,6 +87,7 @@ struct MemberInfo {
   bool aggregate = false;
   std::string aggregateName;
   int arrayDims = 0;
+  std::vector<int> arrayLens;
 };
 struct AggregateInfo {
   std::vector<MemberInfo> members;
@@ -76,6 +99,7 @@ struct InitTarget {
   bool aggregate = false;
   std::string aggregateName;
   int arrayDims = 0;
+  std::vector<int> arrayLens;
   std::string label;
 };
 struct DeclType {
@@ -85,7 +109,11 @@ struct DeclType {
   bool aggregate = false;
   std::string aggregateName;
   int arrayDims = 0;
+  std::vector<int> arrayLens;
   bool valid = false;
+};
+struct InitClause {
+  size_t s = 0, e = 0;
 };
 bool isQualifierWord(const std::string &w) {
   return w == "const" || w == "volatile" || w == "restrict" ||
@@ -222,7 +250,15 @@ private:
         if (t == "(") { ++paren; continue; }
         if (t == ")") { if (paren > 0) --paren; continue; }
         if (t == "[") {
-          if (paren == 0 && brace == 0 && bracket == 0) ++m.arrayDims;
+          if (paren == 0 && brace == 0 && bracket == 0) {
+            ++m.arrayDims;
+            size_t close = findClose(i, "[", "]");
+            int len = 0;
+            if (close != kNPos && close == i + 2 &&
+                toks_[i + 1].kind == TokKind::Number)
+              len = parseArrayLen(toks_[i + 1].text);
+            m.arrayLens.push_back(len);
+          }
           ++bracket;
           continue;
         }
@@ -409,6 +445,7 @@ private:
     bool basePtrTypedef = false;
     bool pointer = false, nullable = false;
     int arrayDims = 0;
+    std::vector<int> arrayLens;
     std::string name;
     while (i < eqIdx) {
       const Token &tk = toks_[i];
@@ -460,6 +497,10 @@ private:
         size_t close = findClose(i, "[", "]");
         if (close == kNPos || close >= eqIdx) return out;
         ++arrayDims;
+        int len = 0;
+        if (close == i + 2 && toks_[i + 1].kind == TokKind::Number)
+          len = parseArrayLen(toks_[i + 1].text);
+        arrayLens.push_back(len);
         i = close + 1;
         continue;
       }
@@ -477,6 +518,7 @@ private:
     out.aggregate = !out.pointer && !baseAgg.empty();
     out.aggregateName = baseAgg;
     out.arrayDims = arrayDims;
+    out.arrayLens = arrayLens;
     out.valid = true;
     return out;
   }
@@ -658,6 +700,7 @@ private:
     t.aggregate = m.aggregate;
     t.aggregateName = m.aggregateName;
     t.arrayDims = m.arrayDims;
+    t.arrayLens = m.arrayLens;
     t.label = m.name;
     return t;
   }
@@ -714,6 +757,7 @@ private:
         if (close == kNPos || close >= end) return false;
         if (cur.arrayDims <= 0) return false;
         --cur.arrayDims;
+        if (!cur.arrayLens.empty()) cur.arrayLens.erase(cur.arrayLens.begin());
         i = close + 1;
       } else {
         return false;
@@ -722,41 +766,113 @@ private:
     out = cur;
     return true;
   }
+  std::vector<InitClause> splitClauses(size_t begin, size_t end) const {
+    std::vector<InitClause> clauses;
+    size_t pos = begin;
+    while (pos < end) {
+      size_t comma = findTopLevelComma(pos, end);
+      if (pos < comma) clauses.push_back({pos, comma});
+      pos = (comma < end) ? comma + 1 : end;
+    }
+    return clauses;
+  }
+  size_t consumePositional(const InitTarget &target,
+                           const std::vector<InitClause> &clauses, size_t idx,
+                           int depth) {
+    if (idx >= clauses.size() || depth > 24) return 0;
+    const InitClause &c = clauses[idx];
+    if (toks_[c.s].text == "." || toks_[c.s].text == "[") return 0;
+    if (isBraceRange(c.s, c.e)) {
+      checkInitializer(target, c.s, c.e);
+      return 1;
+    }
+    if (target.arrayDims > 0) {
+      int count = target.arrayLens.empty() ? 1 : target.arrayLens.front();
+      if (count <= 0) count = 1;
+      InitTarget elem = target;
+      --elem.arrayDims;
+      if (!elem.arrayLens.empty()) elem.arrayLens.erase(elem.arrayLens.begin());
+      size_t consumed = 0;
+      while (idx + consumed < clauses.size() &&
+             static_cast<int>(consumed) < count) {
+        size_t step = consumePositional(elem, clauses, idx + consumed, depth + 1);
+        if (step == 0) break;
+        consumed += step;
+      }
+      return consumed;
+    }
+    if (target.aggregate) {
+      auto it = aggregates_.find(target.aggregateName);
+      if (it == aggregates_.end()) return 0;
+      const std::vector<MemberInfo> &members = it->second.members;
+      size_t consumed = 0;
+      for (size_t m = 0; m < members.size() && idx + consumed < clauses.size();
+           ++m) {
+        if (toks_[clauses[idx + consumed].s].text == "." ||
+            toks_[clauses[idx + consumed].s].text == "[")
+          break;
+        size_t step = consumePositional(memberTarget(members[m]), clauses,
+                                        idx + consumed, depth + 1);
+        if (step == 0) break;
+        consumed += step;
+      }
+      return consumed;
+    }
+    if (target.pointer) checkPointerValue(target, c.s, c.e);
+    return 1;
+  }
   void checkAggregateElements(const std::string &aggName, size_t begin,
                               size_t end) {
     auto it = aggregates_.find(aggName);
     if (it == aggregates_.end()) return;
     const std::vector<MemberInfo> &members = it->second.members;
     if (members.empty()) return;
+    std::vector<InitClause> clauses = splitClauses(begin, end);
     size_t current = 0;
-    size_t pos = begin;
-    while (pos < end) {
-      size_t comma = findTopLevelComma(pos, end);
-      size_t s = pos, e = comma;
-      if (s < e) {
-        if (toks_[s].text == ".") {
-          size_t eq = findTopLevelEquals(s, e);
-          if (eq != kNPos) {
-            InitTarget base;
-            base.aggregate = true;
-            base.aggregateName = aggName;
-            InitTarget tgt;
-            int memberIdx = -1;
-            if (resolveDesignator(base, s, eq, tgt, memberIdx)) {
-              checkValue(tgt, eq + 1, e);
-              if (memberIdx >= 0)
-                current = static_cast<size_t>(memberIdx) + 1;
-            }
-          }
-        } else if (toks_[s].text != "[") {
-          if (current < members.size()) {
-            InitTarget tgt = memberTarget(members[current]);
-            checkValue(tgt, s, e);
-            ++current;
+    for (size_t idx = 0; idx < clauses.size(); ++idx) {
+      const InitClause &c = clauses[idx];
+      if (toks_[c.s].text == "." || toks_[c.s].text == "[") {
+        size_t eq = findTopLevelEquals(c.s, c.e);
+        if (eq != kNPos) {
+          InitTarget base;
+          base.aggregate = true;
+          base.aggregateName = aggName;
+          InitTarget tgt;
+          int memberIdx = -1;
+          if (resolveDesignator(base, c.s, eq, tgt, memberIdx)) {
+            checkValue(tgt, eq + 1, c.e);
+            if (memberIdx >= 0)
+              current = static_cast<size_t>(memberIdx) + 1;
           }
         }
+        continue;
       }
-      pos = (comma < end) ? comma + 1 : end;
+      if (current >= members.size()) continue;
+      InitTarget tgt = memberTarget(members[current]);
+      size_t used = consumePositional(tgt, clauses, idx, 0);
+      if (used > 0) idx += used - 1;
+      ++current;
+    }
+  }
+  void checkArrayElements(const InitTarget &target, size_t begin, size_t end) {
+    InitTarget elem = target;
+    --elem.arrayDims;
+    if (!elem.arrayLens.empty()) elem.arrayLens.erase(elem.arrayLens.begin());
+    std::vector<InitClause> clauses = splitClauses(begin, end);
+    for (size_t idx = 0; idx < clauses.size(); ++idx) {
+      const InitClause &c = clauses[idx];
+      if (toks_[c.s].text == "[" || toks_[c.s].text == ".") {
+        size_t eq = findTopLevelEquals(c.s, c.e);
+        if (eq != kNPos) {
+          InitTarget tgt;
+          int memberIdx = -1;
+          if (resolveDesignator(target, c.s, eq, tgt, memberIdx))
+            checkValue(tgt, eq + 1, c.e);
+        }
+        continue;
+      }
+      size_t used = consumePositional(elem, clauses, idx, 0);
+      if (used > 1) idx += used - 1;
     }
   }
   void checkInitializer(const InitTarget &target, size_t begin, size_t end) {
@@ -764,28 +880,7 @@ private:
     if (target.arrayDims > 0) {
       if (!isBraceRange(begin, end)) return;
       if (isZeroInitList(begin, end)) return;
-      InitTarget elem = target;
-      --elem.arrayDims;
-      size_t close = end - 1;
-      size_t pos = begin + 1;
-      while (pos < close) {
-        size_t comma = findTopLevelComma(pos, close);
-        size_t s = pos, e = comma;
-        if (s < e) {
-          if (toks_[s].text == "[" || toks_[s].text == ".") {
-            size_t eq = findTopLevelEquals(s, e);
-            if (eq != kNPos) {
-              InitTarget tgt;
-              int memberIdx = -1;
-              if (resolveDesignator(target, s, eq, tgt, memberIdx))
-                checkValue(tgt, eq + 1, e);
-            }
-          } else {
-            checkValue(elem, s, e);
-          }
-        }
-        pos = (comma < close) ? comma + 1 : close;
-      }
+      checkArrayElements(target, begin + 1, end - 1);
       return;
     }
     if (target.aggregate) {
@@ -846,6 +941,7 @@ private:
           target.aggregate = dt.aggregate;
           target.aggregateName = dt.aggregateName;
           target.arrayDims = dt.arrayDims;
+          target.arrayLens = dt.arrayLens;
           target.label = dt.name;
           checkInitializer(target, i + 1, rhsEnd);
         }
