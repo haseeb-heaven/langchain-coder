@@ -961,6 +961,9 @@ struct If0Frame {
 /// awaiting its lowered bytes. Issue #203.
 struct HeaderPreprocessState {
   std::map<std::string, int> pendingFds;
+  /// Template declarations found in `.hp` headers, replayed into the
+  /// including translation unit so they can be instantiated there.
+  std::vector<std::string> templateDecls;
 };
 
 /// Replace `#include "x.hp"` with an absolute path to a lowered `.h` copy.
@@ -1093,11 +1096,16 @@ std::string preprocessModernHeaders(
                   if (err.empty()) {
                     header = preprocessModernHeaders(header, path, diags, mode,
                                                      guards, processed, state);
+                    for (const std::string &decl :
+                         extractTemplateDeclarations(header))
+                      state.templateDecls.push_back(decl);
                     bool ok = false;
                     RewrittenSource headerInfo;
                     std::string lowered =
                         lowerUnit(header, path, diags, mode, &ok, &headerInfo,
                                   true);
+                    for (const auto &summary : headerInfo.classSummaries)
+                      registerExternalClassSummary(summary);
                     for (const auto &cls : headerInfo.classTypes)
                       registerExternalClass(
                           cls,
@@ -2804,6 +2812,8 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     source = preprocessModernHeaders(source, input, diags, opts.mode,
                                      headerGuards, processedHeaders,
                                      headerState);
+    for (const std::string &decl : headerState.templateDecls)
+      source += "\n" + decl + "\n";
 
     DRIVER_LOG(CLOG_DEBUG, "lowering %s", input.c_str());
     bool ok = false;

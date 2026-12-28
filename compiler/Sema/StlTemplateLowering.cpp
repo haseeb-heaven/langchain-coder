@@ -1872,15 +1872,26 @@ static std::string deduceArgType(const std::vector<Token> &argToks,
   size_t b=0; while(b<argToks.size() && trivia(argToks[b])) b++;
   size_t e=argToks.size(); while(e>b && trivia(argToks[e-1])) e--;
   if (b>=e) return "";
+  auto memberOrCallFollows = [&](size_t tok) {
+    size_t after = next(argToks, tok + 1);
+    if (after >= e || argToks[after].kind != TokKind::Punct) return false;
+    const std::string &op = argToks[after].text;
+    return op == "." || op == "->" || op == "[" || op == "(" || op == "::";
+  };
   if (argToks[b].kind==TokKind::Punct && argToks[b].text=="&") {
-    size_t n=b+1; while(n<e && trivia(argToks[n])) n++;
-    if (n<e && argToks[n].kind==TokKind::Identifier) {
+    size_t n=next(argToks,b+1);
+    if (n<e && argToks[n].kind==TokKind::Identifier &&
+        !memberOrCallFollows(n)) {
       auto it = vars.find(argToks[n].text);
       if (it != vars.end()) return it->second;
     }
     return "";
   }
+  // An arithmetic operand still has its leading identifier's type, but a
+  // member access, call, subscript or qualified name (b.doubled()) is not the
+  // receiver's type.
   if (argToks[b].kind==TokKind::Identifier) {
+    if (memberOrCallFollows(b)) return "";
     auto it = vars.find(argToks[b].text);
     if (it != vars.end()) return it->second;
     if (argToks[b].text=="true"||argToks[b].text=="false") return "bool";
@@ -2438,9 +2449,15 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
             for (size_t ai=0; ai<paramTypes.size() && ai<callArgs.size(); ai++) {
               if (!typeMentionsParam(paramTypes[ai], tp.name)) continue;
               std::string at = deduceArgType(callArgs[ai], vars);
-              if (at.empty()) continue;
+              if (at.empty()) {
+                if (failedParam.empty()) { failedParam = tp.name; failedArg = ai; }
+                continue;
+              }
               TypeNode concrete;
-              if (!parseTypeText(at, concrete)) continue;
+              if (!parseTypeText(at, concrete)) {
+                if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
+                continue;
+              }
               std::string binding;
               if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) { deduced = binding; break; }
               if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
@@ -2448,11 +2465,12 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
             if (deduced.empty()) { ok=false; break; }
             args.push_back(deduced);
           }
-          if (!ok && !failedParam.empty() && callArgs.size()==paramTypes.size()) {
-            diags.error("cannot deduce template parameter '" + failedParam + "' of '" +
-                            ft.name + "' from argument " + std::to_string(failedArg+1) +
-                            " of type '" + failedType + "'",
-                        filename, out[i].line, out[i].column);
+          if (!ok && !failedParam.empty()) {
+            std::string message = "cannot deduce template parameter '" + failedParam +
+                                  "' of '" + ft.name + "' from argument " +
+                                  std::to_string(failedArg+1);
+            if (!failedType.empty()) message += " of type '" + failedType + "'";
+            diags.error(message, filename, out[i].line, out[i].column);
             return false;
           }
           if (!ok || args.size()!=ft.params.size()) continue;
@@ -2921,6 +2939,93 @@ bool lowerStlTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
   tokens.insert(tokens.end(), wrappers.begin(), wrappers.end());
   tokens.insert(tokens.end(), output.begin() + defInsert, output.end());
   return true;
+}
+
+std::vector<std::string> extractTemplateDeclarations(const std::string &source) {
+  std::vector<Token> tokens = lexCPlus(source);
+  std::vector<std::string> declarations;
+  for (size_t i = 0; i < tokens.size(); ++i) {
+    if (tokens[i].kind != TokKind::Identifier || tokens[i].text != "template")
+      continue;
+    size_t lt = next(tokens, i + 1);
+    if (!punct(tokens, lt, "<"))
+      continue;
+    int depth = 0;
+    size_t gt = lt;
+    for (; gt < tokens.size(); ++gt) {
+      if (punct(tokens, gt, "<")) ++depth;
+      else if (punct(tokens, gt, ">")) {
+        --depth;
+        if (depth == 0) break;
+      }
+    }
+    if (gt >= tokens.size())
+      continue;
+    size_t head = next(tokens, gt + 1);
+    if (head >= tokens.size())
+      continue;
+    size_t last = head;
+    if (tokens[head].kind == TokKind::Identifier &&
+        (tokens[head].text == "class" || tokens[head].text == "struct")) {
+      size_t open = head;
+      while (open < tokens.size() && !punct(tokens, open, "{"))
+        open = next(tokens, open + 1);
+      if (open >= tokens.size())
+        continue;
+      int braces = 0;
+      size_t close = open;
+      for (; close < tokens.size(); ++close) {
+        if (punct(tokens, close, "{")) ++braces;
+        else if (punct(tokens, close, "}")) {
+          if (--braces == 0) break;
+        }
+      }
+      if (close >= tokens.size())
+        continue;
+      last = close;
+    } else {
+      size_t paren = head;
+      while (paren < tokens.size() && !punct(tokens, paren, "(") &&
+             !punct(tokens, paren, ";") && !punct(tokens, paren, "{"))
+        paren = next(tokens, paren + 1);
+      if (paren >= tokens.size() || !punct(tokens, paren, "("))
+        continue;
+      int parens = 0;
+      size_t rp = paren;
+      for (; rp < tokens.size(); ++rp) {
+        if (punct(tokens, rp, "(")) ++parens;
+        else if (punct(tokens, rp, ")")) {
+          if (--parens == 0) break;
+        }
+      }
+      if (rp >= tokens.size())
+        continue;
+      size_t stop = next(tokens, rp + 1);
+      while (stop < tokens.size() && !punct(tokens, stop, "{") &&
+             !punct(tokens, stop, ";"))
+        stop = next(tokens, stop + 1);
+      if (stop >= tokens.size())
+        continue;
+      last = stop;
+      if (punct(tokens, stop, "{")) {
+        int braces = 0;
+        for (; last < tokens.size(); ++last) {
+          if (punct(tokens, last, "{")) ++braces;
+          else if (punct(tokens, last, "}")) {
+            if (--braces == 0) break;
+          }
+        }
+        if (last >= tokens.size())
+          continue;
+      }
+    }
+    size_t begin = tokens[i].offset;
+    size_t end = tokens[last].offset + tokens[last].text.size();
+    if (end > begin && end <= source.size())
+      declarations.push_back(source.substr(begin, end - begin));
+    i = last;
+  }
+  return declarations;
 }
 
 bool usesStlTemplates(const std::string &source) {

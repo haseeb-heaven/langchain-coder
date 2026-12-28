@@ -56,6 +56,11 @@ std::set<std::string> &externalCtors() {
   return names;
 }
 
+std::map<std::string, ExternalClassSummary> &externalClassSummaries() {
+  static std::map<std::string, ExternalClassSummary> summaries;
+  return summaries;
+}
+
 std::set<std::string> &externalResources() {
   static std::set<std::string> names;
   return names;
@@ -163,6 +168,7 @@ struct ClassInfo {
 /// (or `Class::Class(params) { body }` for a constructor).
 struct OutOfLineMethod {
   size_t classIndex = 0;
+  std::string className; ///< set for classes declared in an included `.hp`
   size_t start = 0;    ///< first token of the return type (class name for ctor)
   size_t classTok = 0; ///< token index of `Class`
   size_t nameIdx = 0;  ///< token index of the method name
@@ -396,6 +402,18 @@ public:
     result.changed = changed_;
     result.resourceTypes = resourceTypes_;
     result.classTypes = classTypes_;
+    for (const ClassInfo &c : classes_) {
+      ExternalClassSummary summary;
+      summary.name = c.name;
+      summary.hasCtor = c.hasCtor;
+      for (const MethodInfo &m : c.methods)
+        summary.methods.push_back(m.name);
+      auto ctor = ctorSymbols_.find(c.name);
+      if (ctor != ctorSymbols_.end())
+        for (const auto &entry : ctor->second)
+          summary.ctorSymbols.emplace_back(entry.first, entry.second);
+      result.classSummaries.push_back(std::move(summary));
+    }
     result.arrayLengths = arrays_;
     return result;
   }
@@ -432,11 +450,6 @@ private:
         }
       }
     }
-    collectOutOfLineMethods();
-    resolveCtorSymbols();
-    for (const auto &c : classes_)
-      if (c.hasCtor)
-        classNamesWithCtor_.insert(c.name);
     for (const auto &name : externalResources())
       resourceTypes_.push_back(name);
     for (const auto &name : externalClasses()) {
@@ -446,6 +459,24 @@ private:
       if (externalCtors().count(name))
         classNamesWithCtor_.insert(name);
     }
+    for (const auto &entry : externalClassSummaries()) {
+      const ExternalClassSummary &summary = entry.second;
+      ClassInfo info;
+      info.name = summary.name;
+      info.hasCtor = summary.hasCtor;
+      for (const std::string &method : summary.methods)
+        info.methodNames.insert(method);
+      for (const auto &ctor : summary.ctorSymbols) {
+        ctorSymbols_[summary.name][ctor.first] = ctor.second;
+        classNamesWithCtor_.insert(summary.name);
+      }
+      externalClassInfos_[summary.name] = std::move(info);
+    }
+    collectOutOfLineMethods();
+    resolveCtorSymbols();
+    for (const auto &c : classes_)
+      if (c.hasCtor)
+        classNamesWithCtor_.insert(c.name);
   }
 
   bool parseResource(size_t i, ResourceInfo *r) {
@@ -789,8 +820,12 @@ private:
       if (braceDepth != 0 || ts[i].kind != TokKind::Identifier)
         continue;
       size_t ci = classNamed(ts[i].text);
-      if (ci == kNPos)
-        continue;
+      bool externalClass = false;
+      if (ci == kNPos) {
+        if (!externalClassInfos_.count(ts[i].text))
+          continue;
+        externalClass = true;
+      }
       size_t scope = ts.nextSig(i);
       if (!ts.isPunct(scope, "::"))
         continue;
@@ -831,6 +866,7 @@ private:
 
       OutOfLineMethod m;
       m.classIndex = ci;
+      m.className = ts[i].text;
       m.start = start;
       m.classTok = i;
       m.nameIdx = nameIdx;
@@ -838,7 +874,7 @@ private:
       m.rparen = rparen;
       m.bodyOpen = bodyOpen;
       m.bodyClose = bodyClose;
-      m.isCtor = ts[nameIdx].text == classes_[ci].name;
+      m.isCtor = ts[nameIdx].text == (externalClass ? m.className : classes_[ci].name);
 
       MethodInfo decl;
       decl.name = ts[nameIdx].text;
@@ -850,11 +886,18 @@ private:
       decl.bodyOpen = bodyOpen;
       decl.bodyClose = bodyClose;
       decl.declaredOnly = true;
-      if (!classes_[ci].methodNames.count(decl.name))
-        classes_[ci].methods.push_back(decl);
-      classes_[ci].methodNames.insert(decl.name);
-      if (m.isCtor)
-        classes_[ci].hasCtor = true;
+      if (externalClass) {
+        ClassInfo &info = externalClassInfos_[m.className];
+        info.methodNames.insert(decl.name);
+        if (m.isCtor)
+          info.hasCtor = true;
+      } else {
+        if (!classes_[ci].methodNames.count(decl.name))
+          classes_[ci].methods.push_back(decl);
+        classes_[ci].methodNames.insert(decl.name);
+        if (m.isCtor)
+          classes_[ci].hasCtor = true;
+      }
       outOfLine_.push_back(m);
       i = bodyClose;
     }
@@ -2145,8 +2188,10 @@ private:
   }
 
   void emitMethodSignature(const ClassInfo &c, const MethodInfo &m,
-                           const std::string &ret) {
-    emitMemberLinkage(c.name);
+                           const std::string &ret,
+                           bool externalDecl = false) {
+    if (!externalDecl)
+      emitMemberLinkage(c.name);
     if (m.name == c.name) {
       emit(c.name + " " +
            ctorSymbolFor(c.name, paramArity(m.lparen, m.rparen)) + "(");
@@ -2200,7 +2245,7 @@ private:
       if (m.name != c.name && methodReturnType(m).empty())
         continue;
       std::string ret = (m.name == c.name) ? "" : methodReturnType(m);
-      emitMethodSignature(c, m, ret);
+      emitMethodSignature(c, m, ret, headerMode_ && m.declaredOnly);
       emit(";\n");
     }
     if (c.syntheticCtor) {
@@ -2264,7 +2309,9 @@ private:
   ///   ret Class::method(params) { body } -> ret Class_method(Class *self, params) { body }
   ///   Class::Class(params) { body }      -> Class Class_ctor(params) { body }
   void emitOutOfLine(const OutOfLineMethod &o) {
-    const ClassInfo &c = classes_[o.classIndex];
+    const ClassInfo &c =
+        o.classIndex != kNPos ? classes_[o.classIndex]
+                              : externalClassInfos_[o.className];
     changed_ = true;
     MethodInfo m;
     m.name = ts[o.nameIdx].text;
@@ -3986,6 +4033,7 @@ private:
   std::map<std::string, size_t> defaultsByName_;
   std::vector<ResourceInfo> resources_;
   std::vector<ClassInfo> classes_;
+  std::map<std::string, ClassInfo> externalClassInfos_;
   std::vector<OutOfLineMethod> outOfLine_;
   std::vector<std::string> resourceTypes_;
   std::vector<std::string> classTypes_;
@@ -4296,6 +4344,12 @@ void registerExternalClass(const std::string &name, bool hasConstructor) {
     externalCtors().insert(name);
 }
 
+void registerExternalClassSummary(const ExternalClassSummary &summary) {
+  registerExternalClass(summary.name, summary.hasCtor);
+  ExternalClassSummary &stored = externalClassSummaries()[summary.name];
+  stored = summary;
+}
+
 void registerExternalResource(const std::string &name) {
   externalResources().insert(name);
 }
@@ -4305,6 +4359,7 @@ void clearExternalClasses() {
   externalCtors().clear();
   externalResources().clear();
   externalVisibility().clear();
+  externalClassSummaries().clear();
 }
 
 namespace {

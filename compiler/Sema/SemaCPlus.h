@@ -45,6 +45,17 @@ class Preprocessor;
 
 namespace cplus {
 
+/// Shape of one class declared in a lowered `.hp` header, kept out of band so
+/// including translation units can lower out-of-line member definitions and
+/// constructor calls without changing the C struct layout.
+struct ExternalClassSummary {
+  std::string name;
+  bool hasCtor = false;
+  /// Constructor arity -> lowered constructor symbol (`T_ctor`).
+  std::vector<std::pair<size_t, std::string>> ctorSymbols;
+  std::vector<std::string> methods;
+};
+
 /// The result of preprocessing + C+ source rewriting: the modified source
 /// text that is handed to Clang.
 struct RewrittenSource {
@@ -55,6 +66,8 @@ struct RewrittenSource {
   std::vector<std::string> resourceTypes;
   /// Names of `class` types declared in this translation unit.
   std::vector<std::string> classTypes;
+  /// Metadata for each class declared in this translation unit.
+  std::vector<ExternalClassSummary> classSummaries;
   /// Extents of fixed-size arrays declared in this translation unit, used by
   /// `arr.len` and by the static bounds check.
   std::map<std::string, size_t> arrayLengths;
