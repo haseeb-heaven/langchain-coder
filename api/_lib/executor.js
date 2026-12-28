@@ -48,6 +48,16 @@ function ensureWorker() {
 }
 
 /**
+ * Hand a pending job to the current worker and remember which worker hosts it,
+ * so its timer terminates the worker actually running it.
+ */
+function postEntry(entry) {
+  const current = ensureWorker();
+  entry.worker = current;
+  current.postMessage({ ...entry.payload, id: entry.id });
+}
+
+/**
  * Re-post every waiting job on a fresh worker. A job queued behind a job that
  * ran out of budget must not be abandoned: its old worker was terminated, and
  * its own timer would otherwise report a timeout for work that never started.
@@ -55,16 +65,13 @@ function ensureWorker() {
  */
 function restartPending() {
   for (const entry of [...pending.values()]) {
-    let current;
     try {
-      current = ensureWorker();
+      postEntry(entry);
     } catch (error) {
       pending.delete(entry.id);
       clearTimeout(entry.timer);
       entry.reject(error);
-      continue;
     }
-    current.postMessage({ ...entry.payload, id: entry.id });
   }
 }
 
@@ -79,23 +86,25 @@ export async function shutdown() {
 /** Returns `{ timedOut: true }` when the budget expires, else the worker's reply. */
 export function submit(payload, budgetMs) {
   return new Promise((resolve, reject) => {
-    let current;
-    try {
-      current = ensureWorker();
-    } catch (error) {
-      reject(error);
-      return;
-    }
     const id = `job_${++sequence}`;
     const timer = setTimeout(() => {
-      if (!pending.has(id)) return;
+      const entry = pending.get(id);
+      if (!entry) return;
       pending.delete(id);
-      if (worker === current) worker = null;
-      current.terminate().catch(() => {});
+      const current = entry.worker;
+      if (current && worker === current) worker = null;
+      if (current) current.terminate().catch(() => {});
       resolve({ timedOut: true });
       restartPending();
     }, budgetMs);
-    pending.set(id, { id, payload, resolve, reject, timer });
-    current.postMessage({ ...payload, id });
+    const entry = { id, payload, resolve, reject, timer, worker: null };
+    pending.set(id, entry);
+    try {
+      postEntry(entry);
+    } catch (error) {
+      pending.delete(id);
+      clearTimeout(timer);
+      reject(error);
+    }
   });
 }
