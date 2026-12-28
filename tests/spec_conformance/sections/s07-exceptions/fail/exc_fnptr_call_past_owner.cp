@@ -5,10 +5,10 @@
 
 resource struct Res { int v; };
 void Res_drop(Res *self) { printf("drop\n"); }
-static void harmless(void) {}
+extern void unresolved_target(void);
 
 int main(void) {
-    void (*fp)(void) = harmless;
+    void (*fp)(void) = unresolved_target;
     try {
         Res r;
         r.v = 1;

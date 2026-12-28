@@ -1268,6 +1268,11 @@ private:
       handleDefer(i);
       return;
     }
+    // Any non-call use (address taken, argument, comparison, direct call with
+    // a cast) means the function-pointer binding is no longer provably the
+    // non-throwing callee recorded at its assignment.
+    if (nonThrowingAliases_.count(t.text) && !isPunct(nextSig(i), "("))
+      nonThrowingAliases_.erase(t.text);
     // Track explicit destructors.  Historically `explicitlyDropped_` suppressed
     // the automatic drop for the whole scope, but that set is path-insensitive:
     // a drop inside `if (cond)` leaked on the fall-through path.  Zeroing the
@@ -1588,7 +1593,8 @@ private:
     // region is live; DEFAULT keeps accepting ordinary callbacks because it
     // makes no soundness claim (issue #47).
     if (strict_ && mode_ != Mode::LegacyC &&
-        functionPointerVars_.count(t.text) && isPunct(nextSig(i), "(") &&
+        functionPointerVars_.count(t.text) &&
+        !nonThrowingAliases_.count(t.text) && isPunct(nextSig(i), "(") &&
         throwSkipsOwner()) {
       errorAt("indirect call through '" + t.text +
                   "' may throw and bypass C+ cleanup",
@@ -2132,6 +2138,14 @@ private:
           throwAliases_.insert(toks_[target].text);
         else
           throwAliases_.erase(toks_[target].text);
+        // A pointer last assigned a non-throwing function defined in this TU
+        // has a resolvable target, so STRICT does not need to fail closed.
+        if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
+            definedFunctions_.count(toks_[rhs].text) &&
+            !throwHelpers_.count(toks_[rhs].text))
+          nonThrowingAliases_.insert(toks_[target].text);
+        else
+          nonThrowingAliases_.erase(toks_[target].text);
       }
     }
 
@@ -2688,8 +2702,10 @@ private:
         if (nm != kNPos && toks_[nm].kind == TokKind::Identifier)
           name = toks_[nm].text;
       }
-      if (!name.empty())
+      if (!name.empty()) {
         fns.push_back(FnDef{name, i, end});
+        definedFunctions_.insert(name);
+      }
       i = end;
     }
     auto callsHelper = [&](const FnDef &fn,
@@ -3474,6 +3490,11 @@ private:
   /// Variables declared with a function-pointer declarator.  A call through
   /// one is indirect and cannot be proven non-throwing in this TU.
   std::set<std::string> functionPointerVars_;
+  /// Function-pointer variables whose last visible assignment was a defined
+  /// function that does not throw; another use invalidates the binding.
+  std::set<std::string> nonThrowingAliases_;
+  /// Functions defined in this translation unit.
+  std::set<std::string> definedFunctions_;
   /// Functions declared `extern` without a definition in this TU.
   std::set<std::string> externalFunctions_;
   std::set<std::string> terminationHelpers_;
