@@ -618,6 +618,19 @@
         "STRICT cannot establish"
       ],
       "documented": "ConcurrencyAnalysis: indirect calls fail closed in STRICT (#809)"
+    },
+    {
+      "id": "visibility-private-call",
+      "tag": "CPLUS-VISIBILITY",
+      "expect": "error",
+      "fixture": [
+        "fc_visibility.cp"
+      ],
+      "positive_fixture": "fc_visibility_ok.cp",
+      "must_contain": [
+        "is private and cannot be called from"
+      ],
+      "documented": "CPlusRewriter: a private helper may only be called from its declaring file (spec VIS-1)"
     }
   ],
   "untested_categories": [
@@ -648,6 +661,10 @@
     {
       "tag": "CPLUS-SAFE-FFI",
       "reason": "prefix/tag variant in OwnershipAnalysis.h; user-facing FFI diagnostics use CPLUS-FFI"
+    },
+    {
+      "tag": "CPLUS-WASM",
+      "reason": "WebAssembly-target-only fail-closed diagnostic emitted by the Emscripten frontend (website/playground/cplus-wasm/src/frontend.cpp) for threaded source or strict-mode requests; pinned by website/tests/compiler-wasm.test.mjs, not reachable from the native CLI"
     }
   ]
 }
