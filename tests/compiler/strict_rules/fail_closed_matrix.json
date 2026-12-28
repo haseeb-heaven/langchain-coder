@@ -631,6 +631,44 @@
         "is private and cannot be called from"
       ],
       "documented": "CPlusRewriter: a private helper may only be called from its declaring file (spec VIS-1)"
+    },
+    {
+      "id": "cake-opt-unguarded",
+      "tag": "CPLUS-OPT",
+      "expect": "error",
+      "fixture": [
+        "fc_opt_unguarded.cp"
+      ],
+      "positive_fixture": "fc_opt_guarded_ok.cp",
+      "must_contain": [
+        "is dereferenced without an active non-null refinement"
+      ],
+      "documented": "CakeFlowVisitor: _Opt dereference requires a non-null refinement"
+    },
+    {
+      "id": "cake-owner-double-move",
+      "tag": "CPLUS-OWN",
+      "expect": "error",
+      "fixture": [
+        "fc_owner_double_move.cp"
+      ],
+      "positive_fixture": "fc_owner_single_move_ok.cp",
+      "must_contain": [
+        "is moved more than once"
+      ],
+      "documented": "CakeFlowVisitor: a moved _Owner is empty and cannot be moved again"
+    },
+    {
+      "id": "cake-view-move",
+      "tag": "CPLUS-VIEW",
+      "expect": "error",
+      "fixture": [
+        "fc_view_move.cp"
+      ],
+      "must_contain": [
+        "is a borrow and must not be moved"
+      ],
+      "documented": "CakeFlowVisitor: a _View borrow is non-owning and cannot be moved"
     }
   ],
   "untested_categories": [
