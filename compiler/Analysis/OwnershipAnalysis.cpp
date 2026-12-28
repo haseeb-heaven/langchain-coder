@@ -280,6 +280,8 @@ static bool hasPointerEffectSignature(const clang::FunctionDecl *fd) {
     if (t->isPointerType() || t->isFunctionPointerType() ||
         t->isMemberPointerType())
       return true;
+    if (const auto *atom = dyn_cast_or_null<clang::AtomicType>(t.getTypePtr()))
+      return carriesPointer(atom->getValueType());
     if (const auto *at = dyn_cast_or_null<clang::ArrayType>(t.getTypePtr()))
       return carriesPointer(at->getElementType());
     const clang::Type *ty = t->getUnqualifiedDesugaredType();

@@ -222,6 +222,19 @@ if matches "ownership_summary"; then
   fi
 fi
 
+# --- ownership/contract FFI gate (issue #837) ------------------------------
+
+if matches "ownership_contracts"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/ownership_contracts/run_suite.py" \
+      >"$OUT/ownership_contracts.suite.log" 2>&1; then
+    pass "ownership_contracts"
+  else
+    cat "$OUT/ownership_contracts.suite.log" >&2
+    fail "ownership_contracts" "see tests/out/ownership_contracts.suite.log"
+  fi
+fi
+
 # --- pointer aliasing and provenance (issue #377) --------------------------
 
 if matches "provenance"; then
