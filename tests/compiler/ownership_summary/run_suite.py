@@ -48,6 +48,13 @@ void free_it(void *p) { free(p); }
 void *make_thing(void) { return malloc(sizeof(int)); }
 void borrow_thing(const int *p) { (void)*p; }
 void *pass_through_owned(void *p) { return p; }
+
+struct Box { int *p; int *q; };
+void release_box(struct Box b) { free(b.p); }
+
+typedef void (*release_cb)(void *);
+void run_callback(release_cb cb, void *p) { cb(p); }
+void run_callback_deref(release_cb cb, void *p) { (*cb)(p); }
 """
 
 
@@ -91,6 +98,9 @@ def main():
         "fn make_thing frees=- borrows=- takes=- returns=1",
         "fn borrow_thing frees=- borrows=0 takes=- returns=0",
         "fn pass_through_owned frees=- borrows=- takes=0 returns=0",
+        "fn release_box frees=0.p borrows=- takes=- returns=0",
+        "fn run_callback frees=1 borrows=0 takes=- returns=0",
+        "fn run_callback_deref frees=1 borrows=0 takes=- returns=0",
     ]
     record(
         "sidecar_emitted_and_versioned",
@@ -102,7 +112,12 @@ def main():
 
     headers = "#include <stdlib.h>\nvoid free_it(void *p);\n" \
               "void *make_thing(void);\nvoid borrow_thing(const int *p);\n" \
-              "void *pass_through_owned(void *p);\n"
+              "void *pass_through_owned(void *p);\n" \
+              "struct Box { int *p; int *q; };\n" \
+              "void release_box(struct Box b);\n" \
+              "typedef void (*release_cb)(void *);\n" \
+              "void run_callback(release_cb cb, void *p);\n" \
+              "void run_callback_deref(release_cb cb, void *p);\n"
 
     check_cases = [
         (
@@ -160,6 +175,40 @@ def main():
             + "#include <stdio.h>\nint main(void) { int *p = make_thing(); "
               "*p = 11; int *q = pass_through_owned(p); free(q); "
               "puts(\"TRANSFER_OK\"); return 0; }\n",
+            False,
+            "",
+        ),
+        (
+            "cross_tu_byvalue_struct_field_use_after_free",
+            headers
+            + "int main(void) { struct Box b; b.p = malloc(sizeof(int)); "
+              "b.q = malloc(sizeof(int)); *b.p = 5; *b.q = 6; "
+              "release_box(b); return *b.p; }\n",
+            True,
+            "use-after-free",
+        ),
+        (
+            "cross_tu_byvalue_struct_field_release_ok",
+            headers
+            + "int main(void) { struct Box b; b.p = malloc(sizeof(int)); "
+              "b.q = malloc(sizeof(int)); *b.p = 5; *b.q = 6; "
+              "release_box(b); free(b.q); return 0; }\n",
+            False,
+            "",
+        ),
+        (
+            "cross_tu_deref_callback_use_after_free",
+            headers
+            + "int main(void) { int *p = malloc(sizeof(int)); *p = 7; "
+              "run_callback_deref(free, p); return *p; }\n",
+            True,
+            "use-after-free",
+        ),
+        (
+            "cross_tu_deref_callback_release_ok",
+            headers
+            + "int main(void) { int *p = malloc(sizeof(int)); *p = 8; "
+              "run_callback_deref(free, p); return 0; }\n",
             False,
             "",
         ),

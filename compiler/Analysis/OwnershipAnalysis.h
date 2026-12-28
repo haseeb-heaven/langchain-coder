@@ -98,6 +98,9 @@ freedParameterSlots(const std::string &source,
 struct OwnershipSummary {
   /// Parameter slots whose pointer value the function releases.
   std::set<int> freesArgs;
+  /// By-value struct parameter slots and the dotted pointer-field path the
+  /// function releases (`void release_box(struct Box b) { free(b.p); }`).
+  std::map<int, std::set<std::string>> freesFields;
   /// Pointer parameter slots the function only borrows (no ownership effect).
   std::set<int> borrowsArgs;
   /// Parameter slots whose ownership leaves the caller (returned or stored).

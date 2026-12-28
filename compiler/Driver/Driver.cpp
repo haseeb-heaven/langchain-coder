@@ -2873,6 +2873,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
                               const OwnershipSummary &s) {
         OwnershipSummary &dst = siblingSummaries[fn];
         dst.freesArgs.insert(s.freesArgs.begin(), s.freesArgs.end());
+        for (const auto &field : s.freesFields)
+          dst.freesFields[field.first].insert(field.second.begin(),
+                                              field.second.end());
         dst.borrowsArgs.insert(s.borrowsArgs.begin(), s.borrowsArgs.end());
         dst.takesOwnershipArgs.insert(s.takesOwnershipArgs.begin(),
                                       s.takesOwnershipArgs.end());

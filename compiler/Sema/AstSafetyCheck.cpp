@@ -9938,6 +9938,32 @@ public:
             markReleased(an);
         }
       }
+      // Cross-TU ownership release of a by-value struct's pointer field:
+      // the callee frees `b.p`, so the caller's field is dangling afterwards.
+      for (const auto &target : calleeNames(call, callee)) {
+        auto fit = summaryFreesFields_.find(target);
+        if (fit == summaryFreesFields_.end())
+          continue;
+        for (const auto &slotPaths : fit->second) {
+          const int idx = slotPaths.first;
+          if (idx < 0 || (unsigned)idx >= call->getNumArgs())
+            continue;
+          const std::string base = lvalueKey(call->getArg((unsigned)idx));
+          if (base.empty())
+            continue;
+          for (const std::string &path : slotPaths.second) {
+            if (path.empty())
+              continue;
+            const std::string fkey = base + "." + path;
+            if (releasedFields_.count(fkey) || releasedVars_.count(fkey))
+              report(call->getBeginLoc(),
+                     "double free after call to '" + target +
+                         "' which frees its argument");
+            else
+              releasedFields_.insert(fkey);
+          }
+        }
+      }
       // Cross-TU ownership transfer: the callee takes ownership of the
       // argument, so any later use in this TU is a use-after-transfer and a
       // second transfer is an invalid duplicate move.
@@ -10620,6 +10646,10 @@ public:
   // function -> argument slots whose ownership leaves the caller, and
   // functions whose return value is a fresh allocation owned by the caller.
   std::map<std::string, std::set<int>> summaryTransfers_;
+  // Function -> by-value struct argument slot -> pointer field paths the
+  // callee releases (e.g. `release_box(b)` frees `b.p`).
+  std::map<std::string, std::map<int, std::set<std::string>>>
+      summaryFreesFields_;
   std::set<std::string> summaryAllocReturns_;
   // Report pass only: locals holding an allocation returned by a summarized
   // allocator, checked for a leak at the end of the owning function.
@@ -11646,6 +11676,9 @@ void checkAstSafety(
   for (const auto &kv : siblingSummaries) {
     check.userFrees_[kv.first].insert(kv.second.freesArgs.begin(),
                                       kv.second.freesArgs.end());
+    for (const auto &field : kv.second.freesFields)
+      check.summaryFreesFields_[kv.first][field.first].insert(
+          field.second.begin(), field.second.end());
     if (!kv.second.takesOwnershipArgs.empty())
       check.summaryTransfers_[kv.first] = kv.second.takesOwnershipArgs;
     if (kv.second.returnsOwned)

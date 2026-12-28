@@ -37,13 +37,6 @@ answer for those cases is **NOT ESTABLISHED** (or fail-closed rejection in
 - **FFI pointer effects** — calls through varargs or an unresolved `extern`
   reject in STRICT (`[CPLUS-FFI]`), but no summary is inferred for what the
   external code actually does; DEFAULT accepts and stays permissive for #47.
-- **Cross-TU ownership summaries** — sidecars cover straight-line
-  free/borrow/transfer, but **by-value struct pointer fields are not modelled**
-  (`void release_box(struct Box b)` emits `frees=-` and a consumer using
-  `b.p` afterwards is accepted). The dereferenced callback form `(*cb)(p)`
-  likewise emits `frees=-`; only the direct form `cb(p)` is summarized
-  (evidence: `tests/compiler/ownership_summary/run_suite.py` and the #811
-  target 2 report).
 - **Raw pointers passed as arguments across a TU boundary** are not tracked;
   a stale handle whose allocator address was reused after freeing in another
   TU is UNSUPPORTED-BY-DESIGN (pointers stay one word, no generation token).
