@@ -862,6 +862,12 @@ private:
     if (s < e && toks_[e - 1].text == ",") --e;
     return e == s + 1 && isZeroLiteral(toks_[s]);
   }
+  bool isEmptyInitList(size_t begin, size_t end) const {
+    if (!isBraceRange(begin, end)) return false;
+    size_t s = begin + 1, e = end - 1;
+    if (s < e && toks_[e - 1].text == ",") --e;
+    return e == s;
+  }
   size_t findTopLevelComma(size_t start, size_t end) const {
     int paren = 0, bracket = 0, brace = 0;
     for (size_t i = start; i < end; ++i) {
@@ -1025,25 +1031,29 @@ private:
     if (target.pointer) checkPointerValue(target, c.s, c.e);
     return 1;
   }
-  bool aggregateHasNonNull(const std::string &aggName, int depth = 0) const {
-    if (depth > 16) return false;
-    auto it = aggregates_.find(aggName);
-    if (it == aggregates_.end()) return false;
-    for (const MemberInfo &m : it->second.members) {
-      if (m.nonNullContract && m.pointer) return true;
-      if (m.aggregate && aggregateHasNonNull(m.aggregateName, depth + 1))
-        return true;
+  bool zeroInitNeedsNonNull(const InitTarget &t, int depth = 0) const {
+    if (depth > 16 || t.nullable) return false;
+    if (t.arrayDims > 0) {
+      InitTarget elem = t;
+      --elem.arrayDims;
+      if (!elem.arrayLens.empty()) elem.arrayLens.erase(elem.arrayLens.begin());
+      return zeroInitNeedsNonNull(elem, depth + 1);
     }
+    if (t.pointer) return t.nonNullContract;
+    if (!t.aggregate) return false;
+    auto it = aggregates_.find(t.aggregateName);
+    if (it == aggregates_.end()) return false;
+    const std::vector<MemberInfo> &members = it->second.members;
+    if (members.empty()) return false;
+    if (it->second.isUnion)
+      return zeroInitNeedsNonNull(memberTarget(members.front()), depth + 1);
+    for (const MemberInfo &m : members)
+      if (zeroInitNeedsNonNull(memberTarget(m), depth + 1)) return true;
     return false;
-  }
-  bool needsNonNullInit(const InitTarget &t) const {
-    if (t.nullable) return false;
-    if (t.pointer && t.nonNullContract) return true;
-    return t.aggregate && aggregateHasNonNull(t.aggregateName);
   }
   void reportImplicitZero(const InitTarget &t, size_t at,
                           const std::string &memberName) {
-    if (!needsNonNullInit(t)) return;
+    if (!zeroInitNeedsNonNull(t)) return;
     std::string label = memberName.empty() ? t.label : memberName;
     report(at, "zero-initialization of non-nullable pointer" +
                    (label.empty() ? std::string() : " '" + label + "'"));
@@ -1125,7 +1135,7 @@ private:
       if (used > 1) idx += used - 1;
       ++current;
     }
-    if (needsNonNullInit(elem))
+    if (zeroInitNeedsNonNull(elem))
       for (int k = 0; k < len; ++k)
         if (!initialized[static_cast<size_t>(k)])
           reportImplicitZero(elem, bracePos, "");
@@ -1134,7 +1144,7 @@ private:
     if (begin >= end) return;
     if (target.arrayDims > 0) {
       if (!isBraceRange(begin, end)) return;
-      if (isZeroInitList(begin, end)) {
+      if (isZeroInitList(begin, end) || isEmptyInitList(begin, end)) {
         reportImplicitZero(target, begin, target.label);
         return;
       }
@@ -1143,7 +1153,7 @@ private:
     }
     if (target.aggregate) {
       if (!isBraceRange(begin, end)) return;
-      if (isZeroInitList(begin, end)) {
+      if (isZeroInitList(begin, end) || isEmptyInitList(begin, end)) {
         reportImplicitZero(target, begin, target.label);
         return;
       }

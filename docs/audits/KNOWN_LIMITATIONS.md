@@ -69,7 +69,9 @@ annotation) and [#851](https://github.com/haseeb-heaven/c-plus/issues/851):
     elements of a fixed-length `cplus_nonnull` pointer array are rejected.
     Union initializers are not checked for omitted members: only the active
     member is initialized, so `union U { cplus_nonnull int *p; int *q; } u = { .q = &v };`
-    is accepted.
+    is accepted. `{0}`/`{}` zero-init checks only the active first union member
+    (`union U { int x; cplus_nonnull int *p; } u = {0};` is accepted;
+    `union U { cplus_nonnull int *p; } u = {};` is rejected).
   - Still open for nested designated initializers that initialize a nested
     leaf without touching sibling members (for example
     `Outer o = { .in.p = &v }` does not report an omitted `Inner.q`), and for
