@@ -130,6 +130,7 @@ struct MemberInfo {
 };
 struct AggregateInfo {
   std::vector<MemberInfo> members;
+  bool isUnion = false;
 };
 struct InitTarget {
   bool pointer = false;
@@ -306,16 +307,11 @@ private:
       return kNPos;
     };
     size_t s = 0, e = ts.size();
-    while (s < e && ts[s].text == "(" && localMatch(s) == e - 1) {
-      ++s;
-      --e;
-    }
-    size_t i = s;
-    while (i < e && ts[i].text == "(") {
-      size_t rp = localMatch(i);
+    while (s < e && ts[s].text == "(") {
+      size_t rp = localMatch(s);
       if (rp == kNPos || rp >= e) break;
       bool looksCast = false;
-      for (size_t j = i + 1; j < rp; ++j) {
+      for (size_t j = s + 1; j < rp; ++j) {
         const std::string &w = ts[j].text;
         if (isTypeName(w) || isTypeWord(w) || w == "*" || isMark(ts[j]) ||
             w == "const" || w == "volatile" || w == "restrict") {
@@ -326,12 +322,17 @@ private:
         break;
       }
       if (looksCast) {
-        i = rp + 1;
+        s = rp + 1;
+        continue;
+      }
+      if (rp == e - 1) {
+        ++s;
+        --e;
         continue;
       }
       break;
     }
-    return i + 1 == e && isNullToken(ts[i]);
+    return s < e && s + 1 == e && isNullToken(ts[s]);
   }
   bool isTypeName(const std::string &w) const { return isTypeWord(w) || typedefIsPointer_.count(w) != 0 || typedefs_.count(w) != 0; }
   bool isPointerTypedef(const std::string &w) const {
@@ -594,6 +595,7 @@ private:
       if (key.empty()) continue;
       AggregateInfo info;
       info.members = parseMembers(j + 1, close);
+      info.isUnion = kw == "union";
       aggregates_[key] = info;
       if (isTypedef)
         for (const std::string &d : declarators) typedefAggregate_[d] = key;
@@ -830,25 +832,21 @@ private:
   }
 
   bool isNullExpr(size_t start, size_t end) const {
-    while (start < end && toks_[start].text == "(" && match(start) == end - 1) {
-      ++start;
-      --end;
-    }
-    size_t i = start;
-    while (i < end && toks_[i].text == "(") {
-      // cast: (type...)0
-      size_t rp = match(i);
+    while (start < end && toks_[start].text == "(") {
+      size_t rp = match(start);
       if (rp == kNPos || rp >= end) break;
       bool looksCast = false;
-      for (size_t j = i + 1; j < rp; ++j) {
+      for (size_t j = start + 1; j < rp; ++j) {
         const std::string &w = toks_[j].text;
         if (isTypeName(w) || isTypeWord(w) || w == "*" || isMark(toks_[j]) ||
             w == "const" || w == "volatile" || w == "restrict") { looksCast = true; continue; }
         looksCast = false; break;
       }
-      if (looksCast) { i = rp + 1; continue; }
+      if (looksCast) { start = rp + 1; continue; }
+      if (rp == end - 1) { ++start; --end; continue; }
       break;
     }
+    size_t i = start;
     bool isNull = i < end && isNullToken(toks_[i]);
     return isNull && (i + 1 == end || isBoundary(toks_[i + 1]));
   }
@@ -1006,6 +1004,11 @@ private:
       auto it = aggregates_.find(target.aggregateName);
       if (it == aggregates_.end()) return 0;
       const std::vector<MemberInfo> &members = it->second.members;
+      if (it->second.isUnion) {
+        if (members.empty()) return 0;
+        return consumePositional(memberTarget(members.front()), clauses, idx,
+                                 depth + 1);
+      }
       size_t consumed = 0;
       for (size_t m = 0; m < members.size() && idx + consumed < clauses.size();
            ++m) {
@@ -1081,9 +1084,10 @@ private:
       if (used > 0) idx += used - 1;
       ++current;
     }
-    for (size_t m = 0; m < members.size(); ++m)
-      if (!initialized[m])
-        reportImplicitZero(memberTarget(members[m]), bracePos, members[m].name);
+    if (!it->second.isUnion)
+      for (size_t m = 0; m < members.size(); ++m)
+        if (!initialized[m])
+          reportImplicitZero(memberTarget(members[m]), bracePos, members[m].name);
   }
   void checkArrayElements(const InitTarget &target, size_t begin, size_t end,
                           size_t bracePos) {
