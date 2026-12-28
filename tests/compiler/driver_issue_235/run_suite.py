@@ -23,6 +23,7 @@ FIXTURE = os.path.join(HERE, "fixture.c")
 TIMEOUT = int(os.environ.get("CPLUS_ISSUE235_TIMEOUT", "60"))
 
 ALLOWLIST = "pass-through flag outside the STRICT Safe allow-list"
+LINKER_GATE = "pass-through flags change the linker used by the build"
 PARSE_GATE = "change how the C+ safety AST parses"
 OK = "check: " + FIXTURE + " ok"
 
@@ -34,9 +35,9 @@ CASES = [
     dict(name="control_single_dash_l", flags=["-lm"], rc=0, require=[OK]),
     # --ld-path=... used to be normalized to -ld-path=... and pass as -l.
     dict(name="ld_path_joined", flags=["--ld-path=/path/to/evil-ld"], rc=1,
-         require=[ALLOWLIST]),
+         require=[LINKER_GATE, "--ld-path="]),
     dict(name="ld_path_two_token", flags=["--ld-path", "/path/to/evil-ld"],
-         rc=1, require=[ALLOWLIST]),
+         rc=1, require=[LINKER_GATE, "--ld-path="]),
     dict(name="uppercase_L_long", flags=["--L/path/to/evil"], rc=1,
          require=[ALLOWLIST]),
     # --language=... used to pass as -l and made clang compile C++ while the

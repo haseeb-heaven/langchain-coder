@@ -1,0 +1,10 @@
+#ifndef CPLUS_STRICT_VISIBILITY_MODULE_HP
+#define CPLUS_STRICT_VISIBILITY_MODULE_HP
+
+/* spec VIS-1: private helpers are only callable from the declaring file. */
+private int fc_private_helper(int x) { return x + 1; }
+
+/* A public entry point may call the private helper internally. */
+int fc_public_wrapper(int x) { return fc_private_helper(x) * 2; }
+
+#endif

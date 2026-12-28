@@ -42,10 +42,11 @@ def main():
                   "/// Issue #34: warnings are errors")
     check("system(" not in san,
           "sanitizerSupported still shells out through system()")
-    check("createTemporaryFile" not in san,
-          "sanitizerSupported still uses bare createTemporaryFile")
-    check(san.count("writeUniqueTempFile(") >= 4,
-          "sanitizerSupported must O_EXCL-create source, exe and both logs")
+    check(san.count("createTemporaryFile(") >= 4,
+          "sanitizerSupported must create source, exe and both logs with "
+          "createTemporaryFile (O_EXCL)")
+    check(san.count("TempFile ") >= 4,
+          "sanitizerSupported must guard every probe temp file with TempFile")
     check(san.count("ExecuteAndWait(") >= 2,
           "sanitizerSupported must use ExecuteAndWait for compile and probe")
     check("2>" not in san and " > " not in san,
@@ -53,29 +54,36 @@ def main():
 
     strict = between(text, "static bool strictSafePassthroughAllowed(",
                      "/// The driver reserves the CPLUS* gate macros")
-    for letter in "IDLl":
-        needle = "isSingleDashOption(raw, '%s')" % letter
-        check(needle in strict,
-              "STRICT allow-list must test raw -%s short option: %s" %
-              (letter, needle))
-    for pat in ('s.starts_with("-I")', 's.starts_with("-D")',
-                's.starts_with("-L")', 's.starts_with("-l")',
-                's == "-I"', 's == "-D"', 's == "-L"', 's == "-l"'):
-        check(pat not in strict,
-              "STRICT allow-list must not fold double-dash flags via %s" % pat)
     check('raw.starts_with("@")' in strict,
           "STRICT response-file check must inspect the raw token")
+    check("const bool longForm" in strict and
+          'raw.starts_with("--")' in strict,
+          "STRICT allow-list must reject double-dash long forms from the raw "
+          "token before normalization")
+    check("if (longForm)" in strict,
+          "STRICT allow-list must have an explicit raw long-form gate")
+    if "if (longForm)" in strict and 'if (s == "-I"' in strict:
+        check(strict.index("if (longForm)") < strict.index('if (s == "-I"'),
+              "STRICT long-form gate must run before normalized short options")
+    check('raw == "--sysroot"' in strict and
+          'raw.starts_with("--sysroot=")' in strict,
+          "STRICT must allow only the explicit --sysroot long form")
 
-    strip = between(text, "stripLanguageFlags(const std::vector<std::string> &extra)",
-                    "/// Pass-through flags that change what the *real* clang")
     parse = between(text, "static bool extraArgsChangeParse(",
-                    "/// Split a -f...= / -W...= value")
-    for name, body in (("stripLanguageFlags", strip),
-                       ("extraArgsChangeParse", parse)):
-        check("isLanguageOption(a)" in body,
-              "%s must recognize --language as well as -x" % name)
-    check('a == "-language"' in text and 'a.starts_with("-language=")' in text,
-          "isLanguageOption must cover --language and --language=")
+                    "/// Clang's `--ld-path=` selects the linker")
+    check('raw == "--language"' in parse and
+          'raw.starts_with("--language=")' in parse,
+          "extraArgsChangeParse must recognize --language and --language=")
+    check('a == "-x"' in parse, "extraArgsChangeParse must recognize -x")
+    link_strip = between(
+        text, "// Strip only language-selection flags (-x/--language).",
+        "if (needsSafeLibs")
+    check('a == "-x" || a == "--language"' in link_strip,
+          "link-arg stripping must remove -x/--language with their operand")
+    check('a.starts_with("--language=")' in link_strip,
+          "link-arg stripping must remove --language=")
+    check("a[1] == 'x'" in link_strip,
+          "link-arg stripping must remove joined -x<lang>")
 
     if FAILURES:
         for f in FAILURES:

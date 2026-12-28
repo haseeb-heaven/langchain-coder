@@ -234,7 +234,8 @@ static bool isBuiltinLibcEffectName(llvm::StringRef name) {
       "strcat_s",   "strncat",    "strncat_s", "strlen",     "strnlen_s",
       "strcmp",     "fopen",      "fopen_s",   "fclose",     "fclose_s",
       "fread",      "fread_s",    "fwrite",    "fwrite_s",   "snprintf",
-      "sprintf_s",  "snprintf_s", "scanf_s"};
+      "sprintf_s",  "snprintf_s", "scanf_s",   "cplus_fopen_s",
+      "cplus_fclose_s", "cplus_fread_s", "cplus_fwrite_s"};
   return kBuiltins.count(name) != 0;
 }
 
@@ -258,7 +259,9 @@ static bool isCompilerHelperEffectName(llvm::StringRef name) {
   static const std::set<llvm::StringRef> kRuntimeAbi = {
       "cplus_epoch",         "cplus_live_table_stats",
       "cplus_scan_value_at", "cplus_exception_enter",
-      "cplus_exception_pop", "cplus_exception_raise"};
+      "cplus_exception_pop", "cplus_exception_raise",
+      "cplus_fopen_s",       "cplus_fclose_s",
+      "cplus_fread_s",       "cplus_fwrite_s"};
   return kRuntimeAbi.count(name) != 0;
 }
 
@@ -863,6 +866,12 @@ static bool successIsZeroReturn(llvm::StringRef name) {
 static bool successIsNonZeroReturn(llvm::StringRef name) {
   return name == "checked_add" || name == "cplus_checked_add";
 }
+static bool isScanfFamily(llvm::StringRef name) {
+  return name == "scanf" || name == "scanf_s" || name == "__isoc99_scanf" ||
+         name == "sscanf" || name == "sscanf_s" || name == "fscanf" ||
+         name == "fscanf_s" || name == "vscanf" || name == "vsscanf" ||
+         name == "vfscanf";
+}
 
 class DefInitWalker {
 public:
@@ -1004,6 +1013,7 @@ private:
     llvm::StringRef calleeName = fd ? fd->getName() : llvm::StringRef();
     llvm::SmallVector<LocalCollector::OutputContract, 2> contracts;
     bool hasContracts = LocalCollector::getDefiniteOutputContract(calleeName, contracts);
+    const bool maybeOutput = LocalCollector::isMaybeOutputFunction(calleeName);
     std::string n = calleeName.str();
     bool rawWriter = n.find("memcpy") != std::string::npos ||
                      n.find("memmove") != std::string::npos || n == "memset" ||
@@ -1023,6 +1033,12 @@ private:
             if (uo->getOpcode() == UO_AddrOf) continue;
           }
           continue;
+        }
+      }
+      if (maybeOutput) {
+        const Expr *stripped = arg->IgnoreParenCasts();
+        if (const auto *uo = dyn_cast<UnaryOperator>(stripped)) {
+          if (uo->getOpcode() == UO_AddrOf) continue;
         }
       }
       if (rawWriter && i == 0) {
@@ -1561,6 +1577,16 @@ void checkDefiniteInitialization(ASTContext &ctx, FunctionDecl *fd,
             else return nullptr;
             return call;
           }
+          if (call && call->getDirectCallee() &&
+              isScanfFamily(call->getDirectCallee()->getName())) {
+            const Expr *n = other->IgnoreParenImpCasts();
+            const auto *il = dyn_cast<IntegerLiteral>(n);
+            if (il && il->getValue().getBitWidth() <= 64 &&
+                il->getValue().getSExtValue() > 0) {
+              successWhenTrue = eq;
+              return call;
+            }
+          }
           const VarDecl *vd = varOfExpr(lhs); other=rhs;
           if (!vd) { vd = varOfExpr(rhs); other=lhs; }
           if (vd && isZeroLit(other)) {
@@ -1617,6 +1643,21 @@ void checkDefiniteInitialization(ASTContext &ctx, FunctionDecl *fd,
       llvm::SmallVector<LocalCollector::OutputContract,2> contracts;
       const FunctionDecl *fd = call->getDirectCallee();
       llvm::StringRef name = fd?fd->getName():llvm::StringRef();
+      if (isScanfFamily(name)) {
+        for (unsigned i = 0; i < call->getNumArgs(); ++i) {
+          const Expr *arg = call->getArg(i)->IgnoreParenCasts();
+          if (const auto *uo = dyn_cast<UnaryOperator>(arg)) {
+            if (uo->getOpcode() == UO_AddrOf) {
+              if (const auto *dr = dyn_cast<DeclRefExpr>(
+                      uo->getSubExpr()->IgnoreParenImpCasts()))
+                if (const auto *vd = dyn_cast<VarDecl>(dr->getDecl()))
+                  if (needsPolicyPass.count(vd) || successOutputVars.count(vd))
+                    outSet.insert(vd);
+            }
+          }
+        }
+        return;
+      }
       if (!LocalCollector::getDefiniteOutputContract(name, contracts)) return;
       for (const auto &c: contracts) {
         if (!c.requiresSuccess) continue;
@@ -1646,7 +1687,10 @@ void checkDefiniteInitialization(ASTContext &ctx, FunctionDecl *fd,
     }
     bool successWhenTrue=false;
     const CallExpr *succCall = condExpr ? successCallFromCond(condExpr, successWhenTrue) : nullptr;
-    bool hasSuccessEdge = succCall && isPthreadOrCheckedSuccessCall(succCall);
+    bool hasSuccessEdge =
+        succCall && (isPthreadOrCheckedSuccessCall(succCall) ||
+                     (succCall->getDirectCallee() &&
+                      isScanfFamily(succCall->getDirectCallee()->getName())));
 
     // Determine which successor is "true" branch. For if/while/for/do/condop, CFG stores
     // true successor first? Clang: succs are {then/true, else/false} for IfStmt; for loops
@@ -2063,24 +2107,35 @@ static FunctionEffect builtinLibcEffect(llvm::StringRef name) {
     e.mayFail = true;
     e.category = "CPLUS-SAFE-CRT";
   } else if (name == "fopen_s") {
-    e.allocates = true;
     // fopen_s returns errno_t and writes the owned FILE* through argument 0.
+    e.allocates = false;
     e.returnsOwned = false;
     e.writes = true;
     e.destArg = 0;
     e.mayFail = true;
     e.category = "CPLUS-SAFE-CRT";
-  } else if (name == "fclose" || name == "fclose_s") {
+  } else if (name == "cplus_fopen_s") {
+    // Compiler adapter: returns the owned FILE* like fopen.
+    e.allocates = true;
+    e.returnsOwned = true;
+    e.mayFail = true;
+    e.category = "CPLUS-SAFE-CRT";
+  } else if (name == "fclose" || name == "fclose_s" ||
+             name == "cplus_fclose_s") {
     e.frees = true;
     e.freedArg = 0;
     e.category = "CPLUS-SAFE-CRT";
   } else if (name == "fread" || name == "fread_s" || name == "fwrite" ||
-             name == "fwrite_s") {
+             name == "fwrite_s" || name == "cplus_fread_s" ||
+             name == "cplus_fwrite_s") {
     e.borrows = true;
     e.writes = true;
     // fread_s/fwrite_s: (buffer, buffersize, elementsize, count, stream).
     e.destArg = 0;
-    e.sizeArg = (name == "fread_s" || name == "fwrite_s") ? 1 : -1;
+    e.sizeArg = (name == "fread_s" || name == "fwrite_s" ||
+                 name == "cplus_fread_s" || name == "cplus_fwrite_s")
+                    ? 1
+                    : -1;
     e.checkedSize = e.sizeArg >= 0;
     e.mayFail = true;
     e.category = "CPLUS-SAFE-CRT";
@@ -2628,6 +2683,9 @@ extractOwnershipSummaries(const std::string &source,
 /// rejecting every `cplus_*` name would outlaw legitimate project helpers such
 /// as `cplus_core_helper` (a multi-TU regression fixture).
 bool isReservedHelperName(llvm::StringRef name) {
+  // Compiler-generated inline arithmetic/guard helpers share this family.
+  if (name.starts_with("__cplus_inline_"))
+    return true;
   // Closed exact-symbol allowlist. Prefix matching used to let any user
   // declaration like `extern void *cplus_check_backdoor(void *)` bypass the
   // STRICT unverified-extern gate (issue #199). Every entry below is an
@@ -2688,16 +2746,70 @@ findUserDeclaredHelperSymbols(const std::string &source,
     return found;
   clang::ASTContext &ctx = ast->getASTContext();
   clang::SourceManager &sm = ctx.getSourceManager();
+  // True for declarations coming from a real system header or from this
+  // compiler's own runtime include tree (which may be added with -I rather
+  // than -isystem). Both are trusted; user headers are not.
+  auto isCompilerRuntimeLocation = [](clang::SourceManager &smgr,
+                                      clang::SourceLocation loc) {
+    if (smgr.isInSystemHeader(loc))
+      return true;
+    // Use the real file entry, not the presumed location: #line directives in
+    // user source can spoof the presumed filename to look like a runtime
+    // header. The actual FileEntry is independent of #line.
+    const clang::FileEntry *entry =
+        smgr.getFileEntryForID(smgr.getFileID(loc));
+    if (!entry)
+      return false;
+    llvm::StringRef file = entry->tryGetRealPathName();
+    if (file.empty())
+      return false;
+    auto underDir = [&](llvm::StringRef dir) {
+      dir = dir.rtrim('/');
+      if (dir.empty() || !file.starts_with(dir))
+        return false;
+      return file.size() == dir.size() || file[dir.size()] == '/';
+    };
+#ifdef CPLUS_INCLUDE_DIR
+    // Trust only this compiler's resolved runtime include directory. A loose
+    // substring test would trust any user header whose path happens to
+    // contain `/include/cplus/`, allowing a reserved helper to be defined in
+    // user code and bypass the STRICT FFI gate.
+    llvm::SmallString<256> runtimeDir;
+    if (!llvm::sys::fs::real_path(CPLUS_INCLUDE_DIR, runtimeDir) &&
+        underDir(runtimeDir.str()))
+      return true;
+#endif
+    // A packaged/installed driver resolves headers from `<prefix>/include`
+    // next to its own `<prefix>/bin` directory; trust that tree as well.
+    std::string exe = llvm::sys::fs::getMainExecutable("c+", nullptr);
+    if (!exe.empty()) {
+      llvm::SmallString<256> prefix(exe);
+      llvm::sys::path::remove_filename(prefix);
+      llvm::sys::path::remove_filename(prefix);
+      llvm::sys::path::append(prefix, "include");
+      llvm::SmallString<256> realPrefix;
+      if (!llvm::sys::fs::real_path(prefix, realPrefix) &&
+          underDir(realPrefix.str()))
+        return true;
+    }
+    return false;
+  };
   struct HelperCollector : clang::RecursiveASTVisitor<HelperCollector> {
     clang::SourceManager &sm;
     std::set<std::string> &out;
-    HelperCollector(clang::SourceManager &s, std::set<std::string> &o)
-        : sm(s), out(o) {}
+    decltype(isCompilerRuntimeLocation) trusted;
+    HelperCollector(clang::SourceManager &s, std::set<std::string> &o,
+                    decltype(isCompilerRuntimeLocation) t)
+        : sm(s), out(o), trusted(t) {}
     bool VisitFunctionDecl(clang::FunctionDecl *fd) {
       if (fd->isImplicit() || !isReservedHelperName(fd->getName()))
         return true;
       clang::SourceLocation loc = fd->getLocation();
-      if (loc.isValid() && sm.isInMainFile(loc))
+      // A user header can interpose a runtime guard just as effectively as a
+      // definition in the main file. Declarations from this compiler's own
+      // runtime headers are trusted even when those headers are supplied with
+      // -I (which Clang does not classify as a system header).
+      if (loc.isValid() && !trusted(sm, loc))
         out.insert(fd->getNameAsString());
       return true;
     }
@@ -2705,12 +2817,87 @@ findUserDeclaredHelperSymbols(const std::string &source,
       if (vd->isImplicit() || !isReservedHelperName(vd->getName()))
         return true;
       clang::SourceLocation loc = vd->getLocation();
-      if (loc.isValid() && sm.isInMainFile(loc))
+      if (loc.isValid() && !trusted(sm, loc))
         out.insert(vd->getNameAsString());
       return true;
     }
-  } collector(sm, found);
+  } collector(sm, found, isCompilerRuntimeLocation);
   collector.TraverseDecl(ctx.getTranslationUnitDecl());
   return found;
+}
+
+// --- Cake-style flow-sensitive qualifiers (issue #179) ----------------------
+// `_Opt`, `_Owner` and `_View` are source-level annotations only. They are
+// erased by the rewriter before C emission, so they have no runtime
+// representation and cannot affect layout, offsets or calling conventions.
+// The rewriter records each occurrence here (declared name + ORIGINAL source
+// line) and the AST safety checker consumes the facts when it walks Clang's
+// AST of the lowered C.  The boundary uses only primitive types so the two
+// consumers need no new shared header.
+namespace {
+
+struct CakeQualRecord {
+  std::string name;
+  unsigned line = 0;
+  int kind = 0; // 1 = _Opt, 2 = _Owner, 3 = _View, 4 = cplus_move site
+};
+
+std::vector<CakeQualRecord> &cakeQualRecords() {
+  static std::vector<CakeQualRecord> records;
+  return records;
+}
+
+} // namespace
+
+void cplusCakeRecordQualifier(const std::string &name, unsigned line,
+                              int kind) {
+  if (name.empty() || kind == 0)
+    return;
+  cakeQualRecords().push_back({name, line, kind});
+}
+
+void cplusCakeClearQualifiers() { cakeQualRecords().clear(); }
+
+int cplusCakeQualifierOf(const std::string &name, unsigned line) {
+  // Reverse order so the innermost / most recent declaration wins when a name
+  // is reused on the same line.
+  for (auto it = cakeQualRecords().rbegin(); it != cakeQualRecords().rend();
+       ++it)
+    if (it->line == line && it->name == name)
+      return it->kind;
+  return 0;
+}
+
+/// Original-source lines of the `cplus_move(name)` sites recorded in this TU,
+/// in source order. The rewriter records each macro invocation because
+/// cplus_move expands to a statement expression and therefore has no
+/// `CallExpr` in the safety AST. Returning the individual sites (rather than a
+/// TU-wide count) lets the Cake checker order moves against assignments and
+/// branch/loop structure; the checker maps each line to a byte offset in the
+/// lowered C buffer before seeding moved state at that site.
+std::vector<unsigned> cplusCakeMoveSites(const std::string &name) {
+  std::vector<unsigned> lines;
+  for (const CakeQualRecord &r : cakeQualRecords())
+    if (r.kind == 4 && r.name == name)
+      lines.push_back(r.line);
+  return lines;
+}
+
+/// Reuse the existing effect summaries to decide whether passing `arg` to
+/// `fn` consumes an owner. Additive: none of the existing FunctionEffect
+/// fields or diagnostic paths are changed.
+bool cplusCakeEffectConsumesArg(const std::string &fn, int arg) {
+  if (fn.empty() || arg < 0)
+    return false;
+  FunctionEffect e = libcEffect(fn);
+  if (e.frees || (e.freedArg >= 0 && e.freedArg == arg))
+    return true;
+  for (int idx : e.ownershipTransferArgs)
+    if (idx == arg)
+      return true;
+  for (int idx : e.freeArgs)
+    if (idx == arg)
+      return true;
+  return false;
 }
 } // namespace cplus

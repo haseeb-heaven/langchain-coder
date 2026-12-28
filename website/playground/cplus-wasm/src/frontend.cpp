@@ -14,6 +14,13 @@
 
 using namespace cplus;
 
+namespace cplus {
+// The browser lowering bundle links the rewriter without the native AST
+// safety checker, so the Cake qualifier recording hooks are no-ops here.
+void cplusCakeClearQualifiers() {}
+void cplusCakeRecordQualifier(const std::string &, unsigned, int) {}
+} // namespace cplus
+
 static std::string g_lowered;
 static std::string g_diags;
 static std::string g_classes;
