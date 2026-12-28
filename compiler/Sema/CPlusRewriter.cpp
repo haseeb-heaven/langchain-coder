@@ -6090,14 +6090,14 @@ collectNonnullDerefSites(const std::string &source,
   // with __typeof__ is still invalid C.
   const std::set<std::string> typeNames = collectDeclTypeNames(toks, sig);
   std::vector<ScopedArrayDecl> declaredArrays;
-  auto recordDeclaredArray = [&](size_t si) {
-    const std::string name = toks[sig[si - 1]].text;
-    NonnullScope scope = scopeForArrayDecl(toks, sig, si - 1);
+  auto recordNonPointerDeclAt = [&](size_t nameSi) {
+    const std::string name = toks[sig[nameSi]].text;
+    NonnullScope scope = scopeForArrayDecl(toks, sig, nameSi);
     if (scope.inParens && scope.open == kNPos)
       return; // prototype parameter: no body in which it could be derefed
     if (scope.open != kNPos && isAggregateBody(toks, sig, scope.open))
       return; // struct/union/enum member, not a local pointer binding
-    const size_t declOffset = toks[sig[si - 1]].offset;
+    const size_t declOffset = toks[sig[nameSi]].offset;
     ScopedArrayDecl decl;
     decl.name = name;
     if (scope.open == kNPos) {
@@ -6111,6 +6111,9 @@ collectNonnullDerefSites(const std::string &source,
                     : endOfToken(toks[sig[scope.close]]);
     }
     declaredArrays.push_back(std::move(decl));
+  };
+  auto recordDeclaredArray = [&](size_t si) {
+    recordNonPointerDeclAt(si - 1);
   };
   for (size_t si = 1; si < sig.size(); ++si) {
     if (!(toks[sig[si]].kind == TokKind::Punct &&
@@ -6149,6 +6152,144 @@ collectNonnullDerefSites(const std::string &source,
       }
       if (declBound)
         recordDeclaredArray(si);
+    }
+  }
+
+  // GCC/Clang vector-extension variables are not pointers: `v[i]` accesses a
+  // vector element and must not be wrapped in CPLUS_NONNULL (the macro's
+  // `const void *` cast is invalid for a vector type; issue #879).  Collect
+  // vector typedef names and non-pointer declarations of those types (plus
+  // inline `__attribute__((vector_size(N)))` variables), scoped lexically.
+  {
+    std::set<std::string> vectorTypes;
+    auto skipAttrGroups = [&](size_t k) -> size_t {
+      while (k < sig.size() && toks[sig[k]].kind == TokKind::Identifier &&
+             (toks[sig[k]].text == "__attribute__" ||
+              toks[sig[k]].text == "__attribute")) {
+        size_t lp = k + 1;
+        if (lp >= sig.size() || !(toks[sig[lp]].kind == TokKind::Punct &&
+                                  toks[sig[lp]].text == "("))
+          break;
+        size_t rp = matchParenSig(toks, sig, lp);
+        if (rp == kNPos)
+          return sig.size();
+        k = rp + 1;
+      }
+      return k;
+    };
+    for (size_t si = 0; si < sig.size(); ++si) {
+      const Token &t = toks[sig[si]];
+      if (t.kind != TokKind::Identifier || t.text != "typedef")
+        continue;
+      size_t end = si + 1;
+      bool hasVectorAttr = false;
+      while (end < sig.size()) {
+        const Token &u = toks[sig[end]];
+        if (u.kind == TokKind::Punct && u.text == ";")
+          break;
+        if (u.kind == TokKind::Identifier &&
+            (u.text == "vector_size" || u.text == "ext_vector_type"))
+          hasVectorAttr = true;
+        ++end;
+      }
+      if (end >= sig.size() || !hasVectorAttr)
+        continue;
+      std::string declName;
+      size_t k = si + 1;
+      while (k < end) {
+        const Token &u = toks[sig[k]];
+        if (u.kind == TokKind::Identifier &&
+            (u.text == "__attribute__" || u.text == "__attribute")) {
+          k = skipAttrGroups(k);
+          continue;
+        }
+        if (u.kind == TokKind::Identifier && !isDeclTypeTok(u.text) &&
+            u.text != "typedef" && u.text != "vector_size" &&
+            u.text != "ext_vector_type")
+          declName = u.text;
+        ++k;
+      }
+      if (!declName.empty())
+        vectorTypes.insert(declName);
+    }
+
+    auto inTypedefStmt = [&](size_t si) {
+      for (size_t k = si; k > 0; --k) {
+        const Token &u = toks[sig[k - 1]];
+        if (u.kind == TokKind::Punct &&
+            (u.text == ";" || u.text == "{" || u.text == "}"))
+          break;
+        if (u.kind == TokKind::Identifier && u.text == "typedef")
+          return true;
+      }
+      return false;
+    };
+
+    for (size_t si = 0; si < sig.size(); ++si) {
+      const Token &t = toks[sig[si]];
+      if (t.kind != TokKind::Identifier || !vectorTypes.count(t.text))
+        continue;
+      if (inTypedefStmt(si))
+        continue;
+      bool declCtx = si == 0;
+      if (!declCtx) {
+        const Token &p = toks[sig[si - 1]];
+        if (p.kind == TokKind::Punct &&
+            (p.text == ";" || p.text == "{" || p.text == "}" ||
+             p.text == "(" || p.text == ","))
+          declCtx = true;
+        else if (p.kind == TokKind::Identifier &&
+                 (p.text == "const" || p.text == "volatile" ||
+                  p.text == "static" || p.text == "register" ||
+                  p.text == "_Atomic"))
+          declCtx = true;
+      }
+      if (!declCtx || si + 1 >= sig.size())
+        continue;
+      if (toks[sig[si + 1]].kind != TokKind::Identifier ||
+          isDeclTypeTok(toks[sig[si + 1]].text))
+        continue;
+      recordNonPointerDeclAt(si + 1);
+      size_t k = si + 2;
+      while (k < sig.size()) {
+        const Token &u = toks[sig[k]];
+        if (u.kind == TokKind::Punct &&
+            (u.text == "=" || u.text == ";" || u.text == "(" ||
+             u.text == "{" || u.text == "[" || u.text == ")"))
+          break;
+        if (u.kind == TokKind::Punct && u.text == "," &&
+            k + 1 < sig.size() &&
+            toks[sig[k + 1]].kind == TokKind::Identifier &&
+            !isDeclTypeTok(toks[sig[k + 1]].text))
+          recordNonPointerDeclAt(k + 1);
+        ++k;
+      }
+    }
+
+    for (size_t si = 0; si < sig.size(); ++si) {
+      const Token &t = toks[sig[si]];
+      if (t.kind != TokKind::Identifier ||
+          (t.text != "__attribute__" && t.text != "__attribute"))
+        continue;
+      size_t lp = si + 1;
+      if (lp >= sig.size() || !(toks[sig[lp]].kind == TokKind::Punct &&
+                                toks[sig[lp]].text == "("))
+        continue;
+      size_t rp = matchParenSig(toks, sig, lp);
+      if (rp == kNPos)
+        continue;
+      bool hasVectorAttr = false;
+      for (size_t k = lp; k <= rp; ++k)
+        if (toks[sig[k]].kind == TokKind::Identifier &&
+            (toks[sig[k]].text == "vector_size" ||
+             toks[sig[k]].text == "ext_vector_type"))
+          hasVectorAttr = true;
+      if (!hasVectorAttr || si == 0)
+        continue;
+      if (toks[sig[si - 1]].kind != TokKind::Identifier ||
+          inTypedefStmt(si))
+        continue;
+      recordNonPointerDeclAt(si - 1);
     }
   }
 
