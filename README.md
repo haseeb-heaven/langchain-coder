@@ -418,10 +418,13 @@ scoped arenas with one-store release, so most code never calls malloc.
 **1. Compile-time bounds**
 
 ```c
-int values[4] = { 0 };
-const int index = 20;
+int main(void) {
+    int values[4] = { 0 };
+    const int index = 20;
 
-values[index] = 1;
+    values[index] = 1;
+    return 0;
+}
 /* error: [CPLUS-BOUNDS] constant array index 20 is outside the bounds of 'values' */
 ```
 
@@ -430,11 +433,14 @@ values[index] = 1;
 ```c
 #include <stdio.h>
 
-const char *message = "Heaven";
-const int offset = 0xFFFFF;
+int main(void) {
+    const char *message = "Heaven";
+    const int offset = 0xFFFFF;
 
-printf("%c\n", message[offset]);
-/* error: [CPLUS-BOUNDS] array index 1048575 is outside the bounds of string literal 'message' */
+    printf("%c\n", message[offset]);
+    return 0;
+}
+/* error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 1048575 is outside the bounds of string literal 'message' (extent 7) */
 ```
 
 **3. Use after free**
@@ -442,10 +448,14 @@ printf("%c\n", message[offset]);
 ```c
 #include "stdlib/safe/safe_c.h"
 
-int *item = (int *)malloc_s(sizeof(int));
+int main(void) {
+    int *item = (int *)malloc_s(sizeof(int));
 
-free_s(item);
-*item = 3;   /* [CPLUS-LIFETIME] use-after-free refused */
+    free_s(item);
+    *item = 3;
+    return 0;
+}
+/* error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: dereference of released pointer 'item' */
 ```
 
 **4. Datastack (no heap, GooseLang-style)**
