@@ -160,7 +160,8 @@ CLI_CASES = [
      "  int x = 1, y = 2;\n"
      "  return f(&x, &y) == 3 ? 0 : 1;\n"
      "}\n"),
-    ("252_dangling_return_stack", True, "return-stack-address",
+    ("252_dangling_return_stack", True,
+     "[CPLUS-PROVENANCE] local-address escape",
      "int *bad(void) {\n"
      "  int local = 1;\n"
      "  return &local;\n"
@@ -220,12 +221,41 @@ def record(rows, name, ok, detail, steps):
     print("%-34s %s" % (name, "ok  " if ok else "FAIL"))
 
 
+def ninja_link_command(compiler, objects, exe):
+    """Build the c+ link command from a Ninja generator's build.ninja."""
+    ninja = os.path.join(BUILD_DIR, "build.ninja")
+    if not os.path.exists(ninja):
+        return None
+    with open(ninja, encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()
+    block = None
+    for idx, line in enumerate(lines):
+        if line.startswith("build c+:"):
+            block = {}
+            for nxt in lines[idx + 1:]:
+                if not nxt.startswith("  "):
+                    break
+                if "=" in nxt:
+                    key, value = nxt.strip().split("=", 1)
+                    block[key.strip()] = value.strip()
+            break
+    if not block:
+        return None
+    link = [compiler]
+    for key in ("FLAGS", "LINK_FLAGS"):
+        link += shlex.split(block.get(key, ""))
+    link += objects
+    link += ["-o", exe]
+    link += shlex.split(block.get("LINK_LIBRARIES", ""))
+    return link
+
+
 def build_probe(rows, empty_contract):
     """Compile probe + current OwnershipAnalysis.cpp and link ahead of archive."""
     db_path = os.path.join(BUILD_DIR, "compile_commands.json")
     link_path = os.path.join(BUILD_DIR, "CMakeFiles", "c+.dir", "link.txt")
     core_a = os.path.join(BUILD_DIR, "libcplus_core.a")
-    for path in (db_path, link_path, core_a):
+    for path in (db_path, core_a):
         if not os.path.exists(path):
             print("missing build artifact: %s (configure/build the tree first)"
                   % path, file=sys.stderr)
@@ -255,12 +285,19 @@ def build_probe(rows, empty_contract):
         if not ok:
             return None
 
-    with open(link_path) as f:
-        link = shlex.split(f.read())
-    link = [t for t in link if not t.endswith("Main.cpp.o")]
-    out_idx = link.index("-o")
-    link[out_idx + 1] = probe_exe
-    link = [link[0], oa_obj, probe_obj] + link[1:]
+    if os.path.exists(link_path):
+        with open(link_path) as f:
+            link = shlex.split(f.read())
+        link = [t for t in link if not t.endswith("Main.cpp.o")]
+        out_idx = link.index("-o")
+        link[out_idx + 1] = probe_exe
+        link = [link[0], oa_obj, probe_obj] + link[1:]
+    else:
+        link = ninja_link_command(compiler, [oa_obj, probe_obj], probe_exe)
+        if not link:
+            print("missing CMake link rules (link.txt or Ninja build.ninja)",
+                  file=sys.stderr)
+            return None
     step = run(link, LINK_TIMEOUT, cwd=BUILD_DIR)
     ok = step["rc"] == 0 and not step["timed_out"]
     record(rows, "link_probe", ok, "rc=%s" % step["rc"], [step])
