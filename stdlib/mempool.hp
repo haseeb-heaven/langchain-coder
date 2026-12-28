@@ -669,7 +669,9 @@ static inline void *stdlib_slot_ref_get(const stdlib_slot_ref *r, error *err) {
         r->pool->generations[r->index] != r->generation)
         return error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE,
                               CPLUS_EXIT_USE_AFTER_FREE, "slot_pool: stale slot refused"), (void *)0;
-    cplus_check_live(r->pool->items + r->index * r->pool->slot_size);
+    /* The live table is keyed on allocation bases; a slot at index > 0 is an
+     * interior pointer, so validate the allocation that holds every slot. */
+    cplus_check_live(r->pool->items);
     return (void *)(r->pool->items + r->index * r->pool->slot_size);
 }
 
