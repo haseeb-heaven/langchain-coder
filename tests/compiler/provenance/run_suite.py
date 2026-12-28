@@ -105,6 +105,14 @@ UNSAFE = [
               "if (!p) return 1; int **pp = &p; free(*pp); return *p; }\n",
         "stale pointer",
     ),
+    (
+        "double_release_after_shadowed_local",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; free(p); } free(p); free(p); "
+              "return 0; }\n",
+        "stale pointer",
+    ),
 ]
 
 SAFE = [
@@ -144,6 +152,24 @@ SAFE = [
               "if (grown == NULL) { free(p); return 1; } free(grown); "
               "return 0; }\n",
         "REALLOC_OK",
+    ),
+    (
+        "alias_overwrite_keeps_other_owner_ok",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; int *q = p; *p = 1; "
+              "p = malloc(sizeof(int)); "
+              "if (!p) { free(q); return 1; } *p = 2; "
+              "free(q); free(p); return 0; }\n",
+        "ALIAS_REBIND_OK",
+    ),
+    (
+        "shadowed_local_pointer_release_ok",
+        STD + "#include <stdio.h>\n"
+              "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; *p = 5; "
+              "{ int *p = malloc(sizeof(int)); if (!p) return 1; free(p); } "
+              "printf(\"%d\\n\", *p); free(p); return 0; }\n",
+        "SHADOW_OK",
     ),
 ]
 

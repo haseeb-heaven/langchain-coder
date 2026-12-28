@@ -413,6 +413,9 @@ public:
   void setGlobals(const std::set<std::string> &globals) {
     nonVolatileGlobals_ = globals;
   }
+  void setAllGlobals(const std::set<std::string> &globals) {
+    allGlobals_ = globals;
+  }
   const std::set<std::string> &handlers() const { return handlers_; }
   const std::set<std::string> &destructors() const { return destructors_; }
   void setDestructors(const std::set<std::string> &d) { destructors_ = d; }
@@ -653,9 +656,20 @@ public:
     expr = expr->IgnoreParenImpCasts();
     if (const auto *ref = dyn_cast<DeclRefExpr>(expr))
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-        if (nullVars_.count(vd->getNameAsString()))
+        if (nullVars_.count(declKey(vd)))
           return vd;
     return nullptr;
+  }
+
+  /// Declaration-keyed state name. Declarations that shadow another binding
+  /// in the same function (or a global) get a unique suffix so release/alias
+  /// state never leaks across distinct declarations of one spelling. Every
+  /// state map and every expression lookup goes through this same key.
+  std::string declKey(const VarDecl *vd) const {
+    if (!vd)
+      return std::string();
+    auto it = declKeys_.find(vd);
+    return it != declKeys_.end() ? it->second : vd->getNameAsString();
   }
 
   std::string varNameOf(const Expr *expr) const {
@@ -676,7 +690,7 @@ public:
     }
     const auto *ref = dyn_cast<DeclRefExpr>(e);
     const auto *vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
-    return vd ? vd->getNameAsString() : std::string();
+    return vd ? declKey(vd) : std::string();
   }
 
   /// Mutex arguments are normally `&m`; resolve the underlying declaration
@@ -727,7 +741,7 @@ public:
       }
     if (const auto *ref = dyn_cast<DeclRefExpr>(e))
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-        auto it = provenanceSource_.find(vd->getNameAsString());
+        auto it = provenanceSource_.find(declKey(vd));
         if (it != provenanceSource_.end())
           return it->second;
       }
@@ -758,7 +772,7 @@ public:
     if (const auto *ref = dyn_cast<DeclRefExpr>(x)) {
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
       if (vd) {
-        const std::string &n = vd->getNameAsString();
+        const std::string &n = declKey(vd);
         return provenanceInts_.count(n) != 0 || provenanceSource_.count(n) != 0;
       }
     }
@@ -819,7 +833,7 @@ public:
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
       if (!vd)
         return std::string();
-      const std::string &n = vd->getNameAsString();
+      const std::string &n = declKey(vd);
       // markReleased() propagates the taint to provenance integers as well.
       if (releasedVars_.count(n))
         return n;
@@ -944,7 +958,7 @@ public:
     const auto *ref = dyn_cast<DeclRefExpr>(e);
     const auto *vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
     return vd && vd->hasLocalStorage() &&
-           structLocalAddrVars_.count(vd->getNameAsString()) != 0;
+           structLocalAddrVars_.count(declKey(vd)) != 0;
   }
 
   /// The automatic local whose address an expression carries through a local
@@ -977,7 +991,7 @@ public:
     }
     if (const auto *ref = dyn_cast<DeclRefExpr>(x)) {
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-        auto it = localAddrVars_.find(vd->getNameAsString());
+        auto it = localAddrVars_.find(declKey(vd));
         if (it != localAddrVars_.end())
           return it->second;
       }
@@ -1002,7 +1016,7 @@ public:
               return kv.second;
           return nullptr;
         }
-        auto qit = localArrayAliases_.find(arr->getNameAsString());
+        auto qit = localArrayAliases_.find(declKey(arr));
         if (qit == localArrayAliases_.end())
           return nullptr;
         const VarDecl *arrBase = qit->second;
@@ -1078,7 +1092,7 @@ public:
         return nullptr;
       if (vd->hasLocalStorage() && vd->getType()->isArrayType())
         return vd;
-      auto it = localArrayAliases_.find(vd->getNameAsString());
+      auto it = localArrayAliases_.find(declKey(vd));
       if (it != localArrayAliases_.end())
         return it->second;
       return nullptr;
@@ -1131,7 +1145,7 @@ public:
     const auto *vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
     if (!vd || !vd->getType()->isUnionType())
       return std::string();
-    return vd->getNameAsString();
+    return declKey(vd);
   }
 
   /// If `e` is `u.ptr` where `u` is a union whose integer member was forged
@@ -1144,7 +1158,7 @@ public:
     const Expr *base = me->getBase()->IgnoreParenCasts();
     const auto *ref = dyn_cast<DeclRefExpr>(base);
     const auto *vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
-    if (!vd || !forgedUnionVars_.count(vd->getNameAsString()))
+    if (!vd || !forgedUnionVars_.count(declKey(vd)))
       return nullptr;
     return me;
   }
@@ -1158,7 +1172,7 @@ public:
     const Expr *x = e ? e->IgnoreParenImpCasts() : nullptr;
     if (const auto *ref = x ? dyn_cast<DeclRefExpr>(x) : nullptr)
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-        if (forgedPointerVars_.count(vd->getNameAsString()))
+        if (forgedPointerVars_.count(declKey(vd)))
           return x;
     return nullptr;
   }
@@ -1310,7 +1324,7 @@ public:
         return -1;
       return (int)pv->getFunctionScopeIndex();
     }
-    auto it = localParamAliases_.find(vd->getNameAsString());
+    auto it = localParamAliases_.find(declKey(vd));
     return it == localParamAliases_.end() ? -1 : it->second;
   }
 
@@ -1348,7 +1362,7 @@ public:
                                int depth) const {
     if (!vd || depth > 4)
       return;
-    const std::string n = vd->getNameAsString();
+    const std::string n = declKey(vd);
     if (n.empty())
       return;
     auto add = [&](const std::map<std::string, std::string> &m,
@@ -1550,7 +1564,7 @@ public:
       const Expr *base = me->getBase()->IgnoreParenCasts();
       if (const auto *ref = dyn_cast<DeclRefExpr>(base))
         if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-          return vd->getNameAsString() + "." +
+          return declKey(vd) + "." +
                  me->getMemberDecl()->getNameAsString();
       return std::string();
     }
@@ -1673,7 +1687,7 @@ public:
         return nullptr;
       elemBytes = (unsigned long long)(bits / 8u);
     }
-    const std::string &n = vd->getNameAsString();
+    const std::string &n = declKey(vd);
     auto sit = stackArrayExtents_.find(n);
     if (sit != stackArrayExtents_.end() && sit->second > 0) {
       const unsigned long long bytes = (unsigned long long)sit->second;
@@ -2808,7 +2822,7 @@ public:
       const Expr *x = ptrE->IgnoreParenImpCasts();
       if (const auto *ref = dyn_cast<DeclRefExpr>(x))
         if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-          auto it = stackArrayExtents_.find(vd->getNameAsString());
+          auto it = stackArrayExtents_.find(declKey(vd));
           if (it != stackArrayExtents_.end()) {
             bytes = it->second;
             origin = ExtentOrigin::Stack;
@@ -2879,7 +2893,7 @@ public:
       obj = pt->getPointeeType();
     if (!obj.isConstQualified())
       return false;
-    name = vd->getNameAsString();
+    name = declKey(vd);
     return true;
   }
 
@@ -3037,7 +3051,7 @@ public:
         callee != "cplus_alloc_array")
       return;
     if (report_ && isReallocName(callee))
-      reallocResultVars_.insert(vd->getNameAsString());
+      reallocResultVars_.insert(declKey(vd));
     // A size derived from a loop induction variable is NOT a compile-time
     // constant: evalByteCount()/evalConstArithmetic() can fold the induction
     // variable to its lower-bound/override value (e.g. `i` -> 0), which would
@@ -3058,7 +3072,7 @@ public:
         st.bytes = n;
         st.decl = vd;
         st.origin = ExtentOrigin::Heap;
-        heapAllocs_[vd->getNameAsString()] = st;
+        heapAllocs_[declKey(vd)] = st;
         identityAllocs_[identityKeyForDecl(vd)] = st;
       }
       return;
@@ -3075,7 +3089,7 @@ public:
           (hv.isUnsigned() && hv.isMaxValue()) ||
           hv.getZExtValue() >= (1ULL << 40)) {
         if (report_)
-          nullVars_.insert(vd->getNameAsString());
+          nullVars_.insert(declKey(vd));
         return;
       }
     }
@@ -3111,7 +3125,7 @@ public:
     st.zeroInit = (isCallocLike || callee == "cplus_zalloc");
     st.decl = vd;
     st.origin = ExtentOrigin::Heap;
-    heapAllocs_[vd->getNameAsString()] = st;
+    heapAllocs_[declKey(vd)] = st;
     // Identity view: a shadowed declaration with the same spelling must not
     // inherit the other object's extent. The name-keyed entry above still
     // wins for the declaration it actually belongs to (latest assignment).
@@ -3195,7 +3209,7 @@ public:
             // The name-keyed fact is updated on reassignment; prefer it only
             // when it still belongs to this exact declaration. Otherwise a
             // shadowed binding would borrow the other object's new extent.
-            auto nit = heapAllocs_.find(vd->getNameAsString());
+            auto nit = heapAllocs_.find(declKey(vd));
             if (nit != heapAllocs_.end() &&
                 nit->second.decl == vd->getCanonicalDecl())
               return &nit->second;
@@ -3254,7 +3268,7 @@ public:
   const HeapAllocState *heapStateOfVar(const VarDecl *vd) const {
     if (!vd)
       return nullptr;
-    auto it = heapAllocs_.find(vd->getNameAsString());
+    auto it = heapAllocs_.find(declKey(vd));
     if (it != heapAllocs_.end() && it->second.bytes > 0)
       return &it->second;
     if (!vd->getInit())
@@ -3644,7 +3658,7 @@ public:
             movedParams_[currentFunction_].insert(pvd->getFunctionScopeIndex());
           return true;
         }
-        movedVars_.insert(mvd->getNameAsString());
+        movedVars_.insert(declKey(mvd));
         return true;
       }
     }
@@ -3863,6 +3877,42 @@ public:
     releasedVars_.erase(name);
   }
 
+  /// Rebinding one pointer to a fresh value breaks its alias relation with
+  /// the old allocation.  Without this, `free(q)` on the old alias would
+  /// taint the rebound name `p` and reject a valid reassignment as a double
+  /// free (#842).
+  void detachFromAliases(const std::string &name) {
+    if (name.empty())
+      return;
+    auto git = aliasGroups_.find(name);
+    if (git != aliasGroups_.end()) {
+      for (const auto &member : git->second) {
+        if (member == name)
+          continue;
+        auto mit = aliasGroups_.find(member);
+        if (mit != aliasGroups_.end())
+          mit->second.erase(name);
+      }
+      aliasGroups_.erase(git);
+    }
+    auto idit = varAllocIdentity_.find(name);
+    if (idit != varAllocIdentity_.end()) {
+      auto mit = allocIdentityMembers_.find(idit->second);
+      if (mit != allocIdentityMembers_.end())
+        mit->second.erase(name);
+      varAllocIdentity_.erase(idit);
+    }
+    auto rit = releaseFieldAliases_.find(name);
+    if (rit != releaseFieldAliases_.end()) {
+      for (const auto &member : rit->second) {
+        auto mit = releaseFieldAliases_.find(member);
+        if (mit != releaseFieldAliases_.end())
+          mit->second.erase(name);
+      }
+      releaseFieldAliases_.erase(rit);
+    }
+  }
+
   // Issue #240: a free inside a branch must be visible to a later deref or
   // second free in that same branch.  Fork the release state on entry to a
   // conditional/loop arm and join it at the merge point: a release is
@@ -3923,7 +3973,7 @@ public:
     }
     if (const auto *ref = dyn_cast<DeclRefExpr>(e))
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-        return vd->getNameAsString();
+        return declKey(vd);
     return std::string();
   }
 
@@ -3975,9 +4025,9 @@ public:
         // An unresolvable initializer (for example `x = y->left`) names a
         // distinct sub-object, not the alias-group representative of the
         // variable spelling it was copied from.
-        return "obj:" + vd->getNameAsString();
+        return "obj:" + declKey(vd);
       }
-      return "obj:" + canonicalAliasName(vd->getNameAsString());
+      return "obj:" + canonicalAliasName(declKey(vd));
     }
     return std::string();
   }
@@ -4283,14 +4333,14 @@ public:
       // rejected by the backend's return-stack-address diagnostic.
       if (depth > 0 && uo->getOpcode() == UO_AddrOf)
         if (const VarDecl *o = automaticLocalOfAddress(e))
-          return {o, o->getNameAsString()};
+          return {o, declKey(o)};
       return {};
     }
     if (const auto *me = dyn_cast<MemberExpr>(e)) {
       auto it = stackFieldOwner_.find(fieldLvalueKey(
           me->getBase(), dyn_cast<FieldDecl>(me->getMemberDecl())));
       if (it != stackFieldOwner_.end() && it->second)
-        return {it->second, it->second->getNameAsString()};
+        return {it->second, declKey(it->second)};
       return {};
     }
     if (const auto *co = dyn_cast<ConditionalOperator>(e)) {
@@ -4326,7 +4376,7 @@ public:
             auto fi = stackFieldOwner_.find(
                 fieldKeyFromBaseKey(key, of->second));
             if (fi != stackFieldOwner_.end() && fi->second)
-              return {fi->second, fi->second->getNameAsString()};
+              return {fi->second, declKey(fi->second)};
           }
         }
       }
@@ -5018,6 +5068,68 @@ public:
     }
   }
 
+  /// Give every local/parameter declaration that collides in spelling with
+  /// another declaration in this function (or a global) a unique key.
+  void buildDeclKeys(const FunctionDecl *fd) {
+    declKeys_.clear();
+    std::map<std::string, std::vector<const VarDecl *>> byName;
+    for (const ParmVarDecl *p : fd->parameters())
+      if (!p->getNameAsString().empty())
+        byName[p->getNameAsString()].push_back(p);
+    if (const Stmt *body = fd->getBody()) {
+      std::function<void(const Stmt *)> walk = [&](const Stmt *s) {
+        if (!s)
+          return;
+        if (const auto *ds = dyn_cast<DeclStmt>(s))
+          for (const Decl *d : ds->decls())
+            if (const auto *vd = dyn_cast<VarDecl>(d))
+              if (vd->hasLocalStorage() &&
+                  !declKey(vd).empty())
+                byName[declKey(vd)].push_back(vd);
+        for (const Stmt *c : s->children())
+          walk(c);
+      };
+      walk(body);
+    }
+    for (const auto &kv : byName) {
+      bool collides = kv.second.size() > 1 ||
+                      allGlobals_.count(kv.first) != 0;
+      if (!collides)
+        continue;
+      for (const VarDecl *vd : kv.second)
+        declKeys_[vd] =
+            kv.first + "#" +
+            std::to_string(static_cast<unsigned long long>(
+                reinterpret_cast<uintptr_t>(vd)));
+    }
+  }
+
+  static std::string stripDeclKeys(std::string s) {
+    for (size_t i = 0; i + 1 < s.size();) {
+      if (s[i] == '#' &&
+          std::isdigit(static_cast<unsigned char>(s[i + 1]))) {
+        size_t j = i + 1;
+        while (j < s.size() &&
+               std::isdigit(static_cast<unsigned char>(s[j])))
+          ++j;
+        s.erase(i, j - i);
+      } else {
+        ++i;
+      }
+    }
+    return s;
+  }
+
+  bool TraverseTranslationUnitDecl(TranslationUnitDecl *tu) {
+    if (tu)
+      for (const Decl *d : tu->decls())
+        if (const auto *vd = dyn_cast<VarDecl>(d))
+          if (vd->hasGlobalStorage() &&
+              vd->getTLSKind() == VarDecl::TLS_None)
+            allGlobals_.insert(vd->getNameAsString());
+    return RecursiveASTVisitor<SafetyVisitor>::TraverseTranslationUnitDecl(tu);
+  }
+
   bool TraverseFunctionDecl(FunctionDecl *fd) {
     std::string previousFunction = currentFunction_;
     std::set<std::string> previousNulls = nullVars_;
@@ -5025,6 +5137,7 @@ public:
     heldLocks_.clear(); // lock state is per function, never inherited
     currentFunction_ = fd->getNameAsString();
     currentFnDecl_ = fd;
+    buildDeclKeys(fd);
     stringPtrs_.clear(); // names are function-scoped, not TU-scoped
     stringPtrLens_.clear();
     localParamAliases_.clear(); // per-function alias -> parameter slot map
@@ -5074,7 +5187,7 @@ public:
         st.bytes = eit->second.bytes;
         st.origin = eit->second.origin;
         st.decl = pv;
-        heapAllocs_[pv->getNameAsString()] = st;
+        heapAllocs_[declKey(pv)] = st;
       }
     // Summarize simple pointer-return helpers: `return p;` for a pointer
     // parameter, or `return global_array;` for a fixed-size global array.
@@ -5440,7 +5553,7 @@ public:
       return true;
     if (const auto *ref = dyn_cast<DeclRefExpr>(sub))
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-        if (provenanceInts_.count(vd->getNameAsString()))
+        if (provenanceInts_.count(declKey(vd)))
           return true; // verified round-trip
     // A mask/tag operation on a provenance-tracked integer (u & ~1) restores
     // the original pointer and is a valid round-trip.
@@ -5449,7 +5562,7 @@ public:
         auto mentionsProvenance = [&](const Expr *e) -> bool {
           if (const auto *r = dyn_cast<DeclRefExpr>(e->IgnoreParenCasts()))
             if (const auto *v = dyn_cast<VarDecl>(r->getDecl()))
-              return provenanceInts_.count(v->getNameAsString()) != 0;
+              return provenanceInts_.count(declKey(v)) != 0;
           return false;
         };
         if (mentionsProvenance(bo->getLHS()) ||
@@ -5527,7 +5640,7 @@ public:
           if (lvd->hasGlobalStorage() &&
               lvd->getTLSKind() == VarDecl::TLS_None &&
               lvd->getType()->isPointerType())
-            return lvd->getNameAsString();
+            return declKey(lvd);
       } else if (const auto *me = dyn_cast<MemberExpr>(lhsE)) {
         if (!me->isArrow()) {
           const Expr *base = me->getBase()->IgnoreParenCasts();
@@ -5537,7 +5650,7 @@ public:
                   bvd->getTLSKind() == VarDecl::TLS_None &&
                   me->getType()->isPointerType()) {
                 if (const auto *mfd = dyn_cast<FieldDecl>(me->getMemberDecl()))
-                  return bvd->getNameAsString() + "." + mfd->getNameAsString();
+                  return declKey(bvd) + "." + mfd->getNameAsString();
               }
         }
       }
@@ -5556,7 +5669,7 @@ public:
         reportNamed(
             kv.second.loc, "CPLUS-LIFETIME",
             "address of automatic local '" +
-                kv.second.local->getNameAsString() +
+                declKey(kv.second.local) +
                 "' may still be stored in global '" + kv.first +
                 "' when the function returns; it dangles",
             "clear the global on every return path, heap-allocate the object, "
@@ -5943,7 +6056,7 @@ public:
       if (const auto *ref = dyn_cast<DeclRefExpr>(value))
         if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
           if (vd->hasLocalStorage() &&
-              structLocalAddrVars_.count(vd->getNameAsString()))
+              structLocalAddrVars_.count(declKey(vd)))
             reportNamed(s->getBeginLoc(), "CPLUS-LIFETIME",
                         "struct result contains address of local",
                         "suggested correction: copy the pointed-to data into "
@@ -5960,7 +6073,7 @@ public:
         if (const VarDecl *owner = borrowOwnerInReturn(
                 s->getRetValue(), &borrowVar, &borrowName)) {
           std::string bn = borrowName.empty()
-                               ? (borrowVar ? borrowVar->getNameAsString()
+                               ? (borrowVar ? declKey(borrowVar)
                                             : owner->getNameAsString())
                                : borrowName;
           reportNamed(s->getBeginLoc(), "CPLUS-BORROW",
@@ -6041,7 +6154,7 @@ public:
           }
         }
     if (stackObject)
-      returnBorrowOwner_[vd] = {owner, vd->getNameAsString()};
+      returnBorrowOwner_[vd] = {owner, declKey(vd)};
     else if (alias) {
       auto bit = returnBorrowOwner_.find(alias);
       if (bit != returnBorrowOwner_.end())
@@ -6058,31 +6171,31 @@ public:
   }
 
   bool VisitVarDecl(VarDecl *vd) {
-    if (vd && !vd->getNameAsString().empty())
-      namedVars_[vd->getNameAsString()] = vd->getCanonicalDecl();
+    if (vd && !declKey(vd).empty())
+      namedVars_[declKey(vd)] = vd->getCanonicalDecl();
     if (report_ && vd && vd->getInit() &&
         vd->getType()->isSignedIntegerType() && vd->hasLocalStorage()) {
       Expr::EvalResult r;
       if (vd->getInit()->EvaluateAsInt(r, ctx_) && r.Val.isInt() &&
           r.Val.getInt().isSigned() && r.Val.getInt().isNegative())
-        negativeSignedVars_.insert(vd->getNameAsString());
+        negativeSignedVars_.insert(declKey(vd));
     }
     if (report_ && vd->getInit() && vd->hasLocalStorage() &&
         (vd->getType()->isPointerType() ||
          vd->getType()->isIntegerType())) {
       const VarDecl *l = resolveLocalAddress(vd->getInit());
       if (l)
-        localAddrVars_[vd->getNameAsString()] = l;
+        localAddrVars_[declKey(vd)] = l;
       else
-        localAddrVars_.erase(vd->getNameAsString());
+        localAddrVars_.erase(declKey(vd));
       if (vd->getType()->isPointerType()) {
         int slot = paramIndexOf(vd->getInit());
         if (slot >= 0)
-          localParamAliases_[vd->getNameAsString()] = slot;
+          localParamAliases_[declKey(vd)] = slot;
         if (const VarDecl *arr = localArrayBaseOf(vd->getInit()))
-          localArrayAliases_[vd->getNameAsString()] = arr;
+          localArrayAliases_[declKey(vd)] = arr;
         else
-          localArrayAliases_.erase(vd->getNameAsString());
+          localArrayAliases_.erase(declKey(vd));
       }
     }
     if (!report_ && vd->getInit()) {
@@ -6092,7 +6205,7 @@ public:
       if (const auto *ref = dyn_cast<DeclRefExpr>(init))
         if (const auto *fd = dyn_cast<FunctionDecl>(ref->getDecl())) {
           if (isFormatFunctionName(fd->getNameAsString()))
-            formatFnAliases_[vd->getNameAsString()] = fd->getNameAsString();
+            formatFnAliases_[declKey(vd)] = fd->getNameAsString();
           // Resolve function-pointer variables/fields so indirect calls get
           // the same free/null/deref summaries as direct calls (s02, s21).
           QualType vt = vd->getType();
@@ -6102,14 +6215,14 @@ public:
             if (const auto *at = ctx_.getAsConstantArrayType(vt))
               fpVar = at->getElementType()->isPointerType();
           if (fpVar)
-            fnPtrVarTargets_[currentFunction_ + "::" + vd->getNameAsString()] =
+            fnPtrVarTargets_[currentFunction_ + "::" + declKey(vd)] =
                 fd->getNameAsString();
         }
       // `int *q = p;` / `int *q = p + 0;` makes q an alias of p's slot, so a
       // free or deref through q is attributed to the parameter (S2/S4).
       int slot = paramIndexOf(init);
       if (slot >= 0 && vd->hasLocalStorage())
-        localParamAliases_[vd->getNameAsString()] = slot;
+        localParamAliases_[declKey(vd)] = slot;
       // Aggregate init of a struct with function-pointer fields:
       // `struct ops o = { consume };` resolves o.fn to consume (s21).
       if (const auto *il = dyn_cast<InitListExpr>(init))
@@ -6131,13 +6244,13 @@ public:
         }
     }
     if (!report_ && vd->getType()->isUnionType())
-      unionVars_.insert(vd->getNameAsString());
+      unionVars_.insert(declKey(vd));
     // A local struct whose aggregate initializer holds `&local` carries a
     // dangling address: returning it from this function escapes the frame.
     if (vd->hasLocalStorage() && vd->getInit() &&
         vd->getType()->isRecordType() &&
         exprContainsLocalAddress(vd->getInit()))
-      structLocalAddrVars_.insert(vd->getNameAsString());
+      structLocalAddrVars_.insert(declKey(vd));
     // Issue #37: remember which fields of a local struct hold `&automatic`.
     // Both aggregate initializers and lowered constructors (`Box b =
     // Box_ctor(&x)`) are covered; the latter uses the ctor field/param summary.
@@ -6189,9 +6302,9 @@ public:
     // shared global and must not be reported as a data race.
     if (!report_ && vd->hasGlobalStorage() &&
         vd->getTLSKind() == VarDecl::TLS_None) {
-      allGlobals_.insert(vd->getNameAsString());
+      allGlobals_.insert(declKey(vd));
       if (!vd->getType().isVolatileQualified())
-        nonVolatileGlobals_.insert(vd->getNameAsString());
+        nonVolatileGlobals_.insert(declKey(vd));
     }
     recordHeapAllocation(vd);
     if (report_ && vd->getInit()) {
@@ -6202,10 +6315,10 @@ public:
       // operators, so `uintptr_t u = (uintptr_t)p + 8` lost p's provenance and
       // a later `(int *)u` dereference escaped the UAF checks.
       if (isIntegerProvenanceExpr(init)) {
-        provenanceInts_.insert(vd->getNameAsString());
+        provenanceInts_.insert(declKey(vd));
         std::string src = pointerSourceOf(init);
         if (!src.empty())
-          provenanceSource_[vd->getNameAsString()] = src;
+          provenanceSource_[declKey(vd)] = src;
       }
       // `(int *)u` where u carried p's provenance restores the same object:
       // put q in p's alias group so free(p) taints q (integer-laundering UAF).
@@ -6222,10 +6335,10 @@ public:
         if (src.empty())
           src = staleIntegerAliasSource(init);
         if (!src.empty()) {
-          linkAlias(vd->getNameAsString(), src);
-          provenanceSource_[vd->getNameAsString()] = src;
+          linkAlias(declKey(vd), src);
+          provenanceSource_[declKey(vd)] = src;
           if (releasedVars_.count(src))
-            releasedVars_.insert(vd->getNameAsString());
+            releasedVars_.insert(declKey(vd));
         }
         // Carry the source allocation's extent across an integer round-trip.
         // Tracking identity here (not the spelling) is what makes the extent
@@ -6331,9 +6444,9 @@ public:
           if (cv.isNegative())
             cv = llvm::APSInt(
                 llvm::APInt(cv.getBitWidth(), cv.getZExtValue()), true);
-          constLocals_[vd->getNameAsString()] = cv;
+          constLocals_[declKey(vd)] = cv;
         } else if (evalConstArithmetic(vd->getInit(), folded)) {
-          constLocals_[vd->getNameAsString()] = folded;
+          constLocals_[declKey(vd)] = folded;
         } else {
         }
       }
@@ -6345,7 +6458,7 @@ public:
           !vd->getType().isVolatileQualified() && vd->getInit()) {
         double fv = 0;
         if (floatConstValue(vd->getInit(), fv))
-          constFloatLocals_[vd->getNameAsString()] = fv;
+          constFloatLocals_[declKey(vd)] = fv;
       }
       // Fixed-size stack arrays have a known byte extent that can be passed
       // to callees through array-to-pointer decay.
@@ -6354,7 +6467,7 @@ public:
           QualType elem = cat->getElementType();
           unsigned es = ctx_.getTypeSize(elem) / 8u;
           if (es)
-            stackArrayExtents_[vd->getNameAsString()] =
+            stackArrayExtents_[declKey(vd)] =
                 static_cast<long long>(cat->getSize().getZExtValue() * es);
         }
       // Record constant-valued struct fields from an aggregate initializer,
@@ -6373,7 +6486,7 @@ public:
               if (const Expr *e = il->getInit(idx)) {
                 Expr::EvalResult r;
                 if (e->EvaluateAsInt(r, ctx_) && r.Val.isInt())
-                  constLocals_[vd->getNameAsString() + "." +
+                  constLocals_[declKey(vd) + "." +
                                fd->getNameAsString()] = r.Val.getInt();
               }
               ++idx;
@@ -6402,7 +6515,7 @@ public:
                           ? (a != 0 && b > max / a)
                           : (a > max - b);
           if (over)
-            overflowingConstVars_.insert(vd->getNameAsString());
+            overflowingConstVars_.insert(declKey(vd));
         }
       }
     }
@@ -6422,10 +6535,10 @@ public:
           if (!owner.empty()) {
             // Multiple aliases are valid C.  Track the owner only for
             // lifetime invalidation; do not impose Rust-style exclusivity.
-            borrowOwner_[vd->getNameAsString()] = owner;
-            aliasLocs_[vd->getNameAsString()] = vd->getBeginLoc();
+            borrowOwner_[declKey(vd)] = owner;
+            aliasLocs_[declKey(vd)] = vd->getBeginLoc();
             if (releasedVars_.count(owner))
-              releasedVars_.insert(vd->getNameAsString());
+              releasedVars_.insert(declKey(vd));
           }
         }
       }
@@ -6434,7 +6547,7 @@ public:
           std::string callee = call->getDirectCallee()->getNameAsString();
           if (callee == "malloc" || callee == "calloc" || isReallocName(callee) ||
               callee.rfind("cplus_new", 0) == 0)
-            allocLocs_[vd->getNameAsString()] = vd->getBeginLoc();
+            allocLocs_[declKey(vd)] = vd->getBeginLoc();
         }
       }
       if (const auto *sl = dyn_cast<StringLiteral>(init->IgnoreParenCasts())) {
@@ -6448,8 +6561,8 @@ public:
             if (const auto *ovd = dyn_cast<VarDecl>(oref->getDecl()))
               if (ovd->hasLocalStorage() &&
                   !ovd->getType()->isPointerType())
-                stackAliasOwner_[vd->getNameAsString()] =
-                    ovd->getNameAsString();
+                stackAliasOwner_[declKey(vd)] =
+                    declKey(ovd);
       if (const auto *cle = dyn_cast<CompoundLiteralExpr>(
               init->IgnoreParenCasts()))
         if (const auto *cat = ctx_.getAsConstantArrayType(cle->getType()))
@@ -6458,7 +6571,7 @@ public:
         if (call->getDirectCallee() &&
             functionsReturningFreed_.count(
                 call->getDirectCallee()->getNameAsString()))
-          releasedVars_.insert(vd->getNameAsString());
+          releasedVars_.insert(declKey(vd));
       }
     }
     // Symmetric aliases: `int *q = s.p;` gives q the field's release state,
@@ -6468,32 +6581,32 @@ public:
       const std::string fkey = lvalueKey(init);
       if (!fkey.empty() && fkey.find('.') != std::string::npos &&
           vd->getType()->isPointerType()) {
-        linkAlias(vd->getNameAsString(), fkey);
+        linkAlias(declKey(vd), fkey);
         // Read side of a struct-pointer-field alias: `int *d = b.p;` makes
         // d another view of the field's extent. free(b.p) records the field
         // in releasedFields_, and isReleased(d) must see it here.
-        fieldAliases_[fkey].insert(vd->getNameAsString());
-        fieldAliases_[vd->getNameAsString()].insert(fkey);
+        fieldAliases_[fkey].insert(declKey(vd));
+        fieldAliases_[declKey(vd)].insert(fkey);
         if (report_) {
-          releaseFieldAliases_[fkey].insert(vd->getNameAsString());
-          releaseFieldAliases_[vd->getNameAsString()].insert(fkey);
+          releaseFieldAliases_[fkey].insert(declKey(vd));
+          releaseFieldAliases_[declKey(vd)].insert(fkey);
         }
         if (releasedFields_.count(fkey) || releasedVars_.count(fkey))
-          releasedVars_.insert(vd->getNameAsString());
+          releasedVars_.insert(declKey(vd));
       }
       // A pointer copied out of a forged union member stays forged so a
       // later dereference of the local is diagnosed too.
       if (vd->getType()->isPointerType() && forgedUnionPointerMember(init))
-        forgedPointerVars_.insert(vd->getNameAsString());
+        forgedPointerVars_.insert(declKey(vd));
       if (const auto *ref = dyn_cast<DeclRefExpr>(init))
         if (const auto *ivd = dyn_cast_or_null<VarDecl>(ref->getDecl()))
           if (vd->getType()->isRecordType() && ivd->getType()->isRecordType()) {
             const auto *rd = vd->getType()->getAsRecordDecl();
             if (rd)
               for (const FieldDecl *field : rd->fields())
-                linkAlias(vd->getNameAsString() + "." +
+                linkAlias(declKey(vd) + "." +
                               field->getNameAsString(),
-                          ivd->getNameAsString() + "." +
+                          declKey(ivd) + "." +
                               field->getNameAsString());
           }
       // Getter summary: `void *q = getg();` aliases the global's pointees.
@@ -6507,13 +6620,13 @@ public:
             for (const auto &g : git->second) {
               const std::string id = allocIdOf(g);
               if (!id.empty()) {
-                varAllocIdentity_[vd->getNameAsString()] = id;
-                allocIdentityMembers_[id].insert(vd->getNameAsString());
+                varAllocIdentity_[declKey(vd)] = id;
+                allocIdentityMembers_[id].insert(declKey(vd));
               }
               auto pit = globalPointsTo_.find(g);
               if (pit != globalPointsTo_.end())
                 for (const auto &n : pit->second)
-                  linkAlias(vd->getNameAsString(), n);
+                  linkAlias(declKey(vd), n);
             }
           }
         }
@@ -6535,13 +6648,13 @@ public:
         st.bytes = sit->second;
         st.origin = ExtentOrigin::Stack;
         st.decl = vd;
-        heapAllocs_[vd->getNameAsString()] = st;
+        heapAllocs_[declKey(vd)] = st;
       }
     }
     if (!vd->getType()->isPointerType())
       return true;
     if (isNullConstant(vd->getInit())) {
-      nullVars_.insert(vd->getNameAsString());
+      nullVars_.insert(declKey(vd));
       return true;
     }
     // A call to a function whose every return is a null constant also yields
@@ -6552,7 +6665,7 @@ public:
         if (call->getDirectCallee() &&
             nullReturningFunctions_.count(
                 call->getDirectCallee()->getNameAsString())) {
-          nullVars_.insert(vd->getNameAsString());
+          nullVars_.insert(declKey(vd));
           return true;
         }
       }
@@ -6571,16 +6684,16 @@ public:
             initName = castedVarName(call->getArg(rit->second));
         }
     if (!initName.empty() && conditionalDepth_ == 0) {
-      aliasLocs_[vd->getNameAsString()] = vd->getBeginLoc();
-      auto &group = aliasGroups_[vd->getNameAsString()];
+      aliasLocs_[declKey(vd)] = vd->getBeginLoc();
+      auto &group = aliasGroups_[declKey(vd)];
       auto other = aliasGroups_[initName];
-      group.insert(vd->getNameAsString());
+      group.insert(declKey(vd));
       group.insert(initName);
       group.insert(other.begin(), other.end());
       for (const auto &alias : group)
         aliasGroups_[alias] = group;
       if (releasedVars_.count(initName))
-        releasedVars_.insert(vd->getNameAsString());
+        releasedVars_.insert(declKey(vd));
       // A copy of a pointer with a proven extent keeps that extent.  This is
       // the same propagate-on-copy discipline used by SoftBoundCETS's
       // propagateMetadata, expressed in C+'s compiler-side extent table.
@@ -6588,14 +6701,14 @@ public:
       if (hit != heapAllocs_.end() && hit->second.decl) {
         HeapAllocState copied = hit->second;
         copied.decl = vd;
-        heapAllocs_[vd->getNameAsString()] = copied;
+        heapAllocs_[declKey(vd)] = copied;
       }
       auto sit = stackArrayExtents_.find(initName);
       if (sit != stackArrayExtents_.end())
-        stackArrayExtents_[vd->getNameAsString()] = sit->second;
+        stackArrayExtents_[declKey(vd)] = sit->second;
     }
     if (report_ && vd->getInit() && conditionalDepth_ == 0)
-      noteInteriorAlias(vd->getNameAsString(), vd->getInit());
+      noteInteriorAlias(declKey(vd), vd->getInit());
     // A heap factory (`return malloc(N)`) gives the call result a proven
     // extent; carry it into the variable that receives the result.
     if (conditionalDepth_ == 0 && vd->getInit())
@@ -6608,7 +6721,7 @@ public:
           st.bytes = cit->second;
           st.origin = ExtentOrigin::Heap;
           st.decl = vd;
-          heapAllocs_[vd->getNameAsString()] = st;
+          heapAllocs_[declKey(vd)] = st;
         }
       }
     // Cross-TU / annotated allocators: a call to a summarized function that
@@ -6627,8 +6740,8 @@ public:
           st.bytes = -1;
           st.origin = ExtentOrigin::Heap;
           st.decl = vd;
-          heapAllocs_[vd->getNameAsString()] = st;
-          summaryOwnedVars_.insert(vd->getNameAsString());
+          heapAllocs_[declKey(vd)] = st;
+          summaryOwnedVars_.insert(declKey(vd));
           break;
         }
       }
@@ -6722,7 +6835,7 @@ public:
           if (const auto *bref = dyn_cast<DeclRefExpr>(base))
             if (const auto *bvd = dyn_cast<VarDecl>(bref->getDecl()))
               if (bvd->hasLocalStorage() && bvd->getType()->isRecordType())
-                structLocalAddrVars_.insert(bvd->getNameAsString());
+                structLocalAddrVars_.insert(declKey(bvd));
         }
         if (const auto *ref = dyn_cast<DeclRefExpr>(
                 op->getLHS()->IgnoreParenCasts()))
@@ -6848,19 +6961,19 @@ public:
                vd->getType()->isIntegerType())) {
             const VarDecl *l = resolveLocalAddress(op->getRHS());
             if (l)
-              localAddrVars_[vd->getNameAsString()] = l;
+              localAddrVars_[declKey(vd)] = l;
             else
-              localAddrVars_.erase(vd->getNameAsString());
+              localAddrVars_.erase(declKey(vd));
             if (vd->getType()->isPointerType()) {
               int slot = paramIndexOf(op->getRHS());
               if (slot >= 0)
-                localParamAliases_[vd->getNameAsString()] = slot;
+                localParamAliases_[declKey(vd)] = slot;
               else
-                localParamAliases_.erase(vd->getNameAsString());
+                localParamAliases_.erase(declKey(vd));
               if (const VarDecl *arr = localArrayBaseOf(op->getRHS()))
-                localArrayAliases_[vd->getNameAsString()] = arr;
+                localArrayAliases_[declKey(vd)] = arr;
               else
-                localArrayAliases_.erase(vd->getNameAsString());
+                localArrayAliases_.erase(declKey(vd));
             }
           }
         }
@@ -7261,7 +7374,7 @@ public:
           return false;
         if (ctx_.getAsConstantArrayType(vd->getType()))
           return true;
-        auto it = heapAllocs_.find(vd->getNameAsString());
+        auto it = heapAllocs_.find(declKey(vd));
         return it != heapAllocs_.end() && it->second.decl == vd;
       };
       if (isObject(ld) && isObject(rd))
@@ -7317,10 +7430,10 @@ public:
           // Reassignment hands the pointer an extent we cannot prove, except
           // for the verified `p = reallocTemp` rebind, which carries the new
           // allocation's extent (set above).
-          auto hit = heapAllocs_.find(vd->getNameAsString());
+          auto hit = heapAllocs_.find(declKey(vd));
           bool isReallocRebind =
               !reallocRebindOwner_.empty() &&
-              reallocRebindOwner_ == vd->getNameAsString() &&
+              reallocRebindOwner_ == declKey(vd) &&
               varNameOf(op->getRHS()) == reallocRebindTemp_;
           // `p = q` (or `p = q + 0`) where q directly holds this function's
           // realloc result is another spelling of the same rebind: the
@@ -7335,14 +7448,14 @@ public:
             if (rhit != heapAllocs_.end() && rhit->second.bytes > 0) {
               HeapAllocState st = rhit->second;
               st.decl = vd;
-              heapAllocs_[vd->getNameAsString()] = st;
+              heapAllocs_[declKey(vd)] = st;
             } else if (hit != heapAllocs_.end()) {
               // New object with an unknown extent: drop p's stale one rather
               // than bounds-checking the new block against the old size.
               heapAllocs_.erase(hit);
               identityAllocs_.erase(identityKeyForDecl(vd));
             }
-            reallocResultVars_.insert(vd->getNameAsString());
+            reallocResultVars_.insert(declKey(vd));
             isReallocRebind = true;
           }
           if (hit != heapAllocs_.end() && hit->second.decl == vd &&
@@ -7393,10 +7506,10 @@ public:
       const Expr *rhs = op->getRHS();
       if (isNullConstant(rhs))
         if (const VarDecl *vd = nullVarOf(lhs))
-          nullVars_.erase(vd->getNameAsString());
+          nullVars_.erase(declKey(vd));
       if (isNullConstant(lhs))
         if (const VarDecl *vd = nullVarOf(rhs))
-          nullVars_.erase(vd->getNameAsString());
+          nullVars_.erase(declKey(vd));
       return true;
     }
     if (op->isAssignmentOp()) {
@@ -7405,6 +7518,15 @@ public:
       // otherwise releasing p leaves q's dereference unreported.
       std::string lhsName = castedVarName(op->getLHS());
       std::string rhsName = castedVarName(op->getRHS());
+      // A realloc call on the RHS still depends on the pre-assignment alias
+      // relationship (`q = realloc(p, n)` where q aliases p), so let the
+      // realloc check see it before breaking the old alias edge.
+      bool reallocRhs = false;
+      if (const auto *rc = dyn_cast<CallExpr>(op->getRHS()->IgnoreParenCasts()))
+        if (const FunctionDecl *rf = rc->getDirectCallee())
+          reallocRhs = isReallocName(rf->getNameAsString());
+      if (!lhsName.empty() && lhsName != rhsName && !reallocRhs)
+        detachFromAliases(lhsName);
       if (!lhsName.empty() && !rhsName.empty() && lhsName != rhsName &&
           conditionalDepth_ == 0) {
         // q = p: simple pointer alias; merge their obligation groups.
@@ -7423,9 +7545,9 @@ public:
         // `p = NULL` (including casts such as `(int *)NULL`) makes p provably
         // null until it is reassigned or guarded.
         if (lhsVar && lhsVar->getType()->isPointerType())
-          nullVars_.insert(lhsVar->getNameAsString());
+          nullVars_.insert(declKey(lhsVar));
       } else if (lhsVar) {
-        nullVars_.erase(lhsVar->getNameAsString());
+        nullVars_.erase(declKey(lhsVar));
       }
       const Expr *rhsExpr = op->getRHS()->IgnoreParenImpCasts();
       const Expr *lhsExpr = op->getLHS()->IgnoreParenImpCasts();
@@ -7487,8 +7609,8 @@ public:
         // Rebinding drops the previous interior edge before the new one is
         // recorded: a pointer that now refers to a different object must not
         // inherit the release of an owner it no longer aliases.
-        interiorSource_.erase(lhsVar->getNameAsString());
-        noteInteriorAlias(lhsVar->getNameAsString(), op->getRHS());
+        interiorSource_.erase(declKey(lhsVar));
+        noteInteriorAlias(declKey(lhsVar), op->getRHS());
       }
       if ((isa<MemberExpr>(lhsExpr) || isa<ArraySubscriptExpr>(lhsExpr))) {
         std::string lk = lvalueKey(lhsExpr);
@@ -7533,7 +7655,7 @@ public:
       const Expr *sub = op->getSubExpr()->IgnoreParenImpCasts();
       if (const auto *ref = dyn_cast<DeclRefExpr>(sub))
         if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-          addressTakenVars_.insert(vd->getNameAsString());
+          addressTakenVars_.insert(declKey(vd));
     }
     if (!report_)
       return true;
@@ -7600,7 +7722,7 @@ public:
       const Expr *sub = op->getSubExpr()->IgnoreParenImpCasts();
       if (const auto *ref = dyn_cast<DeclRefExpr>(sub))
         if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-          nullVars_.erase(vd->getNameAsString());
+          nullVars_.erase(declKey(vd));
       return true;
     }
     // Unary minus on the most-negative signed value overflows.  This is a
@@ -7679,7 +7801,8 @@ public:
         report(loc, "signal-modified global must be volatile sig_atomic_t");
   }
 
-  void warnAt(SourceLocation loc, const std::string &message) {
+  void warnAt(SourceLocation loc, const std::string &rawMessage) {
+    const std::string message = stripDeclKeys(rawMessage);
     PresumedLoc ploc = ctx_.getSourceManager().getPresumedLoc(loc);
     Diag d;
     // DEFAULT mode warns about unverified operations; STRICT mode fails
@@ -7732,9 +7855,10 @@ public:
   /// STRICT makes the new rejections errors; DEFAULT downgrades to warnings so
   /// unsanitized builds keep their historical behaviour. No runtime change.
   void reportNamed(SourceLocation loc, const std::string &category,
-                   const std::string &message,
+                   const std::string &rawMessage,
                    const std::string &help = std::string(),
                    bool alwaysError = false) {
+    const std::string message = stripDeclKeys(rawMessage);
     PresumedLoc ploc = ctx_.getSourceManager().getPresumedLoc(loc);
     Diag d;
     // A few source shapes are UB in every C mode (address of a frame local
@@ -7848,7 +7972,7 @@ public:
     std::string dname;
     if (const auto *ref = dyn_cast<DeclRefExpr>(dst))
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-        dname = vd->getNameAsString();
+        dname = declKey(vd);
         if (const auto *at = ctx_.getAsConstantArrayType(vd->getType()))
           cap = at->getSize().getZExtValue();
       }
@@ -7898,7 +8022,7 @@ public:
     std::string neg;
     if (const auto *ref = dyn_cast<DeclRefExpr>(signedE))
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-        if (negativeSignedVars_.count(vd->getNameAsString()))
+        if (negativeSignedVars_.count(declKey(vd)))
           neg = "'" + vd->getNameAsString() + "'";
     if (neg.empty()) {
       Expr::EvalResult r;
@@ -8628,7 +8752,7 @@ public:
         callee = dyn_cast<FunctionDecl>(ref->getDecl());
         if (!callee)
           if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-            auto it = formatFnAliases_.find(vd->getNameAsString());
+            auto it = formatFnAliases_.find(declKey(vd));
             if (it != formatFnAliases_.end()) {
               name = it->second;
               callee = nullptr; // indirect call through a function-pointer alias
@@ -8697,7 +8821,7 @@ public:
             bool forwarded = false;
             if (const auto *ref = dyn_cast<DeclRefExpr>(bare))
               if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-                std::string vn = vd->getNameAsString();
+                std::string vn = declKey(vd);
                 forwarded = isa<ParmVarDecl>(vd) ||
                             vn.find("format") != std::string::npos ||
                             vn.find("fmt") != std::string::npos;
@@ -8744,7 +8868,7 @@ public:
                 if (!spec.haveWidth) {
                   msg = "unbounded '" + spec.spelling + "' in " + name +
                         " writes into fixed-size array '" +
-                        vd->getNameAsString() + "'; add a field width";
+                        declKey(vd) + "'; add a field width";
                 } else if (spec.widthOverflow ||
                            (unsigned long long)spec.width + 1 > cap) {
                   msg = spec.widthOverflow
@@ -8920,7 +9044,7 @@ public:
           if (!fd->getType()->isPointerType())
             continue;
           std::string fk =
-              svd->getNameAsString() + "." + fd->getNameAsString();
+              declKey(svd) + "." + fd->getNameAsString();
           auto fit = fieldAliases_.find(fk);
           if (fit == fieldAliases_.end())
             continue;
@@ -9010,7 +9134,7 @@ public:
         const Expr *a = call->getArg(i)->IgnoreParenCasts();
         if (const auto *ref = dyn_cast<DeclRefExpr>(a)) {
           if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-            auto hit = heapAllocs_.find(vd->getNameAsString());
+            auto hit = heapAllocs_.find(declKey(vd));
             if (hit != heapAllocs_.end() && hit->second.decl == vd)
               heapWritten_.insert(vd);
           }
@@ -9066,7 +9190,7 @@ public:
             userFrees_[currentFunction_].insert(parm->getFunctionScopeIndex());
       }
       if (baseName == "cplus_check_live" && ptrVar &&
-          releasedVars_.count(ptrVar->getNameAsString()))
+          releasedVars_.count(declKey(ptrVar)))
         report(call->getBeginLoc(),
                "use-after-free: liveness check on released pointer '" +
                    ptrVar->getNameAsString() + "'");
@@ -9086,7 +9210,7 @@ public:
       bool invalidates = isAllocatorFree ||
                          destructors_.count(name) != 0;
       if (invalidates && ptrVar) {
-        std::string pname = ptrVar->getNameAsString();
+        std::string pname = declKey(ptrVar);
         // free(NULL) / cplus_release(NULL) is well-defined and does not
         // create a dangling owner.
         if (isAllocatorFree && nullVars_.count(pname))
@@ -9431,8 +9555,8 @@ public:
             if (const auto *dr = dyn_cast<DeclRefExpr>(
                     call->getArg(0)->IgnoreParenCasts()))
               if (const auto *dv = dyn_cast<VarDecl>(dr->getDecl()))
-                freadResults_[resultVar->getNameAsString()] =
-                    dv->getNameAsString();
+                freadResults_[declKey(resultVar)] =
+                    declKey(dv);
         }
       }
       if ((baseName == "fread" || baseName == "fwrite") &&
@@ -9445,7 +9569,7 @@ public:
           }
           if (const auto *ref = dyn_cast<DeclRefExpr>(e->IgnoreParenCasts()))
             if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-              auto it = constLocals_.find(vd->getNameAsString());
+              auto it = constLocals_.find(declKey(vd));
               if (it != constLocals_.end()) {
                 out = it->second.getZExtValue();
                 return true;
@@ -9501,7 +9625,7 @@ public:
               };
               if (uses(sib)) { report(call->getBeginLoc(),
                      "ignored fgets return value leaves '" +
-                         destVar->getNameAsString() +
+                         declKey(destVar) +
                          "' uninitialized on EOF; check the result");
                 break;
               }
@@ -9596,7 +9720,7 @@ public:
           }
           if (const auto *ref = dyn_cast<DeclRefExpr>(e->IgnoreParenCasts()))
             if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-              auto it = constLocals_.find(vd->getNameAsString());
+              auto it = constLocals_.find(declKey(vd));
               if (it != constLocals_.end()) {
                 out = apToU64(it->second);
                 return true;
@@ -9718,8 +9842,8 @@ public:
               if (const auto *dr = dyn_cast<DeclRefExpr>(
                       call->getArg(0)->IgnoreParenCasts()))
                 if (const auto *dv = dyn_cast<VarDecl>(dr->getDecl()))
-                  snprintfResults_[pvd->getNameAsString()] =
-                      dv->getNameAsString();
+                  snprintfResults_[declKey(pvd)] =
+                      declKey(dv);
             }
           if (const auto *bo = p.get<BinaryOperator>())
             if (bo->isAssignmentOp())
@@ -9729,8 +9853,8 @@ public:
                   if (const auto *dr = dyn_cast<DeclRefExpr>(
                           call->getArg(0)->IgnoreParenCasts()))
                     if (const auto *dv = dyn_cast<VarDecl>(dr->getDecl()))
-                      snprintfResults_[vd->getNameAsString()] =
-                          dv->getNameAsString();
+                      snprintfResults_[declKey(vd)] =
+                          declKey(dv);
         }
       }
       if (baseName == "memcmp" && call->getNumArgs() >= 3) {
@@ -9765,7 +9889,7 @@ public:
                          "checked capacity " + std::to_string(capacity) +
                              " exceeds true capacity " +
                              std::to_string(actual) + " of '" +
-                             vd->getNameAsString() +
+                             declKey(vd) +
                              "'; the _s argument does not validate the "
                              "buffer size");
               }
@@ -9883,7 +10007,7 @@ public:
           // Two threads receiving the same shared heap object without any
           // lock in the translation unit is a real data race. This checker
           // is deliberately conservative: a lock anywhere suppresses it.
-          std::string argName = vd->getNameAsString();
+          std::string argName = declKey(vd);
           if (name == "pthread_create" && !report_ &&
               !literalAddressOfLocal) {
             ++threadSharedArgCounts_[argName];
@@ -9950,7 +10074,7 @@ public:
             pvd->getType()->isPointerType() && !heapStateOf(subBase) &&
             !hasProvenParamExtent(pvd, subscript)) {
           std::string msg = "pointer parameter '" +
-                            pvd->getNameAsString() +
+                            declKey(pvd) +
                             "' has unverifiable extent; subscript cannot be "
                             "proven safe";
           if (strict_) report(subscript->getBeginLoc(), msg);
@@ -9963,8 +10087,8 @@ public:
       if (const auto *pvd = dyn_cast<VarDecl>(pref->getDecl()))
         if (pvd->getType()->isPointerType() && pvd->getInit() &&
             !heapStateOf(subBase) &&
-            !stackArrayExtents_.count(pvd->getNameAsString()) &&
-            !aliasGroups_.count(pvd->getNameAsString())) {
+            !stackArrayExtents_.count(declKey(pvd)) &&
+            !aliasGroups_.count(declKey(pvd))) {
           const Expr *init = pvd->getInit()->IgnoreParenImpCasts();
           if (const auto *call = dyn_cast<CallExpr>(init)) {
             bool proven = false;
@@ -10193,7 +10317,8 @@ private:
     return category;
   }
 
-  void report(SourceLocation loc, const std::string &message) {
+  void report(SourceLocation loc, const std::string &rawMessage) {
+    const std::string message = stripDeclKeys(rawMessage);
     PresumedLoc ploc = ctx_.getSourceManager().getPresumedLoc(loc);
     Diag d;
     d.level = DiagLevel::Error;
@@ -10223,10 +10348,11 @@ private:
 
   /// Use-after-free diagnostic with the origin/alias/release source chain.
   void reportUaf(SourceLocation loc, const std::string &var,
-                 const std::string &what) {
+                 const std::string &rawWhat) {
     Diag d;
     d.level = DiagLevel::Error;
-    d.message = "[CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: " + what;
+    d.message = "[CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: " +
+                stripDeclKeys(rawWhat);
     d.help = "suggested correction: do not use after release; copy the data "
              "or transfer ownership with cplus_move()";
     d.file = filename_;
@@ -10435,6 +10561,8 @@ public:
   std::set<std::string> nonVolatileGlobals_;
   std::set<std::string> nullVars_;
   std::set<std::string> releasedVars_;
+  // Declaration identity for shadowed bindings, rebuilt per function.
+  std::map<const VarDecl *, std::string> declKeys_;
   std::set<std::string> releasedFields_;
   std::map<std::string, std::set<std::string>> fieldAliases_;
   std::map<std::string, std::set<std::string>> releaseFieldAliases_;
@@ -10798,6 +10926,7 @@ void checkAstSafety(
   check.setRecordPtrSites(true);
   check.setHandlers(collect.handlers());
   check.setGlobals(collect.nonVolatileGlobals());
+  check.setAllGlobals(collect.allGlobals());
   check.setDestructors(collect.destructors());
   check.setFieldAliases(collect.fieldAliases());
   check.setArithEffects(collect.arithEffects());
