@@ -260,14 +260,11 @@ The full index of every runnable example is [`examples/README.md`](examples/READ
 - [`examples/stdlibs/`](examples/stdlibs/README.md) — 11 Modern C+ stdlib examples: [print/scan](examples/stdlibs/example_001_print_scan.cp), [arrays](examples/stdlibs/example_002_arrays.cp), [vectors](examples/stdlibs/example_003_vectors.cp), [strings](examples/stdlibs/example_004_strings.cp), [deque/list](examples/stdlibs/example_005_deque_list.cp), [stack/queue](examples/stdlibs/example_006_stack_queue.cp), [maps/sets](examples/stdlibs/example_007_maps_sets.cp), [try/catch](examples/stdlibs/example_008_try_catch.cp), [RAII](examples/stdlibs/example_009_raii_scope.cp), [text I/O](examples/stdlibs/example_010_text_io_files.cp), [language tour](examples/stdlibs/example_011_language_tour.cp)
 - [`examples/safelibs/`](examples/safelibs/README.md) — 6 Safe-C `_s` examples: [alloc](examples/safelibs/example_001_alloc_s.cp), [memory](examples/safelibs/example_002_memory_s.cp), [strings](examples/safelibs/example_003_string_s.cp), [format](examples/safelibs/example_004_format_s.cp), [file I/O](examples/safelibs/example_005_file_io_s.cp), [drop-in](examples/safelibs/example_006_safe_c_dropin.cp)
 - [`examples/cplus_stl/`](examples/cplus_stl/README.md) — full CTL container showcase and allocator policies (`arena`, `pool`, `data_stack`)
-- [`examples/stdlib_migration/`](examples/stdlib_migration/) — [modern_string.cp](examples/stdlib_migration/modern_string.cp): `string`/`string_view` with a data stack and one-store RAII scope
-- [`examples/apps/`](examples/apps/README.md) — 10 CLI, TUI, GUI, 2D/3D game and media apps (links above)
-- [`examples/games/`](examples/games/README.md) — [retro_maze_3d.cp](examples/games/retro_maze_3d/retro_maze_3d.cp), [pacman.cp](examples/games/pacman/pacman.cp)
-- [`examples/nuklear_gui/`](examples/nuklear_gui/README.md) — [nuklear_gui.cp](examples/nuklear_gui/nuklear_gui.cp)
-- [`examples/microui/`](examples/microui/README.md) — [microui_app.cp](examples/microui/microui_app.cp), [calculator.cp](examples/microui/calculator.cp)
-- [`examples/sokol_demos/`](examples/sokol_demos/README.md) — [triangle.cp](examples/sokol_demos/triangle.cp), [cube.cp](examples/sokol_demos/cube.cp)
-- [`examples/stb_demos/`](examples/stb_demos/README.md) — [image_lab.cp](examples/stb_demos/image_lab.cp)
+- [`examples/stdlib_migration/`](examples/stdlib_migration/) — [modern_string.cp](examples/stdlib_migration/modern_string.cp): `string<data_stack>` with a data stack and one-store RAII scope
 - [`examples/modern_c_ports/`](examples/modern_c_ports/README.md) — 30 standalone C11 sample ports and the [olive.c 2D software renderer](examples/modern_c_ports/olive_demo/README.md)
+
+The GUI, game and media apps listed in earlier versions now live in the
+[awesome-c-plus showcase](https://github.com/haseeb-heaven/awesome-c-plus).
 
 ## 🛡️ Safety architecture
 
@@ -370,10 +367,10 @@ array and reports an out-of-bounds compile error. No executable is produced.
 
 ```text
 c+ demo.cp -o demo
-demo.cp:5:13: error: [CPLUS-BOUNDS] out-of-bounds access: index 4 reaches past array 'grid' of length 4
+demo.cp:5:13: error: [CPLUS-BOUNDS] constant array index 4 is outside the bounds of 'grid'
           grid[cell_index / 4][cell_index % 4] = cell_index;
               ^
-help: use a bound of grid.len or a smaller index
+help: array contains 4 elements; valid indices are 0..3
 ```
 
 **B. Runtime rejection - index only known during execution**
@@ -401,9 +398,8 @@ executes.
 **Runtime output**
 
 ```text
-demo.cp:10:30: runtime error: index 7 out of bounds for type 'int[4]'
-SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior demo.cp:10:30
 valid: 30
+C+ error: index 7 is outside the bounds of 'values' (length 4)
 Abort trap: 6
 ```
 
@@ -417,7 +413,7 @@ scoped arenas with one-store release, so most code never calls malloc.
 - `message[0xFFFFF]` on a string literal — caught at compile time — bounds error (proven extent).
 - `item` used after `cplus_free(item)` — caught at compile and run time — `[CPLUS-FREE]` refusal, trap 104.
 - datastack frame overflow — caught at run time — chained block, never overflows.
-- view after arena reset — caught at run time — stale token fails `stdlib_view_validate`.
+- view after owner reset — caught at run time — stale token fails the view's `is_live()` check.
 
 **1. Compile-time bounds**
 
@@ -426,7 +422,7 @@ int values[4] = { 0 };
 const int index = 20;
 
 values[index] = 1;
-/* error: [CPLUS-BOUNDS] index 20 outside bounds of 'values' */
+/* error: [CPLUS-BOUNDS] constant array index 20 is outside the bounds of 'values' */
 ```
 
 **2. String-literal extent**
@@ -438,7 +434,7 @@ const char *message = "Heaven";
 const int offset = 0xFFFFF;
 
 printf("%c\n", message[offset]);
-/* error: index outside the proven extent of the string literal */
+/* error: [CPLUS-BOUNDS] array index 1048575 is outside the bounds of string literal 'message' */
 ```
 
 **3. Use after free**
@@ -452,41 +448,40 @@ free_s(item);
 *item = 3;   /* [CPLUS-LIFETIME] use-after-free refused */
 ```
 
-**4. Datastack arena (no heap, GooseLang-style)**
+**4. Datastack (no heap, GooseLang-style)**
 
-```c
+```cpp
 #include "stdlib/datastack.hp"
-#include "stdlib/scoped_mem.hp"
 
-error status = error();
-stdlib_datastack arena;
+int main(void) {
+    datastack<int> memory;
+    int *first = memory.allocate();
+    int *second = memory.allocate();
 
-stdlib_datastack_init(&arena, 4096u, &status);
-stdlib_scratch_scope scope = stdlib_scratch_scope(&arena);
+    *first = 10;
+    *second = 20;
 
-unsigned char *buffer =
-    (unsigned char *)stdlib_datastack_alloc(&arena, 64u, 16u, &status);
-
-scope.drop();   /* one-store rewind; 0xDD poison in debug */
+    memory.deallocate(second);   /* LIFO: top allocation first */
+    memory.deallocate(first);    /* raw storage reclaimed, no free() */
+    return 0;
+}
 ```
 
 **5. Stale view after reset**
 
-```c
-#include "stdlib/arena.hp"
-#include "stdlib/view_lifetime.hp"
+```cpp
+#include "stdlib/string.hp"
 
-error status = error();
-stdlib_arena arena;
-unsigned char *view;
-unsigned long long token = 0;
+int main(void) {
+    string text = string("Hello, world");
+    string_view view = text.to_view();   /* owner-bound borrowed view */
 
-stdlib_arena_init(&arena, 128u, &status);
-view = stdlib_arena_take_checked(&arena, 32u, 16u, &token, &status);
-
-stdlib_arena_destroy(&arena, &status);
-if (stdlib_view_validate(view, token) == 0) {
-    /* false: the reset retired the token */
+    text.clear();                        /* reset: retires the view token */
+    if (view.is_live() == 0) {
+        /* false: the stale view fails closed; data() is NULL */
+    }
+    text.drop();
+    return 0;
 }
 ```
 
