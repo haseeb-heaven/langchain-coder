@@ -153,9 +153,34 @@ static void test_append_size_overflow_fails_closed(void) {
   }
 }
 
+static void *print_worker(void *unused) {
+  (void)unused;
+  cplus_print_begin();
+  cplus_print_value(CPLUS_PRINT_STR, "worker payload");
+  cplus_println_end();
+  return NULL;
+}
+
+static void test_thread_exit_reclaims_print_buffer(void) {
+  unsigned long before =
+      __atomic_load_n(&cplus_print_tls_reclaims, __ATOMIC_RELAXED);
+  pthread_t worker;
+  CHECK(pthread_create(&worker, NULL, print_worker, NULL) == 0,
+        "tls reclaim: pthread_create");
+  if (pthread_join(worker, NULL) != 0) {
+    CHECK(0, "tls reclaim: pthread_join");
+    return;
+  }
+  unsigned long after =
+      __atomic_load_n(&cplus_print_tls_reclaims, __ATOMIC_RELAXED);
+  CHECK(after == before + 1u,
+        "thread exit releases the per-thread print buffer record");
+}
+
 int main(void) {
   test_depth_overflow_keeps_outer_output();
   test_append_size_overflow_fails_closed();
+  test_thread_exit_reclaims_print_buffer();
   if (failures == 0) {
     printf("print_buffer_guards: ok\n");
     return 0;

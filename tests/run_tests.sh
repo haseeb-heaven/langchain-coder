@@ -248,6 +248,19 @@ if matches "ownership_lifetime"; then
   fi
 fi
 
+# --- runtime guard regressions (#164/#165/#166, wired so a future
+# reconciliation cannot silently drop them again) -----------------------------
+
+if matches "runtime_164_166"; then
+  if python3 "$ROOT/tests/runtime/issues_164_166/run_suite.py" \
+      >"$OUT/runtime_164_166.suite.log" 2>&1; then
+    pass "runtime_164_166"
+  else
+    cat "$OUT/runtime_164_166.suite.log" >&2
+    fail "runtime_164_166" "see tests/out/runtime_164_166.suite.log"
+  fi
+fi
+
 # --- concurrency and data-race detection (issue #378) ----------------------
 
 if matches "concurrency"; then
