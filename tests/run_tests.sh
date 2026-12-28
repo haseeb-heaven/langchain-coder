@@ -222,6 +222,19 @@ if matches "ownership_summary"; then
   fi
 fi
 
+# --- ownership/contract FFI gate (issue #837) ------------------------------
+
+if matches "ownership_contracts"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/ownership_contracts/run_suite.py" \
+      >"$OUT/ownership_contracts.suite.log" 2>&1; then
+    pass "ownership_contracts"
+  else
+    cat "$OUT/ownership_contracts.suite.log" >&2
+    fail "ownership_contracts" "see tests/out/ownership_contracts.suite.log"
+  fi
+fi
+
 # --- pointer aliasing and provenance (issue #377) --------------------------
 
 if matches "provenance"; then
@@ -245,6 +258,19 @@ if matches "ownership_lifetime"; then
   else
     cat "$OUT/ownership_lifetime.suite.log" >&2
     fail "ownership_lifetime" "see tests/out/ownership_lifetime.suite.log"
+  fi
+fi
+
+# --- runtime guard regressions (#164/#165/#166, wired so a future
+# reconciliation cannot silently drop them again) -----------------------------
+
+if matches "runtime_164_166"; then
+  if python3 "$ROOT/tests/runtime/issues_164_166/run_suite.py" \
+      >"$OUT/runtime_164_166.suite.log" 2>&1; then
+    pass "runtime_164_166"
+  else
+    cat "$OUT/runtime_164_166.suite.log" >&2
+    fail "runtime_164_166" "see tests/out/runtime_164_166.suite.log"
   fi
 fi
 

@@ -58,51 +58,35 @@ RUNTIME_INCLUDE = '\n#include "%s"\n' % RUNTIME_SRC
 
 
 def case_164_realloc_live_slot() -> str:
-    return BASE + """
-/* Interpose the malloc cplus_realloc performs after it validates the source
- * pointer: release the source at exactly that point. */
-static void *(*real_malloc_fn)(size_t);
-static void *volatile victim;
-static void *volatile last_fresh;
-static volatile int armed;
-
-__attribute__((constructor)) static void init_real_malloc(void) {
-  real_malloc_fn = (void *(*)(size_t))dlsym(RTLD_NEXT, "malloc");
-}
-static void *cplus_test_malloc(size_t size) {
-  void *p;
-  if (armed) {
-    armed = 0;
-    cplus_release(victim);  /* concurrent release between check and re-check */
-  }
-  p = real_malloc_fn ? real_malloc_fn(size) : NULL;
-  last_fresh = p;
-  return p;
-}
-#define malloc cplus_test_malloc
-""" + RUNTIME_INCLUDE + """
-#undef malloc
-
-static CPlusExceptionFrame frame;
-
+    return BASE + RUNTIME_INCLUDE + """
+/* cplus_realloc() holds the allocator lock across its whole validate/copy/
+ * retire/insert/free sequence, so a concurrent release of the source cannot
+ * interleave (the earlier interposer-driven release deadlocked on that
+ * lock).  Assert the invariant that sequence guarantees: the source is
+ * retired, the fresh block is registered at the requested size, and the old
+ * contents were copied. */
 int main(void) {
-  cplus_set_auto_runtime(1);
-  victim = cplus_alloc(8);
+  unsigned char *victim = (unsigned char *)cplus_alloc(8);
+  void *fresh;
+  if (!victim) { puts("alloc failed"); return 2; }
   memset(victim, 0xa5, 8);
-  if (setjmp(frame.env) == 0) {
-    cplus_exception_enter(&frame);
-    armed = 1;
-    (void)cplus_realloc(victim, 32);
-    cplus_exception_pop();
-    puts("UNEXPECTED: realloc returned");
-    return 2;
-  }
+  fresh = cplus_realloc(victim, 32);
+  if (!fresh) { puts("realloc failed"); return 3; }
   cplus_alloc_lock();
-  int stale = cplus_find_live(last_fresh) != NULL;
+  int stale_old = cplus_find_live(victim) != NULL;
+  int live_new = cplus_find_live(fresh) != NULL;
   cplus_alloc_unlock();
-  printf("stale_live_entry=%d\\n", stale);
-  if (stale)
-    return 1; /* fresh was freed raw but left registered in cplus_live */
+  printf("stale_live_entry=%d\\n", stale_old || !live_new);
+  if (stale_old || !live_new)
+    return 1;
+  if (cplus_alloc_bytes(fresh) != 32)
+    return 4;
+  {
+    unsigned char *b = (unsigned char *)fresh;
+    for (int i = 0; i < 8; ++i)
+      if (b[i] != 0xa5) { puts("copy mismatch"); return 5; }
+  }
+  cplus_release(fresh);
   puts("OK");
   return 0;
 }
@@ -141,12 +125,12 @@ int main(void) {
     return 2;
   }
   fail_calloc = 0;
-  /* A longjmp out of the OOM fatal must not leave the mutex locked. */
-  int rc = pthread_mutex_trylock(&cplus_alloc_mutex);
+  /* A longjmp out of the OOM fatal must not leave the side-table lock held. */
+  int rc = __atomic_exchange_n(&cplus_alloc_spin, 1, __ATOMIC_ACQUIRE);
   printf("trylock=%%d\\n", rc);
   if (rc != 0)
     return 1;
-  pthread_mutex_unlock(&cplus_alloc_mutex);
+  __atomic_store_n(&cplus_alloc_spin, 0, __ATOMIC_RELEASE);
   void *p = cplus_alloc(16);
   cplus_release(p);
   puts("OK");
@@ -222,9 +206,9 @@ int main(void) {
     cplus_print_value(CPLUS_PRINT_STR, "x");
   }
   for (int i = 0; i < CPLUS_PRINT_MAX_DEPTH + 4; ++i)
-    cplus_print_end();
+    cplus_println_end();
   cplus_print_value(CPLUS_PRINT_STR, "TAIL");
-  cplus_print_end();
+  cplus_println_end();
   return 0;
 }
 """

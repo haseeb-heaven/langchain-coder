@@ -9365,6 +9365,11 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
       resume = hc + 1;
       scan = skipSpace(source, resume);
     }
+    if (firstHandler && diags) {
+      diags->error("try statement must have a catch clause: C+ requires exactly "
+                   "one handler",
+                   filename);
+    }
 
     // A plain compound block (not `do { } while (0)`) keeps break/continue
     // directed at an enclosing user loop or switch.  The scope still gives

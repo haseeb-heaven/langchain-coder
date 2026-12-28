@@ -90,6 +90,10 @@ static CPLUS_TLS size_t cplus_print_cap[CPLUS_PRINT_MAX_DEPTH];
 static CPLUS_TLS size_t cplus_print_len[CPLUS_PRINT_MAX_DEPTH];
 static CPLUS_TLS int cplus_print_first[CPLUS_PRINT_MAX_DEPTH];
 static CPLUS_TLS int cplus_print_depth = 0;
+/* Number of nested begin() calls that could not reserve a slot because all
+ * CPLUS_PRINT_MAX_DEPTH slots were already in use.  Their matching end()
+ * calls consume this counter instead of popping/flushing a real slot. */
+static CPLUS_TLS int cplus_print_overflow = 0;
 
 /* Snapshot of the print nesting depth at each active try frame.  A throw
  * longjmps past cplus_print_end(), so without this the depth would leak and
@@ -99,6 +103,7 @@ static CPLUS_TLS int cplus_print_depth = 0;
 typedef struct cplus_exc_print_state {
   CPlusExceptionFrame *frame;
   int print_depth;
+  int print_overflow;
   struct cplus_exc_print_state *prev;
 } cplus_exc_print_state;
 static CPLUS_TLS cplus_exc_print_state *cplus_exc_print_stack = NULL;
@@ -110,6 +115,7 @@ static void cplus_exc_print_enter(CPlusExceptionFrame *frame) {
                       "cannot save print state for try frame");
   s->frame = frame;
   s->print_depth = cplus_print_depth;
+  s->print_overflow = cplus_print_overflow;
   s->prev = cplus_exc_print_stack;
   cplus_exc_print_stack = s;
 }
@@ -120,6 +126,7 @@ static void cplus_exc_print_leave(void) {
     return;
   cplus_exc_print_stack = s->prev;
   cplus_print_depth = s->print_depth;
+  cplus_print_overflow = s->print_overflow;
   free(s);
 }
 
@@ -232,6 +239,95 @@ static void cplus_log_impl(int level, const char *file, int line,
 #endif
 #include <windows.h>
 #endif
+
+/* Buffers are kept across print() calls on one thread to avoid realloc churn,
+ * so a short-lived worker thread must still release its heap buffers when it
+ * exits.  The key's value is a small heap record that mirrors every buffer
+ * pointer: on some platforms the __thread arrays are already torn down when
+ * TLS key destructors run, so the destructor must not read them. */
+typedef struct cplus_print_thread_state {
+  char *buf[CPLUS_PRINT_MAX_DEPTH];
+} cplus_print_thread_state;
+static CPLUS_TLS cplus_print_thread_state *cplus_print_tls_state = NULL;
+static unsigned long cplus_print_tls_reclaims = 0;
+
+static void cplus_print_tls_drop(cplus_print_thread_state *state) {
+  if (!state)
+    return;
+  for (int d = 0; d < CPLUS_PRINT_MAX_DEPTH; ++d)
+    free(state->buf[d]);
+  free(state);
+}
+
+#if defined(CPLUS_POSIX)
+static pthread_key_t cplus_print_tls_key;
+static int cplus_print_tls_key_ok = 0;
+static pthread_once_t cplus_print_tls_once = PTHREAD_ONCE_INIT;
+
+static void cplus_print_tls_cleanup(void *value) {
+  cplus_print_tls_drop((cplus_print_thread_state *)value);
+  __atomic_fetch_add(&cplus_print_tls_reclaims, 1u, __ATOMIC_RELAXED);
+}
+
+static void cplus_print_tls_init(void) {
+  cplus_print_tls_key_ok =
+      pthread_key_create(&cplus_print_tls_key, cplus_print_tls_cleanup) == 0;
+}
+
+static void cplus_print_tls_register(void) {
+  cplus_print_thread_state *state;
+  if (cplus_print_tls_state)
+    return;
+  pthread_once(&cplus_print_tls_once, cplus_print_tls_init);
+  if (!cplus_print_tls_key_ok)
+    return;
+  state = (cplus_print_thread_state *)calloc(1u, sizeof(*state));
+  if (!state)
+    return;
+  if (pthread_setspecific(cplus_print_tls_key, state) != 0) {
+    free(state);
+    return;
+  }
+  cplus_print_tls_state = state;
+}
+#elif defined(_WIN32)
+static DWORD cplus_print_tls_index = FLS_OUT_OF_INDEXES;
+static INIT_ONCE cplus_print_tls_once = INIT_ONCE_STATIC_INIT;
+
+static void CALLBACK cplus_print_tls_cleanup(PVOID value) {
+  cplus_print_tls_drop((cplus_print_thread_state *)value);
+  __atomic_fetch_add(&cplus_print_tls_reclaims, 1u, __ATOMIC_RELAXED);
+}
+
+static BOOL CALLBACK cplus_print_tls_init(PINIT_ONCE once, PVOID param,
+                                          PVOID *context) {
+  (void)once;
+  (void)param;
+  (void)context;
+  cplus_print_tls_index = FlsAlloc(cplus_print_tls_cleanup);
+  return TRUE;
+}
+
+static void cplus_print_tls_register(void) {
+  cplus_print_thread_state *state;
+  if (cplus_print_tls_state)
+    return;
+  InitOnceExecuteOnce(&cplus_print_tls_once, cplus_print_tls_init, NULL, NULL);
+  if (cplus_print_tls_index == FLS_OUT_OF_INDEXES)
+    return;
+  state = (cplus_print_thread_state *)calloc(1u, sizeof(*state));
+  if (!state)
+    return;
+  if (!FlsSetValue(cplus_print_tls_index, (PVOID)state)) {
+    free(state);
+    return;
+  }
+  cplus_print_tls_state = state;
+}
+#else
+static void cplus_print_tls_register(void) {} /* no TLS destructor support */
+#endif
+
 
 /* Usable size of a malloc block.  Used only to *clamp* a caller-supplied
  * registration extent so that a registry size can never authorize a copy or a
@@ -1042,8 +1138,12 @@ static void cplus_retired_grow(void) {
   cplus_retired_slot *fresh =
       (cplus_retired_slot *)calloc(cap, sizeof(*fresh));
   if (!fresh) {
+    /* Release the side-table lock before the fatal/longjmp: a caught OOM
+     * must not leave the allocator lock held for the rest of the thread. */
+    cplus_alloc_unlock();
     cplus_print_fatal(CPLUS_EXIT_RESOURCE, "out of memory", NULL, 0,
                       "retired-address ledger failed");
+    return;
   }
   for (size_t k = 0; k < cplus_retired_cap; ++k) {
     void *p = cplus_retired[k].ptr;
@@ -1157,16 +1257,23 @@ static void cplus_live_grow(void) {
   } else if (cplus_live_count * 2u >= cplus_live_cap) {
     /* Genuine live-set growth.  Guard the multiplication so a corrupt or
      * enormous table cannot wrap size_t and calloc a too-small buffer. */
-    if (cplus_live_cap > SIZE_MAX / 2u)
+    if (cplus_live_cap > SIZE_MAX / 2u) {
+      cplus_alloc_unlock();
       cplus_print_fatal(CPLUS_EXIT_RESOURCE, "out of memory", NULL, 0,
                         "allocation bookkeeping capacity overflow");
+      return;
+    }
     cap = cplus_live_cap * 2u;
   }
   /* else: cap == cplus_live_cap; rehash in place to purge tombstones. */
   cplus_live_slot *fresh = (cplus_live_slot *)calloc(cap, sizeof(*fresh));
   if (!fresh) {
+    /* Release the side-table lock before the fatal/longjmp: a caught OOM
+     * must not leave the allocator lock held for the rest of the thread. */
+    cplus_alloc_unlock();
     cplus_print_fatal(CPLUS_EXIT_RESOURCE, "out of memory", NULL, 0,
                       "allocation bookkeeping failed");
+    return;
   }
   for (size_t k = 0; k < cplus_live_cap; ++k) {
     void *p = cplus_live[k].ptr;
@@ -1854,16 +1961,25 @@ void cplus_tls_free(void *s) {
  * data at the cost of the interleaving guarantee in that out-of-memory case. */
 
 void cplus_print_begin(void) {
+  cplus_print_tls_register();
   if (cplus_print_depth < CPLUS_PRINT_MAX_DEPTH) {
     int d = cplus_print_depth++;
     cplus_print_len[d] = 0;
     cplus_print_first[d] = 1;
+  } else {
+    ++cplus_print_overflow;
   }
 }
 
 static void cplus_print_append(int d, const char *text, size_t n) {
   if (n == 0)
     return;
+  /* Fail closed before computing want: len + n + 1 can wrap around SIZE_MAX,
+   * which would skip reallocation and overflow cplus_print_buf[d] in memcpy. */
+  if (cplus_print_len[d] >= SIZE_MAX ||
+      n > SIZE_MAX - 1u - cplus_print_len[d])
+    cplus_print_fatal(CPLUS_EXIT_RESOURCE, "out of memory", NULL, 0,
+                      "print buffer size overflow");
   if (cplus_print_len[d] + n + 1 > cplus_print_cap[d]) {
     size_t want = cplus_print_len[d] + n + 1;
     size_t cap = cplus_print_cap[d] ? cplus_print_cap[d] : 128;
@@ -1882,6 +1998,10 @@ static void cplus_print_append(int d, const char *text, size_t n) {
       return;
     }
     cplus_print_buf[d] = grown;
+    /* Keep the destructor's record in sync: on thread exit the __thread
+     * arrays may already be gone when the key callback runs. */
+    if (cplus_print_tls_state)
+      cplus_print_tls_state->buf[d] = grown;
     cplus_print_cap[d] = cap;
   }
   memcpy(cplus_print_buf[d] + cplus_print_len[d], text, n);
@@ -1893,6 +2013,12 @@ static void cplus_print_append(int d, const char *text, size_t n) {
  * One fwrite per call keeps independent per-thread buffers from interleaving.
  */
 static void cplus_print_flush(int with_newline) {
+  if (cplus_print_overflow > 0) {
+    /* This end matches a begin that reserved no slot; flushing the top slot
+     * here would clobber the enclosing print()'s buffered output. */
+    --cplus_print_overflow;
+    return;
+  }
   if (cplus_print_depth == 0)
     return;
   int d = cplus_print_depth - 1;
@@ -2335,6 +2461,72 @@ static void cplus_scan_string_checked(void *dest, size_t size,
   }
 }
 
+
+/* Floating-point scans read one whitespace-delimited token and validate it
+ * with strtof/strtod: NaN, +/-Infinity, an out-of-range (ERANGE) value or a
+ * token with trailing text must fail closed instead of being stored. */
+static void cplus_scan_float_checked(void *dest, const char *expr,
+                                     const char *file, int line) {
+  char token[128];
+  char detail[384];
+  char *end = NULL;
+  float v;
+  const char *target = (expr && *expr) ? expr : "variable";
+  if (scanf("%127s", token) != 1) {
+    snprintf(detail, sizeof(detail),
+             "could not read input for '%s' (float) - input ended unexpectedly",
+             target);
+    cplus_print_fatal(CPLUS_EXIT_IO, "input error", file, line, detail);
+  }
+  errno = 0;
+  v = strtof(token, &end);
+  if (end == token || *end != '\0') {
+    snprintf(detail, sizeof(detail),
+             "cannot store '%s' into '%s' (float) - expected a valid floating-point number, not text/extra characters",
+             token, target);
+    cplus_print_fatal(CPLUS_EXIT_IO, "input error", file, line, detail);
+  }
+  if (errno == ERANGE || !isfinite((double)v)) {
+    snprintf(detail, sizeof(detail),
+             "cannot store '%s' into '%s' (float) - expected a finite representable number, not NaN/Infinity or an out-of-range value",
+             token, target);
+    cplus_print_fatal(CPLUS_EXIT_CONVERSION, "input overflow", file, line,
+                      detail);
+  }
+  *(float *)dest = v;
+}
+
+static void cplus_scan_double_checked(void *dest, const char *expr,
+                                      const char *file, int line) {
+  char token[128];
+  char detail[384];
+  char *end = NULL;
+  double v;
+  const char *target = (expr && *expr) ? expr : "variable";
+  if (scanf("%127s", token) != 1) {
+    snprintf(detail, sizeof(detail),
+             "could not read input for '%s' (double) - input ended unexpectedly",
+             target);
+    cplus_print_fatal(CPLUS_EXIT_IO, "input error", file, line, detail);
+  }
+  errno = 0;
+  v = strtod(token, &end);
+  if (end == token || *end != '\0') {
+    snprintf(detail, sizeof(detail),
+             "cannot store '%s' into '%s' (double) - expected a valid floating-point number, not text/extra characters",
+             token, target);
+    cplus_print_fatal(CPLUS_EXIT_IO, "input error", file, line, detail);
+  }
+  if (errno == ERANGE || !isfinite(v)) {
+    snprintf(detail, sizeof(detail),
+             "cannot store '%s' into '%s' (double) - expected a finite representable number, not NaN/Infinity or an out-of-range value",
+             token, target);
+    cplus_print_fatal(CPLUS_EXIT_CONVERSION, "input overflow", file, line,
+                      detail);
+  }
+  *(double *)dest = v;
+}
+
 void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
                          const char *expr, const char *file, int line) {
   int rc = 0;
@@ -2361,12 +2553,12 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
     return;
   case CPLUS_SCAN_FLOAT:
     cplus_scan_exact_size(size, sizeof(float), target, file, line);
-    rc = scanf("%f", (float *)dest);
-    break;
+    cplus_scan_float_checked(dest, target, file, line);
+    return;
   case CPLUS_SCAN_DOUBLE:
     cplus_scan_exact_size(size, sizeof(double), target, file, line);
-    rc = scanf("%lf", (double *)dest);
-    break;
+    cplus_scan_double_checked(dest, target, file, line);
+    return;
   case CPLUS_SCAN_CHAR:
     cplus_scan_min_size(size, 1u, target, file, line);
     rc = scanf(" %c", (char *)dest);

@@ -120,6 +120,11 @@ struct Scope {
   /// one of these are skipped by a `throw` (lowered to a longjmp); owners
   /// declared before it survive and are cleaned up after the handler.
   bool exceptionBlock = false;
+  /// A `catch (...) { ... }` body specifically.  A throw raised inside a
+  /// catch clause is not handled by that try: it propagates to the next
+  /// enclosing handler, so this scope is not an unwinding boundary for
+  /// throwSkipsOwner().
+  bool catchBlock = false;
 };
 
 struct LoopInfo {
@@ -1157,6 +1162,7 @@ private:
     s.functionBody = isFunction;
     s.bodyKind = isFunction ? 0 : blockKind(i);
     s.exceptionBlock = isFunction ? false : isExceptionBlockOpen(i);
+    s.catchBlock = isFunction ? false : isCatchBlockOpen(i);
     scopes_.push_back(std::move(s));
 
     // Issue #228: a `{` inside a header/parenthesised expression (compound
@@ -1451,13 +1457,22 @@ private:
     }
     if (t.text == "longjmp" ||
         (longjmpHelpers_.count(t.text) && isPunct(nextSig(i), "("))) {
+      // A longjmp across a try/catch skips the CPlusExcGuard cleanup that
+      // calls cplus_exception_pop(), leaving a stale thread-local exception
+      // frame: a later throw outside any try would longjmp into the dead
+      // handler.  Reject it like a throw that bypasses an owner.
+      if (mode_ != Mode::LegacyC && hasExceptionBlock())
+        errorAt("'longjmp' bypasses C+ exception handling; a try frame would "
+                "remain active",
+                t, "use throw/catch, or move the non-local jump outside the "
+                   "try block");
       // Match the goto rule: STRICT rejects a non-local jump while a C+ owner
       // is live.  Plain-C longjmp is untouched -- analyzePlainC keeps its own
       // live-allocation rule, so no new diagnostic is emitted without owners.
       // A helper that contains the jump (e.g. `escape()`) is collected by
       // collectControlFlowHelpers(), so it is rejected at its call site when
       // an owner is live there, even though no owner is live inside the helper.
-      if (strict_ && mode_ != Mode::LegacyC && hasLiveOwners())
+      else if (strict_ && mode_ != Mode::LegacyC && hasLiveOwners())
         errorAt("longjmp bypasses C+ cleanup; destructors may not run", t,
                 "use structured control flow or an explicit cleanup call");
       atStmtStart_ = false;
@@ -1783,15 +1798,47 @@ private:
     return false;
   }
 
+  /// Does the `{` at `openBrace` open a `catch (...) { ... }` body?  A throw
+  /// inside a catch clause propagates to the next enclosing try, not to the
+  /// try whose handler is running, so it must not stop the boundary search.
+  bool isCatchBlockOpen(size_t openBrace) const {
+    size_t p = prevSig(openBrace);
+    for (size_t steps = 0; p != kNPos && steps < 12; ++steps) {
+      if (isIdent(p, "catch"))
+        return true;
+      if (isIdent(p, "try"))
+        return false;
+      if (isPunct(p, ";") || isPunct(p, "{") || isPunct(p, "}"))
+        return false;
+      p = prevSig(p);
+    }
+    return false;
+  }
+
+  /// True when any try/catch body encloses this point, i.e. a runtime
+  /// CPlusExceptionFrame is live (or a catch handler's guard is).  A plain
+  /// C `longjmp` across it skips the cleanup attribute that calls
+  /// cplus_exception_pop(), leaving the thread-local frame stale.
+  bool hasExceptionBlock() const {
+    for (const auto &s : scopes_)
+      if (s.exceptionBlock)
+        return true;
+    return false;
+  }
+
   /// True when a `throw` (or a call to a throwing helper) at this point would
   /// skip a destructor that would otherwise run.  Owners declared inside the
   /// innermost enclosing try/catch block are lost to the longjmp; an owner
   /// declared before that block survives and is still cleaned up normally
   /// after the handler, so it must not trigger a diagnostic.  With no
   /// enclosing try the throw is unhandled and skips every live owner.
+  /// A catch clause is not an unwinding boundary: a throw raised there is not
+  /// caught by its own try, so the search continues outward past it.
   bool throwSkipsOwner() const {
     size_t boundary = 0;
     for (size_t p = scopes_.size(); p > 0; --p) {
+      if (scopes_[p - 1].catchBlock)
+        continue;
       if (scopes_[p - 1].exceptionBlock) {
         boundary = p - 1;
         break;
