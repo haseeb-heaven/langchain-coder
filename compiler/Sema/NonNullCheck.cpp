@@ -12,7 +12,9 @@
 #include <utility>
 #include <vector>
 #include <functional>
+#include <cctype>
 #include <cstdio>
+#include <sstream>
 namespace cplus {
 namespace {
 constexpr size_t kNPos = static_cast<size_t>(-1);
@@ -23,14 +25,51 @@ bool isMark(const Token &t) {
 bool isNonNullMark(const Token &t) {
   return t.kind == TokKind::Identifier && t.text == "cplus_nonnull";
 }
-bool isNullConstant(const Token &t) {
-  if (t.kind == TokKind::Identifier) return t.text == "NULL";
+bool isZeroLiteral(const Token &t) {
   if (t.kind != TokKind::Number) return false;
   std::string s = t.text;
   while (!s.empty() && (s.back() == 'u' || s.back() == 'U' || s.back() == 'l' || s.back() == 'L')) s.pop_back();
   if (s.size() > 2 && (s.compare(0, 2, "0x") == 0 ||
                        s.compare(0, 2, "0X") == 0)) s = s.substr(2);
   return !s.empty() && s.find_first_not_of('0') == std::string::npos;
+}
+std::string maskDirectiveComments(const std::string &line, bool &inBlock) {
+  std::string out;
+  bool inStr = false, inChar = false;
+  for (size_t i = 0; i < line.size(); ++i) {
+    char c = line[i];
+    if (inBlock) {
+      if (c == '*' && i + 1 < line.size() && line[i + 1] == '/') {
+        inBlock = false;
+        ++i;
+        out += "  ";
+      } else {
+        out += ' ';
+      }
+      continue;
+    }
+    if (inStr || inChar) {
+      out += c;
+      if (c == '\\' && i + 1 < line.size()) {
+        out += line[++i];
+        continue;
+      }
+      if (inStr && c == '"') inStr = false;
+      if (inChar && c == '\'') inChar = false;
+      continue;
+    }
+    if (c == '/' && i + 1 < line.size() && line[i + 1] == '/') break;
+    if (c == '/' && i + 1 < line.size() && line[i + 1] == '*') {
+      inBlock = true;
+      ++i;
+      out += "  ";
+      continue;
+    }
+    if (c == '"') inStr = true;
+    else if (c == '\'') inChar = true;
+    out += c;
+  }
+  return out;
 }
 int parseArrayLen(const std::string &s) {
   if (s.empty()) return 0;
@@ -123,7 +162,8 @@ bool isQualifierWord(const std::string &w) {
 class Checker {
 public:
   Checker(const std::string &source, DiagnosticEngine &diags,
-          const std::string &filename) : diags_(diags), filename_(filename) {
+          const std::string &filename)
+      : source_(source), diags_(diags), filename_(filename) {
     for (const Token &t : lexCPlus(source))
       if (t.kind != TokKind::Whitespace && t.kind != TokKind::Comment &&
           t.kind != TokKind::EndOfFile) toks_.push_back(t);
@@ -132,9 +172,167 @@ public:
     collectTypedefs();
     collectAggregates();
     collectFunctions();
+    collectNullMacros(source_);
     scan();
   }
 private:
+  void collectNullMacros(const std::string &source) {
+    std::map<std::string, std::vector<Token>> defs;
+    std::istringstream in(source);
+    std::string raw;
+    bool inBlock = false;
+    struct Cond {
+      bool parentSkip = false;
+      bool known = false;
+      bool value = true;
+      bool inElse = false;
+    };
+    std::vector<Cond> conds;
+    auto skipping = [&]() {
+      if (conds.empty()) return false;
+      const Cond &c = conds.back();
+      return c.parentSkip || (c.known && (c.inElse ? c.value : !c.value));
+    };
+    auto literalCondition = [](const std::string &text) {
+      size_t p = 0;
+      while (p < text.size() && (text[p] == ' ' || text[p] == '\t')) ++p;
+      size_t e = p;
+      while (e < text.size() &&
+             (std::isalnum(static_cast<unsigned char>(text[e])) ||
+              text[e] == '_'))
+        ++e;
+      std::string word = text.substr(p, e - p);
+      if (word.empty()) return -1;
+      if (word.find_first_not_of("0123456789") != std::string::npos) return -1;
+      return std::stoi(word) != 0 ? 1 : 0;
+    };
+    while (std::getline(in, raw)) {
+      while (!raw.empty() && raw.back() == '\\') {
+        raw.pop_back();
+        std::string next;
+        if (!std::getline(in, next)) break;
+        raw += next;
+      }
+      std::string line = maskDirectiveComments(raw, inBlock);
+      size_t p = line.find_first_not_of(" \t\r");
+      if (p == std::string::npos || line[p] != '#') continue;
+      ++p;
+      while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) ++p;
+      size_t w = p;
+      while (w < line.size() &&
+             (std::isalnum(static_cast<unsigned char>(line[w])) ||
+              line[w] == '_'))
+        ++w;
+      std::string directive = line.substr(p, w - p);
+      if (directive == "if") {
+        int v = literalCondition(line.substr(w));
+        conds.push_back({skipping(), v >= 0, v != 0, false});
+      } else if (directive == "ifdef" || directive == "ifndef") {
+        conds.push_back({skipping(), false, true, false});
+      } else if (directive == "elif") {
+        if (!conds.empty()) {
+          int v = literalCondition(line.substr(w));
+          conds.back().known = v >= 0;
+          conds.back().value = v != 0;
+          conds.back().inElse = false;
+        }
+      } else if (directive == "else") {
+        if (!conds.empty()) conds.back().inElse = true;
+      } else if (directive == "endif") {
+        if (!conds.empty()) conds.pop_back();
+      }
+      if (skipping()) continue;
+      if (directive == "undef") {
+        size_t q = line.find_first_not_of(" \t", w);
+        if (q != std::string::npos && q < line.size()) {
+          size_t e = q;
+          while (e < line.size() &&
+                 (std::isalnum(static_cast<unsigned char>(line[e])) ||
+                  line[e] == '_'))
+            ++e;
+          if (e > q) defs.erase(line.substr(q, e - q));
+        }
+        continue;
+      }
+      if (directive != "define") continue;
+      size_t q = line.find_first_not_of(" \t", w);
+      if (q == std::string::npos || q >= line.size()) continue;
+      size_t e = q;
+      while (e < line.size() &&
+             (std::isalnum(static_cast<unsigned char>(line[e])) ||
+              line[e] == '_'))
+        ++e;
+      if (e == q) continue;
+      if (e < line.size() && line[e] == '(') continue; // function-like
+      std::string name = line.substr(q, e - q);
+      if (name == "NULL" || name == "nullptr") continue;
+      std::string replacement = line.substr(e);
+      std::vector<Token> rtoks;
+      for (const Token &t : lexCPlus(replacement))
+        if (t.kind != TokKind::Whitespace && t.kind != TokKind::Comment &&
+            t.kind != TokKind::EndOfFile)
+          rtoks.push_back(t);
+      if (rtoks.empty())
+        defs.erase(name);
+      else
+        defs[name] = rtoks;
+    }
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (const auto &kv : defs) {
+        if (nullMacros_.count(kv.first)) continue;
+        if (tokensAreNullExpr(kv.second)) {
+          nullMacros_.insert(kv.first);
+          changed = true;
+        }
+      }
+    }
+  }
+  bool isNullToken(const Token &t) const {
+    if (t.kind == TokKind::Identifier)
+      return t.text == "NULL" || t.text == "nullptr" ||
+             nullMacros_.count(t.text) != 0;
+    return isZeroLiteral(t);
+  }
+  bool tokensAreNullExpr(const std::vector<Token> &ts) const {
+    if (ts.empty()) return false;
+    auto localMatch = [&](size_t open) {
+      int depth = 0;
+      for (size_t i = open; i < ts.size(); ++i) {
+        if (ts[i].text == "(") ++depth;
+        else if (ts[i].text == ")" && --depth == 0) return i;
+      }
+      return kNPos;
+    };
+    size_t s = 0, e = ts.size();
+    while (s < e && ts[s].text == "(" && localMatch(s) == e - 1) {
+      ++s;
+      --e;
+    }
+    size_t i = s;
+    while (i < e && ts[i].text == "(") {
+      size_t rp = localMatch(i);
+      if (rp == kNPos || rp >= e) break;
+      bool looksCast = false;
+      for (size_t j = i + 1; j < rp; ++j) {
+        const std::string &w = ts[j].text;
+        if (isTypeName(w) || isTypeWord(w) || w == "*" || isMark(ts[j]) ||
+            w == "const" || w == "volatile" || w == "restrict") {
+          looksCast = true;
+          continue;
+        }
+        looksCast = false;
+        break;
+      }
+      if (looksCast) {
+        i = rp + 1;
+        continue;
+      }
+      break;
+    }
+    return i + 1 == e && isNullToken(ts[i]);
+  }
   bool isTypeName(const std::string &w) const { return isTypeWord(w) || typedefIsPointer_.count(w) != 0 || typedefs_.count(w) != 0; }
   bool isPointerTypedef(const std::string &w) const {
     auto it = typedefIsPointer_.find(w);
@@ -631,7 +829,11 @@ private:
                  toks_[idx].column);
   }
 
-  bool isNullExpr(size_t start, size_t end, bool allowNullptr = false) const {
+  bool isNullExpr(size_t start, size_t end) const {
+    while (start < end && toks_[start].text == "(" && match(start) == end - 1) {
+      ++start;
+      --end;
+    }
     size_t i = start;
     while (i < end && toks_[i].text == "(") {
       // cast: (type...)0
@@ -647,8 +849,7 @@ private:
       if (looksCast) { i = rp + 1; continue; }
       break;
     }
-    bool isNull = i < end && (isNullConstant(toks_[i]) ||
-                              (allowNullptr && toks_[i].text == "nullptr"));
+    bool isNull = i < end && isNullToken(toks_[i]);
     return isNull && (i + 1 == end || isBoundary(toks_[i + 1]));
   }
 
@@ -661,8 +862,7 @@ private:
     if (!isBraceRange(begin, end)) return false;
     size_t s = begin + 1, e = end - 1;
     if (s < e && toks_[e - 1].text == ",") --e;
-    return e == s + 1 && toks_[s].kind == TokKind::Number &&
-           isNullConstant(toks_[s]);
+    return e == s + 1 && isZeroLiteral(toks_[s]);
   }
   size_t findTopLevelComma(size_t start, size_t end) const {
     int paren = 0, bracket = 0, brace = 0;
@@ -707,13 +907,13 @@ private:
   void reportPointerInit(size_t begin, size_t end, const std::string &label) {
     size_t at = begin;
     for (size_t i = begin; i < end; ++i)
-      if (isNullConstant(toks_[i]) || toks_[i].text == "nullptr") { at = i; break; }
+      if (isNullToken(toks_[i])) { at = i; break; }
     report(at, "null constant assigned to non-nullable pointer" +
                    (label.empty() ? std::string() : " '" + label + "'"));
   }
   void checkPointerValue(const InitTarget &t, size_t begin, size_t end) {
     if (t.nullable || !t.nonNullContract || begin >= end) return;
-    if (!isNullExpr(begin, end, true)) return;
+    if (!isNullExpr(begin, end)) return;
     reportPointerInit(begin, end, t.label);
   }
   void checkValue(const InitTarget &target, size_t begin, size_t end) {
@@ -1032,6 +1232,8 @@ private:
     }
   }
   std::vector<Token> toks_;
+  std::string source_;
+  std::set<std::string> nullMacros_;
   std::set<std::string> typedefs_;
   std::map<std::string, bool> typedefIsPointer_;
   std::map<std::string, AggregateInfo> aggregates_;
