@@ -2113,6 +2113,43 @@ private:
     }
   }
 
+  /// True when the assignment at `eq` is not unconditional straight-line code
+  /// in the function body: it sits in a nested block or is controlled by a
+  /// bare `if`/`else`/loop/`switch`/`do` header.  A typed function-pointer
+  /// binding is only a proved non-throwing target when every execution path
+  /// reaches the same assignment.
+  bool assignmentIsConditional(size_t eq) const {
+    if (scopes_.empty() || !scopes_.back().functionBody)
+      return true;
+    int paren = 0;
+    for (size_t k = eq; k > 0;) {
+      size_t p = prevSig(k);
+      if (p == kNPos)
+        break;
+      if (isPunct(p, ")")) {
+        ++paren;
+      } else if (isPunct(p, "(")) {
+        if (paren > 0) {
+          --paren;
+          if (paren == 0) {
+            size_t kw = prevSig(p);
+            if (kw != kNPos &&
+                (isIdent(kw, "if") || isIdent(kw, "for") ||
+                 isIdent(kw, "while") || isIdent(kw, "switch")))
+              return true;
+          }
+        }
+      } else if (paren == 0) {
+        if (isPunct(p, ";") || isPunct(p, "{") || isPunct(p, "}"))
+          return false;
+        if (isIdent(p, "else") || isIdent(p, "do"))
+          return true;
+      }
+      k = p;
+    }
+    return false;
+  }
+
   void checkAssignment(size_t i) {
     // Track function-pointer aliases of process terminators / longjmp helpers.
     // A call through such an alias never returns, so any cleanup injected after
@@ -2131,18 +2168,22 @@ private:
           terminationAliases_.erase(toks_[target].text);
         // A function pointer bound to a helper whose body contains `throw`
         // has the same non-local-jump effect at its call site (issue #47).
-        // Reassignment to a normal function clears the alias, so ordinary
-        // callbacks are not flagged.
+        // Only an unconditional reassignment to a normal function clears the
+        // alias: a branch-local assignment leaves another path with the
+        // throwing target, so the conservative flag must be retained.
+        const bool conditional = assignmentIsConditional(i);
         if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
             throwHelpers_.count(toks_[rhs].text))
           throwAliases_.insert(toks_[target].text);
-        else
+        else if (!conditional)
           throwAliases_.erase(toks_[target].text);
-        // A pointer last assigned a non-throwing function defined in this TU
-        // has a resolvable target, so STRICT does not need to fail closed.
+        // A pointer assigned a non-throwing function defined in this TU has a
+        // resolvable target, but only when the assignment is unconditional
+        // straight-line code: a branch-local assignment leaves another path
+        // with a different (or uninitialised) target, so it must fail closed.
         if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
             definedFunctions_.count(toks_[rhs].text) &&
-            !throwHelpers_.count(toks_[rhs].text))
+            !throwHelpers_.count(toks_[rhs].text) && !assignmentIsConditional(i))
           nonThrowingAliases_.insert(toks_[target].text);
         else
           nonThrowingAliases_.erase(toks_[target].text);
