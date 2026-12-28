@@ -793,11 +793,12 @@ private:
       --elem.arrayDims;
       if (!elem.arrayLens.empty()) elem.arrayLens.erase(elem.arrayLens.begin());
       size_t consumed = 0;
-      while (idx + consumed < clauses.size() &&
-             static_cast<int>(consumed) < count) {
+      int elements = 0;
+      while (idx + consumed < clauses.size() && elements < count) {
         size_t step = consumePositional(elem, clauses, idx + consumed, depth + 1);
         if (step == 0) break;
         consumed += step;
+        ++elements;
       }
       return consumed;
     }
