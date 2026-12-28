@@ -1,7 +1,8 @@
 # Known limitations after the correctness campaign
 
-Status: 2026-12-28, `develop` at `0d99a5e5` (with
-[PR #856](https://github.com/haseeb-heaven/c-plus/pull/856) open).
+Status: 2026-12-28, `develop` at `0d99a5e5`; update:
+[PR #856](https://github.com/haseeb-heaven/c-plus/pull/856) merged as
+`0d4a7e07` (closing #848–#850).
 This page lists what the compiler, runtime, analyzers and verification
 tooling **cannot** establish today, with the evidence for each statement. It
 does not replace [LIMITATIONS.md](../LIMITATIONS.md); it records the concrete
@@ -173,11 +174,11 @@ annotation) and [#851](https://github.com/haseeb-heaven/c-plus/issues/851):
   definitions for `.hp`-declared classes are not lowered;
   [#859](https://github.com/haseeb-heaven/c-plus/issues/859) template
   deduction from a class-method call mis-deduces `T`.
-- The #848/#849/#850 fixes live in open PR
-  [#856](https://github.com/haseeb-heaven/c-plus/pull/856) and are not on
-  `develop` at `0d99a5e5`; until merged, template monomorphisations still have
-  external linkage across TUs, function-pointer template type arguments still
-  lower to invalid C, and `auto fp = fn;` still lowers to `__typeof__(fn)`.
+- The #848/#849/#850 fixes were merged in PR
+  [#856](https://github.com/haseeb-heaven/c-plus/pull/856) as `0d4a7e07`
+  (template monomorphisation internal linkage, grouped function-pointer
+  template type arguments, `auto fp = fn;` decay); the regression suite
+  `tests/abi/codegen_cross_tu/run.sh` is on `develop` (12/12).
 - `string_view<char>` cannot be initialized directly from a
   `string<...>.c_str()` expression (rewriter emits invalid C++); bind the
   pointer to a local first (recorded in the #861 README audit).

@@ -1,7 +1,8 @@
 # Safety qualification and verification matrix
 
 Status: 2026-12-28, `develop` at `0d99a5e5` (pre-campaign baseline
-`631cb41c`). Host: macOS arm64 (Apple clang backend; Homebrew LLVM 23.1.8 for
+`631cb41c`). Update: PR #856 merged as `0d4a7e07` (closing #848–#850).
+Host: macOS arm64 (Apple clang backend; Homebrew LLVM 23.1.8 for
 building `c+`), 8-core / 8 GiB shared laptop. Unless noted, every number in the
 **Head 0d99a5e5** column was produced by this audit with a fresh Release build
 of `c+` from the same tree (`C+ 0.4.0-alpha`,
@@ -60,7 +61,7 @@ not proof of complete memory safety or race freedom.
 | Auto runtime | `python3 tests/compiler/auto_runtime/run_suite.py` | PASS | 9 cases / 0 failures | PASS |
 | Driver stale outputs (#833) | `python3 tests/compiler/driver_issue_833/run_suite.py` | 37 passed / 16 failed | 53 passed / 0 failed | PASS |
 | Pointer provenance | `python3 tests/compiler/pointer_provenance/run_suite.py` | 26 cases / 1 failure (pre-existing) | 26 cases, 1 failures (`pos_struct_field_in_bounds`, pre-existing) | FAIL (pre-existing, out of campaign scope) |
-| Codegen cross-TU (open PR #856) | `sh tests/abi/codegen_cross_tu/run.sh` | 0 passed / 9 failed | 12 passed / 0 failed at PR #856 head `ecb30d65`; **not on `develop`** | FAIL on develop until #856 merges |
+| Codegen cross-TU (PR #856, merged `0d4a7e07`) | `sh tests/abi/codegen_cross_tu/run.sh` | 0 passed / 9 failed | 12 passed / 0 failed on `develop` | PASS |
 | Visibility | `sh tests/visibility/run_tests.sh` | — | 11/11 with CI `build/` layout (10/11 without `build/libcplus_runtime.a` — path dependency, not a product defect) | PASS (environment note) |
 | Examples end-to-end | `sh tests/examples/run_all.sh` | `EXAMPLES_ALL 7 7 0 0` at `631cb41c` | `EXAMPLES_ALL 7 7 0 0` (sources, cli-examples, stdlib-migration, modern-c-ports, gfx-sdl3, header-self-contained, cplus-stl) | PASS |
 | CI policy | `python3 tests/safety_qualification/check_ci_policy.py` | PASS (53 advisory warnings) | PASS (53 advisory warnings) | PASS |
@@ -178,7 +179,7 @@ fail-closed mode; `--legacy-c` disables C+ safety analysis for compatibility.
 | `tests/compiler/provenance/run_suite.py` | yes | yes | `addr_of_release_fnptr_legacy_disabled` control | 25/0 |
 | `tests/compiler/ownership_lifetime/run_suite.py` | yes | yes | yes (per #407 table) | 94/0 |
 | `tests/compiler/driver_issue_833/run_suite.py` | yes | yes | yes | 53/0 |
-| `tests/abi/codegen_cross_tu/run.sh` (PR #856) | yes | yes | yes | 4 cases × 3 modes = 12/12 at PR head |
+| `tests/abi/codegen_cross_tu/run.sh` (merged #856) | yes | yes | yes | 4 cases × 3 modes = 12/12 on `develop` |
 | `tests/compiler/abi_real_world/run_suite.py` | yes | yes | yes | clang oracle agrees in all modes, 36/0 |
 | `tests/spec_conformance/` | yes | yes | C-only cases | 118/0/2 unsupported |
 | `tests/runtime/run_runtime_tests.sh` | yes | yes | plain longjmp outside try unchanged | 13/13 |

@@ -2,8 +2,10 @@
 
 Status: campaign record, 2026-12-28.
 Base: `develop` at `631cb41c` (pre-campaign, 2026-12-27).
-Final audited head: `develop` at `0d99a5e5` (2026-12-28), with
-[PR #856](https://github.com/haseeb-heaven/c-plus/pull/856) still open.
+Final audited head: `develop` at `0d99a5e5` (2026-12-28). Update:
+[PR #856](https://github.com/haseeb-heaven/c-plus/pull/856) merged as
+`0d4a7e07` (closing #848–#850); its regression suite
+`tests/abi/codegen_cross_tu/run.sh` is on `develop` and passes 12/12.
 
 This page records the source-level correctness audit tracked by
 [#811](https://github.com/haseeb-heaven/c-plus/issues/811) and the
@@ -53,8 +55,9 @@ section. Where a fix is still an open pull request it is marked **open PR**.
     [#860](https://github.com/haseeb-heaven/c-plus/pull/860);
   - the earlier concurrency false positive #805
     ([#805](https://github.com/haseeb-heaven/c-plus/pull/805), `01bba092`).
-- 3 confirmed defects are fixed in **open PR**
-  [#856](https://github.com/haseeb-heaven/c-plus/pull/856) (#848, #849, #850).
+- 3 confirmed defects were fixed in PR
+  [#856](https://github.com/haseeb-heaven/c-plus/pull/856) (#848, #849, #850),
+  merged as `0d4a7e07`.
 - 6 confirmed defects remain open/unresolved: #842, #843 (cross-pass
   name-keyed residuals), #857, #858, #859 (codegen follow-ups), and the
   cross-TU aggregate-pointer-field ownership summary gap recorded in
@@ -226,7 +229,7 @@ unsigned indices clamp to `LONG_MAX` in the diagnostic text.
 `deduceArgType`), `compiler/Driver/Driver.cpp` (`.hp` lowering),
 `tests/abi/`.
 
-**Confirmed defects fixed (all in PR [#856](https://github.com/haseeb-heaven/c-plus/pull/856), open PR head `ecb30d65`):**
+**Confirmed defects fixed (all in PR [#856](https://github.com/haseeb-heaven/c-plus/pull/856), merged as `0d4a7e07`):**
 
 - [#848](https://github.com/haseeb-heaven/c-plus/issues/848) — template
   monomorphisations had strong external linkage → duplicate symbols across
@@ -255,8 +258,8 @@ LEGACY/DEFAULT/STRICT. ABI layouts 70/70, ABI compat 70/0,
 headers stripped), [#858](https://github.com/haseeb-heaven/c-plus/issues/858)
 (out-of-line methods for `.hp`-declared classes not lowered),
 [#859](https://github.com/haseeb-heaven/c-plus/issues/859) (template deduction
-from a class-method call). PR #856 is not yet merged into `develop` at this
-head.
+from a class-method call). PR #856 merged as `0d4a7e07`; the fixes and the
+`tests/abi/codegen_cross_tu/run.sh` regression suite (12/12) are on `develop`.
 
 ## 6. Driver and toolchain integrity
 
@@ -376,7 +379,7 @@ serverless suite under heavy host load.
 | Ownership | PASS after #837 fix | ownership_contracts 8/0; ownership_summary 13/0; ownership_lifetime 94/0; libc_contract_matrix 29/0; strict fail-closed 49 PASS | by-value struct pointer fields NOT ESTABLISHED; dereferenced callback summary gap; stale contract map after detected swap |
 | RAII / exceptions | PASS after #834–#836 | spec 118/0 (s07 14/0); raii_cleanup 50/0; auto_runtime 9/0; core 163/0; runtime 13/13; ASan+UBSan valid flow PASS | 1 pre-existing `throw_alias` STRICT FP; 6 `raii_adversarial` goto warnings; race FP on generated `__thread cplus_rethrow_exc` |
 | Bounds / arithmetic | PASS after #830–#832 | bounds_arithmetic 23/0; arithmetic 24/0; optimized_traps 24/0; compile_time_oob 8/0; run_tests 370/0 | 3 pre-existing `static_bounds_issues` failures; `pos_struct_field_in_bounds` STRICT failure; `(k + 1) + p` nested commuted guard; huge index clamps in diagnostic |
-| ABI / codegen | FAIL → fixed in open PR #856 (#848–#850) | codegen_cross_tu 12/12 (0/9 on baseline); abi_real_world 36/0; abi layouts 70/70; abi compat 70/0; spec 118/0/2 unsupported | #857, #858, #859 open; PR #856 not yet merged at `0d99a5e5`; Windows runtime ABI NOT_TESTED |
+| ABI / codegen | PASS after #848–#850 (PR #856 merged as `0d4a7e07`) | codegen_cross_tu 12/12 on develop (0/9 on baseline); abi_real_world 36/0; abi layouts 70/70; abi compat 70/0; spec 118/0/2 unsupported | #857, #858, #859 open; Windows runtime ABI NOT_TESTED |
 | Driver / toolchain | PASS after #833 | driver_issue_833 53/53 (37/16 on baseline); driver_issue_245 11/11; clean_stderr PASS; run_tests 370/0 | driver_issue_235 7/9 (2 pre-existing `--ld-path` wording mismatches) |
 | Runtime / stdlib | PASS after #824/#844/#845 | runtime suite 13/13; issues_164_166 15/0; stdlib 114/0; ASan+UBSan clean; WASM bundle current | pre-existing failing `container_safety`, `allocation_failure`, `memory_ownership`, `arena` stdlib runners; no claim for untested modules |
 | Integration / security | PASS after #826–#828 | serverless API 49/49 (CI); qualification gates PASS=19 / FAIL=1 / UNSUPPORTED=1 / UNAVAILABLE=2 on macOS; check_ci_policy PASS; examples gate green on rerun | darwin sandbox test FAIL (Linux CI only); rate-limit identity depends on proxy header; no Windows/local runtime claim |
