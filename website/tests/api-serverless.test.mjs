@@ -281,6 +281,7 @@ test("check passes a program that compiles, and honours the caller's file name",
 });
 
 test("a compile that exhausts its budget is UNKNOWN with limits_only and keeps the timeout reason", async () => {
+  const { execFileSync } = await import("node:child_process");
   const handlerUrl = new URL("../../api/_lib/handler.js", import.meta.url).href;
   const executorUrl = new URL("../../api/_lib/executor.js", import.meta.url).href;
   const script = `
