@@ -32,7 +32,9 @@ struct Root {
   enum Kind { Heap, Param, Stack, Global } kind = Heap;
   std::string origin;
   bool freed = false;
+  bool maybeFreed = false;
   bool retired = false;
+  bool maybeRetired = false;
   // For a realloc result, the root of the block it superseded.
   int reallocFrom = 0;
   SourceLocation freedAt;
@@ -340,24 +342,41 @@ private:
     auto it = roots_.find(rootId);
     if (it == roots_.end())
       return;
-    const bool staleFreed = it->second.freed;
+    const bool staleFreed = it->second.freed || it->second.maybeFreed;
     const bool staleRetired =
-        it->second.retired && !validRetired_.count(rootId);
+        (it->second.retired || it->second.maybeRetired) &&
+        !validRetired_.count(rootId);
     if (!staleFreed && !staleRetired)
       return;
     if (!staleNoted_.insert({rootId, loc.getRawEncoding()}).second)
       return;
-    if (staleFreed)
-      emit(loc, DiagLevel::Error,
-           "stale pointer: use of pointer whose provenance '" +
-               it->second.origin + "' was released by '" + it->second.freedBy +
-               "'; the alias is invalidated by that release");
-    else
+    if (staleFreed) {
+      if (it->second.freed)
+        emit(loc, DiagLevel::Error,
+             "stale pointer: use of pointer whose provenance '" +
+                 it->second.origin + "' was released by '" +
+                 it->second.freedBy +
+                 "'; the alias is invalidated by that release");
+      else
+        emit(loc, DiagLevel::Warning,
+             "stale pointer: possible use-after-free: pointer whose "
+             "provenance '" +
+                 it->second.origin + "' may have been released by '" +
+                 it->second.freedBy +
+                 "'; the alias may be invalidated on some path");
+    } else if (it->second.retired) {
       emit(loc, DiagLevel::Error,
            "stale pointer: use of pointer whose provenance '" +
                it->second.origin +
                "' was superseded by realloc; only the realloc result may be "
                "used or released");
+    } else {
+      emit(loc, DiagLevel::Warning,
+           "stale pointer: possible use-after-realloc: pointer whose "
+           "provenance '" +
+               it->second.origin +
+               "' may have been superseded by realloc on some path");
+    }
   }
 
   int addrRootFor(const VarDecl *vd) {
@@ -471,10 +490,26 @@ private:
       auto bit = b.roots.find(kv.first);
       if (bit == b.roots.end())
         continue;
-      kv.second.freed = kv.second.freed || bit->second.freed;
-      kv.second.retired = kv.second.retired || bit->second.retired;
-      if (kv.second.freed && kv.second.freedBy.empty() &&
-          !bit->second.freedBy.empty())
+      const bool af = kv.second.freed, am = kv.second.maybeFreed;
+      const bool bf = bit->second.freed, bm = bit->second.maybeFreed;
+      if (af && bf) {
+        kv.second.freed = true;
+        kv.second.maybeFreed = false;
+      } else if (af || bf || am || bm) {
+        kv.second.freed = false;
+        kv.second.maybeFreed = true;
+      }
+      const bool ar = kv.second.retired, arm = kv.second.maybeRetired;
+      const bool br = bit->second.retired, brm = bit->second.maybeRetired;
+      if (ar && br) {
+        kv.second.retired = true;
+        kv.second.maybeRetired = false;
+      } else if (ar || br || arm || brm) {
+        kv.second.retired = false;
+        kv.second.maybeRetired = true;
+      }
+      if ((kv.second.freed || kv.second.maybeFreed) &&
+          kv.second.freedBy.empty() && !bit->second.freedBy.empty())
         kv.second.freedBy = bit->second.freedBy;
     }
     // Keep roots first created inside the second snapshot.  addrRoots_ maps
@@ -572,12 +607,23 @@ private:
              "double release: '" + name + "' frees pointer '" + an +
                  "' with provenance '" + root.origin +
                  "' that was already released by '" + root.freedBy + "'");
+      } else if (root.maybeFreed) {
+        emit(call->getBeginLoc(), DiagLevel::Warning,
+             "double release: '" + name + "' frees pointer '" + an +
+                 "' with provenance '" + root.origin +
+                 "' that may have been released on some path by '" +
+                 root.freedBy + "'");
+        root.freed = true;
+        root.maybeFreed = false;
+        root.freedAt = call->getBeginLoc();
+        root.freedBy = an + "' via " + name + "'";
       } else if (root.kind == Root::Stack) {
         emit(call->getBeginLoc(), DiagLevel::Error,
              "release of non-heap pointer: '" + name + "' frees pointer '" +
                  an + "' with " + root.origin + " provenance");
       } else {
         root.freed = true;
+        root.maybeFreed = false;
         root.freedAt = call->getBeginLoc();
         root.freedBy = an + "' via " + name + "'";
       }
