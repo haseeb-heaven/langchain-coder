@@ -1,6 +1,6 @@
 /* spec: CTL-6 -- when the warning is downgraded with --no-werror the program
- * still compiles and the owner is NOT destroyed: the documented unsafe outcome
- * of ignoring the diagnostic. */
+ * still compiles; the jump runs the destructor of every owner whose scope it
+ * leaves before branching. */
 #include <stdio.h>
 
 resource struct Res { int v; };

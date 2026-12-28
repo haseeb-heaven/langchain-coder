@@ -105,6 +105,9 @@ struct DeclId {
 struct Scope {
   size_t closeOffset = 0;
   unsigned closeLine = 0;
+  /// Token index of the opening `{`, used to resolve the block's closing brace
+  /// when a `goto` leaves nested scopes.
+  size_t openTok = kNPos;
   std::vector<OwnedVar> vars;
   /// `T *p = &owner;` aliases declared in this scope, mapped to the owner name
   /// they borrow.  Scoped, so a shadowed alias cannot outlive its block and a
@@ -756,6 +759,51 @@ private:
     return false;
   }
 
+  /// Token index of the label named by the `goto` at `i`, bounded by the
+  /// enclosing function body so a label in a sibling function cannot match.
+  size_t gotoLabelToken(size_t i) const {
+    size_t lbl = nextSig(i);
+    if (!inFunction_ || scopes_.empty() || lbl >= toks_.size() ||
+        toks_[lbl].kind != TokKind::Identifier)
+      return kNPos;
+    size_t close = matchingBrace(scopes_.front().openTok);
+    const size_t functionEnd =
+        close != kNPos ? toks_[close].offset : scopes_.front().closeOffset;
+    for (size_t k = lbl; k < toks_.size(); ++k) {
+      if (toks_[k].offset > functionEnd)
+        return kNPos;
+      if (toks_[k].kind == TokKind::Identifier &&
+          toks_[k].text == toks_[lbl].text && isPunct(nextSig(k), ":"))
+        return k;
+    }
+    return kNPos;
+  }
+
+  /// Drops for owners in scopes that the `goto` at `i` leaves.  A scope is
+  /// exited when its closing brace lies before the label; same-block and
+  /// backward jumps cross no scope and return an empty string.
+  std::string gotoExitDrops(size_t i) {
+    if (scopes_.empty())
+      return std::string();
+    const size_t label = gotoLabelToken(i);
+    if (label == kNPos)
+      return std::string();
+    const size_t labelOffset = toks_[label].offset;
+    size_t from = scopes_.size();
+    for (size_t p = scopes_.size(); p > 0; --p) {
+      size_t close = matchingBrace(scopes_[p - 1].openTok);
+      if (close == kNPos)
+        break;
+      if (labelOffset > toks_[close].offset)
+        from = p - 1;
+      else
+        break;
+    }
+    if (from >= scopes_.size())
+      return std::string();
+    return dropsFor(from, scopes_.size(), {});
+  }
+
   /// Find the compound statement controlled by the `if`/`switch`/`while`
   /// whose condition contains the `setjmp` call at `i`.  kNPos when the
   /// guarded statement is not a compound block (the live-owner half of
@@ -1159,6 +1207,7 @@ private:
     Scope s;
     s.closeOffset = t.offset;
     s.closeLine = t.line;
+    s.openTok = i;
     s.functionBody = isFunction;
     s.bodyKind = isFunction ? 0 : blockKind(i);
     s.exceptionBlock = isFunction ? false : isExceptionBlockOpen(i);
@@ -1437,6 +1486,13 @@ private:
       return;
     }
     if (t.text == "goto") {
+      // Issue #183: a jump that leaves a scope with live owners runs their
+      // drops at the goto site, before the branch.  `insertStatementCleanup`
+      // wraps the jump in a block so an `if (c) goto L;` cannot capture the
+      // injected call.  STRICT diagnostics stay fail-closed.
+      std::string exitDrops = gotoExitDrops(i);
+      if (!exitDrops.empty())
+        insertStatementCleanup(i, exitDrops);
       // STRICT fails closed when a managed/resource owner is live at the jump,
       // and also when the jump skips an owner declaration: the label is then
       // reached with an uninitialised handle that the scope-exit drop reads.

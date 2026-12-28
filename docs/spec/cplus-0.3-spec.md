@@ -466,10 +466,13 @@ construct is rejected by default as well
 strict/`warning` selection at
 [:676-689](../../compiler/Sema/RaiiLowering.cpp#L676)).
 
+A `goto` that leaves a scope with live owners also emits their destructor calls
+at the jump site (issue #183), so the warning is about the unsupported jump
+construct rather than a skipped destructor.
+
 *Enforcement:* `s05-control-flow/fail/ctl_goto_skips_owner.cp` (default mode
 rejects because the warning is fatal), `pass/ctl_goto_skips_owner_no_werror.cp`
-with `--no-werror` (compiles and the owner is not destroyed — the documented,
-unsafe outcome of ignoring the warning).
+with `--no-werror` (compiles; the owner is destroyed before the jump).
 
 **CTL-7.** An indirect call whose target cannot be seen is a STRICT finding: a
 warning in the default mode, an error in `--strict`
