@@ -115,6 +115,16 @@ else
   bad "cross_tu_reject_private" "expected exit 1; see tests/visibility/out/cross_private.log"
 fi
 
+# 6b. Internal call from the declaring directory still resolves when the caller
+#     is passed to the compiler as an absolute path.
+if "$CPLUS" --strict --sanitize=none "$ROOT/tests/visibility/include/abs_caller.cp" \
+     -o "$OUT/abs_caller" >"$OUT/abs_caller.log" 2>&1 &&
+   "$OUT/abs_caller"; then
+  ok "internal_same_directory_absolute_path"
+else
+  bad "internal_same_directory_absolute_path" "see tests/visibility/out/abs_caller.log"
+fi
+
 # 7. Cross-TU negative: app TU calling an internal declaration from another directory.
 "$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_internal.cp" >"$OUT/cross_internal.log" 2>&1
 rc=$?

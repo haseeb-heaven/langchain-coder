@@ -218,6 +218,7 @@ for src in "$ROOT"/tests/stdlib/*.cp; do
   extra=""
   case "$name" in
     sdl_test|gui_test|image_test|video_test|demo_sdl_demo|demo_gui_demo|demo_image_demo|demo_video_demo) extra="--default --no-werror" ;;
+    strict_meta_query) extra="--strict --sanitize=none" ;;
     # These fixtures deliberately call drop() more than once to prove that a
     # second release is inert.  Keep the diagnostic visible in the log without
     # promoting it to a build failure for an intentional adversarial case.

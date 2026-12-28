@@ -25,7 +25,7 @@ static void moa_check(const char *tag, int cond) {
     moa_checks++;
     if (!cond)
         moa_failures++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 static void moa_balance(const char *tag, stdlib_telemetry_stats *pre,
@@ -161,7 +161,9 @@ int main(void) {
     stdlib_telemetry_snapshot(&post);
     moa_check("moa_realloc_growth_counted",
               post.container_growths - pre.container_growths == 1ULL);
-    moa_balance("moa_realloc_balance", &pre, &post, 1ULL, 1ULL);
+    /* The grow allocates a replacement and retires the old block, so the
+     * interval counts two allocations and two frees (replacement + release). */
+    moa_balance("moa_realloc_balance", &pre, &post, 2ULL, 2ULL);
 
     /* ---- F: realloc(NULL,n) and realloc(p,0) normalisation ------------- */
     stdlib_telemetry_snapshot(&pre);
@@ -169,18 +171,21 @@ int main(void) {
     moa_check("moa_realloc_null_alloc",
               p != (void *)0 && stdlib_alloc_size(p) == 24u);
     if (p != (void *)0) {
-        q = stdlib_realloc(p, 0u);
+        void *zeroed = stdlib_realloc(p, 0u);
         moa_check("moa_realloc_zero_one_byte",
-                  q != (void *)0 && stdlib_alloc_size(q) == 1u);
-        if (q != (void *)0)
-            stdlib_release(q);
-        else
+                  zeroed != (void *)0 && stdlib_alloc_size(zeroed) == 1u);
+        if (zeroed != (void *)0) {
+            p = zeroed;
             stdlib_release(p);
+        } else {
+            stdlib_release(p);
+        }
     }
     stdlib_telemetry_snapshot(&post);
-    /* realloc(NULL,n) routes through stdlib_alloc; resize does not add an
-     * alloc/free count; the one explicit release accounts for the one free. */
-    moa_balance("moa_realloc_null_zero_balance", &pre, &post, 1ULL, 1ULL);
+    /* realloc(NULL,n) routes through stdlib_alloc; the resize allocates a
+     * replacement and retires the old block, counting one alloc and one free;
+     * the final release counts one more free. */
+    moa_balance("moa_realloc_null_zero_balance", &pre, &post, 2ULL, 2ULL);
     /* realloc(NULL,n) returns early through stdlib_alloc and does not count
      * as a growth; only the realloc(p,0) resize increments the growth counter. */
     moa_check("moa_realloc_null_zero_growth",
@@ -193,16 +198,32 @@ int main(void) {
     if (p != (void *)0) {
         g0 = stdlib_alloc_generation(p);
         ((unsigned char *)p)[0] = 0x5C;
-        q = stdlib_realloc(p, (size_t)(STDLIB_ALLOC_LIMIT + 1u));
-        moa_check("moa_realloc_over_limit_refused", q == (void *)0);
-        moa_check("moa_realloc_refusal_preserves_meta",
-                  stdlib_alloc_size(p) == 16u &&
-                      stdlib_alloc_generation(p) == g0 &&
-                      ((unsigned char *)p)[0] == 0x5C);
+        {
+            void *grown = stdlib_realloc(p, (size_t)(STDLIB_ALLOC_LIMIT + 1u));
+            q = grown;
+            if (grown != (void *)0) {
+                p = grown;
+                moa_check("moa_realloc_over_limit_refused", 0);
+                moa_check("moa_realloc_refusal_preserves_meta", 0);
+            } else {
+                moa_check("moa_realloc_over_limit_refused", q == (void *)0);
+                moa_check("moa_realloc_refusal_preserves_meta",
+                          stdlib_alloc_size(p) == 16u &&
+                              stdlib_alloc_generation(p) == g0 &&
+                              ((unsigned char *)p)[0] == 0x5C);
+            }
+        }
         {
             int anchor = 0x1234;
-            q = stdlib_realloc((void *)&anchor, 8u);
-            moa_check("moa_realloc_untracked_refused", q == (void *)0);
+            void *anchor_ptr = (void *)&anchor;
+            void *untracked = stdlib_realloc(anchor_ptr, 8u);
+            q = untracked;
+            if (untracked != (void *)0) {
+                anchor_ptr = untracked;
+                moa_check("moa_realloc_untracked_refused", 0);
+            } else {
+                moa_check("moa_realloc_untracked_refused", q == (void *)0);
+            }
             moa_check("moa_realloc_refusal_anchor_intact", anchor == 0x1234);
         }
         moa_check("moa_realloc_refusal_no_live_growth",
@@ -259,6 +280,6 @@ int main(void) {
     }
 
     moa_check("moa_final_live_balanced", stdlib_state.meta_live == base_live);
-    print("MEMORY_OWNERSHIP", moa_checks, moa_failures);
+    println("MEMORY_OWNERSHIP", moa_checks, moa_failures);
     return moa_failures == 0 ? 0 : 1;
 }

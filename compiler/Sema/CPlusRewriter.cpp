@@ -26,6 +26,11 @@
 #include <cstring> // std::strcmp (used by helper-name reservation checks)
 
 #include "LangFeatures.h"
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
 #include "Sema/CPlusLexer.h"
 #include "Sema/SemaCPlus.h"
 #include "Sema/StlTemplateLowering.h"
@@ -3925,12 +3930,33 @@ private:
     }
   }
 
+  static std::string absoluteNormalizedPath(const std::string &path) {
+    std::string normalized = normalizedPath(path);
+    const bool anchored =
+        !normalized.empty() &&
+        (normalized[0] == '/' ||
+         (normalized.size() >= 3 && normalized[1] == ':' &&
+          normalized[2] == '/'));
+    if (anchored)
+      return normalized;
+    char cwd[4096];
+#ifdef _WIN32
+    if (!_getcwd(cwd, sizeof(cwd)))
+#else
+    if (!getcwd(cwd, sizeof(cwd)))
+#endif
+      return normalized;
+    return normalizedPath(std::string(cwd) + "/" + normalized);
+  }
+
   bool visibilityAllowed(const VisibilityDecl &decl,
                          const std::string &caller) const {
-    const std::string normalizedCaller = normalizedPath(caller);
-    if (decl.file == normalizedCaller)
+    const std::string normalizedCaller = absoluteNormalizedPath(caller);
+    if (absoluteNormalizedPath(decl.file) == normalizedCaller)
       return true;
-    if (!decl.fileOnly && directoryOf(decl.file) == directoryOf(normalizedCaller))
+    if (!decl.fileOnly &&
+        directoryOf(absoluteNormalizedPath(decl.file)) ==
+            directoryOf(normalizedCaller))
       return true;
     return false;
   }
@@ -8360,7 +8386,7 @@ std::string instrumentDynamicArrayBounds(
   auto managedAllocIn = [](const std::string &text) {
     static const char *names[] = {"cplus_alloc", "cplus_zalloc", "cplus_realloc",
                                   "cplus_alloc_array", "cplus_new",
-                                  "cplus_new_array"};
+                                  "cplus_new_array", "stdlib_realloc"};
     auto ident = [](char c) {
       return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
              (c >= '0' && c <= '9') || c == '_';

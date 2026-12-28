@@ -30,7 +30,7 @@ static void check(const char *tag, int cond) {
     g_checks++;
     if (!cond)
         g_failed++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 /* ---- slice lifetime across a non-reallocating push and a real realloc ---- */
@@ -151,9 +151,9 @@ static void g_vector_shrink_copy(void) {
 /* ---- allocator generation tokens; no stale pointer is ever read ---------- */
 static void g_alloc_meta(void) {
     void *ga_p1 = stdlib_alloc(64);
-    void *ga_p2 = NULL;
-    void *ga_dst = NULL;
-    void *ga_self = NULL;
+    CPLUS_NULLABLE void *ga_p2 = NULL;
+    CPLUS_NULLABLE void *ga_dst = NULL;
+    CPLUS_NULLABLE void *ga_self = NULL;
     unsigned long long ga_gen = 0;
 
     check("g_alloc_size", ga_p1 != NULL && stdlib_alloc_size(ga_p1) == 64 &&
@@ -197,6 +197,6 @@ int main(void) {
     g_vector_shrink_copy();
     g_alloc_meta();
     check("g_terminated", 1);
-    print("CONTAINER_SAFETY", g_checks, g_failed);
+    println("CONTAINER_SAFETY", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
