@@ -267,6 +267,73 @@ std::string defaultOutputName(const std::string &input) {
   return result;
 }
 
+/// Paths that this invocation may write as its build result. A failed build
+/// removes them so a previous executable/object cannot be mistaken for the
+/// output of the current invocation. Issue #833.
+std::vector<std::string>
+plannedOutputPaths(const DriverOptions &opts,
+                   const std::vector<std::string> &inputs) {
+  std::vector<std::string> paths;
+  if (opts.command == "check")
+    return paths;
+  auto normalizedName = [](llvm::StringRef p) {
+    llvm::SmallString<256> norm(p);
+    llvm::sys::path::remove_dots(norm, true);
+    return norm.str().str();
+  };
+  std::vector<std::string> inputNames;
+  for (const auto &in : inputs)
+    inputNames.push_back(normalizedName(in));
+  auto add = [&](const std::string &raw) {
+    if (raw.empty())
+      return;
+    std::string path = normalizedName(raw);
+    for (const auto &in : inputNames)
+      if (in == path)
+        return; // never remove a source file
+    if (std::find(paths.begin(), paths.end(), path) == paths.end())
+      paths.push_back(path);
+  };
+  if (opts.preprocessOnly) {
+    add(opts.output);
+    return paths;
+  }
+  if (opts.compileOnly || opts.assemblyOnly) {
+    if (!opts.output.empty()) {
+      add(opts.output);
+    } else {
+      const char *suffix = opts.compileOnly ? ".o" : ".s";
+      for (const auto &in : inputs)
+        add(defaultOutputName(in) + suffix);
+    }
+    return paths;
+  }
+  if (!opts.output.empty())
+    add(opts.output);
+  else
+    add(opts.target == TargetKind::Wasm32Wasi ? "a.wasm" : "a.out");
+  return paths;
+}
+
+/// Removes this invocation's output files unless the build succeeds.
+class FailureOutputGuard {
+public:
+  explicit FailureOutputGuard(std::vector<std::string> paths)
+      : paths_(std::move(paths)) {}
+  ~FailureOutputGuard() {
+    if (!armed_)
+      return;
+    for (const auto &p : paths_)
+      if (fileExists(p))
+        llvm::sys::fs::remove(p);
+  }
+  void disarm() { armed_ = false; }
+
+private:
+  std::vector<std::string> paths_;
+  bool armed_ = true;
+};
+
 std::string findCPlusSdkRoot() {
   // Distribution packages install the SDK data trees under
   // <prefix>/share/cplus; a release tarball and the source tree keep them at
@@ -2366,6 +2433,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     errs << "error: no input files\n";
     return 1;
   }
+  // A failed build must not leave a previous output at the target path
+  // (issue #833). Disarmed on every successful build result below.
+  FailureOutputGuard failureOutputs(plannedOutputPaths(opts, inputs));
 
   // STRICT is a soundness contract: it must fail closed on any pass-through
   // flag that can make the analysed program differ from the compiled one,
@@ -3196,8 +3266,10 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   }
 
   if (opts.command == "check" || opts.compileOnly || opts.preprocessOnly ||
-      opts.assemblyOnly)
+      opts.assemblyOnly) {
+    failureOutputs.disarm();
     return json.finish(0, os);
+  }
 
   std::vector<std::string> linkArgs = base;
   for (const auto &obj : objects)
@@ -3274,6 +3346,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     return json.finish(rc, os);
   }
 
+  failureOutputs.disarm();
   if (opts.command == "run") {
     std::string exe = output;
     if (exe.find('/') == std::string::npos)
