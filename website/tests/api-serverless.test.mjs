@@ -62,6 +62,22 @@ async function withLimitEnv(values, run) {
   }
 }
 
+// Run a handler in a child Node process without blocking this process's event
+// loop: the local HTTP server lives here too, and a synchronous child would
+// stall its keep-alive connections until they reset.
+function runModuleScript(script, timeout) {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf8",
+      timeout,
+      env: { ...process.env, CPLUS_API_RATE_LIMIT_REQUESTS: "100", CPLUS_API_DAILY_QUOTA: "100" },
+    }, (error, stdout, stderr) => {
+      if (error) reject(new Error(error.message + (stderr ? "\n" + stderr : "")));
+      else resolve(stdout);
+    });
+  });
+}
+
 const routes = new Map(
   ["/api/version", "/api/health", "/api/check", "/api/compile", "/api/run"].map((path) => [path, serve(path)]),
 );
@@ -265,7 +281,6 @@ test("check passes a program that compiles, and honours the caller's file name",
 });
 
 test("a compile that exhausts its budget is UNKNOWN with limits_only and keeps the timeout reason", async () => {
-  const { execFileSync } = await import("node:child_process");
   const handlerUrl = new URL("../../api/_lib/handler.js", import.meta.url).href;
   const executorUrl = new URL("../../api/_lib/executor.js", import.meta.url).href;
   const script = `
@@ -305,7 +320,6 @@ test("a compile that exhausts its budget is UNKNOWN with limits_only and keeps t
 });
 
 test("a request queued behind a timed-out job still compiles once the worker is replaced", async () => {
-  const { execFileSync } = await import("node:child_process");
   const handlerUrl = new URL("../../api/_lib/handler.js", import.meta.url).href;
   const executorUrl = new URL("../../api/_lib/executor.js", import.meta.url).href;
   const script = `
@@ -330,11 +344,7 @@ test("a request queued behind a timed-out job still compiles once the worker is 
     process.stdout.write(JSON.stringify({ loop: JSON.parse(first.body), compile: JSON.parse(second.body) }));
     process.exit(0);
   `;
-  const stdout = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
-    encoding: "utf8",
-    timeout: 60000,
-    env: { ...process.env, CPLUS_API_RATE_LIMIT_REQUESTS: "100", CPLUS_API_DAILY_QUOTA: "100" },
-  });
+  const stdout = await runModuleScript(script, 60000);
   const { loop, compile } = JSON.parse(stdout);
   assert.equal(loop.execution && loop.execution.status, "TIMEOUT", JSON.stringify(loop));
   assert.equal(compile.status, "PASS", JSON.stringify(compile));
@@ -343,7 +353,6 @@ test("a request queued behind a timed-out job still compiles once the worker is 
 });
 
 test("two jobs that time out in a row still let the next queued compile run", async () => {
-  const { execFileSync } = await import("node:child_process");
   const handlerUrl = new URL("../../api/_lib/handler.js", import.meta.url).href;
   const executorUrl = new URL("../../api/_lib/executor.js", import.meta.url).href;
   const script = `
@@ -374,11 +383,7 @@ test("two jobs that time out in a row still let the next queued compile run", as
     }));
     process.exit(0);
   `;
-  const stdout = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
-    encoding: "utf8",
-    timeout: 60000,
-    env: { ...process.env, CPLUS_API_RATE_LIMIT_REQUESTS: "100", CPLUS_API_DAILY_QUOTA: "100" },
-  });
+  const stdout = await runModuleScript(script, 60000);
   const { loops, compile } = JSON.parse(stdout);
   assert.deepEqual(loops, ["TIMEOUT", "TIMEOUT"]);
   assert.equal(compile.status, "PASS", JSON.stringify(compile));
