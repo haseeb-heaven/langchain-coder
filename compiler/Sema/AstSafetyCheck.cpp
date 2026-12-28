@@ -10028,7 +10028,7 @@ public:
               call->getArg(2)->IgnoreParenImpCasts()))
         if (const auto *nd = dyn_cast<NamedDecl>(ref->getDecl()))
           entry = nd->getNameAsString();
-      if (!entry.empty()) {
+      if (!entry.empty() && countedThreadEntrySites_.insert(call).second) {
         ++threadEntryCounts_[entry];
         threadEntryLocs_[entry] = call->getBeginLoc();
       }
@@ -10057,8 +10057,10 @@ public:
           std::string argName = declKey(vd);
           if (name == "pthread_create" && !report_ &&
               !literalAddressOfLocal) {
-            ++threadSharedArgCounts_[argName];
-            threadSharedArgLocs_[argName] = call->getBeginLoc();
+            if (countedThreadSharedArgSites_.insert(call).second) {
+              ++threadSharedArgCounts_[argName];
+              threadSharedArgLocs_[argName] = call->getBeginLoc();
+            }
           } else if (name == "pthread_create" && report_ &&
                      !literalAddressOfLocal &&
                      threadSharedArgCounts_[argName] >= 2 &&
@@ -10599,6 +10601,11 @@ private:
   std::map<std::string, SourceLocation> threadEntryLocs_;
   std::map<std::string, int> threadSharedArgCounts_;
   std::map<std::string, SourceLocation> threadSharedArgLocs_;
+  // Call sites already counted. The collection pass runs multiple rounds to
+  // reach a fixpoint; without this a single pthread_create call is counted
+  // once per round and defeats the ">= 2" guards (#886).
+  std::set<const CallExpr *> countedThreadEntrySites_;
+  std::set<const CallExpr *> countedThreadSharedArgSites_;
   bool tuHasLockCalls_ = false;
   const FunctionDecl *currentFnDecl_ = nullptr;
   std::string currentFunction_;
