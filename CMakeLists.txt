@@ -154,6 +154,7 @@ add_library(cplus_core STATIC
   compiler/Sema/NonNullCheck.cpp
   compiler/Sema/SourceLifetimeCheck.cpp
   compiler/Sema/SourceEscapeCheck.cpp
+  compiler/Sema/SourceBorrowCheck.cpp
   compiler/Sema/AstSafetyCheck.cpp
   compiler/Sema/TypeChecker.cpp
   compiler/Driver/Driver.cpp)
@@ -422,7 +423,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/website/playground/cplus-wasm/sysroot.tar
     FILES_MATCHING PATTERN "mman.h")
 endif()
 install(DIRECTORY stdlib DESTINATION .
-  FILES_MATCHING PATTERN "*.h" PATTERN "*.hp" PATTERN "*.cp" PATTERN "*.c" PATTERN "*.md")
+  FILES_MATCHING PATTERN "*.h" PATTERN "*.hp" PATTERN "*.cp" PATTERN "*.c" PATTERN "*.md"
+  PATTERN "internal_*_test.cp" EXCLUDE)
 install(DIRECTORY third_party/ctl/ctl DESTINATION third_party/ctl
   FILES_MATCHING PATTERN "*.h")
 # Vendored GUI/media dependencies travel with the SDK, so a user never has to
@@ -475,6 +477,9 @@ add_test(NAME cplus_tests
 add_test(NAME issue252_datastack
   COMMAND ${CMAKE_COMMAND} -E env CPLUS_BIN=$<TARGET_FILE:c+>
           /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/compiler/issue252_datastack/run.sh)
+add_test(NAME cplus_internal_visibility
+  COMMAND ${CMAKE_COMMAND} -E env CPLUS_BIN=$<TARGET_FILE:c+>
+          /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/run_internal_visibility_tests.sh)
 # Every retained fuzz input must terminate with the frontend's own verdict:
 # a hang or a signal is a regression.  See tests/compiler/fuzz/README.md.
 add_test(NAME cplus_fuzz_corpus

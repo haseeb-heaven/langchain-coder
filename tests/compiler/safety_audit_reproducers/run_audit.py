@@ -47,16 +47,26 @@ CHECKS = [
     ("xtu_stale_neg", ["check", "xtu_stale_neg_main.cp", "xtu_ok_helper.cp"], 1, "use-after-free", "FIXED"),
     ("ffi_unresolved_default", ["check", "ffi_unresolved_neg.cp"], 0, "ok", "PARTIAL"),
     ("ffi_unresolved_strict", ["check", "--strict", "ffi_unresolved_neg.cp"], 1, "[CPLUS-FFI]", "FAIL-CLOSED"),
+    ("xtu_write_strict", ["check", "--strict", "xtu_write_main.cp", "xtu_write_helper.cp"], 1, "cross-TU call to 'write_through'", "FAIL-CLOSED"),
+    ("xtu_write_build_strict", ["--strict", "--sanitize=none", "xtu_write_main.cp", "xtu_write_helper.cp", "-o", "results/xtu_write_strict.bin"], 1, "cross-TU call to 'write_through'", "FAIL-CLOSED"),
+    ("xtu_write_same_tu_ok", ["check", "--strict", "xtu_write_same_tu_ok.cp"], 0, "ok", "FIXED"),
     ("race_ok", None, 0, "2000\n", "PARTIAL"),
     ("race_neg", ["check", "--strict", "race_neg.cp"], 1, "unsynchronized write to shared global 'g'", "FIXED"),
     ("race_byvalue_ok_default", ["check", "race_byvalue_ok.cp"], 0, "ok", "FIXED"),
     ("race_byvalue_ok_strict", ["check", "--strict", "race_byvalue_ok.cp"], 0, "ok", "FIXED"),
+    ("race_param_write_ok_default", ["check", "race_param_write_ok.cp"], 0, "ok", "FIXED"),
+    ("race_param_write_ok_strict", ["check", "--strict", "race_param_write_ok.cp"], 0, "ok", "FIXED"),
     ("leak_global_transfer_ok", ["check", "--strict", "leak_global_transfer_ok.cp"], 0, "ok", "FIXED"),
     ("leak_array_transfer_ok", ["check", "--strict", "leak_array_transfer_ok.cp"], 0, "ok", "FIXED"),
     ("exception_ok", None, 0, "D1 caught\n", "FIXED"),
     ("exception_ok_strict", ["check", "--strict", "exception_ok.cp"], 0, "ok", "FIXED"),
     ("exception_neg", ["check", "exception_neg.cp"], 1, "bypasses C+ cleanup", "FIXED"),
     ("exception_neg_strict", ["check", "--strict", "exception_neg.cp"], 1, "bypasses C+ cleanup", "FIXED"),
+    ("stdlib_double_drop_ok", ["check", "stdlib_double_drop_ok.cp"], 0, "ok", "FIXED"),
+    ("stdlib_double_drop_strict_ok", ["check", "--strict", "stdlib_double_drop_ok.cp"], 0, "ok", "FIXED"),
+    ("user_double_drop_neg", ["check", "--strict", "user_double_drop_neg.cp"], 1, "explicitly dropped more than once", "FIXED"),
+    ("strmap_null_ok", ["check", "--strict", "strmap_null_ok.cp"], 0, "ok", "FIXED"),
+    ("null_guard_neg", ["check", "--strict", "null_guard_neg.cp"], 1, "null pointer argument", "FIXED"),
 ]
 
 
@@ -99,7 +109,11 @@ if os.path.exists(wasm):
           and "dynamic_bounds_parity=OK" in out
           and "out_escape_parity=OK" in out
           and "dynamic_escape_parity=OK" in out
-          and "escape_ok_parity=OK" in out)
+          and "escape_ok_parity=OK" in out
+          and "alias_parity=OK" in out
+          and "alias_rw_parity=OK" in out
+          and "return_local_parity=OK" in out
+          and "thread_fail_closed_parity=OK" in out)
     failed += 0 if ok else 1
     print(("PASS " if ok else "FAIL ") + "browser_wasm_parity [PARTIAL] "
           + " ".join(out.split())[:200])

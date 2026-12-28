@@ -3,6 +3,8 @@
   "description": "Required workflow capabilities that must not disappear or become non-blocking (issue #441 Phase 4 anti-weakening baseline).",
   "workflow_tokens": {
     "compiler.yml": [
+      "WASI target conformance (issue #438)",
+      "CTest (repo tests + demos)",
       "Core safety suite",
       "Specification conformance",
       "Bounded compiler fuzzing",
@@ -17,9 +19,15 @@
       "Libc tests"
     ],
     "website-tests.yml": [
+      "Run website playground tests",
       "Run wasm compiler tests",
       "Run wasm compiler sandbox tests",
+      "Run serverless API tests",
+      "Run rate-limit unit tests",
       "Verify the WASM bundle matches the compiler sources"
+    ],
+    "examples.yml": [
+      "Run every example suite end to end"
     ],
     "safety-gates.yml": [
       "Run fail-closed safety qualification",

@@ -24,7 +24,7 @@ static void check(const char *tag, int cond) {
     g_checks++;
     if (!cond)
         g_failed++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 int main(void) {
@@ -278,6 +278,6 @@ int main(void) {
     }
 
     check("b_terminated", 1);
-    print("CONTAINER_SAFETY", g_checks, g_failed);
+    println("CONTAINER_SAFETY", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

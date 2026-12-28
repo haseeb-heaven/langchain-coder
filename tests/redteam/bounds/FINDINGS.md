@@ -42,7 +42,7 @@ codes.
 Manual equivalent:
 
 ```sh
-./build/c+ tests/redteam/bounds/bounds_redteam.cp \
+./build/c+ stdlib/internal_bounds_redteam_test.cp \
   --strict --sanitize=none -I. \
   -o tests/redteam/bounds/out/bounds_redteam
 REDTEAM_SELFCHECK=1 tests/redteam/bounds/out/bounds_redteam   # SELFCHECK 5 5

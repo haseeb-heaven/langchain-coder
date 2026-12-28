@@ -1,7 +1,8 @@
 #!/bin/sh
 # CONTAINERS2 hardening suite.
-#   - minimal reproducer for the large-count bounded-query defect
 #   - 1200 deterministic forked scenarios over vector/string/collections/memory
+#   - the stdlib_mem_count large-block reproducer lives in
+#     stdlib/internal_memory_test.cp (internal visibility scope)
 # Builds with the deterministic C+ driver and runs each binary under timeout 60.
 set -u
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -12,25 +13,6 @@ OUT="$HERE/out"
 mkdir -p "$OUT"
 
 rc=0
-
-echo "[build] repro_large_count"
-if ! "$CPLUS" "$HERE/repro_large_count.cp" --strict --sanitize=none \
-        -I. -o "$OUT/repro_large_count" >"$OUT/repro.build.log" 2>&1; then
-    echo "FAIL repro_large_count BUILD"
-    cat "$OUT/repro.build.log"
-    rc=1
-else
-    set +e
-    timeout 60 "$OUT/repro_large_count"
-    rrc=$?
-    set -e
-    if [ "$rrc" -eq 0 ]; then
-        echo "PASS repro_large_count"
-    else
-        echo "FAIL repro_large_count (exit $rrc)"
-        rc=1
-    fi
-fi
 
 echo "[build] test_containers2 (1200 scenarios)"
 if ! "$CPLUS" "$HERE/test_containers2.cp" --strict --sanitize=none \

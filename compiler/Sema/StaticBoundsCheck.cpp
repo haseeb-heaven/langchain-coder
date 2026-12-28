@@ -11,6 +11,7 @@
 #include "Sema/CPlusLexer.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
@@ -53,6 +54,27 @@ struct TrackedArrayPointer {
   long offset = 0;           // constant element offset from the array base
   size_t pos = 0;            // token position of the tracked assignment
   bool rowPointer = false;   // `int (*r)[W] = a`: subscripts select rows
+};
+
+/// C integer type of a folded constant.  Constant folding that ignores the
+/// type width/signedness rejects valid code such as `unsigned char i = 260`
+/// (i == 4) or `a[0xFFFFFFFFU + 1U]` (unsigned wrap to 0).
+struct ConstIntType {
+  unsigned bits = 32;
+  bool isSigned = true;
+};
+
+struct ConstInt {
+  bool known = false;
+  uint64_t value = 0; // masked to `type.bits`
+  ConstIntType type;
+};
+
+struct LocalConstFact {
+  size_t pos = 0;
+  long value = 0;
+  bool valid = false;
+  ConstIntType type;
 };
 
 class Checker {
@@ -194,9 +216,17 @@ public:
           if (isPunct(k - 1, "#")) { inDirective = true; break; }
         if (isIdent(i, "alloca") && !inDirective)
           errorAt(toks_[i], "alloca has no bounds checking; use cplus_alloc");
-        if ((isIdent(i, "setjmp") || isIdent(i, "longjmp")) && !inDirective)
-          warningAt(toks_[i], std::string("'") + toks_[i].text +
-                                  "' bypasses C+ deterministic cleanup");
+        if ((isIdent(i, "setjmp") || isIdent(i, "longjmp")) && !inDirective) {
+          const std::string msg = std::string("'") + toks_[i].text +
+                                  "' bypasses C+ deterministic cleanup";
+          const char *help =
+              "RAII is not guaranteed across non-local jumps; use structured "
+              "control flow in safe C+";
+          if (strict_)
+            errorAt(toks_[i], msg, help);
+          else
+            warningAt(toks_[i], msg, help);
+        }
         if (isIdent(i, "unreachable"))
           errorAt(toks_[i], "C23 unreachable() is not supported in safe C+");
         if (isIdent(i, "_BitInt"))
@@ -797,22 +827,392 @@ private:
     while (*to > *from && trivia(*to - 1)) --*to;
   }
 
-  bool localConstAt(const std::string &name, size_t pos, long *out) const {
+  bool localConstAt(const std::string &name, size_t pos, long *out,
+                    ConstIntType *typeOut = nullptr) const {
     if (isVolatileName(name))
       return false; // a volatile value is a runtime value, not a constant
     auto it = localConsts_.find(name);
     if (it == localConsts_.end())
       return false;
-    long value = kInvalidConst;
+    const LocalConstFact *fact = nullptr;
     for (const auto &ev : it->second) {
-      if (ev.first > pos)
+      if (ev.pos > pos)
         break;
-      value = ev.second;
+      fact = &ev;
     }
-    if (value == kInvalidConst)
+    if (!fact || !fact->valid)
       return false;
-    *out = value;
+    *out = fact->value;
+    if (typeOut)
+      *typeOut = fact->type;
     return true;
+  }
+
+  static uint64_t constIntMask(unsigned bits) {
+    return bits >= 64 ? ~static_cast<uint64_t>(0)
+                      : ((static_cast<uint64_t>(1) << bits) - 1);
+  }
+
+  static int64_t constIntSigned(uint64_t value, const ConstIntType &type) {
+    uint64_t v = value & constIntMask(type.bits);
+    if (type.isSigned && type.bits < 64 &&
+        (v & (static_cast<uint64_t>(1) << (type.bits - 1))))
+      v |= ~constIntMask(type.bits);
+    return static_cast<int64_t>(v);
+  }
+
+  static long constIntToLong(const ConstInt &v) {
+    if (!v.known)
+      return 0;
+    if (v.type.isSigned)
+      return static_cast<long>(constIntSigned(v.value, v.type));
+    uint64_t m = v.value & constIntMask(v.type.bits);
+    if (m > static_cast<uint64_t>(LONG_MAX))
+      return LONG_MAX;
+    return static_cast<long>(m);
+  }
+
+  static ConstIntType commonConstType(const ConstIntType &a,
+                                      const ConstIntType &b) {
+    ConstIntType pa = a.bits < 32 ? ConstIntType{32, true} : a;
+    ConstIntType pb = b.bits < 32 ? ConstIntType{32, true} : b;
+    if (pa.isSigned == pb.isSigned)
+      return pa.bits >= pb.bits ? pa : pb;
+    const ConstIntType u = pa.isSigned ? pb : pa;
+    const ConstIntType s = pa.isSigned ? pa : pb;
+    if (u.bits >= s.bits)
+      return u;
+    return s;
+  }
+
+  bool parseLiteralInt(const Token &t, ConstInt *out) const {
+    if (t.kind != TokKind::Number)
+      return false;
+    std::string s = t.text;
+    bool hasUnsigned = false;
+    int lCount = 0;
+    size_t end = s.size();
+    while (end > 0) {
+      char c = s[end - 1];
+      if (c == 'u' || c == 'U') {
+        if (hasUnsigned)
+          return false;
+        hasUnsigned = true;
+        --end;
+      } else if (c == 'l' || c == 'L') {
+        if (lCount >= 2)
+          return false;
+        ++lCount;
+        --end;
+      } else {
+        break;
+      }
+    }
+    std::string digits;
+    for (size_t k = 0; k < end; ++k) {
+      char c = s[k];
+      if (c == '\'')
+        continue; // C23 digit separator
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+            (c >= 'A' && c <= 'F') || c == 'x' || c == 'X' || c == 'b' ||
+            c == 'B'))
+        return false;
+      digits.push_back(c);
+    }
+    if (digits.empty())
+      return false;
+    int base = 10;
+    if (digits.size() > 1 && digits[0] == '0') {
+      if (digits[1] == 'x' || digits[1] == 'X')
+        base = 16;
+      else if (digits[1] == 'b' || digits[1] == 'B')
+        base = 2;
+      else
+        base = 8;
+    }
+    errno = 0;
+    char *endp = nullptr;
+    unsigned long long v = std::strtoull(digits.c_str(), &endp, base);
+    if (endp == digits.c_str() || *endp != '\0' || errno == ERANGE)
+      return false;
+    ConstIntType type;
+    if (hasUnsigned) {
+      type = (lCount == 0 && v <= UINT32_MAX) ? ConstIntType{32, false}
+                                              : ConstIntType{64, false};
+    } else if (lCount == 0) {
+      if (v <= INT32_MAX) {
+        type = {32, true};
+      } else if (base == 10) {
+        type = v <= INT64_MAX ? ConstIntType{64, true} : ConstIntType{64, false};
+      } else if (v <= UINT32_MAX) {
+        type = {32, false};
+      } else {
+        type = v <= INT64_MAX ? ConstIntType{64, true} : ConstIntType{64, false};
+      }
+    } else {
+      type = v <= INT64_MAX ? ConstIntType{64, true} : ConstIntType{64, false};
+    }
+    out->known = true;
+    out->type = type;
+    out->value = v & constIntMask(type.bits);
+    return true;
+  }
+
+  /// Integer type declared immediately before a declarator token, if any.
+  /// Only scalar integer declarations are recognised; pointers and unknown
+  /// typedef names yield false so the caller keeps the conservative default.
+  bool declaredIntTypeBefore(size_t nameTok, ConstIntType *out) const {
+    size_t k = prevSig(nameTok);
+    if (k == kNPos || isPunct(k, "*"))
+      return false;
+    std::vector<std::string> words;
+    while (k != kNPos && words.size() < 4) {
+      if (toks_[k].kind != TokKind::Identifier)
+        break;
+      const std::string &w = toks_[k].text;
+      if (w == "const" || w == "volatile" || w == "static" ||
+          w == "register" || w == "extern" || w == "auto" || w == "restrict" ||
+          w == "__restrict" || w == "__restrict__") {
+        k = prevSig(k);
+        continue;
+      }
+      if (!isTypeWord(w))
+        break;
+      if (w == "float" || w == "double" || w == "void")
+        return false; // not an integer object
+      words.push_back(w);
+      k = prevSig(k);
+    }
+    if (words.empty())
+      return false;
+    bool isUnsigned = false, sawFixed = false;
+    unsigned bits = 0;
+    for (const std::string &w : words) {
+      if (w == "unsigned")
+        isUnsigned = true;
+      else if (w == "signed")
+        isUnsigned = false;
+      else if (w == "char")
+        bits = 8;
+      else if (w == "short")
+        bits = 16;
+      else if (w == "long")
+        bits = 64;
+      else if (w == "int" || w == "float" || w == "double")
+        bits = bits == 0 ? 32 : bits;
+      else if (w == "_Bool")
+        isUnsigned = true, bits = 8, sawFixed = true;
+      else if (w == "size_t" || w == "uintptr_t" || w == "uint64_t")
+        isUnsigned = true, bits = 64, sawFixed = true;
+      else if (w == "ssize_t" || w == "int64_t" || w == "intptr_t")
+        bits = 64, sawFixed = true;
+      else if (w == "uint32_t")
+        isUnsigned = true, bits = 32, sawFixed = true;
+      else if (w == "int32_t")
+        bits = 32, sawFixed = true;
+      else if (w == "uint16_t")
+        isUnsigned = true, bits = 16, sawFixed = true;
+      else if (w == "int16_t")
+        bits = 16, sawFixed = true;
+      else if (w == "uint8_t")
+        isUnsigned = true, bits = 8, sawFixed = true;
+      else if (w == "int8_t")
+        bits = 8, sawFixed = true;
+    }
+    if (bits == 0 && sawFixed)
+      bits = 32;
+    if (bits == 0)
+      bits = 32;
+    out->bits = bits;
+    out->isSigned = !isUnsigned;
+    return true;
+  }
+
+  /// Fold a constant expression while preserving C integer width and
+  /// signedness.  Returns unknown for constructs the token pass cannot prove
+  /// (including signed overflow), so no diagnostic is based on a guess.
+  ConstInt evalTypedIndex(size_t from, size_t to) const {
+    ConstInt unknown;
+    trim(&from, &to);
+    if (from >= to)
+      return unknown;
+    {
+      size_t lastComma = kNPos;
+      int paren = 0, bracket = 0;
+      for (size_t k = from; k < to; ++k) {
+        if (isPunct(k, "(")) ++paren;
+        else if (isPunct(k, ")")) --paren;
+        else if (isPunct(k, "[")) ++bracket;
+        else if (isPunct(k, "]")) --bracket;
+        else if (isPunct(k, ",") && paren == 0 && bracket == 0)
+          lastComma = k;
+      }
+      if (lastComma != kNPos)
+        return evalTypedIndex(lastComma + 1, to);
+    }
+    {
+      size_t op = kNPos;
+      int paren = 0, bracket = 0;
+      for (size_t k = from; k < to; ++k) {
+        if (isPunct(k, "(")) ++paren;
+        else if (isPunct(k, ")")) --paren;
+        else if (isPunct(k, "[")) ++bracket;
+        else if (isPunct(k, "]")) --bracket;
+        else if (paren == 0 && bracket == 0 &&
+                 (isPunct(k, "+") || isPunct(k, "-")) &&
+                 isBinarySign(from, k))
+          op = k;
+      }
+      if (op != kNPos) {
+        ConstInt a = evalTypedIndex(from, op);
+        ConstInt b = evalTypedIndex(op + 1, to);
+        if (!a.known || !b.known)
+          return unknown;
+        bool sub = isPunct(op, "-");
+        ConstIntType ct = commonConstType(a.type, b.type);
+        ConstInt r;
+        r.known = true;
+        r.type = ct;
+        if (!ct.isSigned) {
+          uint64_t m = constIntMask(ct.bits);
+          uint64_t av =
+              (a.type.isSigned
+                   ? static_cast<uint64_t>(constIntSigned(a.value, a.type))
+                   : a.value) &
+              m;
+          uint64_t bv =
+              (b.type.isSigned
+                   ? static_cast<uint64_t>(constIntSigned(b.value, b.type))
+                   : b.value) &
+              m;
+          r.value = (sub ? av - bv : av + bv) & m;
+          return r;
+        }
+        int64_t av = a.type.isSigned
+                         ? constIntSigned(a.value, a.type)
+                         : static_cast<int64_t>(a.value & constIntMask(a.type.bits));
+        int64_t bv = b.type.isSigned
+                         ? constIntSigned(b.value, b.type)
+                         : static_cast<int64_t>(b.value & constIntMask(b.type.bits));
+        __int128 sum = sub ? static_cast<__int128>(av) - bv
+                           : static_cast<__int128>(av) + bv;
+        __int128 lo = -((__int128)1 << (ct.bits - 1));
+        __int128 hi = ((__int128)1 << (ct.bits - 1)) - 1;
+        if (sum < lo || sum > hi)
+          return unknown;
+        r.value = static_cast<uint64_t>(sum) & constIntMask(ct.bits);
+        return r;
+      }
+    }
+    if (isPunct(from, "-") || isPunct(from, "+")) {
+      ConstInt v = evalTypedIndex(from + 1, to);
+      if (!v.known)
+        return unknown;
+      if (isPunct(from, "+"))
+        return v;
+      if (!v.type.isSigned) {
+        v.value = (static_cast<uint64_t>(0) - v.value) &
+                  constIntMask(v.type.bits);
+        return v;
+      }
+      int64_t sv = constIntSigned(v.value, v.type);
+      __int128 neg = -static_cast<__int128>(sv);
+      __int128 lo = -((__int128)1 << (v.type.bits - 1));
+      __int128 hi = ((__int128)1 << (v.type.bits - 1)) - 1;
+      if (neg < lo || neg > hi)
+        return unknown;
+      v.value = static_cast<uint64_t>(neg) & constIntMask(v.type.bits);
+      return v;
+    }
+    size_t q = kNPos;
+    int paren = 0, bracket = 0;
+    for (size_t k = from; k < to; ++k) {
+      if (isPunct(k, "(")) ++paren;
+      else if (isPunct(k, ")")) --paren;
+      else if (isPunct(k, "[")) ++bracket;
+      else if (isPunct(k, "]")) --bracket;
+      else if (isPunct(k, "?") && paren == 0 && bracket == 0) { q = k; break; }
+    }
+    if (q != kNPos) {
+      size_t colon = kNPos;
+      paren = 0; bracket = 0;
+      for (size_t k = q + 1; k < to; ++k) {
+        if (isPunct(k, "(")) ++paren;
+        else if (isPunct(k, ")")) --paren;
+        else if (isPunct(k, "[")) ++bracket;
+        else if (isPunct(k, "]")) --bracket;
+        else if (isPunct(k, ":") && paren == 0 && bracket == 0) { colon = k; break; }
+      }
+      if (colon == kNPos)
+        return unknown;
+      ConstInt cond = evalTypedIndex(from, q);
+      if (cond.known)
+        return evalTypedIndex(constIntToLong(cond) ? q + 1 : colon + 1,
+                              constIntToLong(cond) ? colon : to);
+      ConstInt a = evalTypedIndex(q + 1, colon);
+      ConstInt b = evalTypedIndex(colon + 1, to);
+      if (!a.known || !b.known)
+        return unknown;
+      long av = constIntToLong(a), bv = constIntToLong(b);
+      ConstInt r;
+      r.known = true;
+      r.type = commonConstType(a.type, b.type);
+      r.value = static_cast<uint64_t>(std::max(av, bv)) &
+                constIntMask(r.type.bits);
+      return r;
+    }
+    if (isPunct(from, "(")) {
+      size_t close = matchIn(from, to, "(", ")");
+      if (close != kNPos) {
+        size_t last = close;
+        while (last > from + 1 && trivia(last - 1)) --last;
+        if (last == to)
+          return evalTypedIndex(from + 1, close);
+      }
+    }
+    if (from + 1 == to) {
+      if (parseLiteralInt(toks_[from], &unknown))
+        return unknown;
+      if (toks_[from].kind == TokKind::Identifier) {
+        long v = 0;
+        ConstIntType type;
+        if (localConstAt(toks_[from].text, from, &v, &type)) {
+          ConstInt r;
+          r.known = true;
+          r.type = type;
+          r.value = static_cast<uint64_t>(v) & constIntMask(type.bits);
+          return r;
+        }
+        auto rc = returnConstants_.find(toks_[from].text);
+        if (rc != returnConstants_.end()) {
+          ConstInt r;
+          r.known = true;
+          r.type = {64, true};
+          r.value = static_cast<uint64_t>(rc->second);
+          return r;
+        }
+      }
+    }
+    if (toks_[from].kind == TokKind::Identifier) {
+      size_t lp = nextSig(from);
+      if (lp < to && isPunct(lp, "(")) {
+        size_t rp = matchIn(lp, to, "(", ")");
+        if (rp != kNPos) {
+          bool tail = true;
+          for (size_t k = rp + 1; k < to; ++k)
+            if (!trivia(k)) { tail = false; break; }
+          auto rc = returnConstants_.find(toks_[from].text);
+          if (tail && rc != returnConstants_.end()) {
+            ConstInt r;
+            r.known = true;
+            r.type = {64, true};
+            r.value = static_cast<uint64_t>(rc->second);
+            return r;
+          }
+        }
+      }
+    }
+    return unknown;
   }
 
   /// A `+`/`-` at `k` is binary only when the preceding significant token
@@ -837,130 +1237,11 @@ private:
   /// literals, signs, local constant facts, `cond ? a : b` and literal-return
   /// helpers.  Unknown expressions simply return false (no diagnostic).
   bool indexExprValue(size_t from, size_t to, long *out) const {
-    trim(&from, &to);
-    if (from >= to)
+    ConstInt v = evalTypedIndex(from, to);
+    if (!v.known)
       return false;
-    // The comma operator's value is its last operand.  Only top-level commas
-    // are operators here: commas inside `(...)` separate call arguments and
-    // are consumed by splitArgs before this helper sees them.  This folds
-    // `(0, 9, 1)` to 1 instead of guessing from an earlier operand.
-    {
-      size_t lastComma = kNPos;
-      int paren = 0, bracket = 0;
-      for (size_t k = from; k < to; ++k) {
-        if (isPunct(k, "(")) ++paren;
-        else if (isPunct(k, ")")) --paren;
-        else if (isPunct(k, "[")) ++bracket;
-        else if (isPunct(k, "]")) --bracket;
-        else if (isPunct(k, ",") && paren == 0 && bracket == 0)
-          lastComma = k;
-      }
-      if (lastComma != kNPos)
-        return indexExprValue(lastComma + 1, to, out);
-    }
-    // Wave 2: fold a top-level `a + b` / `a - b` before the unary case.  This
-    // is what makes chained pointer formation (`q = a + 3 + 4`) and derived
-    // recursive indices (`p[i + 9]`) provable.  Doing it first keeps
-    // `-1 + 9` correct (the unary rule alone would read it as `-(1 + 9)`).
-    // Split on the *last* binary sign: C's `+`/`-` are left-associative, so
-    // `10 - 7 + 2` is `(10 - 7) + 2` (5), not `10 - (7 + 2)` (1).
-    // Only fully constant operands are consumed; anything else falls through
-    // to the existing conservative handlers, so no valid C is rejected.
-    {
-      size_t op = kNPos;
-      int paren = 0, bracket = 0;
-      for (size_t k = from; k < to; ++k) {
-        if (isPunct(k, "(")) ++paren;
-        else if (isPunct(k, ")")) --paren;
-        else if (isPunct(k, "[")) ++bracket;
-        else if (isPunct(k, "]")) --bracket;
-        else if (paren == 0 && bracket == 0 &&
-                 (isPunct(k, "+") || isPunct(k, "-")) &&
-                 isBinarySign(from, k))
-          op = k;
-      }
-      if (op != kNPos) {
-        long a = 0, b = 0;
-        if (indexExprValue(from, op, &a) && indexExprValue(op + 1, to, &b)) {
-          *out = isPunct(op, "+") ? a + b : a - b;
-          return true;
-        }
-      }
-    }
-    if (isPunct(from, "-") || isPunct(from, "+")) {
-      long v = 0;
-      if (!indexExprValue(from + 1, to, &v))
-        return false;
-      *out = isPunct(from, "-") ? -v : v;
-      return true;
-    }
-    size_t q = kNPos;
-    int paren = 0, bracket = 0;
-    for (size_t k = from; k < to; ++k) {
-      if (isPunct(k, "(")) ++paren;
-      else if (isPunct(k, ")")) --paren;
-      else if (isPunct(k, "[")) ++bracket;
-      else if (isPunct(k, "]")) --bracket;
-      else if (isPunct(k, "?") && paren == 0 && bracket == 0) { q = k; break; }
-    }
-    if (q != kNPos) {
-      size_t colon = kNPos;
-      paren = 0; bracket = 0;
-      for (size_t k = q + 1; k < to; ++k) {
-        if (isPunct(k, "(")) ++paren;
-        else if (isPunct(k, ")")) --paren;
-        else if (isPunct(k, "[")) ++bracket;
-        else if (isPunct(k, "]")) --bracket;
-        else if (isPunct(k, ":") && paren == 0 && bracket == 0) { colon = k; break; }
-      }
-      if (colon == kNPos)
-        return false;
-      long cond = 0;
-      if (indexExprValue(from, q, &cond))
-        return indexExprValue(cond ? q + 1 : colon + 1,
-                              cond ? colon : to, out);
-      long a = 0, b = 0;
-      bool okA = indexExprValue(q + 1, colon, &a);
-      bool okB = indexExprValue(colon + 1, to, &b);
-      if (!okA || !okB)
-        return false;
-      // Both branches are literals but the condition is not: take the larger
-      // branch so an unavoidable out-of-bounds path is still diagnosed.
-      *out = std::max(a, b);
-      return true;
-    }
-    if (isPunct(from, "(")) {
-      size_t close = matchIn(from, to, "(", ")");
-      if (close != kNPos) {
-        size_t last = close;
-        while (last > from + 1 && trivia(last - 1)) --last;
-        if (last == to)
-          return indexExprValue(from + 1, close, out);
-      }
-    }
-    if (from + 1 == to) {
-      long v = 0;
-      if (number(toks_[from], &v)) { *out = v; return true; }
-      if (toks_[from].kind == TokKind::Identifier) {
-        if (localConstAt(toks_[from].text, from, &v)) { *out = v; return true; }
-        auto r = returnConstants_.find(toks_[from].text);
-        if (r != returnConstants_.end()) { *out = r->second; return true; }
-      }
-    }
-    if (toks_[from].kind == TokKind::Identifier) {
-      size_t lp = nextSig(from);
-      if (lp < to && isPunct(lp, "(")) {
-        size_t rp = matchIn(lp, to, "(", ")");
-        if (rp != kNPos) {
-          bool tail = true;
-          for (size_t k = rp + 1; k < to; ++k)
-            if (!trivia(k)) { tail = false; break; }
-          auto r = returnConstants_.find(toks_[from].text);
-          if (tail && r != returnConstants_.end()) { *out = r->second; return true; }
-        }
-      }
-    }
-    return false;
+    *out = constIntToLong(v);
+    return true;
   }
 
   /// Wave 4 (red finding): a VLA extent that is a parameter with a single,
@@ -1128,6 +1409,19 @@ private:
 
   /// Record every write to a name with the value (or "invalid").  A fact is
   /// only visible at source positions after its write and before the next.
+  bool localVarTypeAt(const std::string &name, size_t pos,
+                      ConstIntType *out) const {
+    auto it = localVarTypes_.find(name);
+    if (it == localVarTypes_.end())
+      return false;
+    for (size_t k = it->second.size(); k > 0; --k)
+      if (it->second[k - 1].first <= pos) {
+        *out = it->second[k - 1].second;
+        return true;
+      }
+    return false;
+  }
+
   void collectLocalConstants() {
     for (size_t i = 0; i < toks_.size(); ++i) {
       if (toks_[i].kind != TokKind::Identifier)
@@ -1137,24 +1431,44 @@ private:
         continue; // never record a volatile initializer as a constant fact
       size_t n = nextSig(i);
       if (isPunct(n, "=")) {
-        long v = 0;
+        ConstIntType declType;
+        bool isDecl = declaredIntTypeBefore(i, &declType);
+        if (isDecl)
+          localVarTypes_[name].push_back({i, declType});
+        ConstIntType varType = declType;
+        bool hasVarType = isDecl || localVarTypeAt(name, i, &varType);
         size_t end = stmtEnd(nextSig(n));
-        auto &ev = localConsts_[name];
-        if (indexExprValue(nextSig(n), end, &v))
-          ev.push_back({i, v});
-        else
-          ev.push_back({i, kInvalidConst});
+        ConstInt typed = evalTypedIndex(nextSig(n), end);
+        bool valid = typed.known;
+        long v = 0;
+        ConstIntType factType = typed.type;
+        if (valid && hasVarType) {
+          uint64_t bits =
+              typed.type.isSigned
+                  ? static_cast<uint64_t>(constIntSigned(typed.value, typed.type))
+                  : typed.value;
+          bits &= constIntMask(varType.bits);
+          ConstInt converted;
+          converted.known = true;
+          converted.type = varType;
+          converted.value = bits;
+          v = constIntToLong(converted);
+          factType = varType;
+        } else if (valid) {
+          v = constIntToLong(typed);
+        }
+        localConsts_[name].push_back({i, v, valid, factType});
         continue;
       }
       if (isPunct(n, "++") || isPunct(n, "--") || isPunct(n, "+=") ||
           isPunct(n, "-=") || isPunct(n, "*=") || isPunct(n, "/=") ||
           isPunct(n, "%=") || isPunct(prevSig(i), "&")) {
-        localConsts_[name].push_back({i, kInvalidConst});
+        localConsts_[name].push_back({i, 0, false, {}});
         continue;
       }
       if ((isPunct(i, "++") || isPunct(i, "--")) &&
           n < toks_.size() && toks_[n].kind == TokKind::Identifier)
-        localConsts_[toks_[n].text].push_back({i, kInvalidConst});
+        localConsts_[toks_[n].text].push_back({i, 0, false, {}});
     }
     // A function with one `return <literal>;` is a constant expression at
     // its call sites (`a[nine()]` is otherwise invisible to token analysis).
@@ -1703,10 +2017,17 @@ private:
       if (it->second[pos] > best) best = it->second[pos];
     }
     if (best == kInvalidConst) {
-      warningAt(toks_[lb], "array index '" + toks_[idxTok].text +
-                "' into fixed array '" + toks_[i].text +
-                "' cannot be bounded across recursive calls; STRICT rejects "
-                "unverified recursive indices");
+      const std::string msg =
+          "array index '" + toks_[idxTok].text + "' into fixed array '" +
+          toks_[i].text +
+          "' cannot be bounded across recursive calls; STRICT rejects "
+          "unverified recursive indices";
+      const char *help = "add an explicit upper-bound guard for the recursive "
+                         "index or keep the index constant";
+      if (strict_)
+        errorAt(toks_[lb], msg, help);
+      else
+        warningAt(toks_[lb], msg, help);
       return;
     }
     if (best >= extent)
@@ -4669,8 +4990,8 @@ private:
               "strtok uses a hidden static parsing buffer and is not thread "
               "safe; save each returned token before the next call, or use a "
               "reentrant API such as strtok_r";
-          if (used_after)
-            errorAt(toks_[first], msg);
+          if (used_after || strict_)
+            errorAt(toks_[first], msg, kStaticStateHelp);
           else
             warningAt(toks_[first], msg, kStaticStateHelp);
         }
@@ -5212,6 +5533,7 @@ private:
 
   void collectGlobals() {
     int depth = 0;
+    int parenDepth = 0;
     static const char *const kTypes[] = {
         "int", "char", "short", "long", "float", "double", "void",
         "unsigned", "signed", "struct", "union", "enum", "static",
@@ -5219,7 +5541,14 @@ private:
     for (size_t i = 0; i < toks_.size(); ++i) {
       if (isPunct(i, "{")) { ++depth; continue; }
       if (isPunct(i, "}")) { --depth; continue; }
-      if (depth != 0 || toks_[i].kind != TokKind::Identifier)
+      if (isPunct(i, "(")) { ++parenDepth; continue; }
+      if (isPunct(i, ")")) {
+        if (parenDepth > 0)
+          --parenDepth;
+        continue;
+      }
+      if (depth != 0 || parenDepth != 0 ||
+          toks_[i].kind != TokKind::Identifier)
         continue;
       size_t next = nextSig(i);
       if (next >= toks_.size() || isPunct(next, "("))
@@ -7225,6 +7554,174 @@ private:
   std::set<std::pair<size_t, int>> flowReported_;
   std::map<std::string, std::vector<FlowState>> pendingGotos_;
 
+  /// Declaration-keyed binding table for the function's token body: each
+  /// local/parameter declaration gets a unique key so a shadowing
+  /// declaration in an inner block never shares release/ownership state with
+  /// the outer name (#843).
+  struct FlowBinding {
+    std::string name;
+    std::string key;
+    size_t declPos = kNPos;
+    size_t scopeEnd = kNPos;
+  };
+  std::vector<FlowBinding> flowBindings_;
+  std::map<size_t, std::string> flowDeclAt_;
+  std::map<std::string, std::string> flowDisplay_;
+
+  std::string flowDisplayName(const std::string &key) const {
+    auto it = flowDisplay_.find(key);
+    return it == flowDisplay_.end() ? key : it->second;
+  }
+
+  std::string flowKeyAt(size_t tok) const {
+    if (tok == kNPos || tok >= toks_.size() ||
+        toks_[tok].kind != TokKind::Identifier)
+      return std::string();
+    auto dit = flowDeclAt_.find(tok);
+    if (dit != flowDeclAt_.end())
+      return dit->second;
+    const std::string &name = toks_[tok].text;
+    const FlowBinding *best = nullptr;
+    for (const auto &b : flowBindings_)
+      if (b.name == name && b.declPos < tok && tok <= b.scopeEnd &&
+          (!best || b.declPos > best->declPos))
+        best = &b;
+    return best ? best->key : name;
+  }
+
+  static bool flowDeclSpecifier(const Token &t, bool *isType) {
+    const std::string &s = t.text;
+    if (s == "const" || s == "volatile" || s == "register" || s == "auto" ||
+        s == "static" || s == "restrict" || s == "__restrict" ||
+        s == "__restrict__" || s == "inline" || s == "extern") {
+      if (isType) *isType = false;
+      return true;
+    }
+    if (s == "managed" || s == "owned") {
+      if (isType) *isType = true;
+      return true;
+    }
+    if (isTypeWord(s)) {
+      if (isType) *isType = true;
+      return true;
+    }
+    return false;
+  }
+
+  void flowAddBinding(size_t nameTok, size_t scopeEnd) {
+    const std::string &name = toks_[nameTok].text;
+    std::string key = name + "#" + std::to_string(nameTok);
+    flowBindings_.push_back({name, key, nameTok, scopeEnd});
+    flowDeclAt_[nameTok] = key;
+    flowDisplay_[key] = name;
+  }
+
+  void collectFlowBindings(const FuncSig &sig) {
+    flowBindings_.clear();
+    flowDeclAt_.clear();
+    flowDisplay_.clear();
+    for (const auto &kv : sig.paramDeclPos)
+      if (kv.second < toks_.size() && toks_[kv.second].kind == TokKind::Identifier) {
+        std::string key = kv.first + "#" + std::to_string(kv.second);
+        flowBindings_.push_back({kv.first, key, kv.second, sig.bodyClose});
+        flowDeclAt_[kv.second] = key;
+        flowDisplay_[key] = kv.first;
+      }
+    if (sig.bodyOpen >= sig.bodyClose || sig.bodyClose >= toks_.size())
+      return;
+    std::vector<size_t> scopeEnds;
+    scopeEnds.push_back(sig.bodyClose);
+    for (size_t i = sig.bodyOpen + 1; i < sig.bodyClose; ++i) {
+      if (trivia(i))
+        continue;
+      if (isPunct(i, "{")) {
+        size_t close = matchIn(i, sig.bodyClose + 1, "{", "}");
+        scopeEnds.push_back(close != kNPos ? close : sig.bodyClose);
+        continue;
+      }
+      if (isPunct(i, "}")) {
+        if (scopeEnds.size() > 1)
+          scopeEnds.pop_back();
+        continue;
+      }
+      size_t p = prevSig(i);
+      bool stmtStart = p == kNPos || isPunct(p, "{") || isPunct(p, "}") ||
+                       isPunct(p, ";") || isPunct(p, ":") ||
+                       (isPunct(p, "(") && prevSig(p) != kNPos &&
+                        isIdent(prevSig(p), "for"));
+      if (!stmtStart || toks_[i].kind != TokKind::Identifier)
+        continue;
+      size_t k = i;
+      bool sawType = false;
+      bool ok = true;
+      while (k < sig.bodyClose) {
+        if (toks_[k].kind != TokKind::Identifier)
+          break;
+        bool isType = false;
+        if (isIdent(k, "struct") || isIdent(k, "union") || isIdent(k, "enum")) {
+          sawType = true;
+          k = nextSig(k);
+          if (k < sig.bodyClose && toks_[k].kind == TokKind::Identifier)
+            k = nextSig(k);
+          continue;
+        }
+        if (!flowDeclSpecifier(toks_[k], &isType))
+          break;
+        if (isType)
+          sawType = true;
+        k = nextSig(k);
+      }
+      if (!sawType)
+        continue;
+      std::vector<size_t> names;
+      while (k < sig.bodyClose) {
+        while (k < sig.bodyClose &&
+               (isPunct(k, "*") || isIdent(k, "const") ||
+                isIdent(k, "volatile") || isIdent(k, "restrict")))
+          k = nextSig(k);
+        if (k >= sig.bodyClose || toks_[k].kind != TokKind::Identifier) {
+          ok = false;
+          break;
+        }
+        size_t nameTok = k;
+        names.push_back(nameTok);
+        k = nextSig(k);
+        while (k < sig.bodyClose && isPunct(k, "[")) {
+          size_t close = matchIn(k, sig.bodyClose + 1, "[", "]");
+          k = close != kNPos ? nextSig(close) : sig.bodyClose;
+        }
+        if (k < sig.bodyClose && isPunct(k, "=")) {
+          int paren = 0, bracket = 0, brace = 0;
+          k = nextSig(k);
+          while (k < sig.bodyClose) {
+            if (isPunct(k, "(")) ++paren;
+            else if (isPunct(k, ")")) --paren;
+            else if (isPunct(k, "[")) ++bracket;
+            else if (isPunct(k, "]")) --bracket;
+            else if (isPunct(k, "{")) ++brace;
+            else if (isPunct(k, "}")) --brace;
+            else if (paren == 0 && bracket == 0 && brace == 0 &&
+                     (isPunct(k, ",") || isPunct(k, ";")))
+              break;
+            k = nextSig(k);
+          }
+        }
+        if (k < sig.bodyClose && isPunct(k, ",")) {
+          k = nextSig(k);
+          continue;
+        }
+        if (k < sig.bodyClose && isPunct(k, ";"))
+          break;
+        ok = false;
+        break;
+      }
+      if (!ok || names.empty())
+        continue;
+      for (size_t nt : names)
+        flowAddBinding(nt, scopeEnds.back());
+    }
+  }
+
   static FlowFact flowOf(const FlowState &s, const std::string &n) {
     auto it = s.find(n);
     return it == s.end() ? FlowFact{} : it->second;
@@ -7511,11 +8008,11 @@ private:
     };
     if (s.size() == 2 && isPunct(s[0], "!") &&
         toks_[s[1]].kind == TokKind::Identifier) {
-      setNull(toks_[s[1]].text, truth ? FlowNull::Null : FlowNull::NonNull);
+      setNull(flowKeyAt(s[1]), truth ? FlowNull::Null : FlowNull::NonNull);
       return out;
     }
     if (s.size() == 1 && toks_[s[0]].kind == TokKind::Identifier) {
-      setNull(toks_[s[0]].text, truth ? FlowNull::NonNull : FlowNull::Null);
+      setNull(flowKeyAt(s[0]), truth ? FlowNull::NonNull : FlowNull::Null);
       return out;
     }
     size_t op = kNPos;
@@ -7570,25 +8067,27 @@ private:
       }
       return false;
     };
-    auto varName = [&](size_t a, size_t b, std::string *n) {
+    auto varName = [&](size_t a, size_t b, size_t *tokOut) {
       if (a >= b || b - a != 1)
         return false;
       if (toks_[s[a]].kind != TokKind::Identifier)
         return false;
-      *n = toks_[s[a]].text;
-      return out.count(*n) != 0;
+      if (out.count(flowKeyAt(s[a])) == 0)
+        return false;
+      *tokOut = s[a];
+      return true;
     };
-    std::string name;
-    bool leftVar = varName(0, op, &name) && nullConst(op + 1, s.size());
+    size_t nameTok = kNPos;
+    bool leftVar = varName(0, op, &nameTok) && nullConst(op + 1, s.size());
     if (!leftVar) {
-      name.clear();
-      leftVar = varName(op + 1, s.size(), &name) && nullConst(0, op);
+      nameTok = kNPos;
+      leftVar = varName(op + 1, s.size(), &nameTok) && nullConst(0, op);
     }
     if (!leftVar)
       return out;
     FlowNull whenTrue = equal ? FlowNull::Null : FlowNull::NonNull;
     FlowNull whenFalse = equal ? FlowNull::NonNull : FlowNull::Null;
-    setNull(name, truth ? whenTrue : whenFalse);
+    setNull(flowKeyAt(nameTok), truth ? whenTrue : whenFalse);
     return out;
   }
 
@@ -7616,10 +8115,20 @@ private:
       // the suite pins.
       {
         auto prior = state.find(name);
-        if (prior != state.end() && prior->second.own == FlowOwn::Live &&
+        // Another live name still owns the previous block (an alias), so
+        // overwriting this binding does not lose the allocation (#842).
+        bool heldByAlias = false;
+        if (prior != state.end() && prior->second.allocPos != kNPos)
+          for (const auto &kv : state)
+            if (kv.first != name &&
+                kv.second.allocPos == prior->second.allocPos &&
+                (kv.second.own == FlowOwn::Live || kv.second.mayLive))
+              heldByAlias = true;
+        if (!heldByAlias && prior != state.end() &&
+            prior->second.own == FlowOwn::Live &&
             prior->second.allocPos != kNPos && prior->second.direct &&
             !flowDeclaresName(prevSig(eq)))
-          reportFlowReassignLeak(eq, name);
+          reportFlowReassignLeak(eq, flowDisplayName(name));
       }
       FlowFact f;
       f.null = FlowNull::Unknown; // allocation may fail; never assume non-null
@@ -7642,7 +8151,7 @@ private:
       return;
     }
     if (r.size() == 1 && toks_[r[0]].kind == TokKind::Identifier) {
-      const std::string &src = toks_[r[0]].text;
+      std::string src = flowKeyAt(r[0]);
       auto it = state.find(src);
       FlowFact f;
       if (it != state.end()) {
@@ -7707,7 +8216,9 @@ private:
   FlowBlockResult analyzeFlowRange(
       size_t begin, size_t end, FlowState state,
       std::vector<std::pair<size_t, FlowState>> *exits,
-      std::vector<FlowState> *breakOut = nullptr, bool bodyRange = false) {
+      std::vector<FlowState> *breakOut = nullptr,
+      std::vector<FlowState> *continueOut = nullptr,
+      bool bodyRange = false) {
     size_t i = begin;
     bool returned = false;
     bool linearDead = false;
@@ -7766,7 +8277,8 @@ private:
         if (close == kNPos || close > end)
           break;
         FlowBlockResult r =
-            analyzeFlowRange(i + 1, close, state, exits, breakOut, false);
+            analyzeFlowRange(i + 1, close, state, exits, breakOut,
+                             continueOut, false);
         if (!r.fallsThrough) {
           if (bodyRange) {
             linearDead = true;
@@ -7793,7 +8305,8 @@ private:
         // `if (pthread_create(..., p) != 0) return 1;` passes p to a callee
         // that may take or release it, so ownership must not survive the test.
         FlowState condState =
-            analyzeFlowRange(lp + 1, rp, state, exits, breakOut, false).out;
+            analyzeFlowRange(lp + 1, rp, state, exits, breakOut,
+                                   continueOut, false).out;
         FlowState thenIn = flowRefine(condState, lp + 1, rp, true);
         FlowState elseIn = flowRefine(condState, lp + 1, rp, false);
         size_t afterThen;
@@ -7802,12 +8315,12 @@ private:
           size_t close = matchIn(thenPos, end, "{", "}");
           if (close == kNPos || close > end) { ++i; continue; }
           thenR = analyzeFlowRange(thenPos + 1, close, thenIn, exits,
-                                   breakOut, false);
+                                   breakOut, continueOut, false);
           afterThen = close + 1;
         } else {
           size_t stop = flowStatementEnd(thenPos, end);
           thenR = analyzeFlowRange(thenPos, stop, thenIn, exits, breakOut,
-                                   false);
+                                   continueOut, false);
           afterThen = stop < end ? nextSig(stop) : end;
         }
         bool fall = false;
@@ -7829,12 +8342,12 @@ private:
             size_t close = matchIn(elsePos, end, "{", "}");
             if (close == kNPos || close > end) { ++i; continue; }
             elseR = analyzeFlowRange(elsePos + 1, close, elseIn, exits,
-                                     breakOut, false);
+                                     breakOut, continueOut, false);
             after = close + 1;
           } else {
             size_t stop = flowStatementEnd(elsePos, end);
             elseR = analyzeFlowRange(elsePos, stop, elseIn, exits, breakOut,
-                                     false);
+                                     continueOut, false);
             after = stop < end ? nextSig(stop) : end;
           }
           if (thenR.fallsThrough && elseR.fallsThrough) {
@@ -7899,7 +8412,8 @@ private:
             }
           }
           if (s1 != kNPos && s2 != kNPos) {
-            FlowBlockResult init = analyzeFlowRange(lp + 1, s1, state, exits);
+            FlowBlockResult init = analyzeFlowRange(
+                lp + 1, s1, state, exits, breakOut, continueOut, false);
             if (!init.fallsThrough)
               return {state, false};
             state = init.out;
@@ -7915,13 +8429,19 @@ private:
         }
 
         FlowState head = state;
+        std::vector<FlowState> loopBreaks;
+        std::vector<FlowState> loopConts;
         for (int iter = 0; iter < 4; ++iter) {
           FlowState in = flowRefine(head, condFrom, condTo, true);
           FlowBlockResult body =
               bodyOpen != kNPos
-                  ? analyzeFlowRange(bodyOpen + 1, bodyClose, in, exits)
-                  : analyzeFlowRange(bodyPos, bodyClose, in, exits);
+                  ? analyzeFlowRange(bodyOpen + 1, bodyClose, in, exits,
+                                     &loopBreaks, &loopConts, false)
+                  : analyzeFlowRange(bodyPos, bodyClose, in, exits,
+                                     &loopBreaks, &loopConts, false);
           FlowState candidate = body.fallsThrough ? body.out : FlowState{};
+          for (const auto &cs : loopConts)
+            candidate = flowJoin(candidate, cs);
           if (isFor) {
             size_t s2 = kNPos;
             int paren = 0;
@@ -7934,7 +8454,8 @@ private:
               }
             }
             if (s2 != kNPos && s2 + 1 < rp)
-              candidate = analyzeFlowRange(s2 + 1, rp, candidate, exits).out;
+              candidate = analyzeFlowRange(s2 + 1, rp, candidate, exits,
+                                           breakOut, continueOut, false).out;
           }
           FlowState nextHead = flowJoin(head, candidate);
           if (flowSame(nextHead, head)) {
@@ -7944,6 +8465,8 @@ private:
           head = nextHead;
         }
         state = flowRefine(head, condFrom, condTo, false);
+        for (const auto &bs : loopBreaks)
+          state = flowJoin(state, bs);
         i = bodyClose + 1;
         continue;
       }
@@ -7957,11 +8480,25 @@ private:
           close = matchIn(open, end, "{", "}");
         }
         if (close != kNPos && close <= end) {
-          FlowBlockResult first =
-              analyzeFlowRange(open + 1, close, state, exits);
-          if (!first.fallsThrough)
+          std::vector<FlowState> doBreaks;
+          std::vector<FlowState> doConts;
+          FlowBlockResult first = analyzeFlowRange(
+              open + 1, close, state, exits, &doBreaks, &doConts, false);
+          FlowState afterDo;
+          bool haveAfter = first.fallsThrough;
+          if (first.fallsThrough)
+            afterDo = flowJoin(state, first.out);
+          for (const auto &cs : doConts) {
+            afterDo = haveAfter ? flowJoin(afterDo, cs) : cs;
+            haveAfter = true;
+          }
+          for (const auto &bs : doBreaks) {
+            afterDo = haveAfter ? flowJoin(afterDo, bs) : bs;
+            haveAfter = true;
+          }
+          if (!haveAfter)
             return {state, false};
-          state = flowJoin(state, first.out);
+          state = afterDo;
           size_t w = nextSig(close);
           size_t after = end;
           if (w < end && isIdent(w, "while")) {
@@ -7991,6 +8528,7 @@ private:
           pendingGotos_[toks_[lab].text].push_back(state);
         if (bodyRange) {
           killAll(state);
+          linearDead = true;
           size_t stop = flowStatementEnd(i, end);
           i = stop < end ? nextSig(stop) : end;
           continue;
@@ -8054,8 +8592,9 @@ private:
                     (a + 1 < arms.size()) ? arms[a + 1].label : close;
                 FlowState entry =
                     hasFall ? flowJoin(switchState, fall) : switchState;
-                FlowBlockResult r = analyzeFlowRange(armStart, armEnd, entry,
-                                                     exits, &breaks, false);
+                FlowBlockResult r = analyzeFlowRange(
+                    armStart, armEnd, entry, exits, &breaks, continueOut,
+                    false);
                 if (r.fallsThrough) {
                   fall = r.out;
                   hasFall = true;
@@ -8099,15 +8638,29 @@ private:
         continue;
       }
 
-      // break leaves the enclosing switch arm (captured in breakOut); a
-      // break/continue outside a modelled construct keeps the conservative
-      // kill behaviour.
-      if (isIdent(i, "break") && breakOut) {
-        breakOut->push_back(state);
-        return {state, false};
+      // break leaves the enclosing switch arm or loop (captured in
+      // breakOut); continue feeds the enclosing loop's back-edge.
+      if (isIdent(i, "break")) {
+        if (breakOut) {
+          breakOut->push_back(state);
+          return {state, false};
+        }
+        killAll(state);
+        if (bodyRange)
+          linearDead = true;
+        ++i;
+        continue;
       }
-      if (isIdent(i, "break") || isIdent(i, "continue") ||
-          isIdent(i, "case") || isIdent(i, "default")) {
+      if (isIdent(i, "continue")) {
+        if (continueOut) {
+          continueOut->push_back(state);
+          return {state, false};
+        }
+        killAll(state);
+        ++i;
+        continue;
+      }
+      if (isIdent(i, "case") || isIdent(i, "default")) {
         killAll(state);
         ++i;
         continue;
@@ -8118,7 +8671,7 @@ private:
         size_t value = nextSig(i);
         size_t stop = flowStatementEnd(i, end);
         if (value < stop && toks_[value].kind == TokKind::Identifier) {
-          auto it = out.find(toks_[value].text);
+          auto it = out.find(flowKeyAt(value));
           if (it != out.end()) {
             size_t ap = it->second.own == FlowOwn::Live
                             ? it->second.allocPos
@@ -8153,7 +8706,7 @@ private:
               arg = k;
             }
             if (arg != kNPos && toks_[arg].kind == TokKind::Identifier) {
-              auto it = state.find(toks_[arg].text);
+              auto it = state.find(flowKeyAt(arg));
               if (it != state.end() &&
                   (it->second.own == FlowOwn::Live ||
                    it->second.mayLive ||
@@ -8189,7 +8742,8 @@ private:
             for (auto &kv : state) {
               bool mentioned = false;
               for (size_t k = i + 1; k < rp; ++k) {
-                if (!isIdent(k, kv.first))
+                if (toks_[k].kind != TokKind::Identifier ||
+                    flowKeyAt(k) != kv.first)
                   continue;
                 mentioned = true;
                 break;
@@ -8223,7 +8777,7 @@ private:
 
       // `&p` lets the pointer be written from outside this path.
       if (toks_[i].kind == TokKind::Identifier && isPunct(prevSig(i), "&")) {
-        auto it = state.find(toks_[i].text);
+        auto it = state.find(flowKeyAt(i));
         if (it != state.end())
           flowKill(it->second);
       }
@@ -8246,7 +8800,7 @@ private:
           bool element = after < toks_.size() && isPunct(after, "[");
           bool global = globals_.count(toks_[lhs].text) != 0;
           if (!field && !throughPtr && !element && !global) {
-            flowAssign(state, toks_[lhs].text, i);
+            flowAssign(state, flowKeyAt(lhs), i);
           } else if (field || throughPtr || element || global) {
             // Storing an owned local into a struct field, an array element,
             // a global slot or an out-parameter transfers ownership out of
@@ -8266,7 +8820,7 @@ private:
               src = r.back();
             }
             if (src != kNPos) {
-              auto it = state.find(toks_[src].text);
+              auto it = state.find(flowKeyAt(src));
               if (it != state.end() &&
                   (it->second.own == FlowOwn::Live || it->second.mayLive)) {
                 size_t ap = it->second.allocPos;
@@ -8295,7 +8849,7 @@ private:
                    toks_[r.back()].kind == TokKind::Identifier)
             src = r.back();
           if (src != kNPos) {
-            auto it = state.find(toks_[src].text);
+            auto it = state.find(flowKeyAt(src));
             if (it != state.end() &&
                 (it->second.own == FlowOwn::Live || it->second.mayLive)) {
               size_t ap = it->second.allocPos;
@@ -8313,7 +8867,7 @@ private:
 
       // A dereference of a must-NULL pointer is a provable defect.
       if (toks_[i].kind == TokKind::Identifier && !flowInsideSizeof(i)) {
-        auto it = state.find(toks_[i].text);
+        auto it = state.find(flowKeyAt(i));
         if (it != state.end() && it->second.null == FlowNull::Null &&
             !flowInsideTernary(i, toks_[i].text)) {
           size_t prev = prevSig(i);
@@ -8355,10 +8909,11 @@ private:
           sig.bodyOpen >= sig.bodyClose)
         continue;
       pendingGotos_.clear();
+      collectFlowBindings(sig);
       std::vector<std::pair<size_t, FlowState>> exits;
       FlowBlockResult body =
           analyzeFlowRange(sig.bodyOpen + 1, sig.bodyClose, FlowState{},
-                           &exits, nullptr, true);
+                           &exits, nullptr, nullptr, true);
       if (body.fallsThrough)
         exits.push_back({sig.bodyClose, std::move(body.out)});
       // A goto to a label that was never reached still leaves the function
@@ -8432,14 +8987,14 @@ private:
         if (isManaged)
           continue;
         if (!liveOnEveryExit) {
-          reportFlowPossibleLeak(reportPos, name);
+          reportFlowPossibleLeak(reportPos, flowDisplayName(name));
           continue;
         }
         // Do not blanket-exempt raw allocations inside loops; that hides leaks.
         // Only managed allocations (handled above) are RAII-exempt.
         if (allocPos == kNPos || allocPos >= toks_.size())
           allocPos = sig.bodyClose;
-        reportFlowLeak(allocPos, name);
+        reportFlowLeak(allocPos, flowDisplayName(name));
       }
     }
   }
@@ -8748,7 +9303,9 @@ private:
   std::map<std::string, TrackedArrayPointer> arrayPtrs_; // constant array aliases
   std::set<std::string> arrayPtrInvalid_;
   std::set<std::string> constantVlaNames_;
-  std::map<std::string, std::vector<std::pair<size_t, long>>> localConsts_;
+  std::map<std::string, std::vector<LocalConstFact>> localConsts_;
+  std::map<std::string, std::vector<std::pair<size_t, ConstIntType>>>
+      localVarTypes_;
   std::map<std::string, long> returnConstants_;
   DiagnosticEngine &diags_;
   std::string filename_;

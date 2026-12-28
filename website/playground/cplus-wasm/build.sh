@@ -47,7 +47,7 @@ manifest="$here/build-manifest.json"
 # it by plain path (no query string), so a rebuild that changes the module must
 # ship under a new name.  Bump this tag whenever the wasm changes, and bump the
 # `?v=` query on the `cplus-frontend.js` import in compiler.js with it.
-wasm_tag="${CPLUS_WASM_TAG:-v9}"
+wasm_tag="${CPLUS_WASM_TAG:-v14}"
 
 # Explicit source list: the same translation units the native `cplus_core`
 # target compiles for lowering, minus everything that needs LLVM/Clang headers
@@ -64,6 +64,7 @@ sources=(
   "$repo/compiler/Sema/NonNullCheck.cpp"
   "$repo/compiler/Sema/SourceLifetimeCheck.cpp"
   "$repo/compiler/Sema/SourceEscapeCheck.cpp"
+  "$repo/compiler/Sema/SourceBorrowCheck.cpp"
 )
 
 include_dirs=(

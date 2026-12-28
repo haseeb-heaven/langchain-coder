@@ -18,6 +18,24 @@ constexpr size_t kNPos = static_cast<size_t>(-1);
 const char *kOwnPrefix = "/*cplus$own:";
 const char *kMemPrefix = "/*cplus$mem:";
 
+/// Stdlib owners whose documented drop contract is idempotent / permits
+/// re-initialisation.  A repeated explicit drop on these types is defined,
+/// not a double-destroy bug; user-declared resource types keep the strict
+/// repeated-drop diagnostic.
+bool isDocumentedIdempotentOwner(const std::string &type) {
+  static const std::set<std::string> kIdempotent = {
+      "audio_capture", "audio_context", "audio_decoder", "audio_device",
+      "audio_engine",  "audio_sound",   "connection",    "deque",
+      "file",          "gui",           "http_client",   "http_headers",
+      "http_request",  "http_response", "image",         "intmap",
+      "intset",        "json",          "json_builder",  "list",
+      "listener",      "log",           "log_sink",      "mutex",
+      "queue",         "renderer",      "sdl",           "stack",
+      "string",        "strmap",        "timer",         "vector",
+      "window"};
+  return kIdempotent.count(type) != 0;
+}
+
 /// One cleanup obligation.  Identity is the (scope, position) pair it occupies
 /// in `Lowering::scopes_`, never its source name: a shadowing declaration in an
 /// inner scope is a *different* obligation and must be destroyed on its own.
@@ -87,6 +105,9 @@ struct DeclId {
 struct Scope {
   size_t closeOffset = 0;
   unsigned closeLine = 0;
+  /// Token index of the opening `{`, used to resolve the block's closing brace
+  /// when a `goto` leaves nested scopes.
+  size_t openTok = kNPos;
   std::vector<OwnedVar> vars;
   /// `T *p = &owner;` aliases declared in this scope, mapped to the owner name
   /// they borrow.  Scoped, so a shadowed alias cannot outlive its block and a
@@ -102,6 +123,11 @@ struct Scope {
   /// one of these are skipped by a `throw` (lowered to a longjmp); owners
   /// declared before it survive and are cleaned up after the handler.
   bool exceptionBlock = false;
+  /// A `catch (...) { ... }` body specifically.  A throw raised inside a
+  /// catch clause is not handled by that try: it propagates to the next
+  /// enclosing handler, so this scope is not an unwinding boundary for
+  /// throwSkipsOwner().
+  bool catchBlock = false;
 };
 
 struct LoopInfo {
@@ -733,6 +759,51 @@ private:
     return false;
   }
 
+  /// Token index of the label named by the `goto` at `i`, bounded by the
+  /// enclosing function body so a label in a sibling function cannot match.
+  size_t gotoLabelToken(size_t i) const {
+    size_t lbl = nextSig(i);
+    if (!inFunction_ || scopes_.empty() || lbl >= toks_.size() ||
+        toks_[lbl].kind != TokKind::Identifier)
+      return kNPos;
+    size_t close = matchingBrace(scopes_.front().openTok);
+    const size_t functionEnd =
+        close != kNPos ? toks_[close].offset : scopes_.front().closeOffset;
+    for (size_t k = lbl; k < toks_.size(); ++k) {
+      if (toks_[k].offset > functionEnd)
+        return kNPos;
+      if (toks_[k].kind == TokKind::Identifier &&
+          toks_[k].text == toks_[lbl].text && isPunct(nextSig(k), ":"))
+        return k;
+    }
+    return kNPos;
+  }
+
+  /// Drops for owners in scopes that the `goto` at `i` leaves.  A scope is
+  /// exited when its closing brace lies before the label; same-block and
+  /// backward jumps cross no scope and return an empty string.
+  std::string gotoExitDrops(size_t i) {
+    if (scopes_.empty())
+      return std::string();
+    const size_t label = gotoLabelToken(i);
+    if (label == kNPos)
+      return std::string();
+    const size_t labelOffset = toks_[label].offset;
+    size_t from = scopes_.size();
+    for (size_t p = scopes_.size(); p > 0; --p) {
+      size_t close = matchingBrace(scopes_[p - 1].openTok);
+      if (close == kNPos)
+        break;
+      if (labelOffset > toks_[close].offset)
+        from = p - 1;
+      else
+        break;
+    }
+    if (from >= scopes_.size())
+      return std::string();
+    return dropsFor(from, scopes_.size(), {});
+  }
+
   /// Find the compound statement controlled by the `if`/`switch`/`while`
   /// whose condition contains the `setjmp` call at `i`.  kNPos when the
   /// guarded statement is not a compound block (the live-owner half of
@@ -988,9 +1059,9 @@ private:
       // did not silently lose an ownership obligation.
       for (const auto &s : scopes_)
         for (const auto &v : s.vars)
-          warningAt("cleanup for '" + v.name +
-                        "' could not be placed in an unbalanced scope",
-                    toks_[0]);
+          strictDiag("cleanup for '" + v.name +
+                         "' could not be placed in an unbalanced scope",
+                     toks_[0]);
     }
   }
 
@@ -1136,9 +1207,11 @@ private:
     Scope s;
     s.closeOffset = t.offset;
     s.closeLine = t.line;
+    s.openTok = i;
     s.functionBody = isFunction;
     s.bodyKind = isFunction ? 0 : blockKind(i);
     s.exceptionBlock = isFunction ? false : isExceptionBlockOpen(i);
+    s.catchBlock = isFunction ? false : isCatchBlockOpen(i);
     scopes_.push_back(std::move(s));
 
     // Issue #228: a `{` inside a header/parenthesised expression (compound
@@ -1195,6 +1268,11 @@ private:
       handleDefer(i);
       return;
     }
+    // Any non-call use (address taken, argument, comparison, direct call with
+    // a cast) means the function-pointer binding is no longer provably the
+    // non-throwing callee recorded at its assignment.
+    if (nonThrowingAliases_.count(t.text) && !isPunct(nextSig(i), "("))
+      nonThrowingAliases_.erase(t.text);
     // Track explicit destructors.  Historically `explicitlyDropped_` suppressed
     // the automatic drop for the whole scope, but that set is path-insensitive:
     // a drop inside `if (cond)` leaked on the fall-through path.  Zeroing the
@@ -1249,10 +1327,11 @@ private:
                 // into a deterministic no-op so a destructor that is not
                 // idempotent is not invoked twice.  LegacyC is left untouched.
                 const bool redundant = owner->dropDischarged;
-                strictDiag("resource '" + name +
-                               "' is explicitly dropped more than once",
-                           t, "release each owner exactly once; a second drop "
-                              "may free already-freed memory");
+                if (!isDocumentedIdempotentOwner(owner->type))
+                  strictDiag("resource '" + name +
+                                 "' is explicitly dropped more than once",
+                             t, "release each owner exactly once; a second drop "
+                                "may free already-freed memory");
                 if (mode_ != Mode::LegacyC) {
                   if (redundant)
                     // The earlier call ran on every path that reaches this one,
@@ -1319,9 +1398,9 @@ private:
                        toks_[arg],
                        "the handle was already released by its destructor");
           if (owner && owner->moveWarned)
-            warningAt("resource '" + toks_[arg].text +
-                          "' is moved more than once",
-                      toks_[arg]);
+            strictDiag("resource '" + toks_[arg].text +
+                           "' is moved more than once",
+                       toks_[arg]);
           if (owner) {
             owner->moveWarned = true;
             owner->movedByMove = true;
@@ -1412,6 +1491,13 @@ private:
       return;
     }
     if (t.text == "goto") {
+      // Issue #183: a jump that leaves a scope with live owners runs their
+      // drops at the goto site, before the branch.  `insertStatementCleanup`
+      // wraps the jump in a block so an `if (c) goto L;` cannot capture the
+      // injected call.  STRICT diagnostics stay fail-closed.
+      std::string exitDrops = gotoExitDrops(i);
+      if (!exitDrops.empty())
+        insertStatementCleanup(i, exitDrops);
       // STRICT fails closed when a managed/resource owner is live at the jump,
       // and also when the jump skips an owner declaration: the label is then
       // reached with an uninitialised handle that the scope-exit drop reads.
@@ -1432,13 +1518,22 @@ private:
     }
     if (t.text == "longjmp" ||
         (longjmpHelpers_.count(t.text) && isPunct(nextSig(i), "("))) {
+      // A longjmp across a try/catch skips the CPlusExcGuard cleanup that
+      // calls cplus_exception_pop(), leaving a stale thread-local exception
+      // frame: a later throw outside any try would longjmp into the dead
+      // handler.  Reject it like a throw that bypasses an owner.
+      if (mode_ != Mode::LegacyC && hasExceptionBlock())
+        errorAt("'longjmp' bypasses C+ exception handling; a try frame would "
+                "remain active",
+                t, "use throw/catch, or move the non-local jump outside the "
+                   "try block");
       // Match the goto rule: STRICT rejects a non-local jump while a C+ owner
       // is live.  Plain-C longjmp is untouched -- analyzePlainC keeps its own
       // live-allocation rule, so no new diagnostic is emitted without owners.
       // A helper that contains the jump (e.g. `escape()`) is collected by
       // collectControlFlowHelpers(), so it is rejected at its call site when
       // an owner is live there, even though no owner is live inside the helper.
-      if (strict_ && mode_ != Mode::LegacyC && hasLiveOwners())
+      else if (strict_ && mode_ != Mode::LegacyC && hasLiveOwners())
         errorAt("longjmp bypasses C+ cleanup; destructors may not run", t,
                 "use structured control flow or an explicit cleanup call");
       atStmtStart_ = false;
@@ -1498,7 +1593,8 @@ private:
     // region is live; DEFAULT keeps accepting ordinary callbacks because it
     // makes no soundness claim (issue #47).
     if (strict_ && mode_ != Mode::LegacyC &&
-        functionPointerVars_.count(t.text) && isPunct(nextSig(i), "(") &&
+        functionPointerVars_.count(t.text) &&
+        !nonThrowingAliases_.count(t.text) && isPunct(nextSig(i), "(") &&
         throwSkipsOwner()) {
       errorAt("indirect call through '" + t.text +
                   "' may throw and bypass C+ cleanup",
@@ -1596,8 +1692,8 @@ private:
   void insertReturnCleanup(size_t keywordIdx, const std::string &drops) {
     size_t semi = statementEnd(keywordIdx);
     if (semi == kNPos) {
-      warningAt("cannot place cleanup before this statement",
-                toks_[keywordIdx]);
+      strictDiag("cannot place cleanup before this statement",
+                 toks_[keywordIdx]);
       return;
     }
     size_t exprStart = nextSig(keywordIdx);
@@ -1619,8 +1715,8 @@ private:
   void insertStatementCleanup(size_t keywordIdx, const std::string &drops) {
     size_t semi = statementEnd(keywordIdx);
     if (semi == kNPos) {
-      warningAt("cannot place cleanup before this statement",
-                toks_[keywordIdx]);
+      strictDiag("cannot place cleanup before this statement",
+                 toks_[keywordIdx]);
       return;
     }
     edits_.push_back(
@@ -1764,15 +1860,47 @@ private:
     return false;
   }
 
+  /// Does the `{` at `openBrace` open a `catch (...) { ... }` body?  A throw
+  /// inside a catch clause propagates to the next enclosing try, not to the
+  /// try whose handler is running, so it must not stop the boundary search.
+  bool isCatchBlockOpen(size_t openBrace) const {
+    size_t p = prevSig(openBrace);
+    for (size_t steps = 0; p != kNPos && steps < 12; ++steps) {
+      if (isIdent(p, "catch"))
+        return true;
+      if (isIdent(p, "try"))
+        return false;
+      if (isPunct(p, ";") || isPunct(p, "{") || isPunct(p, "}"))
+        return false;
+      p = prevSig(p);
+    }
+    return false;
+  }
+
+  /// True when any try/catch body encloses this point, i.e. a runtime
+  /// CPlusExceptionFrame is live (or a catch handler's guard is).  A plain
+  /// C `longjmp` across it skips the cleanup attribute that calls
+  /// cplus_exception_pop(), leaving the thread-local frame stale.
+  bool hasExceptionBlock() const {
+    for (const auto &s : scopes_)
+      if (s.exceptionBlock)
+        return true;
+    return false;
+  }
+
   /// True when a `throw` (or a call to a throwing helper) at this point would
   /// skip a destructor that would otherwise run.  Owners declared inside the
   /// innermost enclosing try/catch block are lost to the longjmp; an owner
   /// declared before that block survives and is still cleaned up normally
   /// after the handler, so it must not trigger a diagnostic.  With no
   /// enclosing try the throw is unhandled and skips every live owner.
+  /// A catch clause is not an unwinding boundary: a throw raised there is not
+  /// caught by its own try, so the search continues outward past it.
   bool throwSkipsOwner() const {
     size_t boundary = 0;
     for (size_t p = scopes_.size(); p > 0; --p) {
+      if (scopes_[p - 1].catchBlock)
+        continue;
       if (scopes_[p - 1].exceptionBlock) {
         boundary = p - 1;
         break;
@@ -1838,9 +1966,9 @@ private:
           // Cannot name the object and cannot save a usable reference: emitting
           // a drop by name would destroy the INNER object.  Leak rather than
           // corrupt, and say so.
-          warningAt("cleanup for shadowed owner '" + v.name +
-                        "' cannot be emitted at this exit",
-                    toks_[0]);
+          strictDiag("cleanup for shadowed owner '" + v.name +
+                         "' cannot be emitted at this exit",
+                     toks_[0]);
           continue;
         }
         if (v.isDefer)
@@ -1985,6 +2113,43 @@ private:
     }
   }
 
+  /// True when the assignment at `eq` is not unconditional straight-line code
+  /// in the function body: it sits in a nested block or is controlled by a
+  /// bare `if`/`else`/loop/`switch`/`do` header.  A typed function-pointer
+  /// binding is only a proved non-throwing target when every execution path
+  /// reaches the same assignment.
+  bool assignmentIsConditional(size_t eq) const {
+    if (scopes_.empty() || !scopes_.back().functionBody)
+      return true;
+    int paren = 0;
+    for (size_t k = eq; k > 0;) {
+      size_t p = prevSig(k);
+      if (p == kNPos)
+        break;
+      if (isPunct(p, ")")) {
+        ++paren;
+      } else if (isPunct(p, "(")) {
+        if (paren > 0) {
+          --paren;
+          if (paren == 0) {
+            size_t kw = prevSig(p);
+            if (kw != kNPos &&
+                (isIdent(kw, "if") || isIdent(kw, "for") ||
+                 isIdent(kw, "while") || isIdent(kw, "switch")))
+              return true;
+          }
+        }
+      } else if (paren == 0) {
+        if (isPunct(p, ";") || isPunct(p, "{") || isPunct(p, "}"))
+          return false;
+        if (isIdent(p, "else") || isIdent(p, "do"))
+          return true;
+      }
+      k = p;
+    }
+    return false;
+  }
+
   void checkAssignment(size_t i) {
     // Track function-pointer aliases of process terminators / longjmp helpers.
     // A call through such an alias never returns, so any cleanup injected after
@@ -2003,13 +2168,25 @@ private:
           terminationAliases_.erase(toks_[target].text);
         // A function pointer bound to a helper whose body contains `throw`
         // has the same non-local-jump effect at its call site (issue #47).
-        // Reassignment to a normal function clears the alias, so ordinary
-        // callbacks are not flagged.
+        // Only an unconditional reassignment to a normal function clears the
+        // alias: a branch-local assignment leaves another path with the
+        // throwing target, so the conservative flag must be retained.
+        const bool conditional = assignmentIsConditional(i);
         if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
             throwHelpers_.count(toks_[rhs].text))
           throwAliases_.insert(toks_[target].text);
-        else
+        else if (!conditional)
           throwAliases_.erase(toks_[target].text);
+        // A pointer assigned a non-throwing function defined in this TU has a
+        // resolvable target, but only when the assignment is unconditional
+        // straight-line code: a branch-local assignment leaves another path
+        // with a different (or uninitialised) target, so it must fail closed.
+        if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
+            definedFunctions_.count(toks_[rhs].text) &&
+            !throwHelpers_.count(toks_[rhs].text) && !assignmentIsConditional(i))
+          nonThrowingAliases_.insert(toks_[target].text);
+        else
+          nonThrowingAliases_.erase(toks_[target].text);
       }
     }
 
@@ -2566,8 +2743,10 @@ private:
         if (nm != kNPos && toks_[nm].kind == TokKind::Identifier)
           name = toks_[nm].text;
       }
-      if (!name.empty())
+      if (!name.empty()) {
         fns.push_back(FnDef{name, i, end});
+        definedFunctions_.insert(name);
+      }
       i = end;
     }
     auto callsHelper = [&](const FnDef &fn,
@@ -3352,6 +3531,11 @@ private:
   /// Variables declared with a function-pointer declarator.  A call through
   /// one is indirect and cannot be proven non-throwing in this TU.
   std::set<std::string> functionPointerVars_;
+  /// Function-pointer variables whose last visible assignment was a defined
+  /// function that does not throw; another use invalidates the binding.
+  std::set<std::string> nonThrowingAliases_;
+  /// Functions defined in this translation unit.
+  std::set<std::string> definedFunctions_;
   /// Functions declared `extern` without a definition in this TU.
   std::set<std::string> externalFunctions_;
   std::set<std::string> terminationHelpers_;

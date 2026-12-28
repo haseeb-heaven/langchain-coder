@@ -26,6 +26,11 @@
 #include <cstring> // std::strcmp (used by helper-name reservation checks)
 
 #include "LangFeatures.h"
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
 #include "Sema/CPlusLexer.h"
 #include "Sema/SemaCPlus.h"
 #include "Sema/StlTemplateLowering.h"
@@ -56,9 +61,79 @@ std::set<std::string> &externalCtors() {
   return names;
 }
 
+std::map<std::string, ExternalClassSummary> &externalClassSummaries() {
+  static std::map<std::string, ExternalClassSummary> summaries;
+  return summaries;
+}
+
 std::set<std::string> &externalResources() {
   static std::set<std::string> names;
   return names;
+}
+
+/// File-scope visibility of a free function marked with the contextual
+/// `private` (declaring file only) or `internal` (declaring directory only)
+/// specifier.  Kept out of band so the lowered C and every ABI layout are
+/// unchanged.
+struct VisibilityDecl {
+  std::string name;
+  bool fileOnly = true; ///< true: private (file), false: internal (directory)
+  std::string file;
+  unsigned line = 0;
+  unsigned column = 0;
+};
+
+std::map<std::string, std::vector<VisibilityDecl>> &externalVisibility() {
+  static std::map<std::string, std::vector<VisibilityDecl>> decls;
+  return decls;
+}
+
+std::string normalizedPath(const std::string &path) {
+  std::string unified;
+  for (char c : path)
+    unified += c == '\\' ? '/' : c;
+  const bool absolute = !unified.empty() && unified[0] == '/';
+  std::vector<std::string> parts;
+  size_t i = 0;
+  while (i < unified.size()) {
+    while (i < unified.size() && unified[i] == '/')
+      ++i;
+    size_t j = i;
+    while (j < unified.size() && unified[j] != '/')
+      ++j;
+    if (j > i) {
+      const std::string part = unified.substr(i, j - i);
+      if (part == ".") {
+      } else if (part == "..") {
+        if (!parts.empty() && parts.back() != "..")
+          parts.pop_back();
+        else if (!absolute)
+          parts.push_back(part);
+      } else {
+        parts.push_back(part);
+      }
+    }
+    i = j;
+  }
+  std::string out = absolute ? "/" : "";
+  for (size_t k = 0; k < parts.size(); ++k) {
+    if (k)
+      out += "/";
+    out += parts[k];
+  }
+  if (out.empty())
+    out = absolute ? "/" : ".";
+  return out;
+}
+
+std::string directoryOf(const std::string &path) {
+  const std::string p = normalizedPath(path);
+  size_t slash = p.find_last_of('/');
+  if (slash == std::string::npos)
+    return ".";
+  if (slash == 0)
+    return "/";
+  return p.substr(0, slash);
 }
 
 struct MethodInfo {
@@ -98,6 +173,7 @@ struct ClassInfo {
 /// (or `Class::Class(params) { body }` for a constructor).
 struct OutOfLineMethod {
   size_t classIndex = 0;
+  std::string className; ///< set for classes declared in an included `.hp`
   size_t start = 0;    ///< first token of the return type (class name for ctor)
   size_t classTok = 0; ///< token index of `Class`
   size_t nameIdx = 0;  ///< token index of the method name
@@ -319,7 +395,11 @@ public:
     collectAutoClasses();
     collectNonClassBindings();
     collectArrays();
+    collectFunctionNames();
     collectDynamicPointers();
+    collectMacroNames();
+    collectVisibilityDeclarations();
+    checkVisibilityCalls();
     emitTranslationUnit();
 
     RewrittenSource result;
@@ -327,6 +407,18 @@ public:
     result.changed = changed_;
     result.resourceTypes = resourceTypes_;
     result.classTypes = classTypes_;
+    for (const ClassInfo &c : classes_) {
+      ExternalClassSummary summary;
+      summary.name = c.name;
+      summary.hasCtor = c.hasCtor;
+      for (const MethodInfo &m : c.methods)
+        summary.methods.push_back(m.name);
+      auto ctor = ctorSymbols_.find(c.name);
+      if (ctor != ctorSymbols_.end())
+        for (const auto &entry : ctor->second)
+          summary.ctorSymbols.emplace_back(entry.first, entry.second);
+      result.classSummaries.push_back(std::move(summary));
+    }
     result.arrayLengths = arrays_;
     return result;
   }
@@ -363,11 +455,6 @@ private:
         }
       }
     }
-    collectOutOfLineMethods();
-    resolveCtorSymbols();
-    for (const auto &c : classes_)
-      if (c.hasCtor)
-        classNamesWithCtor_.insert(c.name);
     for (const auto &name : externalResources())
       resourceTypes_.push_back(name);
     for (const auto &name : externalClasses()) {
@@ -377,6 +464,24 @@ private:
       if (externalCtors().count(name))
         classNamesWithCtor_.insert(name);
     }
+    for (const auto &entry : externalClassSummaries()) {
+      const ExternalClassSummary &summary = entry.second;
+      ClassInfo info;
+      info.name = summary.name;
+      info.hasCtor = summary.hasCtor;
+      for (const std::string &method : summary.methods)
+        info.methodNames.insert(method);
+      for (const auto &ctor : summary.ctorSymbols) {
+        ctorSymbols_[summary.name][ctor.first] = ctor.second;
+        classNamesWithCtor_.insert(summary.name);
+      }
+      externalClassInfos_[summary.name] = std::move(info);
+    }
+    collectOutOfLineMethods();
+    resolveCtorSymbols();
+    for (const auto &c : classes_)
+      if (c.hasCtor)
+        classNamesWithCtor_.insert(c.name);
   }
 
   bool parseResource(size_t i, ResourceInfo *r) {
@@ -720,8 +825,12 @@ private:
       if (braceDepth != 0 || ts[i].kind != TokKind::Identifier)
         continue;
       size_t ci = classNamed(ts[i].text);
-      if (ci == kNPos)
-        continue;
+      bool externalClass = false;
+      if (ci == kNPos) {
+        if (!externalClassInfos_.count(ts[i].text))
+          continue;
+        externalClass = true;
+      }
       size_t scope = ts.nextSig(i);
       if (!ts.isPunct(scope, "::"))
         continue;
@@ -762,6 +871,7 @@ private:
 
       OutOfLineMethod m;
       m.classIndex = ci;
+      m.className = ts[i].text;
       m.start = start;
       m.classTok = i;
       m.nameIdx = nameIdx;
@@ -769,7 +879,7 @@ private:
       m.rparen = rparen;
       m.bodyOpen = bodyOpen;
       m.bodyClose = bodyClose;
-      m.isCtor = ts[nameIdx].text == classes_[ci].name;
+      m.isCtor = ts[nameIdx].text == (externalClass ? m.className : classes_[ci].name);
 
       MethodInfo decl;
       decl.name = ts[nameIdx].text;
@@ -781,11 +891,18 @@ private:
       decl.bodyOpen = bodyOpen;
       decl.bodyClose = bodyClose;
       decl.declaredOnly = true;
-      if (!classes_[ci].methodNames.count(decl.name))
-        classes_[ci].methods.push_back(decl);
-      classes_[ci].methodNames.insert(decl.name);
-      if (m.isCtor)
-        classes_[ci].hasCtor = true;
+      if (externalClass) {
+        ClassInfo &info = externalClassInfos_[m.className];
+        info.methodNames.insert(decl.name);
+        if (m.isCtor)
+          info.hasCtor = true;
+      } else {
+        if (!classes_[ci].methodNames.count(decl.name))
+          classes_[ci].methods.push_back(decl);
+        classes_[ci].methodNames.insert(decl.name);
+        if (m.isCtor)
+          classes_[ci].hasCtor = true;
+      }
       outOfLine_.push_back(m);
       i = bodyClose;
     }
@@ -943,6 +1060,16 @@ private:
     for (const VarBinding &b : varBindings_)
       if (b.name == name && b.byRef && b.declIdx <= useIdx &&
           useIdx >= b.from && useIdx <= b.to)
+        return true;
+    return false;
+  }
+
+  /// True when a local/parameter declaration visible at `useIdx` shadows a
+  /// file-scope function with the same spelling.
+  bool hasLocalBinding(const std::string &name, size_t useIdx) const {
+    for (const VarBinding &b : varBindings_)
+      if (b.name == name && b.declIdx < useIdx && useIdx >= b.from &&
+          useIdx <= b.to)
         return true;
     return false;
   }
@@ -1510,6 +1637,52 @@ private:
     return out;
   }
 
+  /// Collect file-scope function names so `auto fp = fn;` can decay a bare
+  /// function designator to its pointer type instead of emitting
+  /// `__typeof__(fn) fp`, which is an invalid function-typed variable.
+  void collectFunctionNames() {
+    static const std::set<std::string> kControl = {
+        "if", "for", "while", "switch", "return", "sizeof", "do", "case",
+        "typeof", "__typeof__"};
+    int brace = 0;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isPunct(i, "{")) {
+        ++brace;
+        continue;
+      }
+      if (ts.isPunct(i, "}")) {
+        if (brace > 0)
+          --brace;
+        continue;
+      }
+      if (brace != 0 || ts[i].kind != TokKind::Identifier ||
+          kControl.count(ts[i].text))
+        continue;
+      bool inClass = false;
+      for (const auto &c : classes_)
+        if (i >= c.keyword && i <= c.bodyClose)
+          inClass = true;
+      if (inClass || isPreprocessorLine(i))
+        continue;
+      size_t lp = ts.nextSig(i);
+      if (!ts.isPunct(lp, "("))
+        continue;
+      size_t rp = ts.matchParen(lp);
+      if (rp == kNPos)
+        continue;
+      size_t after = ts.nextSig(rp);
+      if (after == kNPos ||
+          (!ts.isPunct(after, "{") && !ts.isPunct(after, ";")))
+        continue;
+      size_t prev = ts.prevSig(i);
+      if (prev == kNPos ||
+          !(ts[prev].kind == TokKind::Identifier || ts.isPunct(prev, "*") ||
+            ts.isPunct(prev, "]") || ts.isPunct(prev, ")")))
+        continue;
+      functionNames_.insert(ts[i].text);
+    }
+  }
+
   /// Collect function definitions whose parameters use C+ default arguments.
   void collectDefaultArgs() {
     static const std::set<std::string> kControl = {
@@ -1848,6 +2021,12 @@ private:
   void emit(const std::string &s) { out_ += s; }
 
   void emitToken(size_t i) {
+    // Visibility specifiers are compiler metadata: strip the word but keep its
+    // width so Clang diagnostics on the same line keep their columns.
+    if (visibilityTokens_.count(i)) {
+      out_.append(ts[i].text.size(), ' ');
+      return;
+    }
     // A by-value class parameter is a borrowed reference in C+: emit the
     // pointer in the declaration while keeping the C+ spelling in source.
     if (byRefStarAt_.count(i))
@@ -1971,8 +2150,9 @@ private:
   /// `.hp` headers are lowered into each including translation unit; class
   /// members get internal linkage so repeated inclusion cannot duplicate
   /// symbols. `static inline` also avoids unused-function warnings.
-  void emitMemberLinkage() {
-    if (headerMode_)
+  void emitMemberLinkage(const std::string &className = "") {
+    if (headerMode_ ||
+        (!className.empty() && isTemplateInstantiatedClass(className)))
       emit("static inline ");
   }
 
@@ -2013,8 +2193,10 @@ private:
   }
 
   void emitMethodSignature(const ClassInfo &c, const MethodInfo &m,
-                           const std::string &ret) {
-    emitMemberLinkage();
+                           const std::string &ret,
+                           bool externalDecl = false) {
+    if (!externalDecl)
+      emitMemberLinkage(c.name);
     if (m.name == c.name) {
       emit(c.name + " " +
            ctorSymbolFor(c.name, paramArity(m.lparen, m.rparen)) + "(");
@@ -2057,7 +2239,7 @@ private:
     emit("};\n");
     emit("typedef struct " + c.name + " " + c.name + ";\n");
     if (c.hasDrop) {
-      emitMemberLinkage();
+      emitMemberLinkage(c.name);
       emit("void " + c.name + "_drop(" + c.name + " *self);\n");
     }
     // Forward-declare methods so constructors and methods can call members
@@ -2068,7 +2250,7 @@ private:
       if (m.name != c.name && methodReturnType(m).empty())
         continue;
       std::string ret = (m.name == c.name) ? "" : methodReturnType(m);
-      emitMethodSignature(c, m, ret);
+      emitMethodSignature(c, m, ret, headerMode_ && m.declaredOnly);
       emit(";\n");
     }
     if (c.syntheticCtor) {
@@ -2132,7 +2314,9 @@ private:
   ///   ret Class::method(params) { body } -> ret Class_method(Class *self, params) { body }
   ///   Class::Class(params) { body }      -> Class Class_ctor(params) { body }
   void emitOutOfLine(const OutOfLineMethod &o) {
-    const ClassInfo &c = classes_[o.classIndex];
+    const ClassInfo &c =
+        o.classIndex != kNPos ? classes_[o.classIndex]
+                              : externalClassInfos_[o.className];
     changed_ = true;
     MethodInfo m;
     m.name = ts[o.nameIdx].text;
@@ -3122,6 +3306,11 @@ private:
         arrays_.count(ts[firstInit].text) &&
         ts.nextSig(firstInit) == end) {
       emit("__typeof__(&" + ts[firstInit].text + "[0])");
+    } else if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
+               functionNames_.count(ts[firstInit].text) &&
+               ts.nextSig(firstInit) == end &&
+               !hasLocalBinding(ts[firstInit].text, i)) {
+      emit("__typeof__(&" + ts[firstInit].text + ")");
     } else {
       emit("__typeof__(");
       emitRange(eq + 1, end);
@@ -3612,6 +3801,245 @@ private:
     return true;
   }
 
+  bool isPreprocessorLine(size_t i) const {
+    size_t k = ts.prevSig(i);
+    while (k != kNPos && ts[k].line == ts[i].line) {
+      if (ts.isPunct(k, "#"))
+        return true;
+      k = ts.prevSig(k);
+    }
+    return false;
+  }
+
+  /// Visibility specifiers are a modern C+ (`.cp`/`.hp`) surface rule.  Plain
+  /// C sources keep `private`/`internal` as ordinary identifiers.
+  static bool isCPlusVisibilitySource(const std::string &name) {
+    return name.size() > 3 &&
+           (name.compare(name.size() - 3, 3, ".cp") == 0 ||
+            name.compare(name.size() - 3, 3, ".hp") == 0);
+  }
+
+  void collectMacroNames() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (!ts.isPunct(i, "#"))
+        continue;
+      size_t directive = ts.nextSig(i);
+      if (!ts.isIdent(directive, "define"))
+        continue;
+      size_t name = ts.nextSig(directive);
+      if (name < ts.size() && ts[name].kind == TokKind::Identifier)
+        macroNames_.insert(ts[name].text);
+    }
+  }
+
+  /// Recognise `private <ret> name(params) { ... }` / `internal ...` at file
+  /// scope.  Returns false for an ordinary identifier named private/internal,
+  /// including header macro names and typedef names.
+  bool visibilityTokenAt(size_t i, std::string *name) const {
+    if (!isCPlusVisibilitySource(filename_))
+      return false;
+    if (!ts.isIdent(i, "private") && !ts.isIdent(i, "internal"))
+      return false;
+    if (typedefNames_.count(ts[i].text) || macroNames_.count(ts[i].text))
+      return false;
+    if (isPreprocessorLine(i))
+      return false;
+    size_t prev = ts.prevSig(i);
+    if (prev != kNPos &&
+        (ts.isPunct(prev, ".") || ts.isPunct(prev, "->") ||
+         ts.isPunct(prev, "::") || ts.isPunct(prev, "#") ||
+         ts.isPunct(prev, "=") || ts.isPunct(prev, ",") ||
+         ts.isPunct(prev, "(") || ts.isPunct(prev, ")") ||
+         ts.isPunct(prev, "[")))
+      return false;
+    size_t next = ts.nextSig(i);
+    if (next >= ts.size())
+      return false;
+    if (ts.isPunct(next, "(") || ts.isPunct(next, "=") ||
+        ts.isPunct(next, ";") || ts.isPunct(next, ",") ||
+        ts.isPunct(next, ")") || ts.isPunct(next, "{"))
+      return false;
+    size_t lparen = kNPos;
+    for (size_t j = next; j < ts.size(); ++j) {
+      if (ts.isTrivia(j))
+        continue;
+      if (ts.isPunct(j, "(")) {
+        lparen = j;
+        break;
+      }
+      if (ts.isPunct(j, ";") || ts.isPunct(j, "=") || ts.isPunct(j, "{") ||
+          ts.isPunct(j, "}") || ts.isPunct(j, ",") || ts.isPunct(j, "["))
+        break;
+    }
+    if (lparen == kNPos)
+      return false;
+    size_t nm = ts.prevSig(lparen);
+    if (nm == kNPos || nm <= i || ts[nm].kind != TokKind::Identifier)
+      return false;
+    for (size_t j = next; j < nm; ++j)
+      if (ts.isPunct(j, "::"))
+        return false;
+    size_t rp = ts.matchParen(lparen);
+    if (rp == kNPos)
+      return false;
+    size_t after = ts.nextSig(rp);
+    if (after >= ts.size())
+      return false;
+    if (!ts.isPunct(after, "{") && !ts.isPunct(after, ";"))
+      return false;
+    name->assign(ts[nm].text);
+    return true;
+  }
+
+  void collectVisibilityDeclarations() {
+    int brace = 0;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isPunct(i, "{")) {
+        ++brace;
+        continue;
+      }
+      if (ts.isPunct(i, "}")) {
+        if (brace > 0)
+          --brace;
+        continue;
+      }
+      if (brace != 0)
+        continue;
+      std::string name;
+      if (!visibilityTokenAt(i, &name))
+        continue;
+      VisibilityDecl decl;
+      decl.name = name;
+      decl.fileOnly = ts.isIdent(i, "private");
+      decl.file = normalizedPath(filename_);
+      decl.line = ts[i].line;
+      decl.column = ts[i].column;
+      visibilityTokens_.insert(i);
+      changed_ = true;
+      if (headerMode_) {
+        std::vector<VisibilityDecl> &decls = externalVisibility()[name];
+        bool duplicate = false;
+        for (const VisibilityDecl &existing : decls)
+          if (existing.file == decl.file && existing.line == decl.line &&
+              existing.column == decl.column &&
+              existing.fileOnly == decl.fileOnly)
+            duplicate = true;
+        if (!duplicate)
+          decls.push_back(decl);
+      }
+    }
+  }
+
+  static std::string absoluteNormalizedPath(const std::string &path) {
+    std::string normalized = normalizedPath(path);
+    const bool anchored =
+        !normalized.empty() &&
+        (normalized[0] == '/' ||
+         (normalized.size() >= 3 && normalized[1] == ':' &&
+          normalized[2] == '/'));
+    if (anchored)
+      return normalized;
+    char cwd[4096];
+#ifdef _WIN32
+    if (!_getcwd(cwd, sizeof(cwd)))
+#else
+    if (!getcwd(cwd, sizeof(cwd)))
+#endif
+      return normalized;
+    return normalizedPath(std::string(cwd) + "/" + normalized);
+  }
+
+  bool visibilityAllowed(const VisibilityDecl &decl,
+                         const std::string &caller) const {
+    const std::string normalizedCaller = absoluteNormalizedPath(caller);
+    if (absoluteNormalizedPath(decl.file) == normalizedCaller)
+      return true;
+    if (!decl.fileOnly &&
+        directoryOf(absoluteNormalizedPath(decl.file)) ==
+            directoryOf(normalizedCaller))
+      return true;
+    return false;
+  }
+
+  void checkVisibilityCalls() {
+    if (externalVisibility().empty())
+      return;
+    int brace = 0;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isPunct(i, "{")) {
+        ++brace;
+        continue;
+      }
+      if (ts.isPunct(i, "}")) {
+        if (brace > 0)
+          --brace;
+        continue;
+      }
+      if (ts[i].kind != TokKind::Identifier || visibilityTokens_.count(i))
+        continue;
+      auto entry = externalVisibility().find(ts[i].text);
+      if (entry == externalVisibility().end())
+        continue;
+      size_t next = ts.nextSig(i);
+      if (next >= ts.size() || !ts.isPunct(next, "("))
+        continue;
+      size_t prev = ts.prevSig(i);
+      if (prev != kNPos &&
+          (ts.isPunct(prev, ".") || ts.isPunct(prev, "->") ||
+           ts.isPunct(prev, "::") || ts.isPunct(prev, "#") ||
+           ts.isIdent(prev, "define") || ts.isIdent(prev, "sizeof") ||
+           ts.isIdent(prev, "typeof") || ts.isIdent(prev, "__typeof__")))
+        continue;
+      if (isPreprocessorLine(i))
+        continue;
+      // A file-scope function declarator (prototype or definition) is not a
+      // call: `int foo(int);` / `private int foo(int) { ... }`.
+      if (brace == 0) {
+        size_t rp = ts.matchParen(next);
+        size_t after = rp == kNPos ? kNPos : ts.nextSig(rp);
+        bool declaratorTail =
+            after != kNPos &&
+            (ts.isPunct(after, "{") || ts.isPunct(after, ";"));
+        bool declaratorHead =
+            prev != kNPos &&
+            (ts[prev].kind == TokKind::Identifier || ts.isPunct(prev, "*") ||
+             ts.isPunct(prev, "]") || ts.isPunct(prev, ")"));
+        if (declaratorTail && declaratorHead && !ts.isIdent(prev, "return"))
+          continue;
+      }
+      bool allowed = false;
+      const VisibilityDecl *denied = nullptr;
+      for (const VisibilityDecl &decl : entry->second) {
+        if (visibilityAllowed(decl, filename_)) {
+          allowed = true;
+          break;
+        }
+        if (!denied)
+          denied = &decl;
+      }
+      if (allowed || !denied)
+        continue;
+      const char *scope = denied->fileOnly ? "private" : "internal";
+      Diag diag;
+      diag.level = DiagLevel::Error;
+      diag.message = std::string("[CPLUS-VISIBILITY] function '") + ts[i].text +
+                     "' is " + scope + " and cannot be called from '" +
+                     normalizedPath(filename_) + "'";
+      diag.file = filename_;
+      diag.line = ts[i].line;
+      diag.column = ts[i].column;
+      diag.help =
+          std::string("declared '") + scope + "' at " + denied->file + ":" +
+          std::to_string(denied->line) + ":" +
+          std::to_string(denied->column) + "; " +
+          (denied->fileOnly
+               ? "a private function may only be called from that file"
+               : "an internal function may only be called from files in '" +
+                     directoryOf(denied->file) + "'");
+      diags_.report(std::move(diag));
+    }
+  }
+
   TokenStream ts;
   DiagnosticEngine &diags_;
   std::string filename_;
@@ -3631,6 +4059,7 @@ private:
   std::map<std::string, size_t> defaultsByName_;
   std::vector<ResourceInfo> resources_;
   std::vector<ClassInfo> classes_;
+  std::map<std::string, ClassInfo> externalClassInfos_;
   std::vector<OutOfLineMethod> outOfLine_;
   std::vector<std::string> resourceTypes_;
   std::vector<std::string> classTypes_;
@@ -3639,6 +4068,8 @@ private:
   std::set<std::string> classNamesWithCtor_;
   std::map<std::string, std::map<size_t, std::string>> ctorSymbols_;
   std::set<std::string> externalClassNames_;
+  std::set<size_t> visibilityTokens_;
+  std::set<std::string> macroNames_;
   std::set<std::string> typedefNames_;
   std::map<std::string, std::string> varClasses_;
   std::vector<VarBinding> varBindings_;
@@ -3649,6 +4080,7 @@ private:
   std::set<size_t> byRefAmpAt_;
   std::map<std::string, FieldType> fieldTypes_;
   std::map<std::string, size_t> arrays_;
+  std::set<std::string> functionNames_;
   std::vector<ScopedArrayExtent> scopedArrays_;
   std::set<std::string> dynamicPointers_;
   std::vector<DynamicLength> dynamicLengths_;
@@ -3938,6 +4370,12 @@ void registerExternalClass(const std::string &name, bool hasConstructor) {
     externalCtors().insert(name);
 }
 
+void registerExternalClassSummary(const ExternalClassSummary &summary) {
+  registerExternalClass(summary.name, summary.hasCtor);
+  ExternalClassSummary &stored = externalClassSummaries()[summary.name];
+  stored = summary;
+}
+
 void registerExternalResource(const std::string &name) {
   externalResources().insert(name);
 }
@@ -3946,6 +4384,8 @@ void clearExternalClasses() {
   externalClasses().clear();
   externalCtors().clear();
   externalResources().clear();
+  externalVisibility().clear();
+  externalClassSummaries().clear();
 }
 
 namespace {
@@ -6898,6 +7338,10 @@ static void collectPointerExtents(
     size_t lhs = ts.prevSig(i);
     if (lhs == kNPos || ts[lhs].kind != TokKind::Identifier)
       continue;
+    size_t beforeLhs = ts.prevSig(lhs);
+    if (beforeLhs != kNPos && (ts.isPunct(beforeLhs, ".") ||
+                               ts.isPunct(beforeLhs, "->")))
+      continue; // member store, not a local pointer variable
     size_t semi = ts.statementEnd(i);
     if (semi == kNPos || semi > ts.size())
       semi = ts.size();
@@ -7031,6 +7475,31 @@ static void checkUnprovenPointerDerefs(
       op = i;
       idx = ts.nextSig(i);
       semi = ts.statementEnd(i);
+    } else if (ts.isPunct(i, "++") || ts.isPunct(i, "--")) {
+      // Pointer increments/decrements advance by an unproven amount just like
+      // `p += k`.  Treat postfix `p++` and prefix `++p` alike; a tracked
+      // pointer later dereferenced must not rely on an unbounded step.
+      size_t prev = ts.prevSig(i);
+      size_t next = ts.nextSig(i);
+      size_t varTok = kNPos;
+      if (prev != kNPos && ts[prev].kind == TokKind::Identifier) {
+        size_t before = ts.prevSig(prev);
+        if (before == kNPos || !(ts.isPunct(before, ".") ||
+                                 ts.isPunct(before, "->")))
+          varTok = prev;
+      } else if (next != kNPos && ts[next].kind == TokKind::Identifier) {
+        size_t after = ts.nextSig(next);
+        if (after == kNPos || !(ts.isPunct(after, ".") ||
+                                ts.isPunct(after, "->") ||
+                                ts.isPunct(after, "[")))
+          varTok = next;
+      }
+      if (varTok == kNPos)
+        continue;
+      name = varTok;
+      op = i;
+      idx = i; // no literal offset exemption applies to ++/--
+      semi = i; // scan for a later dereference from the increment onward
     }
     if (name == kNPos || idx == kNPos || semi == kNPos || semi >= ts.size())
       continue;
@@ -7917,7 +8386,7 @@ std::string instrumentDynamicArrayBounds(
   auto managedAllocIn = [](const std::string &text) {
     static const char *names[] = {"cplus_alloc", "cplus_zalloc", "cplus_realloc",
                                   "cplus_alloc_array", "cplus_new",
-                                  "cplus_new_array"};
+                                  "cplus_new_array", "stdlib_realloc"};
     auto ident = [](char c) {
       return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
              (c >= '0' && c <= '9') || c == '_';
@@ -7981,8 +8450,35 @@ std::string instrumentDynamicArrayBounds(
   const auto &ptrSites = checkedPointerSites();
   for (const CheckedPointerSite &site : ptrSites) {
     size_t span = site.end > site.begin ? site.end - site.begin : 0;
-    const std::string macro = site.compound ? "CPLUS_PTR_CHECK_ASSIGN("
-                                            : "CPLUS_PTR_CHECK(";
+    // The AST records base/index by role.  For a commuted expression such as
+    // `k + p` the source order is index-first, so the macro must swap them
+    // back; passing them in source order checked the pointer as an index and
+    // produced invalid C (`CPLUS_PTR_CHECK(k, p, ...)`).
+    bool operandSwapped = false;
+    if (!site.compound && span != 0 && !site.index.empty() &&
+        site.index != site.base) {
+      size_t p = site.begin;
+      while (p < site.end && p < source.size() &&
+             (source[p] == ' ' || source[p] == '\t' || source[p] == '\n' ||
+              source[p] == '\r'))
+        ++p;
+      // Require an identifier boundary so `z` does not match the prefix of
+      // `zlib`.
+      if (p + site.index.size() <= source.size() &&
+          source.compare(p, site.index.size(), site.index) == 0) {
+        char after = p + site.index.size() < source.size()
+                         ? source[p + site.index.size()]
+                         : '\0';
+        if (!((after >= 'a' && after <= 'z') ||
+              (after >= 'A' && after <= 'Z') ||
+              (after >= '0' && after <= '9') || after == '_'))
+          operandSwapped = true;
+      }
+    }
+    const std::string macro =
+        site.compound ? "CPLUS_PTR_CHECK_ASSIGN("
+                      : (operandSwapped ? "CPLUS_PTR_CHECK_REV("
+                                        : "CPLUS_PTR_CHECK(");
     const std::string tail =
         ", " + (site.count.empty() ? std::string("0") : site.count) + ", " +
         (site.negative ? "1" : "0") + ", \"" + site.expr + "\", " +
@@ -8246,6 +8742,8 @@ std::string instrumentDynamicArrayBounds(
                "  ({ CPLUS_PTR_BODY(B, I, C, N, T, D) \\\n"
                "     ((N) ? (*__cplus_bp - __cplus_ip) \\\n"
                "          : (*__cplus_bp + __cplus_ip)); })\n"
+               "#define CPLUS_PTR_CHECK_REV(I, B, C, N, T, D) \\\n"
+               "  CPLUS_PTR_CHECK(B, I, C, N, T, D)\n"
                "#define CPLUS_PTR_CHECK_ASSIGN(B, I, C, N, T, D) \\\n"
                "  ({ CPLUS_PTR_BODY(B, I, C, N, T, D) \\\n"
                "     *__cplus_bp = ((N) ? (*__cplus_bp - __cplus_ip) \\\n"
@@ -8258,6 +8756,8 @@ std::string instrumentDynamicArrayBounds(
                "       : (__cplus_inline_check_ptr_formation((const void *)(B), \\\n"
                "       (size_t)(C), (int64_t)(I) * ((N) ? -1 : 1), \\\n"
                "       __FILE__, __LINE__, T), (B) + (I)))\n"
+               "#define CPLUS_PTR_CHECK_REV(I, B, C, N, T, D) \\\n"
+               "  CPLUS_PTR_CHECK(B, I, C, N, T, D)\n"
                "#define CPLUS_PTR_CHECK_ASSIGN(B, I, C, N, T, D) \\\n"
                "  ((B) = CPLUS_PTR_CHECK(B, I, C, N, T, D))\n"
                "#endif\n";
@@ -9005,6 +9505,11 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
       }
       resume = hc + 1;
       scan = skipSpace(source, resume);
+    }
+    if (firstHandler && diags) {
+      diags->error("try statement must have a catch clause: C+ requires exactly "
+                   "one handler",
+                   filename);
     }
 
     // A plain compound block (not `do { } while (0)`) keeps break/continue

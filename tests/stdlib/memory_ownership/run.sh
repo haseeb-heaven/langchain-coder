@@ -48,7 +48,9 @@ for mode in strict_none ubsan; do
         diffout="$OUT/${t}_${mode}.diff"
 
         printf 'BUILD %s %s\n' "$t" "$mode"
-        timeout -k 5 30 "$CPLUS" $FLAGS "$DIR/$t.cp" -o "$exe" \
+        src="$DIR/$t.cp"
+        [ "$t" = "mo_ownership_lifetime" ] && src="$ROOT/stdlib/internal_memory_ownership_test.cp"
+        timeout -k 5 30 "$CPLUS" $FLAGS "$src" -o "$exe" \
             >"$blog" 2>&1
         brc=$?
         if [ "$brc" -ne 0 ]; then

@@ -32,7 +32,7 @@ static int arena_failures = 0;
 static void acheck(const char *tag, int cond) {
     arena_checks++;
     if (!cond) arena_failures++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 int main(void) {
@@ -42,9 +42,9 @@ int main(void) {
     stdlib_arena_block *first;
     stdlib_arena_block *spill1;
     stdlib_arena_block *spill2;
-    void *spill_p = (void *)0;
-    void *spill_p1 = (void *)0;
-    void *spill_p2 = (void *)0;
+    CPLUS_NULLABLE void *spill_p = (void *)0;
+    CPLUS_NULLABLE void *spill_p1 = (void *)0;
+    CPLUS_NULLABLE void *spill_p2 = (void *)0;
     uint64_t g0;
     uint64_t g1;
     void *p;
@@ -365,6 +365,6 @@ int main(void) {
         acheck("a_small_caller_intact", buf[0] == 0x22u);
     }
 
-    print("ARENA", arena_checks, arena_failures);
+    println("ARENA", arena_checks, arena_failures);
     return arena_failures == 0 ? 0 : 1;
 }

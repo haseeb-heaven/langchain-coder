@@ -1,0 +1,7 @@
+/* spec: VIS-1, VIS-2: declarations for functions defined in one TU. */
+#ifndef CPLUS_VISIBILITY_PROVIDER_HP
+#define CPLUS_VISIBILITY_PROVIDER_HP
+private int provider_secret(int x);
+internal int provider_internal(int x);
+int provider_public(int x);
+#endif

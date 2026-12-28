@@ -89,6 +89,14 @@ NEG = [
      "printf(\"%d\\n\", q[9]); return 0; }\n",
      "pointer created from integer value has unverifiable provenance"),
     # Uninitialized-memory detection: local read before initialization.
+    # Provenance: a pointer stored in a struct field stays tracked, so a
+    # second release through the same field is still rejected.
+    ("neg_field_double_release", PRELUDE +
+     "struct S{int *p;};\n"
+     "int main(void){ struct S s; s.p=cplus_new_array(int,4); s.p[3]=7; "
+     "printf(\"%d\\n\",s.p[3]); cplus_release(s.p); cplus_release(s.p); "
+     "return 0; }\n",
+     "double release"),
     ("neg_uninitialized_local_read", STD +
      "int main(void){ int x; printf(\"%d\\n\", x); return 0; }\n",
      "variable 'x' is uninitialized when used here"),
@@ -104,6 +112,11 @@ POS = [
     ("pos_struct_field_in_bounds", PRELUDE + "struct S{int *p;};\n"
      "int main(void){ struct S s; s.p=cplus_new_array(int,4); s.p[3]=7; "
      "printf(\"%d\\n\",s.p[3]); cplus_release(s.p); return 0; }\n", "7\n"),
+    ("pos_nested_struct_field_in_bounds", PRELUDE +
+     "struct I{int *p;}; struct O{struct I i;};\n"
+     "int main(void){ struct O o; o.i.p=cplus_new_array(int,4); o.i.p[3]=7; "
+     "printf(\"%d\\n\",o.i.p[3]); cplus_release(o.i.p); return 0; }\n",
+     "7\n"),
     ("pos_conditional_in_bounds", PRELUDE +
      "int main(void){ int *p=cplus_new_array(int,4); int f=0; int *q=f?p:p; "
      "q[3]=7; printf(\"%d\\n\",q[3]); cplus_release(p); return 0; }\n", "7\n"),

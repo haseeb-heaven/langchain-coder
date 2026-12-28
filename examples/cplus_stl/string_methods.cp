@@ -1,8 +1,9 @@
 /* C+ STL 062: modern methods on a DataStack-backed owning string.
  *
- * Exercises push, trim, replace, len, contains, starts_with, ends_with,
- * remove, first, last and is_empty.  No manual buffer, no
- * separate string engine: every method is additive on stdlib/string.hp.
+ * Exercises push_back, trim, replace, len, contains, starts_with, ends_with,
+ * remove, first, last and is_empty on the public string<data_stack> template.
+ * No manual buffer, no separate string engine: every method is additive on
+ * the C+ STL string.
  *
  * Expected stdout (exact):
  *   INIT 16 0 32 32
@@ -14,35 +15,22 @@
  *   FINAL 10 H ! 0 0
  */
 #include "cplus/cplus.h"
-#include "stdlib/error.hp"
-#include "stdlib/datastack.hp"
-#include "stdlib/scoped_mem.hp"
-#include "stdlib/string_policy.hp"
+#include "stdlib/io.hp"
+#include "stdlib/ctl/string.hp"
 #include "stdlib/no_heap.hp"
 
 int main(void) {
-    error e = error();
-    stdlib_scoped_stack *ds = stdlib_scoped_stack_current(&e);
     int failures = 0;
-    if (ds == (stdlib_scoped_stack *)0) {
-        println("FAILED datastack");
-        return 2;
-    }
-    stdlib_set_error_callback((stdlib_error_callback)0);
-    {
-        stdlib_scratch_scope frame = stdlib_scratch_scope(ds);
-        string text = string_arena("  Hello, world  ");
-        println("INIT", text.length(), text.is_empty(), (int)text.first(), (int)text.last());
-        println("QUERY", text.contains("world"), text.starts_with("  Hello"),
-                text.ends_with("world  "));
-        text.trim();
-        println("TRIM", text.c_str(), text.length());
-        println("REPLACE", text.replace("world", "C+"), text.c_str());
-        println("PUSH", text.push_back('!'), text.push(" Yes"), text.c_str());
-        println("REMOVE", text.remove(" Yes"), text.c_str());
-        println("FINAL", text.length(), text.first(), text.last(), text.empty(), text.is_empty());
-        text.drop();
-        frame.drop();
-    }
+    string<data_stack> text = "  Hello, world  ";
+    println("INIT", text.length(), (int)text.is_empty(), (int)text.first(), (int)text.last());
+    println("QUERY", (int)text.contains("world"), (int)text.starts_with("  Hello"),
+            (int)text.ends_with("world  "));
+    text.trim();
+    println("TRIM", text.c_str(), text.length());
+    println("REPLACE", text.replace("world", "C+"), text.c_str());
+    println("PUSH", text.push_back('!'), text.append(" Yes"), text.c_str());
+    println("REMOVE", text.remove(" Yes"), text.c_str());
+    println("FINAL", text.length(), text.first(), text.last(), (int)text.empty(), (int)text.is_empty());
+    text.drop();
     return failures == 0 ? 0 : 1;
 }

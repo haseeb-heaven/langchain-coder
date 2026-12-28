@@ -1,9 +1,8 @@
 /* Adversarial regression family: exact-fit / one-byte-too-small boundaries.
  *
  * Covers, with deterministic self-checking assertions:
- *   memory.hp  - guarded copy/set at exactly the tracked capacity and one byte
- *                past it, for capacities 1, 2, 3 and 4; sentinel preservation
- *                on every refusal; exact return/error codes.
+ *   memory.hp  - guarded copy/set exact-fit and one-over coverage moved to
+ *                stdlib/internal_memory_test.cp (internal scope).
  *   string.hp  - substr()/field() into exact-fit, one-byte-too-small (truncated
  *                by contract), and one-byte output buffers; 1..4 byte sweeps;
  *                empty input; repeated zero-length calls; stale sentinels.
@@ -28,7 +27,6 @@
 #include "stdlib/string.hp"
 #include "stdlib/vector.hp"
 #include "stdlib/collections.hp"
-#include "stdlib/memory.hp"
 
 static int ef_checks = 0;
 static int ef_failures = 0;
@@ -70,96 +68,6 @@ static int ef_bytes_eq(const unsigned char *a, const unsigned char *b,
             return 0;
     }
     return 1;
-}
-
-/* ---- memory.hp: 1..4 byte capacity sweeps -------------------------------- */
-
-static void ef_mem_case(const char *prefix, size_t cap) {
-    error e = error();
-    char tag[48];
-    unsigned char pattern[5];
-    unsigned char *ef_src;
-    unsigned char *ef_dst;
-    void *ef_src_h;
-    void *ef_dst_h;
-    unsigned long long tok;
-    int rc;
-    size_t i;
-
-    pattern[0] = 0x11;
-    pattern[1] = 0x22;
-    pattern[2] = 0x33;
-    pattern[3] = 0x44;
-    pattern[4] = 0x55;
-
-    ef_src = (unsigned char *)stdlib_alloc(cap + 1);
-    ef_dst = (unsigned char *)stdlib_alloc(cap);
-    if (ef_src == (unsigned char *)0 || ef_dst == (unsigned char *)0) {
-        snprintf(tag, sizeof(tag), "%s_alloc", prefix);
-        ef_check(tag, 0);
-        ef_src_h = ef_src;
-        ef_dst_h = ef_dst;
-        stdlib_mem_release(&ef_src_h);
-        stdlib_mem_release(&ef_dst_h);
-        return;
-    }
-    for (i = 0; i < cap + 1; i++)
-        ef_src[i] = pattern[i];
-    for (i = 0; i < cap; i++)
-        ef_dst[i] = 0xEE;
-    tok = stdlib_mem_token(ef_dst);
-
-    snprintf(tag, sizeof(tag), "%s_cap", prefix);
-    ef_check(tag, stdlib_mem_capacity(ef_dst) == cap);
-
-    /* Exact fit: n == destination capacity. */
-    snprintf(tag, sizeof(tag), "%s_copy_exact", prefix);
-    rc = stdlib_mem_copy(ef_dst, 0, ef_src, 0, cap, tok, &e);
-    ef_check(tag, rc == STDLIB_OK && ef_err_is(&e, 0, 0, 0) &&
-                      ef_bytes_eq(ef_dst, ef_src, cap));
-
-    /* One byte too many: refused with BOUNDS, destination untouched. */
-    for (i = 0; i < cap; i++)
-        ef_dst[i] = 0xEE;
-    snprintf(tag, sizeof(tag), "%s_copy_over", prefix);
-    rc = stdlib_mem_copy(ef_dst, 0, ef_src, 0, cap + 1, tok, &e);
-    ef_check(tag, rc == STDLIB_FAIL &&
-                      e.category() == STDLIB_CATEGORY_BOUNDS &&
-                      e.code() == (int)CPLUS_EXIT_BOUNDS &&
-                      ef_all_byte(ef_dst, cap, 0xEE));
-
-    /* Exact-fit fill.  Clear the error left by the previous refusal first:
-     * guarded helpers report failures but never reset the error object. */
-    for (i = 0; i < cap; i++)
-        ef_dst[i] = 0xEE;
-    e.clear();
-    snprintf(tag, sizeof(tag), "%s_set_exact", prefix);
-    rc = stdlib_mem_set(ef_dst, 0, 0x77, cap, tok, &e);
-    ef_check(tag, rc == STDLIB_OK && ef_err_is(&e, 0, 0, 0) &&
-                      ef_all_byte(ef_dst, cap, 0x77));
-
-    /* One-too-many fill: refused, sentinel preserved. */
-    for (i = 0; i < cap; i++)
-        ef_dst[i] = 0xEE;
-    snprintf(tag, sizeof(tag), "%s_set_over", prefix);
-    rc = stdlib_mem_set(ef_dst, 0, 0x77, cap + 1, tok, &e);
-    ef_check(tag, rc == STDLIB_FAIL &&
-                      e.category() == STDLIB_CATEGORY_BOUNDS &&
-                      e.code() == (int)CPLUS_EXIT_BOUNDS &&
-                      ef_all_byte(ef_dst, cap, 0xEE));
-
-    /* Off-by-one interior offset: cap-1 bytes fit exactly at offset 1. */
-    for (i = 0; i < cap; i++)
-        ef_dst[i] = 0xEE;
-    snprintf(tag, sizeof(tag), "%s_interior_exact", prefix);
-    rc = stdlib_mem_set(ef_dst, 1, 0x33, cap - 1, tok, &e);
-    ef_check(tag, rc == STDLIB_OK && ef_dst[0] == 0xEE &&
-                      ef_all_byte(ef_dst + 1, cap - 1, 0x33));
-
-    ef_src_h = ef_src;
-    ef_dst_h = ef_dst;
-    stdlib_mem_release(&ef_src_h);
-    stdlib_mem_release(&ef_dst_h);
 }
 
 /* ---- string.hp: substr()/field() output buffer sweeps -------------------- */
@@ -435,10 +343,6 @@ static void ef_ring_fit(void) {
 }
 
 int main(void) {
-    ef_mem_case("ef_m1", 1);
-    ef_mem_case("ef_m2", 2);
-    ef_mem_case("ef_m3", 3);
-    ef_mem_case("ef_m4", 4);
 
     ef_str_case("ef_s0", "", 0);
     ef_str_case("ef_s1", "a", 1);

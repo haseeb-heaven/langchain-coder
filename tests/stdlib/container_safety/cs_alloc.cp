@@ -30,7 +30,7 @@ static void check(const char *tag, int cond) {
     g_checks++;
     if (!cond)
         g_failed++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 static void checkn(const char *prefix, int n, int cond) {
@@ -657,6 +657,6 @@ int main(void) {
     stdlib_alloc_fail_reset();
     check("a_terminated", 1);
     stdlib_telemetry_set_enabled(0);
-    print("CONTAINER_SAFETY", g_checks, g_failed);
+    println("CONTAINER_SAFETY", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

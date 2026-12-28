@@ -1,5 +1,13 @@
 /* C+ modern standard library: scoped thread-local DataStack (scratch bump stack).
  *
+ * C+ class API: `#include "stdlib/datastack.hp"` and use `datastack<T>
+ * memory; memory.allocate(); memory.deallocate(ptr);`. The compiler lowers the
+ * template to one class per T backed by stdlib_datastack. It returns raw,
+ * zeroed, 16-byte aligned storage, enforces LIFO deallocation, returns NULL on
+ * exhaustion and returns -1 from a rejected deallocate. Construction and
+ * destruction of T are the caller's responsibility. See
+ * docs/stdlib/MEMORY_ALLOCATORS.md and tests/cases/memory_datastack_api.cp.
+ *
  * MODERN LAYER ONLY.  Each thread gets one scratch stack (a single __thread
  * variable defined in libc/src/stdlib/datastack_tls.c).  Entering a scope
  * records saved_top; leaving restores it in one store.  Containers using the

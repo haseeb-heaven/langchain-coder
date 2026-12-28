@@ -12,6 +12,20 @@
 #include <sstream>
 
 namespace cplus {
+
+namespace {
+
+std::set<std::string> &templateInstantiatedClassNames() {
+  static std::set<std::string> names;
+  return names;
+}
+
+} // namespace
+
+bool isTemplateInstantiatedClass(const std::string &name) {
+  return templateInstantiatedClassNames().count(name) != 0;
+}
+
 namespace {
 
 bool trivia(const Token &token) {
@@ -51,8 +65,12 @@ bool stlTemplateName(const std::string &name) {
       "inplace_vector", "bit_vector", "set", "multiset", "unordered_set",
       "unordered_map", "stack", "queue", "priority_queue", "btree_set",
       "flat_set", "flat_multiset", "flat_map", "flat_multimap", "hive",
-      "span", "string_view", "swiss_map", "hash_map"};
+      "span", "string_view", "swiss_map", "hash_map", "datastack", "pool"};
   return names.count(name) != 0;
+}
+
+std::string policyCRef(const std::string &policy) {
+  return policy == "arena" ? "cplus_stl_policy_arena" : policy;
 }
 
 bool isFloatingKeyType(const std::string &type) {
@@ -204,9 +222,9 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
    * stored in them, so a later drop()/find()/values() can release it. */
   std::string elemMagic = vecElem ? " out.magic = 0x43504C53u;" : "";
   std::string code =
-      "CPLUS_STL_VECTOR_DEFINE(" + storage + ", " + tag + ", " + policy + ")\n";
+      "CPLUS_STL_VECTOR_DEFINE(" + storage + ", " + tag + ", " + policyCRef(policy) + ")\n";
   if (stringElem || vecElem) {
-    std::string elemPolicy = extractTrailingStlPolicy(element, policy);
+    std::string elemPolicy = policyCRef(extractTrailingStlPolicy(element, policy));
     std::string cloneOwnedBody = stringElem
         ? "return src == (cplus_stl_string_state*)0 ? cplus_stl_string_create_owned(policy, \"\") : cplus_stl_string_create_owned(policy, cplus_stl_string_c_str(src));"
         : "return " + element + "_rt_deep_clone_owned_in(src, policy);";
@@ -222,7 +240,7 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
             "static void " + tag + "_deep_release(" + tag + "_state *s) { if (s == (" + tag + "_state*)0 || s->released) return; size_t i = " + tag + "_size(s); while (i > 0u) { --i; " + tag + "_elem_release(" + tag + "_at(s, i)); } " + tag + "_release(s); }\n"
             "static " + tag + "_state *" + tag + "_deep_clone_owned_in(" + tag + "_state *src, int policy) { " + tag + "_state *dst = " + tag + "_create_owned_in(policy); size_t i; size_t n; if (dst == (" + tag + "_state*)0) return (" + tag + "_state*)0; if (src == (" + tag + "_state*)0 || src->released) return dst; n = " + tag + "_size(src); for (i = 0u; i < n; ++i) { " + storage + " c = " + tag + "_elem_clone_owned(" + tag + "_at(src, i), policy); if (c == (" + storage + ")0) { " + tag + "_deep_release(dst); return (" + tag + "_state*)0; } if (" + tag + "_push(dst, c) != 0) { " + tag + "_elem_release(c); " + tag + "_deep_release(dst); return (" + tag + "_state*)0; } } return dst; }\n"
             "static " + tag + "_state *" + tag + "_deep_clone_in(" + tag + "_state *src, int policy) { " + tag + "_state *dst = " + tag + "_create_in(policy); size_t i; size_t n; if (dst == (" + tag + "_state*)0) return (" + tag + "_state*)0; if (src == (" + tag + "_state*)0 || src->released) return dst; n = " + tag + "_size(src); for (i = 0u; i < n; ++i) { " + storage + " c = " + tag + "_elem_clone_owned(" + tag + "_at(src, i), policy); if (c == (" + storage + ")0) { " + tag + "_deep_release(dst); return (" + tag + "_state*)0; } if (" + tag + "_push(dst, c) != 0) { " + tag + "_elem_release(c); " + tag + "_deep_release(dst); return (" + tag + "_state*)0; } } return dst; }\n"
-            "static " + tag + "_state *" + tag + "_deep_clone(" + tag + "_state *src) { int pol = (src != (" + tag + "_state*)0 && !src->released) ? src->policy : " + policy + "; return " + tag + "_deep_clone_in(src, pol); }\n"
+            "static " + tag + "_state *" + tag + "_deep_clone(" + tag + "_state *src) { int pol = (src != (" + tag + "_state*)0 && !src->released) ? src->policy : " + policyCRef(policy) + "; return " + tag + "_deep_clone_in(src, pol); }\n"
             "class " + tag + " {\n"
             "  " + tag + "_state *data;\n"
             "  unsigned magic;\n"
@@ -307,6 +325,138 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
   size_t node = 0;
   while ((node = code.find(tag + "_rt_node", node)) != std::string::npos)
     code.erase(node + tag.size() + 1, 3);
+  if (std::find(generated.begin(), generated.end(), code) == generated.end())
+    generated.push_back(std::move(code));
+  return tag;
+}
+
+std::string renderDataStackApi(const std::vector<Token> &tokens, size_t begin,
+                                size_t end,
+                                std::vector<std::string> &generated,
+                                const std::string &filename,
+                                DiagnosticEngine &diags, const Token &site) {
+  int depth = 0;
+  for (size_t i = begin; i < end; ++i) {
+    if (punct(tokens, i, "<")) ++depth;
+    else if (punct(tokens, i, ">")) --depth;
+    else if (punct(tokens, i, ",") && depth == 0) {
+      diags.error("std::datastack requires exactly one element type", filename,
+                  site.line, site.column);
+      return {};
+    }
+  }
+  std::string type = renderType(tokens, begin, end, generated, filename, diags, site);
+  if (type.empty()) return {};
+  std::string tag = "__cplus_datastack_" + identifier(type);
+  std::string code =
+      "class " + tag + " {\n"
+      "  stdlib_datastack impl;\n"
+      "  unsigned char *last_ptr;\n"
+      "  int initialized;\n"
+      "  " + tag + "() { this->initialized = 0; this->last_ptr = (unsigned char*)0; }\n"
+      "  int open(size_t reserve) {\n"
+      "    error e = error();\n"
+      "    if (this->initialized != 0) return -1;\n"
+      "    if (stdlib_datastack_init_vm(&this->impl, reserve == 0u ? (size_t)1048576u : reserve, &e) != STDLIB_OK) return -1;\n"
+      "    this->initialized = 1;\n"
+      "    return 0;\n"
+      "  }\n"
+      "  int init(size_t reserve) { return this->open(reserve); }\n"
+      "  " + type + "* allocate(void) {\n"
+      "    error e = error();\n"
+      "    unsigned char *prev_top;\n"
+      "    unsigned char *prev_last;\n"
+      "    unsigned char *raw;\n"
+      "    if (this->initialized == 0 && this->open(0u) != 0) return (" + type + "*)0;\n"
+      "    prev_top = this->impl.top;\n"
+      "    prev_last = this->last_ptr;\n"
+      "    raw = (unsigned char*)stdlib_datastack_alloc(&this->impl, sizeof(" + type + ") + 32u, 16u, &e);\n"
+      "    if (raw == (unsigned char*)0) return (" + type + "*)0;\n"
+      "    memcpy(raw, &prev_top, sizeof(prev_top));\n"
+      "    memcpy(raw + sizeof(prev_top), &prev_last, sizeof(prev_last));\n"
+      "    this->last_ptr = raw + 32u;\n"
+      "    return (" + type + "*)(raw + 32u);\n"
+      "  }\n"
+      "  int deallocate(" + type + "* ptr) {\n"
+      "    unsigned char *user;\n"
+      "    unsigned char *prev_top;\n"
+      "    unsigned char *prev_last;\n"
+      "    if (this->initialized == 0 || ptr == (" + type + "*)0) return -1;\n"
+      "    user = (unsigned char*)ptr;\n"
+      "    if (user != this->last_ptr) return -1;\n"
+      "    prev_top = (unsigned char*)0;\n"
+      "    prev_last = (unsigned char*)0;\n"
+      "    memcpy(&prev_top, user - 32u, sizeof(prev_top));\n"
+      "    memcpy(&prev_last, user - 32u + sizeof(prev_top), sizeof(prev_last));\n"
+      "    stdlib_datastack_retire_rewound(prev_top, this->impl.top);\n"
+      "    stdlib_datastack_poison(prev_top, this->impl.top);\n"
+      "    this->impl.top = prev_top;\n"
+      "    this->last_ptr = prev_last;\n"
+      "    return 0;\n"
+      "  }\n"
+      "  size_t capacity(void) { return this->initialized != 0 ? this->impl.capacity : 0u; }\n"
+      "  size_t used(void) { return this->initialized != 0 ? (size_t)(this->impl.top - this->impl.base) : 0u; }\n"
+      "  void drop(void) {\n"
+      "    error e = error();\n"
+      "    if (this->initialized != 0) { stdlib_datastack_destroy(&this->impl, &e); this->initialized = 0; }\n"
+      "    this->last_ptr = (unsigned char*)0;\n"
+      "  }\n"
+      "};\n";
+  if (std::find(generated.begin(), generated.end(), code) == generated.end())
+    generated.push_back(std::move(code));
+  return tag;
+}
+
+std::string renderPoolApi(const std::vector<Token> &tokens, size_t begin,
+                          size_t end, std::vector<std::string> &generated,
+                          const std::string &filename, DiagnosticEngine &diags,
+                          const Token &site) {
+  int depth = 0;
+  for (size_t i = begin; i < end; ++i) {
+    if (punct(tokens, i, "<")) ++depth;
+    else if (punct(tokens, i, ">")) --depth;
+    else if (punct(tokens, i, ",") && depth == 0) {
+      diags.error("std::pool requires exactly one element type", filename,
+                  site.line, site.column);
+      return {};
+    }
+  }
+  std::string type = renderType(tokens, begin, end, generated, filename, diags, site);
+  if (type.empty()) return {};
+  std::string tag = "__cplus_pool_" + identifier(type);
+  std::string code =
+      "class " + tag + " {\n"
+      "  stdlib_mem_pool impl;\n"
+      "  int initialized;\n"
+      "  size_t max_live;\n"
+      "  " + tag + "() { this->initialized = 0; this->max_live = 0u; }\n"
+      "  int open(size_t max_slots) {\n"
+      "    error e = error();\n"
+      "    if (this->initialized != 0) return -1;\n"
+      "    if (stdlib_mem_pool_init(&this->impl, sizeof(" + type + "), 16u, &e) != STDLIB_OK) return -1;\n"
+      "    this->max_live = max_slots;\n"
+      "    this->initialized = 1;\n"
+      "    return 0;\n"
+      "  }\n"
+      "  int init(size_t max_slots) { return this->open(max_slots); }\n"
+      "  " + type + "* allocate(void) {\n"
+      "    error e = error();\n"
+      "    if (this->initialized == 0 && this->open(0u) != 0) return (" + type + "*)0;\n"
+      "    if (this->max_live != 0 && this->impl.live >= this->max_live) return (" + type + "*)0;\n"
+      "    return (" + type + "*)stdlib_mem_pool_alloc(&this->impl, &e);\n"
+      "  }\n"
+      "  int deallocate(" + type + "* ptr) {\n"
+      "    error e = error();\n"
+      "    if (this->initialized == 0) return -1;\n"
+      "    stdlib_mem_pool_release(&this->impl, (void*)ptr, &e);\n"
+      "    return e.failed_now() ? -1 : 0;\n"
+      "  }\n"
+      "  size_t live(void) { return this->initialized != 0 ? this->impl.live : 0u; }\n"
+      "  void drop(void) {\n"
+      "    error e = error();\n"
+      "    if (this->initialized != 0) { stdlib_mem_pool_destroy(&this->impl, &e); this->initialized = 0; }\n"
+      "  }\n"
+      "};\n";
   if (std::find(generated.begin(), generated.end(), code) == generated.end())
     generated.push_back(std::move(code));
   return tag;
@@ -442,7 +592,7 @@ std::string renderString(const std::vector<Token> &tokens, size_t begin, size_t 
   std::string code =
       "class " + tag + " {\n"
       "  cplus_stl_string_state *data;\n"
-      "  " + tag + "(const char *text) { this->data = cplus_stl_string_create(" + policy + ", text); }\n"
+      "  " + tag + "(const char *text) { this->data = cplus_stl_string_create(" + policyCRef(policy) + ", text); }\n"
       "  size_t size(void) { return cplus_stl_string_size(this->data); }\n"
       "  size_t len(void) { return cplus_stl_string_size(this->data); }\n"
       "  size_t length(void) { return cplus_stl_string_size(this->data); }\n"
@@ -575,7 +725,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
             "static " + entry + " " + entry + "_copy(" + entry + " *v) { " + entry + " out = *v; out.value = cplus_stl_string_clone(v->value); return out; }\n";
   } else if (vecValue) {
     code += "static void " + entry + "_free(" + entry + " *v) { " + value + "_rt_deep_release(v->value); }\n"
-            "static " + entry + " " + entry + "_copy(" + entry + " *v) { " + entry + " out = *v; int pol = (cplus_stl_ctl_current >= arena && cplus_stl_ctl_current <= pool) ? cplus_stl_ctl_current : " + policy + "; out.value = " + value + "_rt_deep_clone_owned_in(v->value, pol); return out; }\n";
+            "static " + entry + " " + entry + "_copy(" + entry + " *v) { " + entry + " out = *v; int pol = (cplus_stl_ctl_current >= cplus_stl_policy_arena && cplus_stl_ctl_current <= pool) ? cplus_stl_ctl_current : " + policyCRef(policy) + "; out.value = " + value + "_rt_deep_clone_owned_in(v->value, pol); return out; }\n";
   } else {
     code += "static void " + entry + "_free(" + entry + " *v) { (void)v; }\n"
             "static " + entry + " " + entry + "_copy(" + entry + " *v) { return *v; }\n";
@@ -619,8 +769,8 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
     std::string storedLookup = (flat || hashed)
         ? ("it = " + tree + "_find(self, q); if (" + iterator + "_done(&it)) return (const char*)0; return " + iterator + "_ref(&it)->key;")
         : ("n = (" + node + "*)" + tree + "_find_node(self, q); if (n == (" + node + "*)0) return (const char*)0; return n->value.key;");
-    code += "static const char *" + tag + "_key_copy(const char *text) { error e = error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + keyPolicy + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
-            "static void " + tag + "_key_free(const char *text) { error e = error(); if (text == (const char*)0) return; cplus_stl_release(" + keyPolicy + ", (void*)text, strlen(text) + 1u, &e); }\n"
+    code += "static const char *" + tag + "_key_copy(const char *text) { error e = error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(keyPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
+            "static void " + tag + "_key_free(const char *text) { error e = error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(keyPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
             "static const char *" + tag + "_key_stored(" + tree + " *self, const char *key) { " + entry + " q = {key, " + zero + "}; " + iterator + " it; " + (flat || hashed ? "" : node + " *n; ") + storedLookup + " }\n"
             "static void " + tag + "_key_free_all(" + tree + " *self) { " + iterator + " it; if (self == (" + tree + "*)0) return; for (it = " + tree + "_begin(self); !" + iterator + "_done(&it); " + iterator + "_next(&it)) " + tag + "_key_free(" + iterator + "_ref(&it)->key); }\n";
     keyCopyDecl = "const char *previousKey = " + tag + "_key_stored(&this->data, key); const char *keyOwned = " + tag + "_key_copy(key); if (keyOwned == (const char*)0) { cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } ";
@@ -648,7 +798,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
           "  int policy;\n"
           "  int released;\n"
           "  unsigned magic;\n"
-          "  " + tag + "() { error e = error(); cplus_stl_mark mark = {0}; __builtin_memset(&this->data, 0, sizeof(this->data)); __builtin_memset(&this->owner, 0, sizeof(this->owner)); this->policy = " + policy + "; this->released = 0; this->magic = 0x43504C53u; mark = cplus_stl_enter(this->policy, &e); if (mark.policy < 0 || cplus_stl_owner_init(&this->owner, this->policy, mark, &e) != STDLIB_OK) { if (mark.policy >= 0) cplus_stl_leave(this->policy, mark, &e); this->released = 1; } else { cplus_stl_ctl_current = this->policy; this->data = " + tree + "_init(" + (hashed ? entry + "_hash, " : "") + entry + "_compare); cplus_stl_ctl_current = -1; } }\n"
+          "  " + tag + "() { error e = error(); cplus_stl_mark mark = {0}; __builtin_memset(&this->data, 0, sizeof(this->data)); __builtin_memset(&this->owner, 0, sizeof(this->owner)); this->policy = " + policyCRef(policy) + "; this->released = 0; this->magic = 0x43504C53u; mark = cplus_stl_enter(this->policy, &e); if (mark.policy < 0 || cplus_stl_owner_init(&this->owner, this->policy, mark, &e) != STDLIB_OK) { if (mark.policy >= 0) cplus_stl_leave(this->policy, mark, &e); this->released = 1; } else { cplus_stl_ctl_current = this->policy; this->data = " + tree + "_init(" + (hashed ? entry + "_hash, " : "") + entry + "_compare); cplus_stl_ctl_current = -1; } }\n"
           "  size_t size(void) { return this->released ? 0u : this->data.size; }\n"
           "  size_t len(void) { return this->released ? 0u : this->data.size; }\n"
           "  size_t length(void) { return this->released ? 0u : this->data.size; }\n"
@@ -659,7 +809,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
   std::string inserted = flat || hashed ? "!" + iterator + "_done(&it)" :
                         "it.node != (" + node + "*)0";
   if (stringValue) {
-    code += "  int set(" + key + " key, const char *text) { if (this->released) return 0; cplus_stl_mark_node *saved_marks = this->owner.marks; if (cplus_stl_owner_extend(&this->owner) != STDLIB_OK) return 0; " + keyCopyDecl + "cplus_stl_string_state *owned = cplus_stl_string_create(" + valuePolicy + ", text); if (owned == (cplus_stl_string_state*)0) { " + keyCopyFail + "cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + entry + " v = {" + keyEntryExpr + ", cplus_stl_string_adopt(owned, this->policy)}; if (v.value == (cplus_stl_string_state*)0) { " + keyCopyFail + "cplus_stl_string_release(owned); cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + iterator + " it; cplus_stl_ctl_current = this->policy; it = " + tree + "_" + assign + "(&this->data, v); cplus_stl_ctl_current = -1; if (!(" + inserted + ")) { " + keyCopyFail + "cplus_stl_string_release(v.value); cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + keyCopyKept + "return 1; }\n"
+    code += "  int set(" + key + " key, const char *text) { if (this->released) return 0; cplus_stl_mark_node *saved_marks = this->owner.marks; if (cplus_stl_owner_extend(&this->owner) != STDLIB_OK) return 0; " + keyCopyDecl + "cplus_stl_string_state *owned = cplus_stl_string_create(" + policyCRef(valuePolicy) + ", text); if (owned == (cplus_stl_string_state*)0) { " + keyCopyFail + "cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + entry + " v = {" + keyEntryExpr + ", cplus_stl_string_adopt(owned, this->policy)}; if (v.value == (cplus_stl_string_state*)0) { " + keyCopyFail + "cplus_stl_string_release(owned); cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + iterator + " it; cplus_stl_ctl_current = this->policy; it = " + tree + "_" + assign + "(&this->data, v); cplus_stl_ctl_current = -1; if (!(" + inserted + ")) { " + keyCopyFail + "cplus_stl_string_release(v.value); cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + keyCopyKept + "return 1; }\n"
             "  int add(" + key + " key, const char *text) { return this->set(key, text); }\n"
             "  int insert(" + key + " key, const char *text) { return this->set(key, text); }\n"
             "  const char *get(" + key + " key) { cplus_stl_require(!this->released, \"map key not found\"); return " + tag + "_checked_get(&this->data, key); }\n"
@@ -669,7 +819,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
     code += "  int set(" + key + " key, " + value + " val) { if (this->released) return 0; cplus_stl_mark_node *saved_marks = this->owner.marks; if (cplus_stl_owner_extend(&this->owner) != STDLIB_OK) return 0; " + keyCopyDecl + storage + " owned = " + value + "_rt_deep_clone_owned_in(val.data, this->policy); if (owned == (" + storage + ")0) { " + keyCopyFail + "cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + entry + " v = {" + keyEntryExpr + ", owned}; " + iterator + " it; cplus_stl_ctl_current = this->policy; it = " + tree + "_" + assign + "(&this->data, v); cplus_stl_ctl_current = -1; if (!(" + inserted + ")) { " + keyCopyFail + value + "_rt_deep_release(owned); cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + keyCopyKept + "return 1; }\n"
             "  int add(" + key + " key, " + value + " val) { return this->set(key, val); }\n"
             "  int insert(" + key + " key, " + value + " val) { return this->set(key, val); }\n"
-            "  " + value + " get(" + key + " key) { " + value + " out = {0}; cplus_stl_require(!this->released, \"map key not found\"); " + storage + " raw = " + tag + "_checked_get(&this->data, key); if (raw != (" + storage + ")0) { out.data = " + value + "_rt_deep_clone_in(raw, " + vecValuePolicy + "); if (out.data != (" + storage + ")0) out.magic = 0x43504C53u; } return out; }\n"
+            "  " + value + " get(" + key + " key) { " + value + " out = {0}; cplus_stl_require(!this->released, \"map key not found\"); " + storage + " raw = " + tag + "_checked_get(&this->data, key); if (raw != (" + storage + ")0) { out.data = " + value + "_rt_deep_clone_in(raw, " + policyCRef(vecValuePolicy) + "); if (out.data != (" + storage + ")0) out.magic = 0x43504C53u; } return out; }\n"
             "  " + value + " at(" + key + " key) { return this->get(key); }\n"
             "  /* Ownership contract: `out` is NULL, a zero-initialised wrapper (magic 0),\n"
             "   * or a live wrapper created by this generator (magic tag).  An unknown\n"
@@ -677,7 +827,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
             "   * can never be dereferenced.  A live wrapper's previous value is released\n"
             "   * only after the clone succeeds.  On success the clone is owned by the\n"
             "   * caller and must be drop()ed. */\n"
-            "  int find(" + key + " key, " + value + " *out) { if (this->released || out == (" + value + "*)0) return 0; if (out->magic != 0u && out->magic != 0x43504C53u) return 0; " + storage + " raw = (" + storage + ")0; if (!" + tag + "_find_value(&this->data, key, &raw)) return 0; if (raw == (" + storage + ")0) return 0; " + storage + " cloned = " + value + "_rt_deep_clone_in(raw, " + vecValuePolicy + "); if (cloned == (" + storage + ")0) return 0; if (out->magic == 0x43504C53u && out->data != (" + storage + ")0) " + value + "_rt_deep_release(out->data); out->data = cloned; out->magic = 0x43504C53u; return 1; }\n";
+            "  int find(" + key + " key, " + value + " *out) { if (this->released || out == (" + value + "*)0) return 0; if (out->magic != 0u && out->magic != 0x43504C53u) return 0; " + storage + " raw = (" + storage + ")0; if (!" + tag + "_find_value(&this->data, key, &raw)) return 0; if (raw == (" + storage + ")0) return 0; " + storage + " cloned = " + value + "_rt_deep_clone_in(raw, " + policyCRef(vecValuePolicy) + "); if (cloned == (" + storage + ")0) return 0; if (out->magic == 0x43504C53u && out->data != (" + storage + ")0) " + value + "_rt_deep_release(out->data); out->data = cloned; out->magic = 0x43504C53u; return 1; }\n";
   } else {
     code += "  int set(" + key + " key, " + value + " value) { if (this->released) return 0; cplus_stl_mark_node *saved_marks = this->owner.marks; if (cplus_stl_owner_extend(&this->owner) != STDLIB_OK) return 0; " + keyCopyDecl + entry + " v = {" + keyEntryExpr + ", value}; " + iterator + " it; cplus_stl_ctl_current = this->policy; it = " + tree + "_" + assign + "(&this->data, v); cplus_stl_ctl_current = -1; if (!(" + inserted + ")) { " + keyCopyFail + "cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } " + keyCopyKept + "return 1; }\n"
             "  int add(" + key + " key, " + value + " value) { return this->set(key, value); }\n"
@@ -713,7 +863,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
             "   * only after the clone succeeds.  Each produced clone in out[0..n-1] is owned\n"
             "   * by the caller and must be drop()ed.  On partial clone failure it stops and\n"
             "   * returns n, so cleanup is always exactly out[0..n-1]. */\n"
-            "  size_t values(" + value + " *out, size_t capacity) { if (this->released || out == (" + value + "*)0 || capacity == 0u) return 0u; " + iterator + " it; it = " + tree + "_begin(&this->data); size_t n = 0u; while (!" + iterator + "_done(&it) && n < capacity) { if (out->magic != 0u && out->magic != 0x43504C53u) break; " + storage + " src = " + iterator + "_ref(&it)->value; if (src == (" + storage + ")0) break; " + storage + " cloned = " + value + "_rt_deep_clone_in(src, " + vecValuePolicy + "); if (cloned == (" + storage + ")0) break; if (out->magic == 0x43504C53u && out->data != (" + storage + ")0) " + value + "_rt_deep_release(out->data); out->data = cloned; out->magic = 0x43504C53u; ++out; " + iterator + "_next(&it); ++n; } return n; }\n";
+            "  size_t values(" + value + " *out, size_t capacity) { if (this->released || out == (" + value + "*)0 || capacity == 0u) return 0u; " + iterator + " it; it = " + tree + "_begin(&this->data); size_t n = 0u; while (!" + iterator + "_done(&it) && n < capacity) { if (out->magic != 0u && out->magic != 0x43504C53u) break; " + storage + " src = " + iterator + "_ref(&it)->value; if (src == (" + storage + ")0) break; " + storage + " cloned = " + value + "_rt_deep_clone_in(src, " + policyCRef(vecValuePolicy) + "); if (cloned == (" + storage + ")0) break; if (out->magic == 0x43504C53u && out->data != (" + storage + ")0) " + value + "_rt_deep_release(out->data); out->data = cloned; out->magic = 0x43504C53u; ++out; " + iterator + "_next(&it); ++n; } return n; }\n";
   else
     code += "  size_t values(" + value + " *out, size_t capacity) { if (this->released || out == (" + value + "*)0 || capacity == 0u) return 0u; " + iterator + " it; it = " + tree + "_begin(&this->data); size_t n = 0u; while (!" + iterator + "_done(&it) && n < capacity) { *out = " + iterator + "_ref(&it)->value; ++out; " + iterator + "_next(&it); ++n; } return n; }\n";
   code += "  void drop(void) { error e = error(); if (this->released) return; this->released = 1; " + (keyPolicy.empty() ? std::string() : tag + "_key_free_all(&this->data); ") + "cplus_stl_ctl_current = this->policy; " + tree + "_free(&this->data); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&this->owner, &e); }\n"
@@ -952,12 +1102,12 @@ std::string renderCtlSequence(const std::vector<Token> &tokens, size_t begin,
   }
   code += "typedef struct " + tag + "_state { " + ctl + " value; cplus_stl_owner owner; int policy; int released; } " + tag + "_state;\n";
   if (!elementPolicy.empty())
-    code += "static const char *" + tag + "_elem_copy(const char *text) { error e = error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + elementPolicy + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
-            "static void " + tag + "_elem_free(const char *text) { error e = error(); if (text == (const char*)0) return; cplus_stl_release(" + elementPolicy + ", (void*)text, strlen(text) + 1u, &e); }\n"
+    code += "static const char *" + tag + "_elem_copy(const char *text) { error e = error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(elementPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
+            "static void " + tag + "_elem_free(const char *text) { error e = error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(elementPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
             "static int " + tag + "_elem_equal(const char *a, const char *b) { if (a == b) return 1; if (a == (const char*)0 || b == (const char*)0) return 0; return strcmp(a, b) == 0; }\n"
             "static int " + tag + "_elem_same(" + type + " *a, " + type + " *b) { return " + tag + "_elem_equal(*a, *b); }\n"
             "static void " + tag + "_elem_free_all(" + tag + "_state *s) { " + it + " it; if (s == (" + tag + "_state*)0) return; for (it = " + ctl + "_begin(&s->value); !" + it + "_done(&it); " + it + "_next(&it)) " + tag + "_elem_free(*" + it + "_ref(&it)); }\n";
-  code += "static " + tag + "_state *" + tag + "_create(void) { error e = error(); cplus_stl_mark mark = {0}; " + tag + "_state *s; mark = cplus_stl_enter(" + policy + ", &e); if (mark.policy < 0) return (" + tag + "_state*)0; s = (" + tag + "_state*)cplus_stl_alloc(" + policy + ", sizeof(" + tag + "_state), (size_t)_Alignof(" + tag + "_state), &e); if (s == (" + tag + "_state*)0) { cplus_stl_leave(" + policy + ", mark, &e); return s; } memset(s, 0, sizeof(*s)); s->policy = " + policy + "; if (cplus_stl_owner_init(&s->owner, " + policy + ", mark, &e) != STDLIB_OK) return (" + tag + "_state*)0; cplus_stl_ctl_current = s->policy; s->value = " + ctl + "_init(" + (container.compare && !container.compareInit ? "" : init) + "); " + (container.compare ? "s->value.compare = " + tag + "_compare; " : "") + (elementPolicy.empty() ? std::string() : "s->value.equal = " + tag + "_elem_same; ") + "cplus_stl_ctl_current = -1; return s; }\n";
+  code += "static " + tag + "_state *" + tag + "_create(void) { error e = error(); cplus_stl_mark mark = {0}; " + tag + "_state *s; mark = cplus_stl_enter(" + policyCRef(policy) + ", &e); if (mark.policy < 0) return (" + tag + "_state*)0; s = (" + tag + "_state*)cplus_stl_alloc(" + policyCRef(policy) + ", sizeof(" + tag + "_state), (size_t)_Alignof(" + tag + "_state), &e); if (s == (" + tag + "_state*)0) { cplus_stl_leave(" + policyCRef(policy) + ", mark, &e); return s; } memset(s, 0, sizeof(*s)); s->policy = " + policyCRef(policy) + "; if (cplus_stl_owner_init(&s->owner, " + policyCRef(policy) + ", mark, &e) != STDLIB_OK) return (" + tag + "_state*)0; cplus_stl_ctl_current = s->policy; s->value = " + ctl + "_init(" + (container.compare && !container.compareInit ? "" : init) + "); " + (container.compare ? "s->value.compare = " + tag + "_compare; " : "") + (elementPolicy.empty() ? std::string() : "s->value.equal = " + tag + "_elem_same; ") + "cplus_stl_ctl_current = -1; return s; }\n";
   code += "static size_t " + tag + "_impl_size(" + tag + "_state *s) { return s == (" + tag + "_state*)0 ? 0u : " + size + "; }\n";
   if (access.empty()) {
     code += "static " + type + " " + tag + "_impl_at(" + tag + "_state *s, size_t index) { " + it + " it; size_t i = 0u; cplus_stl_require(s != (" + tag + "_state*)0 && index < " + tag + "_impl_size(s), \"STL container index out of bounds\"); it = " + ctl + "_begin(&s->value); while (i < index) { " + it + "_next(&it); ++i; } return *" + it + "_ref(&it); }\n";
@@ -1287,6 +1437,10 @@ std::string renderType(const std::vector<Token> &tokens, size_t begin, size_t en
     return renderVector(tokens, open + 1, close, generated, filename, diags, site);
   if (tokens[name].text == "string")
     return renderString(tokens, open + 1, close, generated, filename, diags, site);
+  if (tokens[name].text == "datastack")
+    return renderDataStackApi(tokens, open + 1, close, generated, filename, diags, site);
+  if (tokens[name].text == "pool")
+    return renderPoolApi(tokens, open + 1, close, generated, filename, diags, site);
 
   if (tokens[name].text == "map" || tokens[name].text == "unordered_map" ||
       tokens[name].text == "flat_map" || tokens[name].text == "flat_multimap" ||
@@ -1718,15 +1872,26 @@ static std::string deduceArgType(const std::vector<Token> &argToks,
   size_t b=0; while(b<argToks.size() && trivia(argToks[b])) b++;
   size_t e=argToks.size(); while(e>b && trivia(argToks[e-1])) e--;
   if (b>=e) return "";
+  auto memberOrCallFollows = [&](size_t tok) {
+    size_t after = next(argToks, tok + 1);
+    if (after >= e || argToks[after].kind != TokKind::Punct) return false;
+    const std::string &op = argToks[after].text;
+    return op == "." || op == "->" || op == "[" || op == "(" || op == "::";
+  };
   if (argToks[b].kind==TokKind::Punct && argToks[b].text=="&") {
-    size_t n=b+1; while(n<e && trivia(argToks[n])) n++;
-    if (n<e && argToks[n].kind==TokKind::Identifier) {
+    size_t n=next(argToks,b+1);
+    if (n<e && argToks[n].kind==TokKind::Identifier &&
+        !memberOrCallFollows(n)) {
       auto it = vars.find(argToks[n].text);
       if (it != vars.end()) return it->second;
     }
     return "";
   }
+  // An arithmetic operand still has its leading identifier's type, but a
+  // member access, call, subscript or qualified name (b.doubled()) is not the
+  // receiver's type.
   if (argToks[b].kind==TokKind::Identifier) {
+    if (memberOrCallFollows(b)) return "";
     auto it = vars.find(argToks[b].text);
     if (it != vars.end()) return it->second;
     if (argToks[b].text=="true"||argToks[b].text=="false") return "bool";
@@ -1824,6 +1989,12 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
       auto it = subs.find(t.text);
       if (it != subs.end()) {
         std::string rep = it->second;
+        // A function-pointer or array type argument needs a grouped
+        // type-name: substituting `double(*)(double)` directly into `F f`
+        // yields the invalid declaration `double(*)(double) f`.
+        if (rep.find('(') != std::string::npos ||
+            rep.find('[') != std::string::npos)
+          rep = "__typeof__(" + rep + ")";
         std::string cur;
         for (size_t c=0;c<=rep.size();c++) {
           char ch = (c<rep.size()?rep[c]:' ');
@@ -1940,6 +2111,16 @@ static bool parseClassTemplate(const std::vector<Token> &tokens, size_t keyword,
   return true;
 }
 
+/// A template argument written with a declarator the simple TypeNode grammar
+/// does not cover: a function pointer (`double (*)(double)`) or an array
+/// (`int[4]`).  Such types are valid template arguments and are substituted as
+/// grouped `__typeof__` type-names.
+static bool complexTemplateArgType(const std::string &arg) {
+  return arg.find("(*") != std::string::npos ||
+         (arg.find('[') != std::string::npos &&
+          arg.find(']') != std::string::npos);
+}
+
 /// First token of the top-level declaration that contains `use`, scanning from
 /// `begin`.  Falls back to `begin` when `use` is not inside a declaration.
 static void declStartAtTopLevel(const std::vector<Token> &tokens, size_t begin,
@@ -1964,6 +2145,7 @@ static void declStartAtTopLevel(const std::vector<Token> &tokens, size_t begin,
 
 static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
                                    const std::string &filename) {
+  templateInstantiatedClassNames().clear();
   std::vector<FunctionTemplate> templates;
   std::vector<ClassTemplate> classTemplates;
   std::vector<Token> out;
@@ -2072,6 +2254,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
     std::string key = classKey(ct.name, args);
     std::string mangled = mangleTemplateName(ct.name, args);
     if (!classInstantiated.insert(key).second) return true;
+    templateInstantiatedClassNames().insert(mangled);
     classMangled[key] = mangled;
     std::map<std::string, std::string> subs;
     for (size_t p = 0; p < ct.params.size(); ++p) subs[ct.params[p].name] = args[p];
@@ -2105,6 +2288,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       if (!punct(stream, lt, "<")) continue;
       std::vector<std::string> args;
       int depth = 1;
+      int parens = 0;
       size_t start = lt + 1;
       size_t gt = std::string::npos;
       bool wellFormed = true;
@@ -2113,15 +2297,22 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
         if (punct(stream, k, ">>")) splitDoubleCloserAt(stream, k);
         if (punct(stream, k, "<")) { ++depth; continue; }
         if (punct(stream, k, ">")) {
-          if (--depth == 0) { args.push_back(canonicalTypeText(stream, start, k)); gt = k; break; }
+          if (parens == 0 && --depth == 0) {
+            args.push_back(canonicalTypeText(stream, start, k));
+            gt = k;
+            break;
+          }
           continue;
         }
-        if (punct(stream, k, ",") && depth == 1) {
+        if (punct(stream, k, "(")) { ++parens; continue; }
+        if (punct(stream, k, ")")) { if (parens > 0) --parens; continue; }
+        if (parens == 0 && punct(stream, k, ",") && depth == 1) {
           args.push_back(canonicalTypeText(stream, start, k));
           start = k + 1;
           continue;
         }
-        if (punct(stream, k, "(") || punct(stream, k, ";") || punct(stream, k, "{")) {
+        if (parens == 0 &&
+            (punct(stream, k, ";") || punct(stream, k, "{"))) {
           wellFormed = false;
           break;
         }
@@ -2130,7 +2321,11 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       bool typeArgs = !args.empty();
       for (const std::string &a : args) {
         TypeNode node;
-        if (a.empty() || !parseTypeText(a, node)) { typeArgs = false; break; }
+        if (a.empty() || (!parseTypeText(a, node) &&
+                          !complexTemplateArgType(a))) {
+          typeArgs = false;
+          break;
+        }
       }
       if (!typeArgs) continue;
       if (firstUse == std::string::npos) firstUse = i;
@@ -2159,6 +2354,18 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       for (size_t p=0;p<ft.params.size();p++) subs[ft.params[p].name] = args[p];
       std::vector<Token> body = substituteTemplateTokens(ft.tokens, subs);
       replaceFunctionNameInTokens(body, ft.name, mangled);
+      if (!body.empty()) {
+        // Instantiations are per translation unit; internal linkage keeps
+        // two TUs that instantiate the same specialisation linkable.
+        std::vector<Token> prefix = lexCPlus("static inline ");
+        if (!prefix.empty() && prefix.back().kind == TokKind::EndOfFile)
+          prefix.pop_back();
+        for (Token &pt : prefix) {
+          pt.line = body.front().line;
+          pt.column = body.front().column;
+        }
+        body.insert(body.begin(), prefix.begin(), prefix.end());
+      }
       Token nl; nl.kind=TokKind::Whitespace; nl.text="\n"; instantiatedDefs.push_back(nl);
       instantiatedDefs.insert(instantiatedDefs.end(), body.begin(), body.end());
       instantiatedDefs.push_back(nl);
@@ -2242,9 +2449,15 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
             for (size_t ai=0; ai<paramTypes.size() && ai<callArgs.size(); ai++) {
               if (!typeMentionsParam(paramTypes[ai], tp.name)) continue;
               std::string at = deduceArgType(callArgs[ai], vars);
-              if (at.empty()) continue;
+              if (at.empty()) {
+                if (failedParam.empty()) { failedParam = tp.name; failedArg = ai; }
+                continue;
+              }
               TypeNode concrete;
-              if (!parseTypeText(at, concrete)) continue;
+              if (!parseTypeText(at, concrete)) {
+                if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
+                continue;
+              }
               std::string binding;
               if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) { deduced = binding; break; }
               if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
@@ -2252,11 +2465,12 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
             if (deduced.empty()) { ok=false; break; }
             args.push_back(deduced);
           }
-          if (!ok && !failedParam.empty() && callArgs.size()==paramTypes.size()) {
-            diags.error("cannot deduce template parameter '" + failedParam + "' of '" +
-                            ft.name + "' from argument " + std::to_string(failedArg+1) +
-                            " of type '" + failedType + "'",
-                        filename, out[i].line, out[i].column);
+          if (!ok && !failedParam.empty()) {
+            std::string message = "cannot deduce template parameter '" + failedParam +
+                                  "' of '" + ft.name + "' from argument " +
+                                  std::to_string(failedArg+1);
+            if (!failedType.empty()) message += " of type '" + failedType + "'";
+            diags.error(message, filename, out[i].line, out[i].column);
             return false;
           }
           if (!ok || args.size()!=ft.params.size()) continue;
@@ -2684,7 +2898,11 @@ bool lowerStlTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
       }
       if (t.kind == TokKind::Identifier) {
         if (wrapperNames.count(t.text) != 0) declNamesWrapper = true;
-        if (t.text.rfind("__cplus_stl_", 0) == 0 && wrapperNames.count(t.text) != 0 &&
+        bool registeredWrapper =
+            t.text.rfind("__cplus_stl_", 0) == 0 ||
+            t.text.rfind("__cplus_datastack_", 0) == 0 ||
+            t.text.rfind("__cplus_pool_", 0) == 0;
+        if (registeredWrapper && wrapperNames.count(t.text) != 0 &&
             firstUse == output.size())
           firstUse = declStart;
       }
@@ -2721,6 +2939,93 @@ bool lowerStlTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
   tokens.insert(tokens.end(), wrappers.begin(), wrappers.end());
   tokens.insert(tokens.end(), output.begin() + defInsert, output.end());
   return true;
+}
+
+std::vector<std::string> extractTemplateDeclarations(const std::string &source) {
+  std::vector<Token> tokens = lexCPlus(source);
+  std::vector<std::string> declarations;
+  for (size_t i = 0; i < tokens.size(); ++i) {
+    if (tokens[i].kind != TokKind::Identifier || tokens[i].text != "template")
+      continue;
+    size_t lt = next(tokens, i + 1);
+    if (!punct(tokens, lt, "<"))
+      continue;
+    int depth = 0;
+    size_t gt = lt;
+    for (; gt < tokens.size(); ++gt) {
+      if (punct(tokens, gt, "<")) ++depth;
+      else if (punct(tokens, gt, ">")) {
+        --depth;
+        if (depth == 0) break;
+      }
+    }
+    if (gt >= tokens.size())
+      continue;
+    size_t head = next(tokens, gt + 1);
+    if (head >= tokens.size())
+      continue;
+    size_t last = head;
+    if (tokens[head].kind == TokKind::Identifier &&
+        (tokens[head].text == "class" || tokens[head].text == "struct")) {
+      size_t open = head;
+      while (open < tokens.size() && !punct(tokens, open, "{"))
+        open = next(tokens, open + 1);
+      if (open >= tokens.size())
+        continue;
+      int braces = 0;
+      size_t close = open;
+      for (; close < tokens.size(); ++close) {
+        if (punct(tokens, close, "{")) ++braces;
+        else if (punct(tokens, close, "}")) {
+          if (--braces == 0) break;
+        }
+      }
+      if (close >= tokens.size())
+        continue;
+      last = close;
+    } else {
+      size_t paren = head;
+      while (paren < tokens.size() && !punct(tokens, paren, "(") &&
+             !punct(tokens, paren, ";") && !punct(tokens, paren, "{"))
+        paren = next(tokens, paren + 1);
+      if (paren >= tokens.size() || !punct(tokens, paren, "("))
+        continue;
+      int parens = 0;
+      size_t rp = paren;
+      for (; rp < tokens.size(); ++rp) {
+        if (punct(tokens, rp, "(")) ++parens;
+        else if (punct(tokens, rp, ")")) {
+          if (--parens == 0) break;
+        }
+      }
+      if (rp >= tokens.size())
+        continue;
+      size_t stop = next(tokens, rp + 1);
+      while (stop < tokens.size() && !punct(tokens, stop, "{") &&
+             !punct(tokens, stop, ";"))
+        stop = next(tokens, stop + 1);
+      if (stop >= tokens.size())
+        continue;
+      last = stop;
+      if (punct(tokens, stop, "{")) {
+        int braces = 0;
+        for (; last < tokens.size(); ++last) {
+          if (punct(tokens, last, "{")) ++braces;
+          else if (punct(tokens, last, "}")) {
+            if (--braces == 0) break;
+          }
+        }
+        if (last >= tokens.size())
+          continue;
+      }
+    }
+    size_t begin = tokens[i].offset;
+    size_t end = tokens[last].offset + tokens[last].text.size();
+    if (end > begin && end <= source.size())
+      declarations.push_back(source.substr(begin, end - begin));
+    i = last;
+  }
+  return declarations;
 }
 
 bool usesStlTemplates(const std::string &source) {

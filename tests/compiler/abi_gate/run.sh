@@ -38,6 +38,7 @@ run_suite() {
 run_suite abi_safety python3 "$ROOT/tests/compiler/abi_safety/run_suite.py"
 run_suite abi_mixed python3 "$ROOT/tests/compiler/abi_mixed/run_suite.py"
 run_suite abi_real_world python3 "$ROOT/tests/compiler/abi_real_world/run_suite.py"
+run_suite codegen_cross_tu sh "$ROOT/tests/abi/codegen_cross_tu/run.sh"
 run_suite cross_compiler python3 "$ROOT/tests/compiler/cross_compiler/run_suite.py"
 run_suite source_preservation python3 "$ROOT/tests/compiler/source_preservation/run.py"
 # Issues #186/#187: host-struct purity, header hygiene, every stdlib/*.hp
@@ -60,4 +61,4 @@ if [ "$status" -ne 0 ]; then
   echo "ABI preservation gate: FAIL"
   exit 1
 fi
-echo "ABI preservation gate: PASS (12 suites)"
+echo "ABI preservation gate: PASS (13 suites)"

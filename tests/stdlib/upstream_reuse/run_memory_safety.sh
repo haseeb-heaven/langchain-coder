@@ -21,10 +21,10 @@ OUT=build/mem_safety
 mkdir -p "$OUT"
 cases=0; pass=0; fail=0
 
-run_case() {   # run_case <program> <expected summary line>
-    name=$1; summary=$2
+run_case() {   # run_case <program> <expected summary line> [source path]
+    name=$1; summary=$2; src=${3:-"$D/$name.cp"}
     cases=$((cases + 1))
-    if ! timeout 300 ./build/c+ "$D/$name.cp" --legacy-c --sanitize=none \
+    if ! timeout 300 ./build/c+ "$src" --legacy-c --sanitize=none \
             -I. -o "$OUT/$name" -- build/libc/libcplus_hardened.a \
             >"$OUT/$name.build.log" 2>&1; then
         fail=$((fail + 1)); echo "MEMSAFE FAIL build $name"
@@ -43,7 +43,7 @@ run_case() {   # run_case <program> <expected summary line>
 }
 
 run_case filc_diag 'ALLOC_DIAG 26 0'
-run_case softbound 'SOFTBOUND 51 0'
+run_case softbound 'SOFTBOUND 51 0' stdlib/internal_softbound_test.cp
 run_case gsl_adapt 'GSL_ADAPT 80 0'
 run_case lifetime_adapt 'LIFETIME_ADAPT 25 0'
 # Checked arithmetic + alignment helpers used by the allocator-size pipeline.

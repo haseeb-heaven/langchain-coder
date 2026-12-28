@@ -76,6 +76,43 @@ UNSAFE = [
               "int main(void) { return leak_addr() != 0; }\n",
         "local-address escape",
     ),
+    (
+        "double_release_addr_of_fnptr",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; void (*rel)(void *) = &free; rel(p); "
+              "rel(p); return 0; }\n",
+        "double release",
+    ),
+    (
+        "branch_integer_roundtrip_uaf",
+        STD + "int main(int argc, char **argv) { "
+              "int *p = malloc(sizeof(int)); if (!p) return 1; "
+              "uintptr_t u = (uintptr_t)p; if (argc > 1) free(p); "
+              "int *q = (int *)u; return *q; }\n",
+        "stale pointer",
+    ),
+    (
+        "loop_integer_roundtrip_uaf",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; uintptr_t u = (uintptr_t)p; "
+              "for (int i = 0; i < 1; i++) free(p); "
+              "int *q = (int *)u; return *q; }\n",
+        "stale pointer",
+    ),
+    (
+        "pointer_to_pointer_stale_use",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; int **pp = &p; free(*pp); return *p; }\n",
+        "stale pointer",
+    ),
+    (
+        "double_release_after_shadowed_local",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; free(p); } free(p); free(p); "
+              "return 0; }\n",
+        "stale pointer",
+    ),
 ]
 
 SAFE = [
@@ -98,6 +135,41 @@ SAFE = [
         STD + "int main(void) { int *p = malloc(4 * sizeof(int)); "
               "int *q = p + 1; *q = 2; free(p); return 0; }\n",
         "ARITH_OK",
+    ),
+    (
+        "pointer_to_pointer_release_ok",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; *p = 7; int **pp = &p; free(*pp); "
+              "return 0; }\n",
+        "PP_FREE_OK",
+    ),
+    (
+        "checked_realloc_compound_null_ok",
+        STD + "int main(int argc, char **argv) { "
+              "(void)argv; int *p = malloc(sizeof(int)); if (!p) return 1; "
+              "int *grown = realloc(p, 16); "
+              "if (grown == NULL && argc > 1) { free(p); return 1; } "
+              "if (grown == NULL) { free(p); return 1; } free(grown); "
+              "return 0; }\n",
+        "REALLOC_OK",
+    ),
+    (
+        "alias_overwrite_keeps_other_owner_ok",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; int *q = p; *p = 1; "
+              "p = malloc(sizeof(int)); "
+              "if (!p) { free(q); return 1; } *p = 2; "
+              "free(q); free(p); return 0; }\n",
+        "ALIAS_REBIND_OK",
+    ),
+    (
+        "shadowed_local_pointer_release_ok",
+        STD + "#include <stdio.h>\n"
+              "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; *p = 5; "
+              "{ int *p = malloc(sizeof(int)); if (!p) return 1; free(p); } "
+              "printf(\"%d\\n\", *p); free(p); return 0; }\n",
+        "SHADOW_OK",
     ),
 ]
 
@@ -153,6 +225,37 @@ def main():
         "provenance UNKNOWN" in combined,
         f"rc={rc} note={'provenance UNKNOWN' in combined} "
         f"output={combined.splitlines()[:2]}",
+    )
+
+    fnptr_src = (
+        "#include <cplus/cplus.h>\n"
+        "extern void *saved;\n"
+        "typedef void (*rel_t)(void *);\n"
+        "int main(void) { rel_t rel = &cplus_release; rel(saved); return 0; }\n"
+    )
+    fpath = os.path.join(CASE_DIR, "unknown_release_addr_of_fnptr.cp")
+    with open(fpath, "w") as f:
+        f.write(fnptr_src)
+    rc, out, err = run([BIN, "check", fpath])
+    combined = (out + err).strip()
+    record(
+        "addr_of_release_fnptr_default_note",
+        rc == 0 and "provenance UNKNOWN" in combined,
+        f"rc={rc} note={'provenance UNKNOWN' in combined}",
+    )
+    rc, out, err = run([BIN, "check", "--strict", fpath])
+    combined = (out + err).strip()
+    record(
+        "addr_of_release_fnptr_strict_fail_closed",
+        rc != 0 and "provenance UNKNOWN" in combined,
+        f"rc={rc} strict_diag={'provenance UNKNOWN' in combined}",
+    )
+    rc, out, err = run([BIN, "--legacy-c", "-fsyntax-only", fpath])
+    combined = (out + err).strip()
+    record(
+        "addr_of_release_fnptr_legacy_disabled",
+        rc == 0 and "provenance UNKNOWN" not in combined,
+        f"rc={rc} legacy_diag={'provenance UNKNOWN' in combined}",
     )
 
     passed = sum(1 for r in records if r["passed"])

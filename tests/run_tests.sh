@@ -222,6 +222,19 @@ if matches "ownership_summary"; then
   fi
 fi
 
+# --- ownership/contract FFI gate (issue #837) ------------------------------
+
+if matches "ownership_contracts"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/ownership_contracts/run_suite.py" \
+      >"$OUT/ownership_contracts.suite.log" 2>&1; then
+    pass "ownership_contracts"
+  else
+    cat "$OUT/ownership_contracts.suite.log" >&2
+    fail "ownership_contracts" "see tests/out/ownership_contracts.suite.log"
+  fi
+fi
+
 # --- pointer aliasing and provenance (issue #377) --------------------------
 
 if matches "provenance"; then
@@ -248,6 +261,19 @@ if matches "ownership_lifetime"; then
   fi
 fi
 
+# --- runtime guard regressions (#164/#165/#166, wired so a future
+# reconciliation cannot silently drop them again) -----------------------------
+
+if matches "runtime_164_166"; then
+  if python3 "$ROOT/tests/runtime/issues_164_166/run_suite.py" \
+      >"$OUT/runtime_164_166.suite.log" 2>&1; then
+    pass "runtime_164_166"
+  else
+    cat "$OUT/runtime_164_166.suite.log" >&2
+    fail "runtime_164_166" "see tests/out/runtime_164_166.suite.log"
+  fi
+fi
+
 # --- concurrency and data-race detection (issue #378) ----------------------
 
 if matches "concurrency"; then
@@ -271,6 +297,19 @@ if matches "arithmetic"; then
   else
     cat "$OUT/arithmetic.suite.log" >&2
     fail "arithmetic" "see tests/out/arithmetic.suite.log"
+  fi
+fi
+
+# --- bounds and arithmetic audit regressions (#830, #831, #832) ------------
+
+if matches "bounds_arithmetic"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/bounds_arithmetic/run_suite.py" \
+      >"$OUT/bounds_arithmetic.suite.log" 2>&1; then
+    pass "bounds_arithmetic"
+  else
+    cat "$OUT/bounds_arithmetic.suite.log" >&2
+    fail "bounds_arithmetic" "see tests/out/bounds_arithmetic.suite.log"
   fi
 fi
 
@@ -525,6 +564,32 @@ if matches "cli_compat"; then
   else
     cat "$OUT/cli_compat.suite.log" >&2
     fail "cli_compat" "see $OUT/cli_compat.suite.log"
+  fi
+fi
+
+# --- no unconditional debug output on a normal compile (issue #813) --------
+
+if matches "clean_stderr"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/clean_stderr_test.sh" \
+      >"$OUT/clean_stderr.suite.log" 2>&1; then
+    pass "clean_stderr"
+  else
+    cat "$OUT/clean_stderr.suite.log" >&2
+    fail "clean_stderr" "see $OUT/clean_stderr.suite.log"
+  fi
+fi
+
+# --- function visibility (private/internal call-site rejection) -------------
+
+if matches "visibility"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/visibility/run_tests.sh" \
+      >"$OUT/visibility.suite.log" 2>&1; then
+    pass "function_visibility"
+  else
+    cat "$OUT/visibility.suite.log" >&2
+    fail "function_visibility" "see tests/out/visibility.suite.log"
   fi
 fi
 

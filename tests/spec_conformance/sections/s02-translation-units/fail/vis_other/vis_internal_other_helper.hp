@@ -1,0 +1,4 @@
+#ifndef CPLUS_VIS_OTHER_HELPER_HP
+#define CPLUS_VIS_OTHER_HELPER_HP
+internal int vis_other_helper(int x) { return x + 1; }
+#endif

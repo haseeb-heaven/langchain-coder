@@ -42,13 +42,26 @@ if [ ! -x "$CPLUS" ]; then
   exit 2
 fi
 
+# af_json_file links against the vendored yyjson sources; build the archive
+# into this runner's output directory so the suite is self-contained.
+CXX=${CPLUS_CLANG:-clang}
+YY_LIB="$OUT/libyyjson.a"
+if [ ! -f "$YY_LIB" ] || [ "$ROOT/third_party/yyjson/yyjson.c" -nt "$YY_LIB" ]; then
+  if ! "$CXX" -c "$ROOT/third_party/yyjson/yyjson.c" -o "$OUT/yyjson.o" \
+      -O2 -I"$ROOT/third_party/yyjson" >"$OUT/yyjson.build.log" 2>&1; then
+    echo "error: cannot build third_party/yyjson (see $OUT/yyjson.build.log)" >&2
+    exit 2
+  fi
+  ar rcs "$YY_LIB" "$OUT/yyjson.o"
+fi
+
 MODES="strict_none ubsan"
 label() { case "$1" in strict_none) printf '%s' 'strict-none' ;; *) printf '%s' "$1" ;; esac; }
 flags() { case "$1" in strict_none) printf '%s' '--strict --sanitize=none' ;; ubsan) printf '%s' '--strict --sanitize=undefined' ;; esac; }
 # JSON needs the upstream headers/library; other suites use only stdlib/*.hp.
 extra_flags() {
   case "$1" in
-    af_json_file) printf '%s' "-I$ROOT/third_party/yyjson -L$ROOT/build/ext -lyyjson" ;;
+    af_json_file) printf '%s' "-I$ROOT/third_party/yyjson -L$OUT -lyyjson" ;;
     *) printf '%s' '' ;;
   esac
 }

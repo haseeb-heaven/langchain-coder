@@ -24,15 +24,19 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <map>
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace clang;
 
 namespace cplus {
+using XtuLockEffect = std::pair<std::set<int>, std::set<int>>;
+std::map<std::string, XtuLockEffect> &xtuLockEffects();
 namespace {
 
 struct AccessEvent {
@@ -40,6 +44,9 @@ struct AccessEvent {
   std::string location;
   bool write = false;
   bool atomic = false;
+  bool host = false;
+  bool beforeSpawn = false;
+  bool afterJoin = false;
   std::set<std::string> locks;
   SourceLocation loc;
 };
@@ -51,13 +58,121 @@ struct ThreadSafetyAnnotations {
 };
 
 bool isLockCall(const std::string &n) {
-  return n == "pthread_mutex_lock" || n == "pthread_mutex_trylock" ||
-         n == "mtx_lock" || n == "mtx_trylock" || n == "cplus_mutex_lock";
+  return n == "pthread_mutex_lock" || n == "mtx_lock" ||
+         n == "cplus_mutex_lock";
+}
+
+bool isTryLockCall(const std::string &n) {
+  return n == "pthread_mutex_trylock" || n == "mtx_trylock";
 }
 
 bool isUnlockCall(const std::string &n) {
   return n == "pthread_mutex_unlock" || n == "mtx_unlock" ||
          n == "cplus_mutex_unlock";
+}
+
+enum class ExternalThreadSafety {
+  kThreadSafe,              // stateless or caller-owned memory only
+  kInternallySynchronized,  // implementation serializes shared state
+  kTerminating,             // terminates the process
+  kSyncPrimitive,           // synchronization / thread-management primitive
+  kSharedStorage,           // returns or mutates shared static storage
+  kSharedGlobalState,       // mutates hidden process-global state unsynced
+  kCPlusRuntime,            // C+ runtime helper
+  kUnknown                  // not classified: cannot establish safety
+};
+
+struct ExternalClass {
+  ExternalThreadSafety safety = ExternalThreadSafety::kUnknown;
+  bool writesShared = false;
+  const char *sharedStorage = nullptr;
+  const char *reason = nullptr;
+};
+
+const std::map<std::string, ExternalClass> &externalClassTable() {
+  static const std::map<std::string, ExternalClass> table = [] {
+    std::map<std::string, ExternalClass> m;
+    auto safe = [&m](std::initializer_list<const char *> names,
+                     ExternalThreadSafety safety, const char *why) {
+      for (const char *n : names)
+        m[n] = {safety, false, nullptr, why};
+    };
+    auto stateful = [&m](std::initializer_list<const char *> names,
+                         bool writes, const char *storage,
+                         ExternalThreadSafety safety, const char *why) {
+      for (const char *n : names)
+        m[n] = {safety, writes, storage, why};
+    };
+    safe({"pthread_create", "pthread_join", "pthread_self", "pthread_exit",
+          "pthread_detach", "pthread_cancel", "pthread_equal", "thrd_create",
+          "thrd_join", "thrd_exit", "thrd_yield", "mtx_lock", "mtx_unlock",
+          "mtx_trylock", "sched_yield", "sleep", "usleep", "nanosleep",
+          "clock_nanosleep", "pthread_cond_init", "pthread_cond_destroy",
+          "pthread_cond_wait", "pthread_cond_signal",
+          "pthread_cond_broadcast", "pthread_mutex_init",
+          "pthread_mutex_destroy", "pthread_mutex_lock",
+          "pthread_mutex_unlock", "pthread_mutex_trylock"},
+         ExternalThreadSafety::kSyncPrimitive,
+         "synchronization primitive with analyzer-visible effects");
+    safe({"memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp",
+          "strncmp", "strcpy", "strncpy", "strcat", "strncat", "memchr",
+          "strchr", "strrchr", "strstr", "strspn", "strcspn", "strpbrk",
+          "atoi", "atol", "atoll", "strtol", "strtoul", "strtoll",
+          "strtoull", "strtod", "strtof", "strtold", "abs", "labs", "llabs",
+          "div", "ldiv", "lldiv", "time", "clock", "difftime", "mktime",
+          "strftime", "timespec_get", "clock_gettime", "gettimeofday",
+          "sqrt", "sqrtf", "sqrtl", "pow", "powf", "powl", "floor",
+          "floorf", "floorl", "ceil", "ceilf", "ceill", "round", "roundf",
+          "roundl", "fabs", "fabsf", "fabsl", "sin", "cos", "tan", "exp",
+          "log", "tolower", "toupper", "isalpha", "isdigit", "isalnum",
+          "isspace", "isxdigit", "islower", "isupper", "isprint", "ispunct",
+          "snprintf", "sprintf", "write", "read", "close", "localtime_r",
+          "gmtime_r", "asctime_r", "ctime_r", "strtok_r", "strerror_r",
+          "rand_r"},
+         ExternalThreadSafety::kThreadSafe,
+         "caller-owned memory or stateless computation; no shared mutable "
+         "state");
+    safe({"printf", "fprintf", "vprintf", "vfprintf", "puts", "fputs",
+          "putchar", "perror", "fopen", "fclose", "fflush", "fread", "fwrite",
+          "fgets", "fgetc", "fputc", "fseek", "ftell", "rewind", "feof",
+          "ferror", "clearerr", "malloc", "calloc", "realloc", "free"},
+         ExternalThreadSafety::kInternallySynchronized,
+         "internally synchronized (stdio stream locks / allocator arena locks)");
+    safe({"abort", "exit", "quick_exit", "_Exit", "assert_fail",
+          "__assert_fail"},
+         ExternalThreadSafety::kTerminating, "terminates the process");
+    stateful({"localtime", "gmtime", "asctime", "ctime"}, true,
+             "libc.shared_tm", ExternalThreadSafety::kSharedStorage,
+             "returns a pointer to shared static struct tm / char storage "
+             "that concurrent calls overwrite (use localtime_r/gmtime_r)");
+    stateful({"strtok"}, true, "libc.strtok_state",
+             ExternalThreadSafety::kSharedStorage,
+             "keeps parsing state in shared static storage (use strtok_r)");
+    stateful({"strerror"}, true, "libc.strerror_buffer",
+             ExternalThreadSafety::kSharedStorage,
+             "may return a pointer to a shared static buffer (use strerror_r)");
+    stateful({"getenv"}, false, "libc.environment",
+             ExternalThreadSafety::kSharedStorage,
+             "returns a pointer into shared mutable environment storage; "
+             "concurrent modification or use cannot be established safe");
+    stateful({"rand", "srand", "random", "srandom"}, true, "libc.prng_state",
+             ExternalThreadSafety::kSharedGlobalState,
+             "mutates hidden process-global PRNG state without synchronization "
+             "(use a thread-local or rand_r generator)");
+    return m;
+  }();
+  return table;
+}
+
+ExternalClass classifyExternal(const std::string &n) {
+  if (n.rfind("__cplus_", 0) == 0 || n.rfind("cplus_", 0) == 0)
+    return {ExternalThreadSafety::kCPlusRuntime, false, nullptr,
+            "C+ runtime helper"};
+  const auto &table = externalClassTable();
+  auto it = table.find(n);
+  if (it != table.end())
+    return it->second;
+  return {};
 }
 
 int memoryOrderValue(llvm::StringRef name) {
@@ -99,15 +214,27 @@ public:
     loadAnnotations();
     collectFunctions();
     collectThreadEntries();
+    resolveThreadEntries();
     for (const auto &entry : entryCounts_) {
       auto fit = funcs_.find(entry.first);
       if (fit == funcs_.end()) {
         note("NOT ESTABLISHED: thread entry '" + entry.first +
              "' has no body in this translation unit; concurrent access "
              "analysis cannot establish its behavior here");
+        if (strict_)
+          emit(SourceLocation(), DiagLevel::Error, "CPLUS-RACE",
+               "thread entry '" + entry.first +
+                   "' has no body in this translation unit; STRICT cannot "
+                   "establish data-race freedom for its behavior");
         continue;
       }
       analyzeEntry(entry.first, fit->second);
+    }
+    for (const auto &host : hostFuncs_) {
+      auto fit = funcs_.find(host);
+      if (fit == funcs_.end() || entryCounts_.count(host))
+        continue;
+      analyzeHost(host, fit->second);
     }
     finalize();
   }
@@ -125,11 +252,28 @@ private:
   std::set<std::string> reported_;
   std::map<std::string, VarDecl *> globals_;
 
+  struct PendingEntry {
+    SourceLocation loc;
+    std::string spawnName;
+    const ParmVarDecl *param = nullptr;
+    std::string desc;
+  };
+  std::vector<PendingEntry> pendingEntries_;
+  std::map<std::string, std::vector<const CallExpr *>> callSites_;
+  std::set<std::string> hostFuncs_;
+  std::map<std::string, std::string> globalPointerAlias_;
+  std::map<std::string, std::set<std::string>> entryArgCandidates_;
+  std::set<std::string> entryArgUnknown_;
+  bool sawSpawn_ = false;
+
   // Per-thread-entry state.
   std::string entryName_;
   std::set<std::string> locks_;
-  std::map<std::string, std::string> localAlias_;
+  std::map<const VarDecl *, std::string> localAlias_;
   std::set<const FunctionDecl *> active_;
+  bool hostMode_ = false;
+  bool hostSpawnSeen_ = false;
+  bool hostJoined_ = false;
   int depth_ = 0;
 
   void emit(SourceLocation loc, DiagLevel level, const std::string &category,
@@ -268,26 +412,43 @@ private:
         if (!vd || vd->isImplicit() || !vd->isFileVarDecl())
           return true;
         A.globals_[vd->getNameAsString()] = vd;
+        if (vd->getInit())
+          A.collectGlobalPointerAliases(vd->getNameAsString(), vd->getType(),
+                                        vd->getInit());
         return true;
       }
     } c(*this);
     c.TraverseDecl(ctx_.getTranslationUnitDecl());
   }
 
-  std::string calleeFunctionName(const Expr *e) const {
-    if (!e)
+  struct EntryRef {
+    std::string name;
+    const ParmVarDecl *param = nullptr;
+  };
+
+  EntryRef resolveEntryExpr(const Expr *e, int depth = 0) const {
+    if (!e || depth > 6)
       return {};
-    const Expr *x = e->IgnoreParenImpCasts();
-    if (const auto *ref = dyn_cast<DeclRefExpr>(x)) {
+    e = e->IgnoreParenImpCasts();
+    while (const auto *ce = dyn_cast<CastExpr>(e)) {
+      e = ce->getSubExpr();
+      if (!e)
+        return {};
+      e = e->IgnoreParenImpCasts();
+    }
+    if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
+      if (uo->getOpcode() == UO_AddrOf)
+        return resolveEntryExpr(uo->getSubExpr(), depth + 1);
+      return {};
+    }
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       if (const auto *fd = dyn_cast<FunctionDecl>(ref->getDecl()))
-        return fd->getNameAsString();
+        return {fd->getNameAsString(), nullptr};
+      if (const auto *pv = dyn_cast<ParmVarDecl>(ref->getDecl()))
+        return {"", pv};
       if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
-        if (vd->getInit()) {
-          const Expr *init = vd->getInit()->IgnoreParenImpCasts();
-          if (const auto *iref = dyn_cast<DeclRefExpr>(init))
-            if (const auto *ifd = dyn_cast<FunctionDecl>(iref->getDecl()))
-              return ifd->getNameAsString();
-        }
+        if (vd->getInit())
+          return resolveEntryExpr(vd->getInit(), depth + 1);
       }
     }
     return {};
@@ -296,26 +457,123 @@ private:
   void collectThreadEntries() {
     struct Finder : RecursiveASTVisitor<Finder> {
       RaceAnalyzer &A;
+      const FunctionDecl *current = nullptr;
       explicit Finder(RaceAnalyzer &a) : A(a) {}
+      bool TraverseFunctionDecl(FunctionDecl *fd) {
+        const FunctionDecl *prev = current;
+        if (fd && fd->getBody())
+          current = fd;
+        bool ok = RecursiveASTVisitor<Finder>::TraverseFunctionDecl(fd);
+        current = prev;
+        return ok;
+      }
       bool VisitCallExpr(CallExpr *call) {
         const FunctionDecl *fd = call->getDirectCallee();
         if (!fd)
           return true;
         const std::string name = fd->getNameAsString();
+        if (fd->getBody())
+          A.callSites_[name].push_back(call);
         unsigned idx = 99;
-        if (name == "pthread_create")
+        unsigned argIdx = 99;
+        if (name == "pthread_create") {
           idx = 2;
-        else if (name == "thrd_create")
+          argIdx = 3;
+        } else if (name == "thrd_create") {
           idx = 1;
+          argIdx = 2;
+        }
         if (idx < call->getNumArgs()) {
-          std::string target = A.calleeFunctionName(call->getArg(idx));
-          if (!target.empty())
-            A.entryCounts_[target]++;
+          A.sawSpawn_ = true;
+          if (current)
+            A.hostFuncs_.insert(current->getNameAsString());
+          EntryRef ref = A.resolveEntryExpr(call->getArg(idx));
+          if (!ref.name.empty()) {
+            A.entryCounts_[ref.name]++;
+            if (argIdx < call->getNumArgs()) {
+              std::string loc =
+                  A.pointeeValueLocation(call->getArg(argIdx));
+              if (loc.empty())
+                A.entryArgUnknown_.insert(ref.name);
+              else
+                A.entryArgCandidates_[ref.name].insert(loc);
+            }
+          } else if (ref.param) {
+            A.pendingEntries_.push_back(
+                {call->getBeginLoc(), name, ref.param,
+                 "function pointer parameter '" + ref.param->getNameAsString() +
+                     "'"});
+          } else {
+            A.pendingEntries_.push_back(
+                {call->getBeginLoc(), name, nullptr,
+                 "thread entry expression could not be resolved"});
+          }
         }
         return true;
       }
     } f(*this);
     f.TraverseDecl(ctx_.getTranslationUnitDecl());
+    if (sawSpawn_ && funcs_.count("main"))
+      hostFuncs_.insert("main");
+  }
+
+  void resolveParamEntry(const ParmVarDecl *param, int depth,
+                         std::set<std::string> &targets,
+                         bool &unresolved) const {
+    if (!param || depth > 6) {
+      unresolved = true;
+      return;
+    }
+    const FunctionDecl *owner =
+        dyn_cast<FunctionDecl>(param->getDeclContext());
+    int paramIdx = param->getFunctionScopeIndex();
+    if (!owner || paramIdx < 0) {
+      unresolved = true;
+      return;
+    }
+    auto it = callSites_.find(owner->getNameAsString());
+    if (it == callSites_.end() || it->second.empty()) {
+      unresolved = true;
+      return;
+    }
+    for (const CallExpr *c : it->second) {
+      if (paramIdx >= (int)c->getNumArgs()) {
+        unresolved = true;
+        continue;
+      }
+      EntryRef r =
+          resolveEntryExpr(c->getArg(static_cast<unsigned>(paramIdx)));
+      if (!r.name.empty())
+        targets.insert(r.name);
+      else if (r.param)
+        resolveParamEntry(r.param, depth + 1, targets, unresolved);
+      else
+        unresolved = true;
+    }
+  }
+
+  void resolveThreadEntries() {
+    for (const auto &pe : pendingEntries_) {
+      std::set<std::string> targets;
+      bool unresolved = !pe.param;
+      if (pe.param)
+        resolveParamEntry(pe.param, 0, targets, unresolved);
+      for (const auto &t : targets)
+        entryCounts_[t]++;
+      if (!unresolved)
+        continue;
+      if (strict_) {
+        emit(pe.loc, DiagLevel::Error, "CPLUS-RACE",
+             "cannot resolve thread entry for '" + pe.spawnName + "': " +
+                 pe.desc +
+                 "; STRICT cannot establish data-race freedom for this "
+                 "thread spawn");
+      } else {
+        note("NOT ESTABLISHED: thread entry for '" + pe.spawnName +
+             "' could not be resolved (" + pe.desc +
+             "); concurrent access analysis cannot establish its behavior");
+      }
+    }
   }
 
   static bool isAtomicVar(const VarDecl *vd) {
@@ -328,24 +586,126 @@ private:
     return it != globals_.end() && isAtomicVar(it->second);
   }
 
-  std::string sharedLocation(const Expr *e) const {
+  static const Expr *stripParenCasts(const Expr *e) {
+    while (e) {
+      e = e->IgnoreParenImpCasts();
+      const auto *ce = dyn_cast<CastExpr>(e);
+      if (!ce)
+        break;
+      e = ce->getSubExpr();
+    }
+    return e;
+  }
+
+  static std::string appendSubscript(const std::string &base) {
+    if (base.empty())
+      return {};
+    if (base.size() >= 2 && base.compare(base.size() - 2, 2, "[]") == 0)
+      return base;
+    return base + "[]";
+  }
+
+  std::string resolvePointerAlias(const std::string &loc) const {
+    std::string cur = loc;
+    for (int hops = 0; hops < 4 && !cur.empty(); ++hops) {
+      auto it = globalPointerAlias_.find(cur);
+      if (it == globalPointerAlias_.end() || it->second == cur)
+        break;
+      cur = it->second;
+    }
+    return cur;
+  }
+
+  // Records the shared pointee of file-scope pointer objects whose
+  // initializer names a shared object, including pointer fields inside
+  // aggregate initializers.
+  void collectGlobalPointerAliases(const std::string &base, QualType ty,
+                                   const Expr *init) {
+    if (!init || base.empty())
+      return;
+    init = init->IgnoreParenImpCasts();
+    if (ty->isPointerType()) {
+      std::string pointee = pointeeValueLocation(init);
+      if (pointee.empty())
+        pointee = sharedResultStorage(init);
+      if (!pointee.empty() && pointee != base)
+        globalPointerAlias_[base] = pointee;
+      return;
+    }
+    const auto *rt = ty->getAs<RecordType>();
+    if (!rt)
+      return;
+    const auto *ile = dyn_cast<InitListExpr>(init);
+    if (!ile)
+      return;
+    const InitListExpr *sem = ile;
+    if (!ile->isSemanticForm())
+      if (const InitListExpr *sf = ile->getSemanticForm())
+        sem = sf;
+    if (!sem)
+      return;
+    unsigned idx = 0;
+    for (const FieldDecl *f : rt->getDecl()->fields()) {
+      if (idx < sem->getNumInits()) {
+        const Expr *child = sem->getInit(idx);
+        if (child)
+          collectGlobalPointerAliases(base + "." + f->getNameAsString(),
+                                      f->getType(), child);
+      }
+      ++idx;
+    }
+  }
+
+  // Resolves the value passed to a thread entry into the shared storage it
+  // points at, when that can be established from syntax alone.
+  std::string pointeeValueLocation(const Expr *e) const {
+    e = stripParenCasts(e);
     if (!e)
       return {};
-    e = e->IgnoreParenImpCasts();
+    if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
+      if (uo->getOpcode() == UO_AddrOf)
+        return addressableLocation(uo->getSubExpr());
+    }
     if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
-      if (!vd)
-        return {};
-      const std::string name = vd->getNameAsString();
-      auto at = localAlias_.find(name);
-      if (at != localAlias_.end())
-        return at->second;
-      if (vd->isFileVarDecl())
-        return name;
+      if (vd && vd->isFileVarDecl()) {
+        std::string loc = vd->getNameAsString();
+        auto at = globalPointerAlias_.find(loc);
+        if (at != globalPointerAlias_.end())
+          return at->second;
+        if (vd->getType()->isArrayType())
+          return appendSubscript(loc);
+        return loc;
+      }
       return {};
     }
     if (const auto *me = dyn_cast<MemberExpr>(e)) {
-      std::string base = sharedLocation(me->getBase());
+      std::string base = pointeeValueLocation(me->getBase());
+      if (base.empty())
+        return {};
+      if (const auto *fld = dyn_cast<FieldDecl>(me->getMemberDecl()))
+        return base + "." + fld->getNameAsString();
+      return base;
+    }
+    return {};
+  }
+
+  // Resolves the storage designated by the operand of a unary '&'. Only a
+  // file-scope object, its member/element, or a dereference that resolves to
+  // such an object counts as shared; the address of a local object stays
+  // local and unknown provenance is never promoted to a shared location.
+  std::string addressableLocation(const Expr *e) const {
+    e = stripParenCasts(e);
+    if (!e)
+      return {};
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
+      const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
+      if (!vd || !vd->isFileVarDecl())
+        return {};
+      return vd->getNameAsString();
+    }
+    if (const auto *me = dyn_cast<MemberExpr>(e)) {
+      std::string base = addressableLocation(me->getBase());
       if (base.empty())
         return {};
       if (const auto *fld = dyn_cast<FieldDecl>(me->getMemberDecl()))
@@ -353,12 +713,76 @@ private:
       return base;
     }
     if (const auto *ase = dyn_cast<ArraySubscriptExpr>(e)) {
-      std::string base = sharedLocation(ase->getBase());
-      return base.empty() ? std::string() : base + "[]";
+      std::string base = resolvePointerAlias(sharedLocation(ase->getBase()));
+      if (base.empty())
+        base = addressableLocation(ase->getBase());
+      return appendSubscript(base);
     }
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() == UO_Deref)
         return sharedLocation(uo->getSubExpr());
+    }
+    return {};
+  }
+
+  // Returns the shared storage aliased by the result of an external call
+  // that is classified as returning or exposing shared mutable storage.
+  std::string sharedResultStorage(const Expr *e) const {
+    e = stripParenCasts(e);
+    if (!e)
+      return {};
+    const auto *call = dyn_cast<CallExpr>(e);
+    if (!call)
+      return {};
+    const FunctionDecl *fd = call->getDirectCallee();
+    if (!fd)
+      return {};
+    const ExternalClass cls = classifyExternal(fd->getNameAsString());
+    if ((cls.safety == ExternalThreadSafety::kSharedStorage ||
+         cls.safety == ExternalThreadSafety::kSharedGlobalState) &&
+        cls.sharedStorage && *cls.sharedStorage)
+      return cls.sharedStorage;
+    return {};
+  }
+
+  std::string sharedLocation(const Expr *e) const {
+    e = stripParenCasts(e);
+    if (!e)
+      return {};
+    if (const auto *call = dyn_cast<CallExpr>(e)) {
+      (void)call;
+      return sharedResultStorage(e);
+    }
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
+      const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
+      if (!vd)
+        return {};
+      auto at = localAlias_.find(vd);
+      if (at != localAlias_.end())
+        return at->second;
+      if (vd->isFileVarDecl())
+        return vd->getNameAsString();
+      return {};
+    }
+    if (const auto *me = dyn_cast<MemberExpr>(e)) {
+      std::string base = sharedLocation(me->getBase());
+      if (base.empty())
+        return {};
+      if (me->isArrow())
+        base = resolvePointerAlias(base);
+      if (const auto *fld = dyn_cast<FieldDecl>(me->getMemberDecl()))
+        return base + "." + fld->getNameAsString();
+      return base;
+    }
+    if (const auto *ase = dyn_cast<ArraySubscriptExpr>(e)) {
+      return appendSubscript(
+          resolvePointerAlias(sharedLocation(ase->getBase())));
+    }
+    if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
+      if (uo->getOpcode() == UO_Deref)
+        return resolvePointerAlias(sharedLocation(uo->getSubExpr()));
+      if (uo->getOpcode() == UO_AddrOf)
+        return addressableLocation(uo->getSubExpr());
     }
     return {};
   }
@@ -384,6 +808,9 @@ private:
     ev.location = loc;
     ev.write = write;
     ev.atomic = atomic;
+    ev.host = hostMode_;
+    ev.beforeSpawn = hostMode_ && !hostSpawnSeen_;
+    ev.afterJoin = hostMode_ && hostJoined_;
     ev.locks = locks_;
     ev.loc = srcLoc;
     events_.push_back(ev);
@@ -393,7 +820,8 @@ private:
       std::string root = loc.substr(0, loc.find_first_of(".&["));
       git = annot_.guardedBy.find(root);
     }
-    if (git != annot_.guardedBy.end() && !locks_.count(git->second)) {
+    if (!hostMode_ && git != annot_.guardedBy.end() &&
+        !locks_.count(git->second)) {
       lockDiag(srcLoc, "guarded:" + entryName_ + ":" + loc + ":" + git->second,
                "access to guarded location '" + loc +
                    "' outside protected region: mutex '" + git->second +
@@ -430,7 +858,8 @@ private:
                     op == AtomicExpr::AO__c11_atomic_load;
       if (!loc.empty())
         recordAccess(loc, !isLoad, true, ae->getBeginLoc());
-      if (ae->getNumSubExprs() > 1 && op != AtomicExpr::AO__c11_atomic_init) {
+      if (!hostMode_ && ae->getNumSubExprs() > 1 &&
+          op != AtomicExpr::AO__c11_atomic_init) {
         int value = -1;
         if (const Expr *order = ae->getOrder()) {
           Expr::EvalResult r;
@@ -461,7 +890,7 @@ private:
     }
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() == UO_AddrOf) {
-        walkExpr(uo->getSubExpr());
+        // Computing an address is not itself an access to the object.
         return;
       }
       if (uo->getOpcode() == UO_Deref) {
@@ -493,9 +922,9 @@ private:
             if (vd->getType()->isPointerType() && !vd->isFileVarDecl()) {
               std::string root = sharedLocation(bo->getRHS());
               if (!root.empty())
-                localAlias_[vd->getNameAsString()] = root;
+                localAlias_[vd] = root;
               else
-                localAlias_.erase(vd->getNameAsString());
+                localAlias_.erase(vd);
             }
           }
         }
@@ -592,15 +1021,120 @@ private:
     }
   }
 
+  bool tryLockMutex(const Expr *e, std::string &mutex) const {
+    e = stripParenCasts(e);
+    const auto *call = dyn_cast<CallExpr>(e);
+    if (!call)
+      return false;
+    const FunctionDecl *fd = call->getDirectCallee();
+    if (!fd || !isTryLockCall(fd->getNameAsString()))
+      return false;
+    if (call->getNumArgs() < 1)
+      return false;
+    mutex = mutexNameOf(call->getArg(0));
+    return !mutex.empty();
+  }
+
+  bool detectTryLockCondition(const Expr *cond, std::string &mutex,
+                              bool &successOnTrue) const {
+    cond = stripParenCasts(cond);
+    if (!cond)
+      return false;
+    if (const auto *uo = dyn_cast<UnaryOperator>(cond)) {
+      if (uo->getOpcode() == UO_LNot &&
+          tryLockMutex(uo->getSubExpr(), mutex)) {
+        // trylock returns 0 on success, so !trylock is true exactly when
+        // the lock was acquired.
+        successOnTrue = true;
+        return true;
+      }
+      return false;
+    }
+    if (const auto *bo = dyn_cast<BinaryOperator>(cond)) {
+      const auto op = bo->getOpcode();
+      if (op == BO_EQ || op == BO_NE) {
+        auto isZero = [&](const Expr *e) {
+          e = stripParenCasts(e);
+          if (const auto *il = dyn_cast<IntegerLiteral>(e))
+            return il->getValue() == 0;
+          return false;
+        };
+        if (isZero(bo->getRHS()) && tryLockMutex(bo->getLHS(), mutex)) {
+          successOnTrue = op == BO_EQ;
+          return true;
+        }
+        if (isZero(bo->getLHS()) && tryLockMutex(bo->getRHS(), mutex)) {
+          successOnTrue = op == BO_EQ;
+          return true;
+        }
+      }
+      return false;
+    }
+    if (tryLockMutex(cond, mutex)) {
+      successOnTrue = false;
+      return true;
+    }
+    return false;
+  }
+
   void walkCall(const CallExpr *call) {
     const FunctionDecl *fd = call->getDirectCallee();
-    const std::string name = fd ? fd->getNameAsString() : std::string();
+    if (!fd) {
+      const bool hostActive = hostMode_ && hostSpawnSeen_ && !hostJoined_;
+      if (!hostMode_ || hostActive) {
+        const std::string who =
+            hostMode_ ? "host function" : "thread function";
+        if (strict_) {
+          emit(call->getBeginLoc(), DiagLevel::Error, "CPLUS-RACE",
+               "indirect call in " + who + " '" + entryName_ +
+                   "' has no resolvable direct callee; STRICT cannot "
+                   "establish data-race freedom for its effects");
+        } else {
+          note("NOT ESTABLISHED: indirect call in " + who + " '" + entryName_ +
+               "' has no resolvable direct callee; cannot establish data-race "
+               "freedom");
+        }
+      }
+      for (const Expr *arg : call->arguments())
+        walkExpr(arg);
+      return;
+    }
+    const std::string name = fd->getNameAsString();
+    if (!name.empty() && !funcs_.count(name)) {
+      auto xt = xtuLockEffects().find(name);
+      if (xt != xtuLockEffects().end()) {
+        for (int slot : xt->second.first) {
+          if (slot >= 0 && slot < (int)call->getNumArgs()) {
+            std::string m = mutexNameOf(call->getArg((unsigned)slot));
+            if (!m.empty())
+              locks_.insert(m);
+          }
+        }
+        for (int slot : xt->second.second) {
+          if (slot >= 0 && slot < (int)call->getNumArgs()) {
+            std::string m = mutexNameOf(call->getArg((unsigned)slot));
+            if (!m.empty())
+              locks_.erase(m);
+          }
+        }
+        for (const Expr *arg : call->arguments())
+          walkExpr(arg);
+        return;
+      }
+    }
     if (isLockCall(name) && call->getNumArgs() >= 1) {
       locks_.insert(mutexNameOf(call->getArg(0)));
       return;
     }
     if (isUnlockCall(name) && call->getNumArgs() >= 1) {
       locks_.erase(mutexNameOf(call->getArg(0)));
+      return;
+    }
+    if (isTryLockCall(name)) {
+      // A try-lock only holds on success; the surrounding if-statement
+      // decides which branch runs with the lock held.
+      for (const Expr *arg : call->arguments())
+        walkExpr(arg);
       return;
     }
     if (isAtomicCallName(name)) {
@@ -621,13 +1155,14 @@ private:
         if (!loc.empty())
           recordAccess(loc, !isLoad, true, call->getBeginLoc());
       }
-      checkMemoryOrder(call, name, isLoad && !isStore, isStore && !isLoad);
+      if (!hostMode_)
+        checkMemoryOrder(call, name, isLoad && !isStore, isStore && !isLoad);
       for (unsigned i = 1; i < call->getNumArgs(); ++i)
         walkExpr(call->getArg(i));
       return;
     }
     auto rit = annot_.requiresLock.find(name);
-    if (rit != annot_.requiresLock.end()) {
+    if (!hostMode_ && rit != annot_.requiresLock.end()) {
       for (const auto &m : rit->second) {
         if (!locks_.count(m))
           lockDiag(call->getBeginLoc(),
@@ -636,23 +1171,84 @@ private:
                        entryName_ + "' without required lock '" + m + "'");
       }
     }
+    // Externals (no body in this TU) are judged by their explicit
+    // thread-safety classification rather than by name membership alone.
+    auto extFit = funcs_.find(name);
+    if (extFit == funcs_.end() && !name.empty()) {
+      const ExternalClass cls = classifyExternal(name);
+      const bool hostActive = hostMode_ && hostSpawnSeen_ && !hostJoined_;
+      const bool live = !hostMode_ || hostActive;
+      const std::string who =
+          hostMode_ ? "host function" : "thread function";
+      if (cls.safety == ExternalThreadSafety::kSharedStorage ||
+          cls.safety == ExternalThreadSafety::kSharedGlobalState) {
+        if (cls.sharedStorage && *cls.sharedStorage) {
+          recordAccess(cls.sharedStorage, cls.writesShared, false,
+                       call->getBeginLoc());
+          if (live && locks_.empty())
+            raceDiag(call->getBeginLoc(),
+                     "external-shared:" + entryName_ + ":" + name + ":" +
+                         cls.sharedStorage,
+                     "call to '" + name + "' in " + who + " '" + entryName_ +
+                         "' accesses " +
+                         (cls.safety == ExternalThreadSafety::kSharedStorage
+                              ? "shared static storage '"
+                              : "shared global state '") +
+                         cls.sharedStorage + "' without synchronization; " +
+                         (cls.reason ? cls.reason : "not thread-safe") +
+                         "; possible data race");
+        }
+      } else if (cls.safety == ExternalThreadSafety::kUnknown && live) {
+        if (strict_) {
+          emit(call->getBeginLoc(), DiagLevel::Error, "CPLUS-RACE",
+               "function '" + name + "' called from " + who + " '" +
+                   entryName_ +
+                   "' has no body in this translation unit and no classified "
+                   "thread-safety effect; STRICT cannot establish data-race "
+                   "freedom for its effects");
+        } else {
+          note("NOT ESTABLISHED: external call '" + name + "' in " + who +
+               " '" + entryName_ +
+               "' has no body or classified thread-safety effect; cannot "
+               "establish data-race freedom");
+        }
+      }
+    }
     // Same-TU callee: continue with the caller's lockset so a lock taken in a
-    // helper protects accesses after the call and inside the callee.
+    // helper protects accesses after the call and inside the callee. Bind
+    // pointer parameters to the shared location passed at the call site.
     if (!name.empty() && depth_ < 8) {
       auto fit = funcs_.find(name);
       if (fit != funcs_.end() && !active_.count(fit->second)) {
-        active_.insert(fit->second);
+        const FunctionDecl *callee = fit->second;
+        active_.insert(callee);
         auto savedAlias = localAlias_;
         localAlias_.clear();
+        const unsigned args = call->getNumArgs();
+        for (unsigned i = 0; i < callee->param_size() && i < args; ++i) {
+          const ParmVarDecl *param = callee->getParamDecl(i);
+          if (!param || !param->getType()->isPointerType())
+            continue;
+          const Expr *arg = call->getArg(i);
+          std::string loc = sharedLocation(arg);
+          if (loc.empty())
+            loc = sharedResultStorage(arg);
+          if (!loc.empty())
+            localAlias_[param] = loc;
+        }
         ++depth_;
-        walkStmt(fit->second->getBody());
+        walkStmt(callee->getBody());
         --depth_;
         localAlias_ = savedAlias;
-        active_.erase(fit->second);
+        active_.erase(callee);
       }
     }
     for (const Expr *arg : call->arguments())
       walkExpr(arg);
+    if (hostMode_ && (name == "pthread_create" || name == "thrd_create"))
+      hostSpawnSeen_ = true;
+    if (hostMode_ && name == "pthread_join")
+      hostJoined_ = true;
   }
 
   // Returns true when the statement definitely leaves the function.
@@ -675,7 +1271,7 @@ private:
           if (vd->getType()->isPointerType() && !vd->isFileVarDecl()) {
             std::string root = sharedLocation(vd->getInit());
             if (!root.empty())
-              localAlias_[vd->getNameAsString()] = root;
+              localAlias_[vd] = root;
           }
           walkExpr(vd->getInit());
         }
@@ -688,14 +1284,22 @@ private:
       return true;
     }
     if (const auto *ifs = dyn_cast<IfStmt>(s)) {
+      std::string tryMutex;
+      bool trySuccessOnTrue = false;
+      const bool condIsTryLock =
+          detectTryLockCondition(ifs->getCond(), tryMutex, trySuccessOnTrue);
       walkExpr(ifs->getCond());
       auto preLocks = locks_;
       auto preAlias = localAlias_;
+      if (condIsTryLock && trySuccessOnTrue)
+        locks_.insert(tryMutex);
       bool thenRet = ifs->getThen() ? walkStmt(ifs->getThen()) : false;
       auto thenLocks = locks_;
       auto thenAlias = localAlias_;
       locks_ = preLocks;
       localAlias_ = preAlias;
+      if (condIsTryLock && !trySuccessOnTrue)
+        locks_.insert(tryMutex);
       bool elseRet = ifs->getElse() ? walkStmt(ifs->getElse()) : false;
       auto elseLocks = locks_;
       auto elseAlias = localAlias_;
@@ -764,12 +1368,36 @@ private:
     locks_.clear();
     localAlias_.clear();
     active_.clear();
+    hostMode_ = false;
     depth_ = 0;
+    auto ait = entryArgCandidates_.find(name);
+    if (ait != entryArgCandidates_.end() && ait->second.size() == 1 &&
+        !entryArgUnknown_.count(name) && fd->param_size() >= 1) {
+      const ParmVarDecl *p0 = fd->getParamDecl(0);
+      if (p0 && p0->getType()->isPointerType())
+        localAlias_[p0] = *ait->second.begin();
+    }
     active_.insert(fd);
     walkStmt(fd->getBody());
     note("NOT ESTABLISHED: full data-race freedom for thread function '" +
          name + "' is not established; only conflicting unsynchronized "
          "accesses to known shared locations are reported (DETECTED)");
+  }
+
+  void analyzeHost(const std::string &name, FunctionDecl *fd) {
+    entryName_ = name;
+    locks_.clear();
+    localAlias_.clear();
+    active_.clear();
+    hostMode_ = true;
+    hostSpawnSeen_ = false;
+    hostJoined_ = false;
+    depth_ = 0;
+    active_.insert(fd);
+    walkStmt(fd->getBody());
+    hostMode_ = false;
+    hostSpawnSeen_ = false;
+    hostJoined_ = false;
   }
 
   void finalize() {
@@ -780,9 +1408,19 @@ private:
 
     for (const auto &kv : byLoc) {
       const std::string &loc = kv.first;
+      bool hasThreadAccess = false;
+      for (const AccessEvent *ev : kv.second)
+        if (!ev->host) {
+          hasThreadAccess = true;
+          break;
+        }
+      if (!hasThreadAccess)
+        continue;
       bool hasWrite = false, hasRead = false, hasPlain = false, hasAtomic = false;
       std::map<std::string, std::vector<std::set<std::string>>> protectedLocks;
       for (const AccessEvent *ev : kv.second) {
+        if (ev->host && (ev->beforeSpawn || ev->afterJoin))
+          continue;
         if (ev->atomic) {
           hasAtomic = true;
           continue;
@@ -793,7 +1431,7 @@ private:
         else
           hasRead = true;
         if (ev->locks.empty()) {
-          if (ev->write) {
+          if (ev->write && !ev->host) {
             raceDiag(ev->loc, "unprotected-write:" + loc + ":" + ev->entry,
                      "unsynchronized write to shared location '" + loc +
                          "' in thread function '" + ev->entry +
@@ -804,13 +1442,22 @@ private:
         }
       }
       // Unsynchronized reads only matter if some thread writes the location.
+      bool hasThreadWrite = false;
+      for (const AccessEvent *ev : kv.second)
+        if (!ev->host && ev->write && !ev->atomic)
+          hasThreadWrite = true;
       if (hasRead && hasWrite) {
         for (const AccessEvent *ev : kv.second) {
           if (ev->atomic || ev->write || !ev->locks.empty())
             continue;
+          if (ev->host &&
+              (!hasThreadWrite || ev->beforeSpawn || ev->afterJoin))
+            continue;
+          const std::string who =
+              ev->host ? "host function '" : "thread function '";
           raceDiag(ev->loc, "unprotected-read:" + loc + ":" + ev->entry,
                    "unsynchronized read of shared location '" + loc +
-                       "' in thread function '" + ev->entry +
+                       "' in " + who + ev->entry +
                        "' concurrent with a write while no mutex is held; "
                        "possible data race");
         }

@@ -24,7 +24,7 @@ does not create a lock for a NULL, untracked or freed pointer, so returning 1
 there is a fail-open liveness answer. This is directly reachable because callers
 use 0 as a "no key captured" sentinel (e.g. `stdlib_mem_query(..., 0, ...)`).
 Evidence: the redteam family `F_KEY_CURRENT` / `F_NULL_ARGS` in
-`tests/redteam/bounds/bounds_redteam.cp` exercises stale/NULL pointers against
+`stdlib/internal_bounds_redteam_test.cp` exercises stale/NULL pointers against
 this predicate; the pre-fix contract contradiction is visible in
 `memory.hp` doc lines for the predicate.
 
@@ -34,7 +34,7 @@ stdlib_alloc_size(ptr) == 0` first and return 0; keep `key == 0 -> 1` for a
 `error.hp:279`), so an interior pointer is also correctly refused by this new
 guard.
 
-**Semantics preserved (verified):** `softbound.cp` (`stale_key_zero_opts_out`,
+**Semantics preserved (verified):** `stdlib/internal_softbound_test.cp` (`stale_key_zero_opts_out`,
 `exact_key_stable`, `stale_key_after_realloc`) and the 1000/10010 cases in
 `adv1000_containers.cp` / `fuzz10k_containers.cp` still pass — they all use a
 live tracked pointer with `key == 0`, whose result is unchanged.
@@ -82,7 +82,7 @@ false; it consults metadata only and never touches the target.
   `stdlib_alloc_generation` and `stdlib_alloc_check_generation` therefore
   return miss for `base+off`. `stdlib_mem_bounds` returns `base = ptr` with the
   recorded capacity, so an interior pointer passed as base gets `cap == 0` and
-  is refused (`softbound.cp: interior_no_metadata`; new `sem_*` checks).
+  is refused (`stdlib/internal_softbound_test.cp: interior_no_metadata`; new `sem_*` checks).
   `stdlib_mem_span_contains` deliberately accepts an interior pointer as a
   *query subject* over an explicit (base,size) — that is its documented
   purpose, not a gap.
@@ -90,7 +90,7 @@ false; it consults metadata only and never touches the target.
   `lifetime_read`/`lifetime_write` all use the subtraction form
   (`off > cap` then `n > cap - off`); no `off + n` is ever computed.
   Regression checks `sem_span_overflow_rejected` and `sem_query_bounds` cover
-  `off == SIZE_MAX`. Verified by `softbound.cp` one-over / tail cases.
+  `off == SIZE_MAX`. Verified by `stdlib/internal_softbound_test.cp` one-over / tail cases.
 - **Stale generations / recycled addresses:** generation is monotonically
   increased by `stdlib_meta_record`, `stdlib_realloc` and
   `stdlib_transfer_ownership` (`error.hp:347,459,580`) and zeroed on forget;
@@ -134,7 +134,7 @@ false; it consults metadata only and never touches the target.
 Build/run of the new regression test:
 
 ```
-./build/c+ tests/defense/lifetime/lifetime_hardening.cp --strict --sanitize=none -I. -o tests/defense/lifetime/out/lifetime_hardening
+./build/c+ stdlib/internal_lifetime_hardening_test.cp --strict --sanitize=none -I. -o tests/defense/lifetime/out/lifetime_hardening
 tests/defense/lifetime/out/lifetime_hardening
 # LIFETIME_HARDEN 39 0   (exit 0)
 ```
@@ -142,7 +142,7 @@ tests/defense/lifetime/out/lifetime_hardening
 Regression re-run of existing suites that include the two headers:
 
 ```
-tests/stdlib/deep_memory_bounds.cp        -> MEMORY_BOUNDS 61 0
+stdlib/internal_deep_memory_bounds_test.cp        -> MEMORY_BOUNDS 61 0
 tests/adversarial_1000/containers/...     -> ADV1000 containers 1000 614 1000 0
 tests/fuzz10k/containers/...              -> FUZZ10K containers 10010 0 0 0 6682
 ```

@@ -95,7 +95,7 @@ Commands (from repository root; `./build/c+` is the deterministic driver):
 
 ```
 # BEFORE: temporarily restore the original stdlib/memory.hp, then
-./build/c+ tests/defense/containers2/repro_large_count.cp \
+./build/c+ stdlib/internal_memory_test.cp (large-count case moved to internal scope) \
   --strict --sanitize=none -I. -o out/repro_before
 timeout 10 out/repro_before
 
@@ -187,7 +187,7 @@ run produced the 518/518 result above.  No test was weakened or skipped.
 tests/defense/containers2/HARDENING.md          (this file)
 tests/defense/containers2/run.sh
 tests/defense/containers2/test_containers2.cp   (1200-case harness)
-tests/defense/containers2/repro_large_count.cp  (minimal reproducer)
+stdlib/internal_memory_test.cp (large-count case moved to internal scope)  (minimal reproducer)
 tests/defense/containers2/out/before.log        (before evidence)
 tests/defense/containers2/out/after.log         (after evidence)
 stdlib/memory.hp                                (only source file changed)

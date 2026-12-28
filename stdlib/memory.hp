@@ -71,7 +71,7 @@
 /* Byte capacity of a tracked block, or 0 for NULL / untracked pointers.
  * This is exactly stdlib_alloc_size(); it is exposed here so callers can size
  * a buffer before a memcpy/memmove/memset without reaching into internals. */
-static inline size_t stdlib_mem_capacity(const void *ptr) {
+internal static inline size_t stdlib_mem_capacity(const void *ptr) {
     return stdlib_alloc_size(ptr);
 }
 
@@ -116,7 +116,7 @@ static inline size_t stdlib_mem_div_exact(size_t a, size_t b) {
  * query built on stdlib_mem_count() was wrong for ordinary large buffers.
  * Element-size resolution and the NULL/untracked contract are unchanged; only
  * the quotient is now computed exactly. */
-static inline int stdlib_mem_count(const void *ptr, size_t elem_size,
+internal static inline int stdlib_mem_count(const void *ptr, size_t elem_size,
                                    size_t *out_count) {
     size_t bytes;
     size_t eff;
@@ -139,14 +139,14 @@ static inline int stdlib_mem_count(const void *ptr, size_t elem_size,
 /* Opaque generation stamp for a tracked block (0 for NULL/untracked).  Capture
  * it once and pass it to a guarded helper to detect release/reallocation or an
  * intervening ownership transfer. */
-static inline unsigned long long stdlib_mem_token(const void *ptr) {
+internal static inline unsigned long long stdlib_mem_token(const void *ptr) {
     return stdlib_alloc_generation(ptr);
 }
 
 /* Check ONLY the generation.  token == 0 opts out; otherwise the block must
  * still exist with that exact generation.  Callers normally call the range
  * check first so the pointer is known to be tracked. */
-static inline int stdlib_mem_check_token(const void *ptr,
+internal static inline int stdlib_mem_check_token(const void *ptr,
                                          unsigned long long token,
                                          error *err) {
     if (token != 0 && !stdlib_alloc_check_generation(ptr, token))
@@ -159,7 +159,7 @@ static inline int stdlib_mem_check_token(const void *ptr,
 
 /* Validate that `ptr` is still tracked AND, when `token` is non-zero, that its
  * generation still matches.  token == 0 opts out of the generation check. */
-static inline int stdlib_mem_check(const void *ptr, unsigned long long token,
+internal static inline int stdlib_mem_check(const void *ptr, unsigned long long token,
                                    error *err) {
     if (ptr == NULL || stdlib_alloc_size(ptr) == 0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -202,7 +202,7 @@ static inline int stdlib_mem_check(const void *ptr, unsigned long long token,
  * half-open subrange [off, off+n) fits in [0, size).  A NULL base or size 0
  * is an empty/untracked span and fails closed (mirrors upstream's zeroed
  * metadata miss on a trie lookup). */
-static inline int stdlib_mem_span_ok(const void *base, size_t size,
+internal static inline int stdlib_mem_span_ok(const void *base, size_t size,
                                      size_t off, size_t n) {
     if (base == NULL || size == 0)
         return 0;
@@ -218,7 +218,7 @@ static inline int stdlib_mem_span_ok(const void *base, size_t size,
  * `ptr` is only compared as an integer address; it is never dereferenced.
  * A one-past-end pointer with n == 0 is accepted (upstream's `p + size >
  * bound` also admits exactly one-past for a zero-sized access). */
-static inline int stdlib_mem_span_contains(const void *base, size_t size,
+internal static inline int stdlib_mem_span_contains(const void *base, size_t size,
                                            const void *ptr, size_t n) {
     uintptr_t b;
     uintptr_t p;
@@ -240,7 +240,7 @@ static inline int stdlib_mem_span_contains(const void *base, size_t size,
  * local equivalent of upstream metadata_load(base, bound).  Returns 0 on
  * success and -1 for NULL/untracked pointers, zeroing both outputs so a
  * failed query can never leave a caller with a stale base/size. */
-static inline int stdlib_mem_bounds(const void *ptr, const void **base,
+internal static inline int stdlib_mem_bounds(const void *ptr, const void **base,
                                     size_t *size) {
     size_t cap;
     if (base != NULL)
@@ -263,7 +263,7 @@ static inline int stdlib_mem_bounds(const void *ptr, const void **base,
  * stdlib_mem_check_token().  Confirmed stale generations report
  * STDLIB_CATEGORY_LIFECYCLE through the wrapper below; this predicate stays
  * side-effect free. */
-static inline int stdlib_mem_key_current(const void *ptr,
+internal static inline int stdlib_mem_key_current(const void *ptr,
                                          unsigned long long key) {
     /* HARDENING (blue-10): "no live lock" is a key MISS, not a success.
      * Before this check, key == 0 returned 1 for NULL / untracked / freed
@@ -286,7 +286,7 @@ static inline int stdlib_mem_key_current(const void *ptr,
  * then applies the ported key/lock check.  Nothing is read or written; on
  * failure the error object is set (NULL err is allowed -- stdlib_note still
  * reports it) and STDLIB_FAIL is returned. */
-static inline int stdlib_mem_query(const void *ptr, size_t off, size_t n,
+internal static inline int stdlib_mem_query(const void *ptr, size_t off, size_t n,
                                    unsigned long long key, error *err) {
     const void *base = NULL;
     size_t size = 0;
@@ -313,7 +313,7 @@ static inline int stdlib_mem_query(const void *ptr, size_t off, size_t n,
 /* Check [off, off+n) against the tracked capacity of `ptr`.  Uses subtraction
  * so offset+length can never overflow size_t.  is_dest selects the messages
  * (destination vs source). */
-static inline int stdlib_mem_check_range(const void *ptr, size_t off, size_t n,
+internal static inline int stdlib_mem_check_range(const void *ptr, size_t off, size_t n,
                                          int is_dest, error *err) {
     size_t cap;
     if (ptr == NULL)
@@ -351,7 +351,7 @@ static inline int stdlib_mem_check_range(const void *ptr, size_t off, size_t n,
  * (use stdlib_mem_move for those).  Only dst_token is checked: there is no
  * source-token parameter, so a recycled source address is not detected (see
  * "UAF detection limits" above). */
-static inline int stdlib_mem_copy(void *dst, size_t dst_off, const void *src,
+internal static inline int stdlib_mem_copy(void *dst, size_t dst_off, const void *src,
                                   size_t src_off, size_t n,
                                   unsigned long long dst_token, error *err) {
     if (stdlib_mem_check_range(dst, dst_off, n, 1, err) != STDLIB_OK)
@@ -367,7 +367,7 @@ static inline int stdlib_mem_copy(void *dst, size_t dst_off, const void *src,
 }
 
 /* Like stdlib_mem_copy but uses memmove, so overlapping ranges are defined. */
-static inline int stdlib_mem_move(void *dst, size_t dst_off, const void *src,
+internal static inline int stdlib_mem_move(void *dst, size_t dst_off, const void *src,
                                   size_t src_off, size_t n,
                                   unsigned long long dst_token, error *err) {
     if (stdlib_mem_check_range(dst, dst_off, n, 1, err) != STDLIB_OK)
@@ -383,7 +383,7 @@ static inline int stdlib_mem_move(void *dst, size_t dst_off, const void *src,
 }
 
 /* Fill (dst + dst_off .. dst + dst_off + n) with `value`. */
-static inline int stdlib_mem_set(void *dst, size_t dst_off, int value, size_t n,
+internal static inline int stdlib_mem_set(void *dst, size_t dst_off, int value, size_t n,
                                  unsigned long long dst_token, error *err) {
     if (stdlib_mem_check_range(dst, dst_off, n, 1, err) != STDLIB_OK)
         return STDLIB_FAIL;
@@ -402,7 +402,7 @@ static inline int stdlib_mem_set(void *dst, size_t dst_off, int value, size_t n,
  * generation is current.  It does NOT transfer, release, or change any
  * generation; the caller keeps ownership and must not free while the borrow is
  * in use.  Returns STDLIB_OK / STDLIB_FAIL. */
-static inline int stdlib_mem_borrow(const void *ptr, size_t off, size_t n,
+internal static inline int stdlib_mem_borrow(const void *ptr, size_t off, size_t n,
                                     unsigned long long token, error *err) {
     if (stdlib_mem_check_range(ptr, off, n, 1, err) != STDLIB_OK)
         return STDLIB_FAIL;
@@ -417,7 +417,7 @@ static inline int stdlib_mem_borrow(const void *ptr, size_t off, size_t n,
  * before the transfer becomes stale).  On failure both handles are unchanged
  * and `err` is set with the ownership category.  Requires *dst == NULL and
  * *src to be a live stdlib block. */
-static inline int stdlib_mem_transfer(void **dst, void **src, error *err) {
+internal static inline int stdlib_mem_transfer(void **dst, void **src, error *err) {
     if (dst == NULL || src == NULL || *dst != NULL || *src == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_OWNERSHIP,
                               CPLUS_EXIT_OWNERSHIP,
@@ -434,7 +434,7 @@ static inline int stdlib_mem_transfer(void **dst, void **src, error *err) {
 /* Release a stdlib block through `*ptr` and then NULL the handle, making
  * repeated cleanup safe (a second call is a no-op).  Never call this on a raw
  * malloc() pointer: use stdlib_alloc / stdlib_calloc for tracked blocks. */
-static inline void stdlib_mem_release(void **ptr) {
+internal static inline void stdlib_mem_release(void **ptr) {
     if (ptr == NULL || *ptr == NULL)
         return;
     stdlib_release(*ptr);

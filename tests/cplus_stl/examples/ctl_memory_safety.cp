@@ -30,7 +30,7 @@ static void res_move(ResElem *dst, ResElem *src) {
 }
 
 CPLUS_CTL_LIST_DEFINE(int, ms_list_ds, data_stack)
-CPLUS_CTL_LIST_DEFINE(int, ms_list_ar, arena)
+CPLUS_CTL_LIST_DEFINE(int, ms_list_ar, cplus_stl_policy_arena)
 CPLUS_CTL_LIST_DEFINE(int, ms_list_st, stack)
 CPLUS_CTL_LIST_DEFINE(int, ms_list_sc, scope)
 CPLUS_CTL_LIST_DEFINE(int, ms_list_pl, pool)

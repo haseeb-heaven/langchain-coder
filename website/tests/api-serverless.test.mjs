@@ -62,6 +62,22 @@ async function withLimitEnv(values, run) {
   }
 }
 
+// Run a handler in a child Node process without blocking this process's event
+// loop: the local HTTP server lives here too, and a synchronous child would
+// stall its keep-alive connections until they reset.
+function runModuleScript(script, timeout) {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf8",
+      timeout,
+      env: { ...process.env, CPLUS_API_RATE_LIMIT_REQUESTS: "100", CPLUS_API_DAILY_QUOTA: "100" },
+    }, (error, stdout, stderr) => {
+      if (error) reject(new Error(error.message + (stderr ? "\n" + stderr : "")));
+      else resolve(stdout);
+    });
+  });
+}
+
 const routes = new Map(
   ["/api/version", "/api/health", "/api/check", "/api/compile", "/api/run"].map((path) => [path, serve(path)]),
 );
@@ -302,6 +318,78 @@ test("a compile that exhausts its budget is UNKNOWN with limits_only and keeps t
   assert.equal(run.compile.safety.limits_only, true);
   assert.equal(run.execution.status, "TIMEOUT");
   assert.equal(run.execution.timed_out_at_ms, 5);
+});
+
+test("a request queued behind a timed-out job still compiles once the worker is replaced", async () => {
+  const handlerUrl = new URL("../../api/_lib/handler.js", import.meta.url).href;
+  const executorUrl = new URL("../../api/_lib/executor.js", import.meta.url).href;
+  const script = `
+    process.env.CPLUS_API_RUN_BUDGET_MS = "2000";
+    process.env.CPLUS_API_COMPILE_BUDGET_MS = "20000";
+    const { handle } = await import(${JSON.stringify(handlerUrl)});
+    const { shutdown } = await import(${JSON.stringify(executorUrl)});
+    const post = (pathname, content) => {
+      const body = JSON.stringify({ source: { content } });
+      return handle({
+        method: "POST",
+        pathname,
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.78", "content-length": String(Buffer.byteLength(body)) },
+        body,
+      });
+    };
+    const loop = post("/api/run", "int main(void){for(;;);return 0;}\\n");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const compile = post("/api/compile", ${JSON.stringify(HELLO)});
+    const [first, second] = await Promise.all([loop, compile]);
+    await shutdown();
+    process.stdout.write(JSON.stringify({ loop: JSON.parse(first.body), compile: JSON.parse(second.body) }));
+    process.exit(0);
+  `;
+  const stdout = await runModuleScript(script, 60000);
+  const { loop, compile } = JSON.parse(stdout);
+  assert.equal(loop.execution && loop.execution.status, "TIMEOUT", JSON.stringify(loop));
+  assert.equal(compile.status, "PASS", JSON.stringify(compile));
+  assert.deepEqual(compile.diagnostics, []);
+  assert.equal(compile.artifact.kind, "wasm_module");
+});
+
+test("two jobs that time out in a row still let the next queued compile run", async () => {
+  const handlerUrl = new URL("../../api/_lib/handler.js", import.meta.url).href;
+  const executorUrl = new URL("../../api/_lib/executor.js", import.meta.url).href;
+  const script = `
+    process.env.CPLUS_API_RUN_BUDGET_MS = "2500";
+    process.env.CPLUS_API_COMPILE_BUDGET_MS = "15000";
+    const { handle } = await import(${JSON.stringify(handlerUrl)});
+    const { shutdown } = await import(${JSON.stringify(executorUrl)});
+    const post = (pathname, content) => {
+      const body = JSON.stringify({ source: { content } });
+      return handle({
+        method: "POST",
+        pathname,
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.79", "content-length": String(Buffer.byteLength(body)) },
+        body,
+      });
+    };
+    const loops = Promise.all([
+      post("/api/run", "int main(void){for(;;);return 0;}\\n"),
+      post("/api/run", "int main(void){for(;;);return 0;}\\n"),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const compile = post("/api/compile", ${JSON.stringify(HELLO)});
+    const [timedOut, check] = await Promise.all([loops, compile]);
+    await shutdown();
+    process.stdout.write(JSON.stringify({
+      loops: timedOut.map((reply) => JSON.parse(reply.body).execution.status),
+      compile: JSON.parse(check.body),
+    }));
+    process.exit(0);
+  `;
+  const stdout = await runModuleScript(script, 60000);
+  const { loops, compile } = JSON.parse(stdout);
+  assert.deepEqual(loops, ["TIMEOUT", "TIMEOUT"]);
+  assert.equal(compile.status, "PASS", JSON.stringify(compile));
+  assert.deepEqual(compile.diagnostics, []);
+  assert.equal(compile.artifact.kind, "wasm_module");
 });
 
 test("compile returns artifact metadata only by default and issues a retrieval handle", async () => {

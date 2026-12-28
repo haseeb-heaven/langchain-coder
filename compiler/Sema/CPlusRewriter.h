@@ -21,6 +21,10 @@ RewrittenSource rewriteCPlusSource(const std::string &source,
 /// translation unit can resolve method calls and constructor sugar for it.
 void registerExternalClass(const std::string &name, bool hasConstructor);
 
+/// Register the shape of a class declared in a lowered `.hp` header,
+/// including its constructor symbols, for out-of-line member definitions.
+void registerExternalClassSummary(const ExternalClassSummary &summary);
+
 /// Lower C+ `try { ... } catch (Exception e) { ... }` and `throw expr;` to
 /// plain C using the ABI-neutral runtime exception helpers. Safe mode only;
 /// LEGACY source is left byte-identical.  `diags` (when non-null) reports

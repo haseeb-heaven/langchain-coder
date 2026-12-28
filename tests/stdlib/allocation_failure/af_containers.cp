@@ -36,7 +36,7 @@ static void ac_ck(const char *tag, int cond) {
     ac_checks++;
     if (!cond)
         ac_failures++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 static void ac_ckn(const char *prefix, int n, int cond) {
@@ -608,7 +608,7 @@ int main(void) {
     ac_queue();
 
     stdlib_alloc_fail_reset();
-    print("ALLOC_FAIL", ac_checks, ac_failures);
+    println("ALLOC_FAIL", ac_checks, ac_failures);
     stdlib_telemetry_set_enabled(0);
     return ac_failures ? 1 : 0;
 }

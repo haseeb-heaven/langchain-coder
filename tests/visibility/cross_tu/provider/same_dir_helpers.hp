@@ -1,0 +1,4 @@
+#ifndef CPLUS_VISIBILITY_SAME_DIR_HELPERS_HP
+#define CPLUS_VISIBILITY_SAME_DIR_HELPERS_HP
+internal int same_dir_internal(int x);
+#endif

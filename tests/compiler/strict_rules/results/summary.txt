@@ -1,5 +1,5 @@
 strict-safe subset conformance (spec 0.1)
-compiler: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+
+compiler: /Users/haseeb-mir/.capy/worktrees/jam_01MAR9MTVJF836XAG623836A1Q/c-plus/build/c+
 mode: STRICT (--strict --sanitize=none) ; hard timeout: 45s
 
 rules: 20 total, 20 VERIFIED, 0 UNVERIFIED

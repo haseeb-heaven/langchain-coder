@@ -52,10 +52,15 @@
 #endif
 static __thread stdlib_datastack stdlib_arena_backing_ds;
 
-static stdlib_datastack *stdlib_arena_ds(error *err) {
+static stdlib_datastack *stdlib_arena_ds(size_t need, error *err) {
     if (stdlib_arena_backing_ds.base == (unsigned char *)0) {
-        if (stdlib_datastack_init_vm(&stdlib_arena_backing_ds,
-                                     STDLIB_ARENA_RESERVE, err) != STDLIB_OK)
+        /* The reservation must hold at least the block that triggered it.
+         * A host may configure STDLIB_ARENA_RESERVE smaller than a default
+         * block plus its descriptor and alignment slack; reserving only the
+         * configured minimum would refuse that first carve as exhausted. */
+        size_t reserve = STDLIB_ARENA_RESERVE;
+        if (reserve < need) reserve = need;
+        if (stdlib_datastack_init_vm(&stdlib_arena_backing_ds, reserve, err) != STDLIB_OK)
             return (stdlib_datastack *)0;
     }
     return &stdlib_arena_backing_ds;
@@ -65,7 +70,7 @@ static stdlib_datastack *stdlib_arena_ds(error *err) {
  * when the reservation cannot be made or is exhausted; never calls an
  * allocator. */
 static void *stdlib_arena_vm_carve(size_t bytes, size_t align, error *err) {
-    stdlib_datastack *ds = stdlib_arena_ds(err);
+    stdlib_datastack *ds = stdlib_arena_ds(bytes, err);
     if (ds == (stdlib_datastack *)0) return (void *)0;
     return stdlib_datastack_alloc(ds, bytes, align, err);
 }
@@ -764,5 +769,71 @@ static inline stdlib_allocator stdlib_arena_as_allocator(stdlib_arena *a) {
     v.reset = stdlib_arena_op_reset;
     return v;
 }
+
+/* C+ class facade: `arena memory;`.
+ *
+ * Raw storage only: allocate(size) returns zero-initialised, 16-byte aligned
+ * bytes from the arena's single VM-backed block and never runs a constructor.
+ * Objects with a drop() are not automatically destroyed by reset() or drop();
+ * the caller must destroy live objects before calling reset() or drop().
+ * reset() reclaims every allocation and invalidates every pointer previously
+ * returned by this arena (the bytes are handed out again on later calls).
+ * Exhaustion fails closed: allocate() returns NULL and never grows the block.
+ * drop() releases the descriptor resources; call reset() to reuse an arena. */
+class arena {
+    stdlib_arena impl;
+    int initialized;
+
+    int open(size_t capacity) {
+        error e = error();
+        if (this->initialized != 0) return -1;
+        if (stdlib_arena_init(&this->impl,
+                              capacity == 0u ? (size_t)65536u : capacity,
+                              &e) != STDLIB_OK)
+            return -1;
+        this->initialized = 1;
+        return 0;
+    }
+
+    int init(size_t capacity) {
+        return this->open(capacity);
+    }
+
+    void *allocate(size_t bytes) {
+        error e = error();
+        if (this->initialized == 0 && this->open(0u) != 0)
+            return (void *)0;
+        return stdlib_arena_alloc(&this->impl, bytes, 16u, &e);
+    }
+
+    void *allocate_aligned(size_t bytes, size_t align) {
+        error e = error();
+        if (this->initialized == 0 && this->open(0u) != 0)
+            return (void *)0;
+        return stdlib_arena_alloc(&this->impl, bytes, align, &e);
+    }
+
+    void reset(void) {
+        error e = error();
+        if (this->initialized != 0)
+            stdlib_arena_do_reset(&this->impl, &e);
+    }
+
+    size_t used(void) {
+        return this->initialized != 0 ? stdlib_arena_used(&this->impl) : 0u;
+    }
+
+    size_t capacity(void) {
+        return this->initialized != 0 ? this->impl.first_capacity : 0u;
+    }
+
+    void drop(void) {
+        error e = error();
+        if (this->initialized != 0) {
+            stdlib_arena_destroy(&this->impl, &e);
+            this->initialized = 0;
+        }
+    }
+};
 
 #endif /* CPLUS_STD_ARENA_HP */

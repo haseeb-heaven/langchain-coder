@@ -30,7 +30,7 @@ static void as_ck(const char *tag, int cond) {
     as_checks++;
     if (!cond)
         as_failures++;
-    print(tag, cond ? 1 : 0);
+    println(tag, cond ? 1 : 0);
 }
 
 /* ---- constructor allocation failure + retry ------------------------------ */
@@ -196,7 +196,7 @@ int main(void) {
     as_copy_from();
 
     stdlib_alloc_fail_reset();
-    print("ALLOC_FAIL", as_checks, as_failures);
+    println("ALLOC_FAIL", as_checks, as_failures);
     stdlib_telemetry_set_enabled(0);
     return as_failures ? 1 : 0;
 }

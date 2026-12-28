@@ -109,6 +109,18 @@ if [ ! -f "$CLIP" ] && command -v ffmpeg >/dev/null 2>&1; then
   fi
 fi
 
+# Thread DataStack TLS definition for tests that include datastack.hp.
+# Prefer the libc object when that target was built; otherwise compile the
+# one-line TLS definition so a plain `c+` build does not fail to link.
+if [ ! -f "$ROOT/build/libc/datastack_tls.o" ] && \
+   [ ! -f "$ROOT/build/compat/cmake/CMakeFiles/cplus_hardened_libc.dir/src/stdlib/datastack_tls.c.o" ]; then
+  if [ ! -f "$OUT/datastack_tls.o" ] || \
+     [ "$ROOT/stdlib/cplus_stl/seq_runtime.cp" -nt "$OUT/datastack_tls.o" ]; then
+    "$CPLUS" -c "$ROOT/stdlib/cplus_stl/seq_runtime.cp" -o "$OUT/datastack_tls.o" \
+      >"$OUT/datastack_tls.build.log" 2>&1 || true
+  fi
+fi
+
 # Libraries a test needs, decided by the C+ headers it includes.
 libs_for() {
   _src="$1"
@@ -168,6 +180,8 @@ libs_for() {
       _out="$_out $ROOT/build/libc/datastack_tls.o"
     elif [ -f "$ROOT/build/compat/cmake/CMakeFiles/cplus_hardened_libc.dir/src/stdlib/datastack_tls.c.o" ]; then
       _out="$_out $ROOT/build/compat/cmake/CMakeFiles/cplus_hardened_libc.dir/src/stdlib/datastack_tls.c.o"
+    elif [ -f "$OUT/datastack_tls.o" ]; then
+      _out="$_out $OUT/datastack_tls.o"
     fi
   fi
   echo "$_out"
@@ -204,6 +218,7 @@ for src in "$ROOT"/tests/stdlib/*.cp; do
   extra=""
   case "$name" in
     sdl_test|gui_test|image_test|video_test|demo_sdl_demo|demo_gui_demo|demo_image_demo|demo_video_demo) extra="--default --no-werror" ;;
+    strict_meta_query) extra="--strict --sanitize=none" ;;
     # These fixtures deliberately call drop() more than once to prove that a
     # second release is inert.  Keep the diagnostic visible in the log without
     # promoting it to a build failure for an intentional adversarial case.
@@ -339,6 +354,15 @@ if matches "class_linkage"; then
   else
     fail "class_linkage" "build or run failed; see build/stdlib-tests/class_linkage.log"
   fi
+fi
+
+# --- internal-scope visibility helpers -------------------------------------
+
+if CPLUS_BIN="$CPLUS" sh "$ROOT/tests/stdlib/run_internal_visibility_tests.sh" \
+    >"$OUT/internal_visibility.log" 2>&1; then
+  pass "internal_visibility"
+else
+  fail "internal_visibility" "see build/stdlib-tests/internal_visibility.log"
 fi
 
 echo
