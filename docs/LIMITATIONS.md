@@ -245,6 +245,7 @@ reproducer per gap in DEFAULT, STRICT and LEGACY mode. Current guarantee levels:
 | Out-parameter escape through an alias of the out-parameter, a cast, a conditional arm, a decayed local array, `&local.field`, a local pointer copy, or a copied local struct | rejected | rejected | FIXED (round 2) |
 | Out-parameter escape laundered through a local array element (`slot[0] = &local; *out = slot[0]`) | rejected | rejected | FIXED (round 4) |
 | Same-TU UAF through alias, integer round-trip, union, or out-parameter | rejected | rejected | FIXED |
+| Same-TU UAF or double free through a struct/union value copy (`struct S b = a;`, `b = a;`) | rejected | rejected | FIXED (#883) |
 | Use or release of the pre-`realloc` pointer outside the checked realloc-NULL failure branch | rejected | rejected | FIXED (round 2; the checked failure branch is accepted) |
 | Cross-TU free of a sibling input | rejected | rejected (per-TU FFI gate) | FIXED |
 | `cplus_release` of a pointer with unknown provenance (`extern void *saved; cplus_release(saved);`) | accepted (note) | rejected | FAIL-CLOSED in STRICT (plain C `free` stays a note for C-interop buffers) |
