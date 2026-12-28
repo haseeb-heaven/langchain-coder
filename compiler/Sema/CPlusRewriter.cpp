@@ -384,6 +384,7 @@ public:
     collectAutoClasses();
     collectNonClassBindings();
     collectArrays();
+    collectFunctionNames();
     collectDynamicPointers();
     collectMacroNames();
     collectVisibilityDeclarations();
@@ -1015,6 +1016,16 @@ private:
     return false;
   }
 
+  /// True when a local/parameter declaration visible at `useIdx` shadows a
+  /// file-scope function with the same spelling.
+  bool hasLocalBinding(const std::string &name, size_t useIdx) const {
+    for (const VarBinding &b : varBindings_)
+      if (b.name == name && b.declIdx < useIdx && useIdx >= b.from &&
+          useIdx <= b.to)
+        return true;
+    return false;
+  }
+
   static bool isDeclTypeWord(const std::string &s) {
     static const std::set<std::string> kWords = {
         "void",   "char",     "short",    "int",      "long",   "float",
@@ -1578,6 +1589,52 @@ private:
     return out;
   }
 
+  /// Collect file-scope function names so `auto fp = fn;` can decay a bare
+  /// function designator to its pointer type instead of emitting
+  /// `__typeof__(fn) fp`, which is an invalid function-typed variable.
+  void collectFunctionNames() {
+    static const std::set<std::string> kControl = {
+        "if", "for", "while", "switch", "return", "sizeof", "do", "case",
+        "typeof", "__typeof__"};
+    int brace = 0;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isPunct(i, "{")) {
+        ++brace;
+        continue;
+      }
+      if (ts.isPunct(i, "}")) {
+        if (brace > 0)
+          --brace;
+        continue;
+      }
+      if (brace != 0 || ts[i].kind != TokKind::Identifier ||
+          kControl.count(ts[i].text))
+        continue;
+      bool inClass = false;
+      for (const auto &c : classes_)
+        if (i >= c.keyword && i <= c.bodyClose)
+          inClass = true;
+      if (inClass || isPreprocessorLine(i))
+        continue;
+      size_t lp = ts.nextSig(i);
+      if (!ts.isPunct(lp, "("))
+        continue;
+      size_t rp = ts.matchParen(lp);
+      if (rp == kNPos)
+        continue;
+      size_t after = ts.nextSig(rp);
+      if (after == kNPos ||
+          (!ts.isPunct(after, "{") && !ts.isPunct(after, ";")))
+        continue;
+      size_t prev = ts.prevSig(i);
+      if (prev == kNPos ||
+          !(ts[prev].kind == TokKind::Identifier || ts.isPunct(prev, "*") ||
+            ts.isPunct(prev, "]") || ts.isPunct(prev, ")")))
+        continue;
+      functionNames_.insert(ts[i].text);
+    }
+  }
+
   /// Collect function definitions whose parameters use C+ default arguments.
   void collectDefaultArgs() {
     static const std::set<std::string> kControl = {
@@ -2045,8 +2102,9 @@ private:
   /// `.hp` headers are lowered into each including translation unit; class
   /// members get internal linkage so repeated inclusion cannot duplicate
   /// symbols. `static inline` also avoids unused-function warnings.
-  void emitMemberLinkage() {
-    if (headerMode_)
+  void emitMemberLinkage(const std::string &className = "") {
+    if (headerMode_ ||
+        (!className.empty() && isTemplateInstantiatedClass(className)))
       emit("static inline ");
   }
 
@@ -2088,7 +2146,7 @@ private:
 
   void emitMethodSignature(const ClassInfo &c, const MethodInfo &m,
                            const std::string &ret) {
-    emitMemberLinkage();
+    emitMemberLinkage(c.name);
     if (m.name == c.name) {
       emit(c.name + " " +
            ctorSymbolFor(c.name, paramArity(m.lparen, m.rparen)) + "(");
@@ -2131,7 +2189,7 @@ private:
     emit("};\n");
     emit("typedef struct " + c.name + " " + c.name + ";\n");
     if (c.hasDrop) {
-      emitMemberLinkage();
+      emitMemberLinkage(c.name);
       emit("void " + c.name + "_drop(" + c.name + " *self);\n");
     }
     // Forward-declare methods so constructors and methods can call members
@@ -3196,6 +3254,11 @@ private:
         arrays_.count(ts[firstInit].text) &&
         ts.nextSig(firstInit) == end) {
       emit("__typeof__(&" + ts[firstInit].text + "[0])");
+    } else if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
+               functionNames_.count(ts[firstInit].text) &&
+               ts.nextSig(firstInit) == end &&
+               !hasLocalBinding(ts[firstInit].text, i)) {
+      emit("__typeof__(&" + ts[firstInit].text + ")");
     } else {
       emit("__typeof__(");
       emitRange(eq + 1, end);
@@ -3943,6 +4006,7 @@ private:
   std::set<size_t> byRefAmpAt_;
   std::map<std::string, FieldType> fieldTypes_;
   std::map<std::string, size_t> arrays_;
+  std::set<std::string> functionNames_;
   std::vector<ScopedArrayExtent> scopedArrays_;
   std::set<std::string> dynamicPointers_;
   std::vector<DynamicLength> dynamicLengths_;

@@ -12,6 +12,20 @@
 #include <sstream>
 
 namespace cplus {
+
+namespace {
+
+std::set<std::string> &templateInstantiatedClassNames() {
+  static std::set<std::string> names;
+  return names;
+}
+
+} // namespace
+
+bool isTemplateInstantiatedClass(const std::string &name) {
+  return templateInstantiatedClassNames().count(name) != 0;
+}
+
 namespace {
 
 bool trivia(const Token &token) {
@@ -1964,6 +1978,12 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
       auto it = subs.find(t.text);
       if (it != subs.end()) {
         std::string rep = it->second;
+        // A function-pointer or array type argument needs a grouped
+        // type-name: substituting `double(*)(double)` directly into `F f`
+        // yields the invalid declaration `double(*)(double) f`.
+        if (rep.find('(') != std::string::npos ||
+            rep.find('[') != std::string::npos)
+          rep = "__typeof__(" + rep + ")";
         std::string cur;
         for (size_t c=0;c<=rep.size();c++) {
           char ch = (c<rep.size()?rep[c]:' ');
@@ -2080,6 +2100,16 @@ static bool parseClassTemplate(const std::vector<Token> &tokens, size_t keyword,
   return true;
 }
 
+/// A template argument written with a declarator the simple TypeNode grammar
+/// does not cover: a function pointer (`double (*)(double)`) or an array
+/// (`int[4]`).  Such types are valid template arguments and are substituted as
+/// grouped `__typeof__` type-names.
+static bool complexTemplateArgType(const std::string &arg) {
+  return arg.find("(*") != std::string::npos ||
+         (arg.find('[') != std::string::npos &&
+          arg.find(']') != std::string::npos);
+}
+
 /// First token of the top-level declaration that contains `use`, scanning from
 /// `begin`.  Falls back to `begin` when `use` is not inside a declaration.
 static void declStartAtTopLevel(const std::vector<Token> &tokens, size_t begin,
@@ -2104,6 +2134,7 @@ static void declStartAtTopLevel(const std::vector<Token> &tokens, size_t begin,
 
 static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
                                    const std::string &filename) {
+  templateInstantiatedClassNames().clear();
   std::vector<FunctionTemplate> templates;
   std::vector<ClassTemplate> classTemplates;
   std::vector<Token> out;
@@ -2212,6 +2243,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
     std::string key = classKey(ct.name, args);
     std::string mangled = mangleTemplateName(ct.name, args);
     if (!classInstantiated.insert(key).second) return true;
+    templateInstantiatedClassNames().insert(mangled);
     classMangled[key] = mangled;
     std::map<std::string, std::string> subs;
     for (size_t p = 0; p < ct.params.size(); ++p) subs[ct.params[p].name] = args[p];
@@ -2245,6 +2277,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       if (!punct(stream, lt, "<")) continue;
       std::vector<std::string> args;
       int depth = 1;
+      int parens = 0;
       size_t start = lt + 1;
       size_t gt = std::string::npos;
       bool wellFormed = true;
@@ -2253,15 +2286,22 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
         if (punct(stream, k, ">>")) splitDoubleCloserAt(stream, k);
         if (punct(stream, k, "<")) { ++depth; continue; }
         if (punct(stream, k, ">")) {
-          if (--depth == 0) { args.push_back(canonicalTypeText(stream, start, k)); gt = k; break; }
+          if (parens == 0 && --depth == 0) {
+            args.push_back(canonicalTypeText(stream, start, k));
+            gt = k;
+            break;
+          }
           continue;
         }
-        if (punct(stream, k, ",") && depth == 1) {
+        if (punct(stream, k, "(")) { ++parens; continue; }
+        if (punct(stream, k, ")")) { if (parens > 0) --parens; continue; }
+        if (parens == 0 && punct(stream, k, ",") && depth == 1) {
           args.push_back(canonicalTypeText(stream, start, k));
           start = k + 1;
           continue;
         }
-        if (punct(stream, k, "(") || punct(stream, k, ";") || punct(stream, k, "{")) {
+        if (parens == 0 &&
+            (punct(stream, k, ";") || punct(stream, k, "{"))) {
           wellFormed = false;
           break;
         }
@@ -2270,7 +2310,11 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       bool typeArgs = !args.empty();
       for (const std::string &a : args) {
         TypeNode node;
-        if (a.empty() || !parseTypeText(a, node)) { typeArgs = false; break; }
+        if (a.empty() || (!parseTypeText(a, node) &&
+                          !complexTemplateArgType(a))) {
+          typeArgs = false;
+          break;
+        }
       }
       if (!typeArgs) continue;
       if (firstUse == std::string::npos) firstUse = i;
@@ -2299,6 +2343,18 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       for (size_t p=0;p<ft.params.size();p++) subs[ft.params[p].name] = args[p];
       std::vector<Token> body = substituteTemplateTokens(ft.tokens, subs);
       replaceFunctionNameInTokens(body, ft.name, mangled);
+      if (!body.empty()) {
+        // Instantiations are per translation unit; internal linkage keeps
+        // two TUs that instantiate the same specialisation linkable.
+        std::vector<Token> prefix = lexCPlus("static inline ");
+        if (!prefix.empty() && prefix.back().kind == TokKind::EndOfFile)
+          prefix.pop_back();
+        for (Token &pt : prefix) {
+          pt.line = body.front().line;
+          pt.column = body.front().column;
+        }
+        body.insert(body.begin(), prefix.begin(), prefix.end());
+      }
       Token nl; nl.kind=TokKind::Whitespace; nl.text="\n"; instantiatedDefs.push_back(nl);
       instantiatedDefs.insert(instantiatedDefs.end(), body.begin(), body.end());
       instantiatedDefs.push_back(nl);
