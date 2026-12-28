@@ -413,6 +413,9 @@ public:
   void setGlobals(const std::set<std::string> &globals) {
     nonVolatileGlobals_ = globals;
   }
+  void setAllGlobals(const std::set<std::string> &globals) {
+    allGlobals_ = globals;
+  }
   const std::set<std::string> &handlers() const { return handlers_; }
   const std::set<std::string> &destructors() const { return destructors_; }
   void setDestructors(const std::set<std::string> &d) { destructors_ = d; }
@@ -658,6 +661,16 @@ public:
     return nullptr;
   }
 
+  /// Declaration-keyed state name. Declarations that shadow another binding
+  /// in the same function (or a global) get a unique suffix so release/alias
+  /// state never leaks across distinct declarations of one spelling.
+  std::string declKey(const VarDecl *vd) const {
+    if (!vd)
+      return std::string();
+    auto it = declKeys_.find(vd);
+    return it != declKeys_.end() ? it->second : vd->getNameAsString();
+  }
+
   std::string varNameOf(const Expr *expr) const {
     if (!expr)
       return std::string();
@@ -676,7 +689,7 @@ public:
     }
     const auto *ref = dyn_cast<DeclRefExpr>(e);
     const auto *vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
-    return vd ? vd->getNameAsString() : std::string();
+    return vd ? declKey(vd) : std::string();
   }
 
   /// Mutex arguments are normally `&m`; resolve the underlying declaration
@@ -5054,6 +5067,68 @@ public:
     }
   }
 
+  /// Give every local/parameter declaration that collides in spelling with
+  /// another declaration in this function (or a global) a unique key.
+  void buildDeclKeys(const FunctionDecl *fd) {
+    declKeys_.clear();
+    std::map<std::string, std::vector<const VarDecl *>> byName;
+    for (const ParmVarDecl *p : fd->parameters())
+      if (!p->getNameAsString().empty())
+        byName[p->getNameAsString()].push_back(p);
+    if (const Stmt *body = fd->getBody()) {
+      std::function<void(const Stmt *)> walk = [&](const Stmt *s) {
+        if (!s)
+          return;
+        if (const auto *ds = dyn_cast<DeclStmt>(s))
+          for (const Decl *d : ds->decls())
+            if (const auto *vd = dyn_cast<VarDecl>(d))
+              if (vd->hasLocalStorage() &&
+                  !vd->getNameAsString().empty())
+                byName[vd->getNameAsString()].push_back(vd);
+        for (const Stmt *c : s->children())
+          walk(c);
+      };
+      walk(body);
+    }
+    for (const auto &kv : byName) {
+      bool collides = kv.second.size() > 1 ||
+                      allGlobals_.count(kv.first) != 0;
+      if (!collides)
+        continue;
+      for (const VarDecl *vd : kv.second)
+        declKeys_[vd] =
+            kv.first + "#" +
+            std::to_string(static_cast<unsigned long long>(
+                reinterpret_cast<uintptr_t>(vd)));
+    }
+  }
+
+  static std::string stripDeclKeys(std::string s) {
+    for (size_t i = 0; i + 1 < s.size();) {
+      if (s[i] == '#' &&
+          std::isdigit(static_cast<unsigned char>(s[i + 1]))) {
+        size_t j = i + 1;
+        while (j < s.size() &&
+               std::isdigit(static_cast<unsigned char>(s[j])))
+          ++j;
+        s.erase(i, j - i);
+      } else {
+        ++i;
+      }
+    }
+    return s;
+  }
+
+  bool TraverseTranslationUnitDecl(TranslationUnitDecl *tu) {
+    if (tu)
+      for (const Decl *d : tu->decls())
+        if (const auto *vd = dyn_cast<VarDecl>(d))
+          if (vd->hasGlobalStorage() &&
+              vd->getTLSKind() == VarDecl::TLS_None)
+            allGlobals_.insert(vd->getNameAsString());
+    return RecursiveASTVisitor<SafetyVisitor>::TraverseTranslationUnitDecl(tu);
+  }
+
   bool TraverseFunctionDecl(FunctionDecl *fd) {
     std::string previousFunction = currentFunction_;
     std::set<std::string> previousNulls = nullVars_;
@@ -5061,6 +5136,7 @@ public:
     heldLocks_.clear(); // lock state is per function, never inherited
     currentFunction_ = fd->getNameAsString();
     currentFnDecl_ = fd;
+    buildDeclKeys(fd);
     stringPtrs_.clear(); // names are function-scoped, not TU-scoped
     stringPtrLens_.clear();
     localParamAliases_.clear(); // per-function alias -> parameter slot map
@@ -7724,7 +7800,8 @@ public:
         report(loc, "signal-modified global must be volatile sig_atomic_t");
   }
 
-  void warnAt(SourceLocation loc, const std::string &message) {
+  void warnAt(SourceLocation loc, const std::string &rawMessage) {
+    const std::string message = stripDeclKeys(rawMessage);
     PresumedLoc ploc = ctx_.getSourceManager().getPresumedLoc(loc);
     Diag d;
     // DEFAULT mode warns about unverified operations; STRICT mode fails
@@ -7777,9 +7854,10 @@ public:
   /// STRICT makes the new rejections errors; DEFAULT downgrades to warnings so
   /// unsanitized builds keep their historical behaviour. No runtime change.
   void reportNamed(SourceLocation loc, const std::string &category,
-                   const std::string &message,
+                   const std::string &rawMessage,
                    const std::string &help = std::string(),
                    bool alwaysError = false) {
+    const std::string message = stripDeclKeys(rawMessage);
     PresumedLoc ploc = ctx_.getSourceManager().getPresumedLoc(loc);
     Diag d;
     // A few source shapes are UB in every C mode (address of a frame local
@@ -10238,7 +10316,8 @@ private:
     return category;
   }
 
-  void report(SourceLocation loc, const std::string &message) {
+  void report(SourceLocation loc, const std::string &rawMessage) {
+    const std::string message = stripDeclKeys(rawMessage);
     PresumedLoc ploc = ctx_.getSourceManager().getPresumedLoc(loc);
     Diag d;
     d.level = DiagLevel::Error;
@@ -10268,10 +10347,11 @@ private:
 
   /// Use-after-free diagnostic with the origin/alias/release source chain.
   void reportUaf(SourceLocation loc, const std::string &var,
-                 const std::string &what) {
+                 const std::string &rawWhat) {
     Diag d;
     d.level = DiagLevel::Error;
-    d.message = "[CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: " + what;
+    d.message = "[CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] use-after-free: " +
+                stripDeclKeys(rawWhat);
     d.help = "suggested correction: do not use after release; copy the data "
              "or transfer ownership with cplus_move()";
     d.file = filename_;
@@ -10480,6 +10560,8 @@ public:
   std::set<std::string> nonVolatileGlobals_;
   std::set<std::string> nullVars_;
   std::set<std::string> releasedVars_;
+  // Declaration identity for shadowed bindings, rebuilt per function.
+  std::map<const VarDecl *, std::string> declKeys_;
   std::set<std::string> releasedFields_;
   std::map<std::string, std::set<std::string>> fieldAliases_;
   std::map<std::string, std::set<std::string>> releaseFieldAliases_;
@@ -10843,6 +10925,7 @@ void checkAstSafety(
   check.setRecordPtrSites(true);
   check.setHandlers(collect.handlers());
   check.setGlobals(collect.nonVolatileGlobals());
+  check.setAllGlobals(collect.allGlobals());
   check.setDestructors(collect.destructors());
   check.setFieldAliases(collect.fieldAliases());
   check.setArithEffects(collect.arithEffects());
