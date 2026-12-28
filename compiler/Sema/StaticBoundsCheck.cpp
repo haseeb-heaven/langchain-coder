@@ -7945,7 +7945,17 @@ private:
       // the suite pins.
       {
         auto prior = state.find(name);
-        if (prior != state.end() && prior->second.own == FlowOwn::Live &&
+        // Another live name still owns the previous block (an alias), so
+        // overwriting this binding does not lose the allocation (#842).
+        bool heldByAlias = false;
+        if (prior != state.end() && prior->second.allocPos != kNPos)
+          for (const auto &kv : state)
+            if (kv.first != name &&
+                kv.second.allocPos == prior->second.allocPos &&
+                (kv.second.own == FlowOwn::Live || kv.second.mayLive))
+              heldByAlias = true;
+        if (!heldByAlias && prior != state.end() &&
+            prior->second.own == FlowOwn::Live &&
             prior->second.allocPos != kNPos && prior->second.direct &&
             !flowDeclaresName(prevSig(eq)))
           reportFlowReassignLeak(eq, name);

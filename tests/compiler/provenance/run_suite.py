@@ -145,6 +145,15 @@ SAFE = [
               "return 0; }\n",
         "REALLOC_OK",
     ),
+    (
+        "alias_overwrite_keeps_other_owner_ok",
+        STD + "int main(void) { int *p = malloc(sizeof(int)); "
+              "if (!p) return 1; int *q = p; *p = 1; "
+              "p = malloc(sizeof(int)); "
+              "if (!p) { free(q); return 1; } *p = 2; "
+              "free(q); free(p); return 0; }\n",
+        "ALIAS_REBIND_OK",
+    ),
 ]
 
 

@@ -3863,6 +3863,42 @@ public:
     releasedVars_.erase(name);
   }
 
+  /// Rebinding one pointer to a fresh value breaks its alias relation with
+  /// the old allocation.  Without this, `free(q)` on the old alias would
+  /// taint the rebound name `p` and reject a valid reassignment as a double
+  /// free (#842).
+  void detachFromAliases(const std::string &name) {
+    if (name.empty())
+      return;
+    auto git = aliasGroups_.find(name);
+    if (git != aliasGroups_.end()) {
+      for (const auto &member : git->second) {
+        if (member == name)
+          continue;
+        auto mit = aliasGroups_.find(member);
+        if (mit != aliasGroups_.end())
+          mit->second.erase(name);
+      }
+      aliasGroups_.erase(git);
+    }
+    auto idit = varAllocIdentity_.find(name);
+    if (idit != varAllocIdentity_.end()) {
+      auto mit = allocIdentityMembers_.find(idit->second);
+      if (mit != allocIdentityMembers_.end())
+        mit->second.erase(name);
+      varAllocIdentity_.erase(idit);
+    }
+    auto rit = releaseFieldAliases_.find(name);
+    if (rit != releaseFieldAliases_.end()) {
+      for (const auto &member : rit->second) {
+        auto mit = releaseFieldAliases_.find(member);
+        if (mit != releaseFieldAliases_.end())
+          mit->second.erase(name);
+      }
+      releaseFieldAliases_.erase(rit);
+    }
+  }
+
   // Issue #240: a free inside a branch must be visible to a later deref or
   // second free in that same branch.  Fork the release state on entry to a
   // conditional/loop arm and join it at the merge point: a release is
@@ -7405,6 +7441,15 @@ public:
       // otherwise releasing p leaves q's dereference unreported.
       std::string lhsName = castedVarName(op->getLHS());
       std::string rhsName = castedVarName(op->getRHS());
+      // A realloc call on the RHS still depends on the pre-assignment alias
+      // relationship (`q = realloc(p, n)` where q aliases p), so let the
+      // realloc check see it before breaking the old alias edge.
+      bool reallocRhs = false;
+      if (const auto *rc = dyn_cast<CallExpr>(op->getRHS()->IgnoreParenCasts()))
+        if (const FunctionDecl *rf = rc->getDirectCallee())
+          reallocRhs = isReallocName(rf->getNameAsString());
+      if (!lhsName.empty() && lhsName != rhsName && !reallocRhs)
+        detachFromAliases(lhsName);
       if (!lhsName.empty() && !rhsName.empty() && lhsName != rhsName &&
           conditionalDepth_ == 0) {
         // q = p: simple pointer alias; merge their obligation groups.
