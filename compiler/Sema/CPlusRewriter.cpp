@@ -7257,6 +7257,10 @@ static void collectPointerExtents(
     size_t lhs = ts.prevSig(i);
     if (lhs == kNPos || ts[lhs].kind != TokKind::Identifier)
       continue;
+    size_t beforeLhs = ts.prevSig(lhs);
+    if (beforeLhs != kNPos && (ts.isPunct(beforeLhs, ".") ||
+                               ts.isPunct(beforeLhs, "->")))
+      continue; // member store, not a local pointer variable
     size_t semi = ts.statementEnd(i);
     if (semi == kNPos || semi > ts.size())
       semi = ts.size();
@@ -7390,6 +7394,31 @@ static void checkUnprovenPointerDerefs(
       op = i;
       idx = ts.nextSig(i);
       semi = ts.statementEnd(i);
+    } else if (ts.isPunct(i, "++") || ts.isPunct(i, "--")) {
+      // Pointer increments/decrements advance by an unproven amount just like
+      // `p += k`.  Treat postfix `p++` and prefix `++p` alike; a tracked
+      // pointer later dereferenced must not rely on an unbounded step.
+      size_t prev = ts.prevSig(i);
+      size_t next = ts.nextSig(i);
+      size_t varTok = kNPos;
+      if (prev != kNPos && ts[prev].kind == TokKind::Identifier) {
+        size_t before = ts.prevSig(prev);
+        if (before == kNPos || !(ts.isPunct(before, ".") ||
+                                 ts.isPunct(before, "->")))
+          varTok = prev;
+      } else if (next != kNPos && ts[next].kind == TokKind::Identifier) {
+        size_t after = ts.nextSig(next);
+        if (after == kNPos || !(ts.isPunct(after, ".") ||
+                                ts.isPunct(after, "->") ||
+                                ts.isPunct(after, "[")))
+          varTok = next;
+      }
+      if (varTok == kNPos)
+        continue;
+      name = varTok;
+      op = i;
+      idx = i; // no literal offset exemption applies to ++/--
+      semi = i; // scan for a later dereference from the increment onward
     }
     if (name == kNPos || idx == kNPos || semi == kNPos || semi >= ts.size())
       continue;
@@ -8340,8 +8369,35 @@ std::string instrumentDynamicArrayBounds(
   const auto &ptrSites = checkedPointerSites();
   for (const CheckedPointerSite &site : ptrSites) {
     size_t span = site.end > site.begin ? site.end - site.begin : 0;
-    const std::string macro = site.compound ? "CPLUS_PTR_CHECK_ASSIGN("
-                                            : "CPLUS_PTR_CHECK(";
+    // The AST records base/index by role.  For a commuted expression such as
+    // `k + p` the source order is index-first, so the macro must swap them
+    // back; passing them in source order checked the pointer as an index and
+    // produced invalid C (`CPLUS_PTR_CHECK(k, p, ...)`).
+    bool operandSwapped = false;
+    if (!site.compound && span != 0 && !site.index.empty() &&
+        site.index != site.base) {
+      size_t p = site.begin;
+      while (p < site.end && p < source.size() &&
+             (source[p] == ' ' || source[p] == '\t' || source[p] == '\n' ||
+              source[p] == '\r'))
+        ++p;
+      // Require an identifier boundary so `z` does not match the prefix of
+      // `zlib`.
+      if (p + site.index.size() <= source.size() &&
+          source.compare(p, site.index.size(), site.index) == 0) {
+        char after = p + site.index.size() < source.size()
+                         ? source[p + site.index.size()]
+                         : '\0';
+        if (!((after >= 'a' && after <= 'z') ||
+              (after >= 'A' && after <= 'Z') ||
+              (after >= '0' && after <= '9') || after == '_'))
+          operandSwapped = true;
+      }
+    }
+    const std::string macro =
+        site.compound ? "CPLUS_PTR_CHECK_ASSIGN("
+                      : (operandSwapped ? "CPLUS_PTR_CHECK_REV("
+                                        : "CPLUS_PTR_CHECK(");
     const std::string tail =
         ", " + (site.count.empty() ? std::string("0") : site.count) + ", " +
         (site.negative ? "1" : "0") + ", \"" + site.expr + "\", " +
@@ -8605,6 +8661,8 @@ std::string instrumentDynamicArrayBounds(
                "  ({ CPLUS_PTR_BODY(B, I, C, N, T, D) \\\n"
                "     ((N) ? (*__cplus_bp - __cplus_ip) \\\n"
                "          : (*__cplus_bp + __cplus_ip)); })\n"
+               "#define CPLUS_PTR_CHECK_REV(I, B, C, N, T, D) \\\n"
+               "  CPLUS_PTR_CHECK(B, I, C, N, T, D)\n"
                "#define CPLUS_PTR_CHECK_ASSIGN(B, I, C, N, T, D) \\\n"
                "  ({ CPLUS_PTR_BODY(B, I, C, N, T, D) \\\n"
                "     *__cplus_bp = ((N) ? (*__cplus_bp - __cplus_ip) \\\n"
@@ -8617,6 +8675,8 @@ std::string instrumentDynamicArrayBounds(
                "       : (__cplus_inline_check_ptr_formation((const void *)(B), \\\n"
                "       (size_t)(C), (int64_t)(I) * ((N) ? -1 : 1), \\\n"
                "       __FILE__, __LINE__, T), (B) + (I)))\n"
+               "#define CPLUS_PTR_CHECK_REV(I, B, C, N, T, D) \\\n"
+               "  CPLUS_PTR_CHECK(B, I, C, N, T, D)\n"
                "#define CPLUS_PTR_CHECK_ASSIGN(B, I, C, N, T, D) \\\n"
                "  ((B) = CPLUS_PTR_CHECK(B, I, C, N, T, D))\n"
                "#endif\n";

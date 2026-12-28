@@ -23,17 +23,22 @@ access and integer round-trips (`(uintptr_t)p` → `(T *)u`).
 | overwrite owned pointer without release | `invalid reassignment` |
 | release of stack address | `release of non-heap pointer` |
 | returning address of local | `local-address escape` |
+| double release through `&free` function pointer | `double release` |
+| branch/loop integer round-trip UAF | `stale pointer` |
+| stale use through pointer-to-pointer alias | `stale pointer` |
 | external function result | `provenance UNKNOWN` Note |
+| `&cplus_release` with unknown provenance | STRICT rejects; DEFAULT note; LEGACY disabled |
 
 Safe cases cover a valid integer round-trip, release-then-reassign, pointer
-arithmetic aliasing and all build and execute.
+arithmetic aliasing, pointer-to-pointer release, checked-realloc failure
+branches with compound conditions and all build and execute.
 
 ## Limits
 
 DETECTED: the table above, for straight-line flow and the tracked forms.
-NOT ESTABLISHED: control-flow joins only keep facts that agree on both
-branches; branches that release on one path are conservatively treated as
-live by this pass (the existing lifetime analysis handles maybe-release).
-Pointer fields inside structs/unions and function-pointer returns are UNKNOWN
-except via the existing alias machinery; an UNKNOWN provenance is reported as
-a Note, never assumed safe.
+Control-flow joins keep a root that may have been released on either live
+branch; paths terminated by `return`, `break`, `continue` or a `noreturn`
+call do not contribute to the join.
+Pointer fields inside structs/unions and arbitrary function-pointer returns
+are UNKNOWN except via the existing alias machinery; an UNKNOWN provenance is
+reported as a Note, never assumed safe.
