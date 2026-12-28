@@ -61,6 +61,39 @@ int main(void) {
 }
 '''
 
+VEC_INDEX_SIDE_EFFECT_INC = r'''#include <stdio.h>
+typedef int v4si __attribute__((vector_size(16)));
+int main(void) {
+  v4si v = {1, 2, 3, 4};
+  int i = 0;
+  v[i++]++;
+  printf("%d %d\n", v[0], i);
+  return 0;
+}
+'''
+
+VEC_INDEX_SIDE_EFFECT_CMPD = r'''#include <stdio.h>
+typedef int v4si __attribute__((vector_size(16)));
+int main(void) {
+  v4si v = {1, 2, 3, 4};
+  int i = 0;
+  v[i++] += 10;
+  printf("%d %d\n", v[0], i);
+  return 0;
+}
+'''
+
+BITFIELD_BASE_SIDE_EFFECT = r'''#include <stdio.h>
+typedef struct { int b : 5; } B;
+int main(void) {
+  B arr[2] = { {3}, {4} };
+  int j = 0;
+  arr[j++].b++;
+  printf("%d %d\n", arr[0].b, j);
+  return 0;
+}
+'''
+
 VEC_TRAP = r'''#include <stdio.h>
 #include <limits.h>
 typedef int v4si __attribute__((vector_size(16)));
@@ -105,6 +138,16 @@ int main(void) {
 }
 '''
 
+AUTO_BITFIELD_PAREN = r'''#include <stdio.h>
+typedef struct { int a : 5; unsigned int b : 4; } S;
+int main(void) {
+  S s = { -3, 9 };
+  auto y = (s.b);
+  printf("%u\n", y);
+  return 0;
+}
+'''
+
 
 def main():
     if not os.path.exists(BIN):
@@ -143,17 +186,23 @@ def main():
 
         compile_run("issue878_bitfield_inc", BF_INC, "4",
                     extra_check=lambda t: (
-                        "CPLUS_INC_NA(" in t,
-                        "emitted CPLUS_INC_NA(%s)" % ("CPLUS_INC_NA(" in t)))
+                        "CPLUS_INC_BF(" in t,
+                        "emitted CPLUS_INC_BF(%s)" % ("CPLUS_INC_BF(" in t)))
         compile_run("issue878_bitfield_compound", BF_CMPD, "5",
                     extra_check=lambda t: (
-                        "CPLUS_CMPD_BIN_NA(" in t,
-                        "emitted CPLUS_CMPD_BIN_NA(%s)" %
-                        ("CPLUS_CMPD_BIN_NA(" in t)))
+                        "CPLUS_CMPD_BIN_BF(" in t,
+                        "emitted CPLUS_CMPD_BIN_BF(%s)" %
+                        ("CPLUS_CMPD_BIN_BF(" in t)))
         compile_run("issue878_vector_inc", VEC_INC, "3",
                     extra_check=lambda t: (
-                        "CPLUS_INC_NA(" in t,
-                        "emitted CPLUS_INC_NA(%s)" % ("CPLUS_INC_NA(" in t)))
+                        "CPLUS_INC_VEC(" in t,
+                        "emitted CPLUS_INC_VEC(%s)" % ("CPLUS_INC_VEC(" in t)))
+        compile_run("issue878_vector_index_inc_once",
+                    VEC_INDEX_SIDE_EFFECT_INC, "2 1")
+        compile_run("issue878_vector_index_compound_once",
+                    VEC_INDEX_SIDE_EFFECT_CMPD, "11 1")
+        compile_run("issue878_bitfield_base_index_once",
+                    BITFIELD_BASE_SIDE_EFFECT, "4 1")
         compile_run("issue879_vector_subscript_call", VEC_SUBSCRIPT_CALL, "3",
                     extra_check=lambda t: (
                         "CPLUS_NONNULL(v)" not in t,
@@ -173,6 +222,11 @@ def main():
                         ("__typeof__((0," in t)))
         compile_run("issue880_auto_bitfield_default", AUTO_BITFIELD, "-3 9",
                     flags=["--no-werror"])
+        compile_run("issue880_auto_bitfield_paren", AUTO_BITFIELD_PAREN, "9",
+                    extra_check=lambda t: (
+                        "__typeof__((0," in t,
+                        "parenthesized bit-field auto decayed (%s)" %
+                        ("__typeof__((0," in t)))
 
         # The checked-arithmetic guard must still trap on overflow through a
         # non-addressable vector element.
