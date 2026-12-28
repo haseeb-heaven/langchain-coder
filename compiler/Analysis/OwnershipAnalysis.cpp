@@ -1577,7 +1577,8 @@ void checkDefiniteInitialization(ASTContext &ctx, FunctionDecl *fd,
             else return nullptr;
             return call;
           }
-          if (call && isScanfFamily(call->getDirectCallee()->getName())) {
+          if (call && call->getDirectCallee() &&
+              isScanfFamily(call->getDirectCallee()->getName())) {
             const Expr *n = other->IgnoreParenImpCasts();
             const auto *il = dyn_cast<IntegerLiteral>(n);
             if (il && il->getValue().getBitWidth() <= 64 &&
@@ -1686,8 +1687,10 @@ void checkDefiniteInitialization(ASTContext &ctx, FunctionDecl *fd,
     }
     bool successWhenTrue=false;
     const CallExpr *succCall = condExpr ? successCallFromCond(condExpr, successWhenTrue) : nullptr;
-    bool hasSuccessEdge = succCall && (isPthreadOrCheckedSuccessCall(succCall) ||
-        isScanfFamily(succCall->getDirectCallee()->getName()));
+    bool hasSuccessEdge =
+        succCall && (isPthreadOrCheckedSuccessCall(succCall) ||
+                     (succCall->getDirectCallee() &&
+                      isScanfFamily(succCall->getDirectCallee()->getName())));
 
     // Determine which successor is "true" branch. For if/while/for/do/condop, CFG stores
     // true successor first? Clang: succs are {then/true, else/false} for IfStmt; for loops
