@@ -452,6 +452,7 @@ public:
     collectVariableTypes();
     collectByRefParameters();
     collectFieldTypes();
+    collectBitFieldNames();
     collectAutoClasses();
     collectNonClassBindings();
     collectArrays();
@@ -1428,6 +1429,40 @@ private:
         continue;
       scanBody(open, close);
       i = close;
+    }
+  }
+
+  /// Record member names declared as bit-fields (`unsigned b : 5;`) in
+  /// struct/union bodies so `auto x = s.b;` can decay the initialiser before
+  /// applying __typeof__ (clang rejects `typeof` on a bit-field, issue #880).
+  void collectBitFieldNames() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (!ts.isIdent(i, "struct") && !ts.isIdent(i, "union"))
+        continue;
+      size_t open = ts.nextSig(i);
+      if (open < ts.size() && ts[open].kind == TokKind::Identifier)
+        open = ts.nextSig(open);
+      if (open >= ts.size() || !ts.isPunct(open, "{"))
+        continue;
+      size_t close = ts.matchBrace(open);
+      if (close == kNPos)
+        continue;
+      int paren = 0, bracket = 0, brace = 0;
+      for (size_t k = open + 1; k < close; ++k) {
+        if (ts.isPunct(k, "(")) ++paren;
+        else if (ts.isPunct(k, ")")) --paren;
+        else if (ts.isPunct(k, "[")) ++bracket;
+        else if (ts.isPunct(k, "]")) --bracket;
+        else if (ts.isPunct(k, "{")) ++brace;
+        else if (ts.isPunct(k, "}")) --brace;
+        else if (brace == 0 && paren == 0 && bracket == 0 &&
+                 ts.isPunct(k, ":")) {
+          size_t name = ts.prevSig(k);
+          if (name != kNPos && name > open &&
+              ts[name].kind == TokKind::Identifier)
+            bitFieldNames_.insert(ts[name].text);
+        }
+      }
     }
   }
 
@@ -3631,7 +3666,25 @@ private:
     // would otherwise try to declare an array variable from an array value,
     // so emit a pointer type for known fixed arrays.
     size_t firstInit = ts.nextSig(eq);
-    if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
+    // `__typeof__` rejects a bit-field operand.  A member access that names a
+    // bit-field is decayed with a comma expression first, so the lvalue
+    // conversion yields the field's promoted scalar type (issue #880).
+    bool bitFieldInit = false;
+    if (firstInit < end) {
+      size_t last = ts.prevSig(end);
+      size_t dot = last != kNPos ? ts.prevSig(last) : kNPos;
+      if (last != kNPos && last >= firstInit &&
+          ts[last].kind == TokKind::Identifier && dot != kNPos &&
+          dot >= firstInit &&
+          (ts.isPunct(dot, ".") || ts.isPunct(dot, "->")) &&
+          bitFieldNames_.count(ts[last].text) != 0)
+        bitFieldInit = true;
+    }
+    if (bitFieldInit) {
+      emit("__typeof__((0, ");
+      emitRange(eq + 1, end);
+      emit("))");
+    } else if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
         arrays_.count(ts[firstInit].text) &&
         ts.nextSig(firstInit) == end) {
       emit("__typeof__(&" + ts[firstInit].text + "[0])");
@@ -4411,6 +4464,7 @@ private:
   std::set<size_t> byRefStarAt_;
   std::set<size_t> byRefAmpAt_;
   std::map<std::string, FieldType> fieldTypes_;
+  std::set<std::string> bitFieldNames_;
   std::map<std::string, size_t> arrays_;
   std::set<std::string> functionNames_;
   std::vector<ScopedArrayExtent> scopedArrays_;
