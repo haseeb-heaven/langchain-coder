@@ -4733,6 +4733,129 @@ static void rewritePrintFormatCalls(std::vector<Token> &toks) {
   }
 }
 
+namespace {
+
+bool isTriviaToken(const Token &t) {
+  return t.kind == TokKind::Whitespace || t.kind == TokKind::Comment;
+}
+
+/// True for a constant preprocessor condition that is definitely 0, e.g.
+/// `#if 0`, `#if (0)`, `#if 0u`.  Only literals are recognised: an unknown
+/// macro may evaluate either way, so it is never treated as false.
+bool directiveConditionIsFalse(const std::vector<Token> &toks,
+                               const std::vector<size_t> &sig, size_t start) {
+  size_t b = start, e = sig.size();
+  while (e - b >= 2 && toks[sig[b]].kind == TokKind::Punct &&
+         toks[sig[b]].text == "(" && toks[sig[e - 1]].kind == TokKind::Punct &&
+         toks[sig[e - 1]].text == ")") {
+    int depth = 0;
+    bool wraps = true;
+    for (size_t k = b; k < e; ++k) {
+      const Token &tk = toks[sig[k]];
+      if (tk.kind == TokKind::Punct && tk.text == "(")
+        ++depth;
+      else if (tk.kind == TokKind::Punct && tk.text == ")") {
+        --depth;
+        if (depth == 0 && k + 1 < e) {
+          wraps = false;
+          break;
+        }
+      }
+    }
+    if (!wraps)
+      break;
+    ++b;
+    --e;
+  }
+  if (e - b != 1 || toks[sig[b]].kind != TokKind::Number)
+    return false;
+  std::string text = toks[sig[b]].text;
+  while (!text.empty() && (text.back() == 'u' || text.back() == 'U' ||
+                           text.back() == 'l' || text.back() == 'L'))
+    text.pop_back();
+  if (text.empty())
+    return false;
+  for (char c : text)
+    if (c != '0')
+      return false;
+  return true;
+}
+
+/// Blank out tokens inside definitely-disabled preprocessor branches
+/// (`#if 0`, `#elif 0`) while leaving every directive and newline in place.
+/// The C+ lowering passes then only see tokens a preprocessor would keep,
+/// while Clang still runs the original conditional structure (issue #875).
+void maskDisabledConditionals(std::vector<Token> &toks) {
+  struct Frame {
+    bool disabled = false;
+  };
+  std::vector<Frame> stack;
+  auto anyDisabled = [&]() {
+    for (const Frame &f : stack)
+      if (f.disabled)
+        return true;
+    return false;
+  };
+  size_t i = 0;
+  while (i < toks.size()) {
+    if (isTriviaToken(toks[i])) {
+      ++i;
+      continue;
+    }
+    const unsigned line = toks[i].line;
+    std::vector<size_t> sig;
+    size_t j = i;
+    while (j < toks.size()) {
+      if (isTriviaToken(toks[j])) {
+        ++j;
+        continue;
+      }
+      if (toks[j].line != line)
+        break;
+      sig.push_back(j);
+      ++j;
+    }
+    std::string directive;
+    size_t restStart = 0;
+    if (sig.size() >= 2 && toks[sig[0]].kind == TokKind::Punct &&
+        toks[sig[0]].text == "#" &&
+        toks[sig[1]].kind == TokKind::Identifier) {
+      directive = toks[sig[1]].text;
+      restStart = 2;
+    }
+    if (!directive.empty()) {
+      if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
+        bool falseCond = directive == "if" &&
+                         directiveConditionIsFalse(toks, sig, restStart);
+        stack.push_back(Frame{falseCond});
+      } else if (directive == "elif") {
+        if (!stack.empty())
+          stack.back().disabled =
+              directiveConditionIsFalse(toks, sig, restStart);
+      } else if (directive == "else") {
+        if (!stack.empty())
+          stack.back().disabled = false;
+      } else if (directive == "endif") {
+        if (!stack.empty())
+          stack.pop_back();
+      }
+    } else if (anyDisabled()) {
+      for (size_t k : sig) {
+        Token &t = toks[k];
+        std::string preserved;
+        for (char c : t.text)
+          if (c == '\n')
+            preserved += '\n';
+        t.kind = TokKind::Whitespace;
+        t.text = std::move(preserved);
+      }
+    }
+    i = j;
+  }
+}
+
+} // namespace
+
 RewrittenSource rewriteCPlusSource(const std::string &source,
                                    DiagnosticEngine &diags,
                                    const std::string &filename,
@@ -4741,6 +4864,7 @@ RewrittenSource rewriteCPlusSource(const std::string &source,
   // into this one's safety check.
   cplusCakeClearQualifiers();
   std::vector<Token> toks = lexCPlus(source);
+  maskDisabledConditionals(toks);
   lowerStlTemplates(toks, diags, filename,
                     externalClasses().count("string") == 0);
   rewritePrintFormatCalls(toks);
