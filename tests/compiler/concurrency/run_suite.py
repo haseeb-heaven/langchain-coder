@@ -115,9 +115,36 @@ UNSAFE = [
         ),
         "call to 'update' from thread function 'w' without required lock 'm'",
     ),
+    # Issue #886: two pthread_create calls handing the same pointer object to
+    # two threads must still be rejected.
+    (
+        "shared_arg_two_threads",
+        "#include <pthread.h>\n"
+        "static void *worker(void *p) { *(int *)p = 42; return p; }\n"
+        "int main(void) {\n"
+        "  pthread_t t1, t2; int value = 0; int *slot = &value;\n"
+        "  pthread_create(&t1, 0, worker, slot);\n"
+        "  pthread_create(&t2, 0, worker, slot);\n"
+        "  pthread_join(t1, 0); pthread_join(t2, 0); return 0;\n"
+        "}\n",
+        "unsynchronized shared state passed to multiple threads: 'slot'",
+    ),
 ]
 
 SAFE = [
+    # Issue #886: one pthread_create call is one create call, no matter how
+    # many fixpoint rounds the collector runs.
+    (
+        "safe_single_thread_shared_pointer",
+        "#include <stdio.h>\n"
+        "#include <pthread.h>\n"
+        "static void *worker(void *p) { *(int *)p = 42; return p; }\n"
+        "int main(void) {\n"
+        "  pthread_t t; int value = 0; int *slot = &value;\n"
+        "  pthread_create(&t, 0, worker, slot);\n"
+        "  pthread_join(t, 0); printf(\"%d\\n\", value); return 0;\n"
+        "}\n",
+    ),
     (
         "safe_global_pointer_locked",
         wrap(
@@ -826,6 +853,26 @@ def main():
             f"rc={strict_rc} want={strict_want!r} "
             f"found={strict_want in strict_combined}",
         )
+
+    # Issue #886: one pthread_create call is one thread entry, so the
+    # "multiple threads mutate shared global" rule must not fire for it.
+    path = os.path.join(CASE_DIR, "single_thread_global_entry.c")
+    with open(path, "w") as f:
+        f.write(
+            PRE
+            + "static int g;\n"
+            "static void *w(void *arg) { (void)arg; g++; return 0; }\n"
+            "int main(void) { pthread_t t = 0; pthread_create(&t, 0, w, 0); "
+            "pthread_join(t, 0); return 0; }\n"
+        )
+    rc, out, err = run([BIN, "-fsyntax-only", "--strict", "--sanitize=none", path])
+    combined = (out + err).strip()
+    multi = "multiple threads mutate shared global" in combined
+    record(
+        "single_thread_global_not_multithread",
+        not multi,
+        f"rc={rc} multi_thread_diag={multi}",
+    )
 
     # ThreadSanitizer runtime validation where it actually works on this host.
     trivial = os.path.join(CASE_DIR, "tsan_trivial.c")
