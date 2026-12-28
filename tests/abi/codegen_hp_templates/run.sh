@@ -66,6 +66,19 @@ for mode in --legacy-c --default --strict; do
   else
     fail "#859 $label missing clear deduction diagnostic: $(tail -3 "$TMP/t859_$label.log")"
   fi
+
+  # #859: arithmetic operands keep deducing their leading operand's type.
+  if "$CPLUS_BIN" "$mode" --sanitize=none "$SUITE/arith859.cp" \
+      -o "$TMP/t859a_$label" >"$TMP/t859a_$label.log" 2>&1; then
+    out="$("$TMP/t859a_$label")"
+    if [[ "$out" == "6 8 16 6" ]]; then
+      pass "#859 $label arithmetic operand deduction"
+    else
+      fail "#859 $label arithmetic output was '$out', expected '6 8 16 6'"
+    fi
+  else
+    fail "#859 $label arithmetic deduction failed: $(tail -3 "$TMP/t859a_$label.log")"
+  fi
 done
 
 echo "codegen_hp_templates: $PASS passed, $FAIL failed"

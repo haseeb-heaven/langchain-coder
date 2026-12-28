@@ -1872,19 +1872,26 @@ static std::string deduceArgType(const std::vector<Token> &argToks,
   size_t b=0; while(b<argToks.size() && trivia(argToks[b])) b++;
   size_t e=argToks.size(); while(e>b && trivia(argToks[e-1])) e--;
   if (b>=e) return "";
+  auto memberOrCallFollows = [&](size_t tok) {
+    size_t after = next(argToks, tok + 1);
+    if (after >= e || argToks[after].kind != TokKind::Punct) return false;
+    const std::string &op = argToks[after].text;
+    return op == "." || op == "->" || op == "[" || op == "(" || op == "::";
+  };
   if (argToks[b].kind==TokKind::Punct && argToks[b].text=="&") {
     size_t n=next(argToks,b+1);
-    if (n<e && argToks[n].kind==TokKind::Identifier && next(argToks,n+1)>=e) {
+    if (n<e && argToks[n].kind==TokKind::Identifier &&
+        !memberOrCallFollows(n)) {
       auto it = vars.find(argToks[n].text);
       if (it != vars.end()) return it->second;
     }
     return "";
   }
-  // Only a bare expression has a type known from the variable table or the
-  // literal itself.  A member access, call, subscript or any other trailing
-  // token (b.doubled()) is not the receiver's type.
-  if (next(argToks,b+1)<e) return "";
+  // An arithmetic operand still has its leading identifier's type, but a
+  // member access, call, subscript or qualified name (b.doubled()) is not the
+  // receiver's type.
   if (argToks[b].kind==TokKind::Identifier) {
+    if (memberOrCallFollows(b)) return "";
     auto it = vars.find(argToks[b].text);
     if (it != vars.end()) return it->second;
     if (argToks[b].text=="true"||argToks[b].text=="false") return "bool";
