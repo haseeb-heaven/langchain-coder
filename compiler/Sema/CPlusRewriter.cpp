@@ -8386,7 +8386,7 @@ std::string instrumentDynamicArrayBounds(
   auto managedAllocIn = [](const std::string &text) {
     static const char *names[] = {"cplus_alloc", "cplus_zalloc", "cplus_realloc",
                                   "cplus_alloc_array", "cplus_new",
-                                  "cplus_new_array"};
+                                  "cplus_new_array", "stdlib_realloc"};
     auto ident = [](char c) {
       return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
              (c >= '0' && c <= '9') || c == '_';
