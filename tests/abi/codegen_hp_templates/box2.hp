@@ -1,0 +1,9 @@
+#ifndef CODEGEN_HP_OUT_OF_LINE_HP
+#define CODEGEN_HP_OUT_OF_LINE_HP
+class Box {
+public:
+  int v;
+  Box(int x);
+  int get(void);
+};
+#endif

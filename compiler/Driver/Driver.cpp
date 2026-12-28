@@ -1098,6 +1098,8 @@ std::string preprocessModernHeaders(
                     std::string lowered =
                         lowerUnit(header, path, diags, mode, &ok, &headerInfo,
                                   true);
+                    for (const auto &summary : headerInfo.classSummaries)
+                      registerExternalClassSummary(summary);
                     for (const auto &cls : headerInfo.classTypes)
                       registerExternalClass(
                           cls,
