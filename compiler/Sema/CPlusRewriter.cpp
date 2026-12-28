@@ -2045,8 +2045,9 @@ private:
   /// `.hp` headers are lowered into each including translation unit; class
   /// members get internal linkage so repeated inclusion cannot duplicate
   /// symbols. `static inline` also avoids unused-function warnings.
-  void emitMemberLinkage() {
-    if (headerMode_)
+  void emitMemberLinkage(const std::string &className = "") {
+    if (headerMode_ ||
+        (!className.empty() && isTemplateInstantiatedClass(className)))
       emit("static inline ");
   }
 
@@ -2088,7 +2089,7 @@ private:
 
   void emitMethodSignature(const ClassInfo &c, const MethodInfo &m,
                            const std::string &ret) {
-    emitMemberLinkage();
+    emitMemberLinkage(c.name);
     if (m.name == c.name) {
       emit(c.name + " " +
            ctorSymbolFor(c.name, paramArity(m.lparen, m.rparen)) + "(");
@@ -2131,7 +2132,7 @@ private:
     emit("};\n");
     emit("typedef struct " + c.name + " " + c.name + ";\n");
     if (c.hasDrop) {
-      emitMemberLinkage();
+      emitMemberLinkage(c.name);
       emit("void " + c.name + "_drop(" + c.name + " *self);\n");
     }
     // Forward-declare methods so constructors and methods can call members

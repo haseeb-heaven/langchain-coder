@@ -12,6 +12,20 @@
 #include <sstream>
 
 namespace cplus {
+
+namespace {
+
+std::set<std::string> &templateInstantiatedClassNames() {
+  static std::set<std::string> names;
+  return names;
+}
+
+} // namespace
+
+bool isTemplateInstantiatedClass(const std::string &name) {
+  return templateInstantiatedClassNames().count(name) != 0;
+}
+
 namespace {
 
 bool trivia(const Token &token) {
@@ -2104,6 +2118,7 @@ static void declStartAtTopLevel(const std::vector<Token> &tokens, size_t begin,
 
 static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
                                    const std::string &filename) {
+  templateInstantiatedClassNames().clear();
   std::vector<FunctionTemplate> templates;
   std::vector<ClassTemplate> classTemplates;
   std::vector<Token> out;
@@ -2212,6 +2227,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
     std::string key = classKey(ct.name, args);
     std::string mangled = mangleTemplateName(ct.name, args);
     if (!classInstantiated.insert(key).second) return true;
+    templateInstantiatedClassNames().insert(mangled);
     classMangled[key] = mangled;
     std::map<std::string, std::string> subs;
     for (size_t p = 0; p < ct.params.size(); ++p) subs[ct.params[p].name] = args[p];
@@ -2299,6 +2315,18 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       for (size_t p=0;p<ft.params.size();p++) subs[ft.params[p].name] = args[p];
       std::vector<Token> body = substituteTemplateTokens(ft.tokens, subs);
       replaceFunctionNameInTokens(body, ft.name, mangled);
+      if (!body.empty()) {
+        // Instantiations are per translation unit; internal linkage keeps
+        // two TUs that instantiate the same specialisation linkable.
+        std::vector<Token> prefix = lexCPlus("static inline ");
+        if (!prefix.empty() && prefix.back().kind == TokKind::EndOfFile)
+          prefix.pop_back();
+        for (Token &pt : prefix) {
+          pt.line = body.front().line;
+          pt.column = body.front().column;
+        }
+        body.insert(body.begin(), prefix.begin(), prefix.end());
+      }
       Token nl; nl.kind=TokKind::Whitespace; nl.text="\n"; instantiatedDefs.push_back(nl);
       instantiatedDefs.insert(instantiatedDefs.end(), body.begin(), body.end());
       instantiatedDefs.push_back(nl);
