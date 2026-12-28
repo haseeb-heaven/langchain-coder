@@ -20,6 +20,11 @@ bool usesStlTemplates(const std::string &source);
 /// instantiate the same specialisation do not define duplicate symbols.
 bool isTemplateInstantiatedClass(const std::string &name);
 
+/// Source text of each top-level `template <...>` declaration in `source`.
+/// Used to carry templates defined in `.hp` headers into the including
+/// translation unit, where lowerStlTemplates instantiates them per TU.
+std::vector<std::string> extractTemplateDeclarations(const std::string &source);
+
 } // namespace cplus
 
 #endif

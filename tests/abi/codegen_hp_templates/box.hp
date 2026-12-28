@@ -1,0 +1,11 @@
+#ifndef CODEGEN_HP_BOX_TEMPLATE_HP
+#define CODEGEN_HP_BOX_TEMPLATE_HP
+template <typename T>
+struct Box {
+  T item;
+  T twice(void) { return this->item + this->item; }
+};
+
+template <typename T>
+T add_twice(T a, T b) { return a + b + a + b; }
+#endif

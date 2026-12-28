@@ -2934,6 +2934,93 @@ bool lowerStlTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
   return true;
 }
 
+std::vector<std::string> extractTemplateDeclarations(const std::string &source) {
+  std::vector<Token> tokens = lexCPlus(source);
+  std::vector<std::string> declarations;
+  for (size_t i = 0; i < tokens.size(); ++i) {
+    if (tokens[i].kind != TokKind::Identifier || tokens[i].text != "template")
+      continue;
+    size_t lt = next(tokens, i + 1);
+    if (!punct(tokens, lt, "<"))
+      continue;
+    int depth = 0;
+    size_t gt = lt;
+    for (; gt < tokens.size(); ++gt) {
+      if (punct(tokens, gt, "<")) ++depth;
+      else if (punct(tokens, gt, ">")) {
+        --depth;
+        if (depth == 0) break;
+      }
+    }
+    if (gt >= tokens.size())
+      continue;
+    size_t head = next(tokens, gt + 1);
+    if (head >= tokens.size())
+      continue;
+    size_t last = head;
+    if (tokens[head].kind == TokKind::Identifier &&
+        (tokens[head].text == "class" || tokens[head].text == "struct")) {
+      size_t open = head;
+      while (open < tokens.size() && !punct(tokens, open, "{"))
+        open = next(tokens, open + 1);
+      if (open >= tokens.size())
+        continue;
+      int braces = 0;
+      size_t close = open;
+      for (; close < tokens.size(); ++close) {
+        if (punct(tokens, close, "{")) ++braces;
+        else if (punct(tokens, close, "}")) {
+          if (--braces == 0) break;
+        }
+      }
+      if (close >= tokens.size())
+        continue;
+      last = close;
+    } else {
+      size_t paren = head;
+      while (paren < tokens.size() && !punct(tokens, paren, "(") &&
+             !punct(tokens, paren, ";") && !punct(tokens, paren, "{"))
+        paren = next(tokens, paren + 1);
+      if (paren >= tokens.size() || !punct(tokens, paren, "("))
+        continue;
+      int parens = 0;
+      size_t rp = paren;
+      for (; rp < tokens.size(); ++rp) {
+        if (punct(tokens, rp, "(")) ++parens;
+        else if (punct(tokens, rp, ")")) {
+          if (--parens == 0) break;
+        }
+      }
+      if (rp >= tokens.size())
+        continue;
+      size_t stop = next(tokens, rp + 1);
+      while (stop < tokens.size() && !punct(tokens, stop, "{") &&
+             !punct(tokens, stop, ";"))
+        stop = next(tokens, stop + 1);
+      if (stop >= tokens.size())
+        continue;
+      last = stop;
+      if (punct(tokens, stop, "{")) {
+        int braces = 0;
+        for (; last < tokens.size(); ++last) {
+          if (punct(tokens, last, "{")) ++braces;
+          else if (punct(tokens, last, "}")) {
+            if (--braces == 0) break;
+          }
+        }
+        if (last >= tokens.size())
+          continue;
+      }
+    }
+    size_t begin = tokens[i].offset;
+    size_t end = tokens[last].offset + tokens[last].text.size();
+    if (end > begin && end <= source.size())
+      declarations.push_back(source.substr(begin, end - begin));
+    i = last;
+  }
+  return declarations;
+}
+
 bool usesStlTemplates(const std::string &source) {
   if (source.find("stdlib/string.hp") != std::string::npos)
     return false;
