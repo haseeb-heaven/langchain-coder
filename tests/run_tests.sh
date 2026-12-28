@@ -300,6 +300,19 @@ if matches "arithmetic"; then
   fi
 fi
 
+# --- bounds and arithmetic audit regressions (#830, #831, #832) ------------
+
+if matches "bounds_arithmetic"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/bounds_arithmetic/run_suite.py" \
+      >"$OUT/bounds_arithmetic.suite.log" 2>&1; then
+    pass "bounds_arithmetic"
+  else
+    cat "$OUT/bounds_arithmetic.suite.log" >&2
+    fail "bounds_arithmetic" "see tests/out/bounds_arithmetic.suite.log"
+  fi
+fi
+
 # --- raw-C string / object-extent gaps (issue #382) ------------------------
 
 if matches "raw_extent"; then

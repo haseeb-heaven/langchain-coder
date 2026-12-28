@@ -11,6 +11,7 @@
 #include "Sema/CPlusLexer.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
@@ -53,6 +54,27 @@ struct TrackedArrayPointer {
   long offset = 0;           // constant element offset from the array base
   size_t pos = 0;            // token position of the tracked assignment
   bool rowPointer = false;   // `int (*r)[W] = a`: subscripts select rows
+};
+
+/// C integer type of a folded constant.  Constant folding that ignores the
+/// type width/signedness rejects valid code such as `unsigned char i = 260`
+/// (i == 4) or `a[0xFFFFFFFFU + 1U]` (unsigned wrap to 0).
+struct ConstIntType {
+  unsigned bits = 32;
+  bool isSigned = true;
+};
+
+struct ConstInt {
+  bool known = false;
+  uint64_t value = 0; // masked to `type.bits`
+  ConstIntType type;
+};
+
+struct LocalConstFact {
+  size_t pos = 0;
+  long value = 0;
+  bool valid = false;
+  ConstIntType type;
 };
 
 class Checker {
@@ -805,22 +827,392 @@ private:
     while (*to > *from && trivia(*to - 1)) --*to;
   }
 
-  bool localConstAt(const std::string &name, size_t pos, long *out) const {
+  bool localConstAt(const std::string &name, size_t pos, long *out,
+                    ConstIntType *typeOut = nullptr) const {
     if (isVolatileName(name))
       return false; // a volatile value is a runtime value, not a constant
     auto it = localConsts_.find(name);
     if (it == localConsts_.end())
       return false;
-    long value = kInvalidConst;
+    const LocalConstFact *fact = nullptr;
     for (const auto &ev : it->second) {
-      if (ev.first > pos)
+      if (ev.pos > pos)
         break;
-      value = ev.second;
+      fact = &ev;
     }
-    if (value == kInvalidConst)
+    if (!fact || !fact->valid)
       return false;
-    *out = value;
+    *out = fact->value;
+    if (typeOut)
+      *typeOut = fact->type;
     return true;
+  }
+
+  static uint64_t constIntMask(unsigned bits) {
+    return bits >= 64 ? ~static_cast<uint64_t>(0)
+                      : ((static_cast<uint64_t>(1) << bits) - 1);
+  }
+
+  static int64_t constIntSigned(uint64_t value, const ConstIntType &type) {
+    uint64_t v = value & constIntMask(type.bits);
+    if (type.isSigned && type.bits < 64 &&
+        (v & (static_cast<uint64_t>(1) << (type.bits - 1))))
+      v |= ~constIntMask(type.bits);
+    return static_cast<int64_t>(v);
+  }
+
+  static long constIntToLong(const ConstInt &v) {
+    if (!v.known)
+      return 0;
+    if (v.type.isSigned)
+      return static_cast<long>(constIntSigned(v.value, v.type));
+    uint64_t m = v.value & constIntMask(v.type.bits);
+    if (m > static_cast<uint64_t>(LONG_MAX))
+      return LONG_MAX;
+    return static_cast<long>(m);
+  }
+
+  static ConstIntType commonConstType(const ConstIntType &a,
+                                      const ConstIntType &b) {
+    ConstIntType pa = a.bits < 32 ? ConstIntType{32, true} : a;
+    ConstIntType pb = b.bits < 32 ? ConstIntType{32, true} : b;
+    if (pa.isSigned == pb.isSigned)
+      return pa.bits >= pb.bits ? pa : pb;
+    const ConstIntType u = pa.isSigned ? pb : pa;
+    const ConstIntType s = pa.isSigned ? pa : pb;
+    if (u.bits >= s.bits)
+      return u;
+    return s;
+  }
+
+  bool parseLiteralInt(const Token &t, ConstInt *out) const {
+    if (t.kind != TokKind::Number)
+      return false;
+    std::string s = t.text;
+    bool hasUnsigned = false;
+    int lCount = 0;
+    size_t end = s.size();
+    while (end > 0) {
+      char c = s[end - 1];
+      if (c == 'u' || c == 'U') {
+        if (hasUnsigned)
+          return false;
+        hasUnsigned = true;
+        --end;
+      } else if (c == 'l' || c == 'L') {
+        if (lCount >= 2)
+          return false;
+        ++lCount;
+        --end;
+      } else {
+        break;
+      }
+    }
+    std::string digits;
+    for (size_t k = 0; k < end; ++k) {
+      char c = s[k];
+      if (c == '\'')
+        continue; // C23 digit separator
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+            (c >= 'A' && c <= 'F') || c == 'x' || c == 'X' || c == 'b' ||
+            c == 'B'))
+        return false;
+      digits.push_back(c);
+    }
+    if (digits.empty())
+      return false;
+    int base = 10;
+    if (digits.size() > 1 && digits[0] == '0') {
+      if (digits[1] == 'x' || digits[1] == 'X')
+        base = 16;
+      else if (digits[1] == 'b' || digits[1] == 'B')
+        base = 2;
+      else
+        base = 8;
+    }
+    errno = 0;
+    char *endp = nullptr;
+    unsigned long long v = std::strtoull(digits.c_str(), &endp, base);
+    if (endp == digits.c_str() || *endp != '\0' || errno == ERANGE)
+      return false;
+    ConstIntType type;
+    if (hasUnsigned) {
+      type = (lCount == 0 && v <= UINT32_MAX) ? ConstIntType{32, false}
+                                              : ConstIntType{64, false};
+    } else if (lCount == 0) {
+      if (v <= INT32_MAX) {
+        type = {32, true};
+      } else if (base == 10) {
+        type = v <= INT64_MAX ? ConstIntType{64, true} : ConstIntType{64, false};
+      } else if (v <= UINT32_MAX) {
+        type = {32, false};
+      } else {
+        type = v <= INT64_MAX ? ConstIntType{64, true} : ConstIntType{64, false};
+      }
+    } else {
+      type = v <= INT64_MAX ? ConstIntType{64, true} : ConstIntType{64, false};
+    }
+    out->known = true;
+    out->type = type;
+    out->value = v & constIntMask(type.bits);
+    return true;
+  }
+
+  /// Integer type declared immediately before a declarator token, if any.
+  /// Only scalar integer declarations are recognised; pointers and unknown
+  /// typedef names yield false so the caller keeps the conservative default.
+  bool declaredIntTypeBefore(size_t nameTok, ConstIntType *out) const {
+    size_t k = prevSig(nameTok);
+    if (k == kNPos || isPunct(k, "*"))
+      return false;
+    std::vector<std::string> words;
+    while (k != kNPos && words.size() < 4) {
+      if (toks_[k].kind != TokKind::Identifier)
+        break;
+      const std::string &w = toks_[k].text;
+      if (w == "const" || w == "volatile" || w == "static" ||
+          w == "register" || w == "extern" || w == "auto" || w == "restrict" ||
+          w == "__restrict" || w == "__restrict__") {
+        k = prevSig(k);
+        continue;
+      }
+      if (!isTypeWord(w))
+        break;
+      if (w == "float" || w == "double" || w == "void")
+        return false; // not an integer object
+      words.push_back(w);
+      k = prevSig(k);
+    }
+    if (words.empty())
+      return false;
+    bool isUnsigned = false, sawFixed = false;
+    unsigned bits = 0;
+    for (const std::string &w : words) {
+      if (w == "unsigned")
+        isUnsigned = true;
+      else if (w == "signed")
+        isUnsigned = false;
+      else if (w == "char")
+        bits = 8;
+      else if (w == "short")
+        bits = 16;
+      else if (w == "long")
+        bits = 64;
+      else if (w == "int" || w == "float" || w == "double")
+        bits = bits == 0 ? 32 : bits;
+      else if (w == "_Bool")
+        isUnsigned = true, bits = 8, sawFixed = true;
+      else if (w == "size_t" || w == "uintptr_t" || w == "uint64_t")
+        isUnsigned = true, bits = 64, sawFixed = true;
+      else if (w == "ssize_t" || w == "int64_t" || w == "intptr_t")
+        bits = 64, sawFixed = true;
+      else if (w == "uint32_t")
+        isUnsigned = true, bits = 32, sawFixed = true;
+      else if (w == "int32_t")
+        bits = 32, sawFixed = true;
+      else if (w == "uint16_t")
+        isUnsigned = true, bits = 16, sawFixed = true;
+      else if (w == "int16_t")
+        bits = 16, sawFixed = true;
+      else if (w == "uint8_t")
+        isUnsigned = true, bits = 8, sawFixed = true;
+      else if (w == "int8_t")
+        bits = 8, sawFixed = true;
+    }
+    if (bits == 0 && sawFixed)
+      bits = 32;
+    if (bits == 0)
+      bits = 32;
+    out->bits = bits;
+    out->isSigned = !isUnsigned;
+    return true;
+  }
+
+  /// Fold a constant expression while preserving C integer width and
+  /// signedness.  Returns unknown for constructs the token pass cannot prove
+  /// (including signed overflow), so no diagnostic is based on a guess.
+  ConstInt evalTypedIndex(size_t from, size_t to) const {
+    ConstInt unknown;
+    trim(&from, &to);
+    if (from >= to)
+      return unknown;
+    {
+      size_t lastComma = kNPos;
+      int paren = 0, bracket = 0;
+      for (size_t k = from; k < to; ++k) {
+        if (isPunct(k, "(")) ++paren;
+        else if (isPunct(k, ")")) --paren;
+        else if (isPunct(k, "[")) ++bracket;
+        else if (isPunct(k, "]")) --bracket;
+        else if (isPunct(k, ",") && paren == 0 && bracket == 0)
+          lastComma = k;
+      }
+      if (lastComma != kNPos)
+        return evalTypedIndex(lastComma + 1, to);
+    }
+    {
+      size_t op = kNPos;
+      int paren = 0, bracket = 0;
+      for (size_t k = from; k < to; ++k) {
+        if (isPunct(k, "(")) ++paren;
+        else if (isPunct(k, ")")) --paren;
+        else if (isPunct(k, "[")) ++bracket;
+        else if (isPunct(k, "]")) --bracket;
+        else if (paren == 0 && bracket == 0 &&
+                 (isPunct(k, "+") || isPunct(k, "-")) &&
+                 isBinarySign(from, k))
+          op = k;
+      }
+      if (op != kNPos) {
+        ConstInt a = evalTypedIndex(from, op);
+        ConstInt b = evalTypedIndex(op + 1, to);
+        if (!a.known || !b.known)
+          return unknown;
+        bool sub = isPunct(op, "-");
+        ConstIntType ct = commonConstType(a.type, b.type);
+        ConstInt r;
+        r.known = true;
+        r.type = ct;
+        if (!ct.isSigned) {
+          uint64_t m = constIntMask(ct.bits);
+          uint64_t av =
+              (a.type.isSigned
+                   ? static_cast<uint64_t>(constIntSigned(a.value, a.type))
+                   : a.value) &
+              m;
+          uint64_t bv =
+              (b.type.isSigned
+                   ? static_cast<uint64_t>(constIntSigned(b.value, b.type))
+                   : b.value) &
+              m;
+          r.value = (sub ? av - bv : av + bv) & m;
+          return r;
+        }
+        int64_t av = a.type.isSigned
+                         ? constIntSigned(a.value, a.type)
+                         : static_cast<int64_t>(a.value & constIntMask(a.type.bits));
+        int64_t bv = b.type.isSigned
+                         ? constIntSigned(b.value, b.type)
+                         : static_cast<int64_t>(b.value & constIntMask(b.type.bits));
+        __int128 sum = sub ? static_cast<__int128>(av) - bv
+                           : static_cast<__int128>(av) + bv;
+        __int128 lo = -((__int128)1 << (ct.bits - 1));
+        __int128 hi = ((__int128)1 << (ct.bits - 1)) - 1;
+        if (sum < lo || sum > hi)
+          return unknown;
+        r.value = static_cast<uint64_t>(sum) & constIntMask(ct.bits);
+        return r;
+      }
+    }
+    if (isPunct(from, "-") || isPunct(from, "+")) {
+      ConstInt v = evalTypedIndex(from + 1, to);
+      if (!v.known)
+        return unknown;
+      if (isPunct(from, "+"))
+        return v;
+      if (!v.type.isSigned) {
+        v.value = (static_cast<uint64_t>(0) - v.value) &
+                  constIntMask(v.type.bits);
+        return v;
+      }
+      int64_t sv = constIntSigned(v.value, v.type);
+      __int128 neg = -static_cast<__int128>(sv);
+      __int128 lo = -((__int128)1 << (v.type.bits - 1));
+      __int128 hi = ((__int128)1 << (v.type.bits - 1)) - 1;
+      if (neg < lo || neg > hi)
+        return unknown;
+      v.value = static_cast<uint64_t>(neg) & constIntMask(v.type.bits);
+      return v;
+    }
+    size_t q = kNPos;
+    int paren = 0, bracket = 0;
+    for (size_t k = from; k < to; ++k) {
+      if (isPunct(k, "(")) ++paren;
+      else if (isPunct(k, ")")) --paren;
+      else if (isPunct(k, "[")) ++bracket;
+      else if (isPunct(k, "]")) --bracket;
+      else if (isPunct(k, "?") && paren == 0 && bracket == 0) { q = k; break; }
+    }
+    if (q != kNPos) {
+      size_t colon = kNPos;
+      paren = 0; bracket = 0;
+      for (size_t k = q + 1; k < to; ++k) {
+        if (isPunct(k, "(")) ++paren;
+        else if (isPunct(k, ")")) --paren;
+        else if (isPunct(k, "[")) ++bracket;
+        else if (isPunct(k, "]")) --bracket;
+        else if (isPunct(k, ":") && paren == 0 && bracket == 0) { colon = k; break; }
+      }
+      if (colon == kNPos)
+        return unknown;
+      ConstInt cond = evalTypedIndex(from, q);
+      if (cond.known)
+        return evalTypedIndex(constIntToLong(cond) ? q + 1 : colon + 1,
+                              constIntToLong(cond) ? colon : to);
+      ConstInt a = evalTypedIndex(q + 1, colon);
+      ConstInt b = evalTypedIndex(colon + 1, to);
+      if (!a.known || !b.known)
+        return unknown;
+      long av = constIntToLong(a), bv = constIntToLong(b);
+      ConstInt r;
+      r.known = true;
+      r.type = commonConstType(a.type, b.type);
+      r.value = static_cast<uint64_t>(std::max(av, bv)) &
+                constIntMask(r.type.bits);
+      return r;
+    }
+    if (isPunct(from, "(")) {
+      size_t close = matchIn(from, to, "(", ")");
+      if (close != kNPos) {
+        size_t last = close;
+        while (last > from + 1 && trivia(last - 1)) --last;
+        if (last == to)
+          return evalTypedIndex(from + 1, close);
+      }
+    }
+    if (from + 1 == to) {
+      if (parseLiteralInt(toks_[from], &unknown))
+        return unknown;
+      if (toks_[from].kind == TokKind::Identifier) {
+        long v = 0;
+        ConstIntType type;
+        if (localConstAt(toks_[from].text, from, &v, &type)) {
+          ConstInt r;
+          r.known = true;
+          r.type = type;
+          r.value = static_cast<uint64_t>(v) & constIntMask(type.bits);
+          return r;
+        }
+        auto rc = returnConstants_.find(toks_[from].text);
+        if (rc != returnConstants_.end()) {
+          ConstInt r;
+          r.known = true;
+          r.type = {64, true};
+          r.value = static_cast<uint64_t>(rc->second);
+          return r;
+        }
+      }
+    }
+    if (toks_[from].kind == TokKind::Identifier) {
+      size_t lp = nextSig(from);
+      if (lp < to && isPunct(lp, "(")) {
+        size_t rp = matchIn(lp, to, "(", ")");
+        if (rp != kNPos) {
+          bool tail = true;
+          for (size_t k = rp + 1; k < to; ++k)
+            if (!trivia(k)) { tail = false; break; }
+          auto rc = returnConstants_.find(toks_[from].text);
+          if (tail && rc != returnConstants_.end()) {
+            ConstInt r;
+            r.known = true;
+            r.type = {64, true};
+            r.value = static_cast<uint64_t>(rc->second);
+            return r;
+          }
+        }
+      }
+    }
+    return unknown;
   }
 
   /// A `+`/`-` at `k` is binary only when the preceding significant token
@@ -845,130 +1237,11 @@ private:
   /// literals, signs, local constant facts, `cond ? a : b` and literal-return
   /// helpers.  Unknown expressions simply return false (no diagnostic).
   bool indexExprValue(size_t from, size_t to, long *out) const {
-    trim(&from, &to);
-    if (from >= to)
+    ConstInt v = evalTypedIndex(from, to);
+    if (!v.known)
       return false;
-    // The comma operator's value is its last operand.  Only top-level commas
-    // are operators here: commas inside `(...)` separate call arguments and
-    // are consumed by splitArgs before this helper sees them.  This folds
-    // `(0, 9, 1)` to 1 instead of guessing from an earlier operand.
-    {
-      size_t lastComma = kNPos;
-      int paren = 0, bracket = 0;
-      for (size_t k = from; k < to; ++k) {
-        if (isPunct(k, "(")) ++paren;
-        else if (isPunct(k, ")")) --paren;
-        else if (isPunct(k, "[")) ++bracket;
-        else if (isPunct(k, "]")) --bracket;
-        else if (isPunct(k, ",") && paren == 0 && bracket == 0)
-          lastComma = k;
-      }
-      if (lastComma != kNPos)
-        return indexExprValue(lastComma + 1, to, out);
-    }
-    // Wave 2: fold a top-level `a + b` / `a - b` before the unary case.  This
-    // is what makes chained pointer formation (`q = a + 3 + 4`) and derived
-    // recursive indices (`p[i + 9]`) provable.  Doing it first keeps
-    // `-1 + 9` correct (the unary rule alone would read it as `-(1 + 9)`).
-    // Split on the *last* binary sign: C's `+`/`-` are left-associative, so
-    // `10 - 7 + 2` is `(10 - 7) + 2` (5), not `10 - (7 + 2)` (1).
-    // Only fully constant operands are consumed; anything else falls through
-    // to the existing conservative handlers, so no valid C is rejected.
-    {
-      size_t op = kNPos;
-      int paren = 0, bracket = 0;
-      for (size_t k = from; k < to; ++k) {
-        if (isPunct(k, "(")) ++paren;
-        else if (isPunct(k, ")")) --paren;
-        else if (isPunct(k, "[")) ++bracket;
-        else if (isPunct(k, "]")) --bracket;
-        else if (paren == 0 && bracket == 0 &&
-                 (isPunct(k, "+") || isPunct(k, "-")) &&
-                 isBinarySign(from, k))
-          op = k;
-      }
-      if (op != kNPos) {
-        long a = 0, b = 0;
-        if (indexExprValue(from, op, &a) && indexExprValue(op + 1, to, &b)) {
-          *out = isPunct(op, "+") ? a + b : a - b;
-          return true;
-        }
-      }
-    }
-    if (isPunct(from, "-") || isPunct(from, "+")) {
-      long v = 0;
-      if (!indexExprValue(from + 1, to, &v))
-        return false;
-      *out = isPunct(from, "-") ? -v : v;
-      return true;
-    }
-    size_t q = kNPos;
-    int paren = 0, bracket = 0;
-    for (size_t k = from; k < to; ++k) {
-      if (isPunct(k, "(")) ++paren;
-      else if (isPunct(k, ")")) --paren;
-      else if (isPunct(k, "[")) ++bracket;
-      else if (isPunct(k, "]")) --bracket;
-      else if (isPunct(k, "?") && paren == 0 && bracket == 0) { q = k; break; }
-    }
-    if (q != kNPos) {
-      size_t colon = kNPos;
-      paren = 0; bracket = 0;
-      for (size_t k = q + 1; k < to; ++k) {
-        if (isPunct(k, "(")) ++paren;
-        else if (isPunct(k, ")")) --paren;
-        else if (isPunct(k, "[")) ++bracket;
-        else if (isPunct(k, "]")) --bracket;
-        else if (isPunct(k, ":") && paren == 0 && bracket == 0) { colon = k; break; }
-      }
-      if (colon == kNPos)
-        return false;
-      long cond = 0;
-      if (indexExprValue(from, q, &cond))
-        return indexExprValue(cond ? q + 1 : colon + 1,
-                              cond ? colon : to, out);
-      long a = 0, b = 0;
-      bool okA = indexExprValue(q + 1, colon, &a);
-      bool okB = indexExprValue(colon + 1, to, &b);
-      if (!okA || !okB)
-        return false;
-      // Both branches are literals but the condition is not: take the larger
-      // branch so an unavoidable out-of-bounds path is still diagnosed.
-      *out = std::max(a, b);
-      return true;
-    }
-    if (isPunct(from, "(")) {
-      size_t close = matchIn(from, to, "(", ")");
-      if (close != kNPos) {
-        size_t last = close;
-        while (last > from + 1 && trivia(last - 1)) --last;
-        if (last == to)
-          return indexExprValue(from + 1, close, out);
-      }
-    }
-    if (from + 1 == to) {
-      long v = 0;
-      if (number(toks_[from], &v)) { *out = v; return true; }
-      if (toks_[from].kind == TokKind::Identifier) {
-        if (localConstAt(toks_[from].text, from, &v)) { *out = v; return true; }
-        auto r = returnConstants_.find(toks_[from].text);
-        if (r != returnConstants_.end()) { *out = r->second; return true; }
-      }
-    }
-    if (toks_[from].kind == TokKind::Identifier) {
-      size_t lp = nextSig(from);
-      if (lp < to && isPunct(lp, "(")) {
-        size_t rp = matchIn(lp, to, "(", ")");
-        if (rp != kNPos) {
-          bool tail = true;
-          for (size_t k = rp + 1; k < to; ++k)
-            if (!trivia(k)) { tail = false; break; }
-          auto r = returnConstants_.find(toks_[from].text);
-          if (tail && r != returnConstants_.end()) { *out = r->second; return true; }
-        }
-      }
-    }
-    return false;
+    *out = constIntToLong(v);
+    return true;
   }
 
   /// Wave 4 (red finding): a VLA extent that is a parameter with a single,
@@ -1136,6 +1409,19 @@ private:
 
   /// Record every write to a name with the value (or "invalid").  A fact is
   /// only visible at source positions after its write and before the next.
+  bool localVarTypeAt(const std::string &name, size_t pos,
+                      ConstIntType *out) const {
+    auto it = localVarTypes_.find(name);
+    if (it == localVarTypes_.end())
+      return false;
+    for (size_t k = it->second.size(); k > 0; --k)
+      if (it->second[k - 1].first <= pos) {
+        *out = it->second[k - 1].second;
+        return true;
+      }
+    return false;
+  }
+
   void collectLocalConstants() {
     for (size_t i = 0; i < toks_.size(); ++i) {
       if (toks_[i].kind != TokKind::Identifier)
@@ -1145,24 +1431,44 @@ private:
         continue; // never record a volatile initializer as a constant fact
       size_t n = nextSig(i);
       if (isPunct(n, "=")) {
-        long v = 0;
+        ConstIntType declType;
+        bool isDecl = declaredIntTypeBefore(i, &declType);
+        if (isDecl)
+          localVarTypes_[name].push_back({i, declType});
+        ConstIntType varType = declType;
+        bool hasVarType = isDecl || localVarTypeAt(name, i, &varType);
         size_t end = stmtEnd(nextSig(n));
-        auto &ev = localConsts_[name];
-        if (indexExprValue(nextSig(n), end, &v))
-          ev.push_back({i, v});
-        else
-          ev.push_back({i, kInvalidConst});
+        ConstInt typed = evalTypedIndex(nextSig(n), end);
+        bool valid = typed.known;
+        long v = 0;
+        ConstIntType factType = typed.type;
+        if (valid && hasVarType) {
+          uint64_t bits =
+              typed.type.isSigned
+                  ? static_cast<uint64_t>(constIntSigned(typed.value, typed.type))
+                  : typed.value;
+          bits &= constIntMask(varType.bits);
+          ConstInt converted;
+          converted.known = true;
+          converted.type = varType;
+          converted.value = bits;
+          v = constIntToLong(converted);
+          factType = varType;
+        } else if (valid) {
+          v = constIntToLong(typed);
+        }
+        localConsts_[name].push_back({i, v, valid, factType});
         continue;
       }
       if (isPunct(n, "++") || isPunct(n, "--") || isPunct(n, "+=") ||
           isPunct(n, "-=") || isPunct(n, "*=") || isPunct(n, "/=") ||
           isPunct(n, "%=") || isPunct(prevSig(i), "&")) {
-        localConsts_[name].push_back({i, kInvalidConst});
+        localConsts_[name].push_back({i, 0, false, {}});
         continue;
       }
       if ((isPunct(i, "++") || isPunct(i, "--")) &&
           n < toks_.size() && toks_[n].kind == TokKind::Identifier)
-        localConsts_[toks_[n].text].push_back({i, kInvalidConst});
+        localConsts_[toks_[n].text].push_back({i, 0, false, {}});
     }
     // A function with one `return <literal>;` is a constant expression at
     // its call sites (`a[nine()]` is otherwise invisible to token analysis).
@@ -8815,7 +9121,9 @@ private:
   std::map<std::string, TrackedArrayPointer> arrayPtrs_; // constant array aliases
   std::set<std::string> arrayPtrInvalid_;
   std::set<std::string> constantVlaNames_;
-  std::map<std::string, std::vector<std::pair<size_t, long>>> localConsts_;
+  std::map<std::string, std::vector<LocalConstFact>> localConsts_;
+  std::map<std::string, std::vector<std::pair<size_t, ConstIntType>>>
+      localVarTypes_;
   std::map<std::string, long> returnConstants_;
   DiagnosticEngine &diags_;
   std::string filename_;
