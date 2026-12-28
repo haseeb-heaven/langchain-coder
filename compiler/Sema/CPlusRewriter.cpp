@@ -3670,12 +3670,21 @@ private:
     // bit-field is decayed with a comma expression first, so the lvalue
     // conversion yields the field's promoted scalar type (issue #880).
     bool bitFieldInit = false;
-    if (firstInit < end) {
-      size_t last = ts.prevSig(end);
+    size_t initBegin = firstInit;
+    size_t initEnd = end;
+    while (initBegin < initEnd && ts.isPunct(initBegin, "(")) {
+      size_t rp = ts.matchParen(initBegin);
+      if (rp == kNPos || rp >= initEnd || ts.prevSig(initEnd) != rp)
+        break;
+      initBegin = ts.nextSig(initBegin);
+      initEnd = rp;
+    }
+    if (initBegin < initEnd) {
+      size_t last = ts.prevSig(initEnd);
       size_t dot = last != kNPos ? ts.prevSig(last) : kNPos;
-      if (last != kNPos && last >= firstInit &&
+      if (last != kNPos && last >= initBegin &&
           ts[last].kind == TokKind::Identifier && dot != kNPos &&
-          dot >= firstInit &&
+          dot >= initBegin &&
           (ts.isPunct(dot, ".") || ts.isPunct(dot, "->")) &&
           bitFieldNames_.count(ts[last].text) != 0)
         bitFieldInit = true;
