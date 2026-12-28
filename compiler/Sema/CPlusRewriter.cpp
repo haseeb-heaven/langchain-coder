@@ -4862,6 +4862,101 @@ struct SafetyInsertion {
   size_t replace = 0; // source bytes consumed at `offset`
 };
 
+/// Decomposition of a non-addressable checked-arithmetic lvalue target.
+/// Bit-fields (`obj.field`, `ptr->field`) and vector elements (`base[idx]`)
+/// cannot have their address taken, so the macro must bind their base and
+/// index/member separately to evaluate each subexpression exactly once.
+struct ParsedNonAddressableLvalue {
+  bool ok = false;
+  bool bitfield = false;
+  bool arrow = false;
+  size_t sepOffset = 0;  ///< '.'/'->' for bit-field; '[' for vector element
+  size_t sepLength = 0;
+  size_t closeOffset = 0;///< field identifier offset; ']' offset for vector
+  size_t closeLength = 0;
+};
+
+static ParsedNonAddressableLvalue
+parseNonAddressableLvalue(const std::string &source, size_t begin, size_t end) {
+  ParsedNonAddressableLvalue result;
+  if (begin >= end || end > source.size())
+    return result;
+  const std::vector<Token> toks =
+      lexCPlus(source.substr(begin, end - begin));
+  std::vector<const Token *> sig;
+  for (const Token &t : toks)
+    if (t.kind != TokKind::Whitespace && t.kind != TokKind::Comment &&
+        t.kind != TokKind::EndOfFile)
+      sig.push_back(&t);
+  if (sig.empty())
+    return result;
+  auto isPunct = [](const Token *t, const char *s) {
+    return t->kind == TokKind::Punct && t->text == s;
+  };
+  // Strip balanced parentheses around the whole lvalue.
+  while (sig.size() >= 2 && isPunct(sig.front(), "(") &&
+         isPunct(sig.back(), ")")) {
+    int depth = 0;
+    bool wraps = true;
+    for (size_t i = 0; i < sig.size(); ++i) {
+      if (isPunct(sig[i], "(")) ++depth;
+      else if (isPunct(sig[i], ")")) --depth;
+      if (depth == 0 && i + 1 < sig.size()) {
+        wraps = false;
+        break;
+      }
+    }
+    if (!wraps || depth != 0)
+      break;
+    sig.erase(sig.begin());
+    sig.pop_back();
+  }
+  if (sig.empty())
+    return result;
+  auto absOffset = [&](const Token *t) {
+    return begin + t->offset;
+  };
+  // Bit-field access: <object-expr> . field or <pointer-expr> -> field.
+  if (sig.size() >= 3 && sig.back()->kind == TokKind::Identifier &&
+      (isPunct(sig[sig.size() - 2], ".") ||
+       isPunct(sig[sig.size() - 2], "->"))) {
+    const Token *sep = sig[sig.size() - 2];
+    result.ok = true;
+    result.bitfield = true;
+    result.arrow = sep->text == "->";
+    result.sepOffset = absOffset(sep);
+    result.sepLength = sep->text.size();
+    result.closeOffset = absOffset(sig.back());
+    result.closeLength = sig.back()->text.size();
+    return result;
+  }
+  // Vector element: <vector-lvalue> [ index ].
+  if (isPunct(sig.back(), "]")) {
+    int depth = 0;
+    size_t openIdx = sig.size();
+    for (size_t i = sig.size(); i-- > 0;) {
+      if (isPunct(sig[i], "]")) ++depth;
+      else if (isPunct(sig[i], "[")) {
+        --depth;
+        if (depth == 0) {
+          openIdx = i;
+          break;
+        }
+      }
+    }
+    if (openIdx > 0 && openIdx + 1 < sig.size()) {
+      result.ok = true;
+      result.bitfield = false;
+      result.sepOffset = absOffset(sig[openIdx]);
+      result.sepLength = 1;
+      result.closeOffset = absOffset(sig.back());
+      result.closeLength = 1;
+      return result;
+    }
+  }
+  return result;
+}
+
 const char *checkedOpName(CheckedArithmeticSite::Op kind) {
   switch (kind) {
   case CheckedArithmeticSite::Op::Add: return "add";
@@ -8845,6 +8940,45 @@ std::string instrumentDynamicArrayBounds(
       const std::string tail = ", " + dst + ", " + bits + ", " + sgn +
                                ", 1, " + (postfix ? "1" : "0") +
                                (discarded ? "))" : ")");
+      const size_t lhsBegin =
+          postfix ? site.begin : site.op + site.opLength;
+      const size_t lhsEnd = postfix ? site.op : site.end;
+      const ParsedNonAddressableLvalue parsed =
+          site.nonAddressable
+              ? parseNonAddressableLvalue(source, lhsBegin, lhsEnd)
+              : ParsedNonAddressableLvalue{};
+      if (parsed.ok) {
+        const char *macro = parsed.bitfield ? "CPLUS_INC_BF("
+                                            : "CPLUS_INC_VEC(";
+        const std::string argOpen = parsed.bitfield
+                                        ? (parsed.arrow ? "(" : "&(")
+                                        : "&(";
+        insertions.push_back(
+            {lhsBegin, span, 0,
+             std::string(discarded ? "(void)(" : "") + macro + op + ", " +
+                 argOpen,
+             0});
+        insertions.push_back(
+            {parsed.sepOffset, span, 1,
+             parsed.bitfield ? "), " : "), (", parsed.sepLength});
+        const size_t closeEnd = parsed.closeOffset + parsed.closeLength;
+        const size_t tailOffset =
+            parsed.bitfield ? closeEnd : parsed.closeOffset;
+        const size_t opEnd = site.op + site.opLength;
+        size_t closeReplace = parsed.bitfield ? 0 : parsed.closeLength;
+        if (opEnd > tailOffset)
+          closeReplace = std::max(closeReplace, opEnd - tailOffset);
+        insertions.push_back(
+            {tailOffset, span, 2,
+             std::string(parsed.bitfield ? ", " : "), ") + dst + ", " + bits +
+                 ", " + sgn + ", 1, " + (postfix ? "1" : "0") + ")" +
+                 (discarded ? ")" : ""),
+             closeReplace});
+        if (!postfix)
+          insertions.push_back(
+              {site.op, span, 1, "", site.opLength});
+        continue;
+      }
       const char *incMacro =
           site.nonAddressable ? "CPLUS_INC_NA(" : "CPLUS_INC(";
       if (postfix) {
@@ -8899,6 +9033,40 @@ std::string instrumentDynamicArrayBounds(
     // --- compound assignment: preserve the lvalue update ---
     if (compound) {
       const bool discarded = inDiscardedCommaTail(site.begin, site.end);
+      const ParsedNonAddressableLvalue parsed =
+          site.nonAddressable
+              ? parseNonAddressableLvalue(source, site.begin, site.op)
+              : ParsedNonAddressableLvalue{};
+      if (parsed.ok) {
+        const char *macro = parsed.bitfield ? "CPLUS_CMPD_BIN_BF("
+                                            : "CPLUS_CMPD_BIN_VEC(";
+        const std::string argOpen = parsed.bitfield
+                                        ? (parsed.arrow ? "(" : "&(")
+                                        : "&(";
+        insertions.push_back(
+            {site.begin, span, 0,
+             std::string(discarded ? "(void)(" : "") + macro +
+                 std::string(checkedOpName(kind)) + ", " + argOpen,
+             0});
+        insertions.push_back(
+            {parsed.sepOffset, span, 1,
+             parsed.bitfield ? "), " : "), (", parsed.sepLength});
+        const size_t closeEnd = parsed.closeOffset + parsed.closeLength;
+        const size_t tailOffset =
+            parsed.bitfield ? closeEnd : parsed.closeOffset;
+        const size_t opEnd = site.op + site.opLength;
+        size_t closeReplace = parsed.bitfield ? 0 : parsed.closeLength;
+        if (opEnd > tailOffset)
+          closeReplace = std::max(closeReplace, opEnd - tailOffset);
+        insertions.push_back(
+            {tailOffset, span, 2,
+             std::string(parsed.bitfield ? ", " : "), ") + dst + ", ",
+             closeReplace});
+        insertions.push_back(
+            {site.end, span, 2,
+             ", " + bits + ", " + sgn + ")" + (discarded ? ")" : ""), 0});
+        continue;
+      }
       insertions.push_back({site.begin, span, 0,
                             std::string(discarded ? "(void)(" : "") +
                                 (site.nonAddressable ? "CPLUS_CMPD_BIN_NA("
@@ -9589,6 +9757,36 @@ std::string instrumentDynamicArrayBounds(
         "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
         "     (P) = __cplus_nv; \\\n"
         "     (POST) ? __cplus_ov : __cplus_nv; })\n"
+        // Vector elements and bit-fields bind their base and index/field
+        // separately so side-effectful subscripts evaluate exactly once.
+        "#define CPLUS_CMPD_BIN_VEC(OP, BP, IDX, T, B, BT, SG) \\\n"
+        "  ({ __typeof__(BP) __cplus_vp = (BP); \\\n"
+        "     int64_t __cplus_vi = (int64_t)(IDX); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)((*__cplus_vp)[__cplus_vi]), (int64_t)(B), (BT), (SG)); \\\n"
+        "     (*__cplus_vp)[__cplus_vi] = __cplus_nv; \\\n"
+        "     __cplus_nv; })\n"
+        "#define CPLUS_INC_VEC(OP, BP, IDX, T, BT, SG, D, POST) \\\n"
+        "  ({ __typeof__(BP) __cplus_vp = (BP); \\\n"
+        "     int64_t __cplus_vi = (int64_t)(IDX); \\\n"
+        "     T __cplus_ov = (T)((*__cplus_vp)[__cplus_vi]); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
+        "     (*__cplus_vp)[__cplus_vi] = __cplus_nv; \\\n"
+        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
+        "#define CPLUS_CMPD_BIN_BF(OP, BP, FIELD, T, B, BT, SG) \\\n"
+        "  ({ __typeof__(BP) __cplus_bp = (BP); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)(__cplus_bp->FIELD), (int64_t)(B), (BT), (SG)); \\\n"
+        "     __cplus_bp->FIELD = __cplus_nv; \\\n"
+        "     __cplus_nv; })\n"
+        "#define CPLUS_INC_BF(OP, BP, FIELD, T, BT, SG, D, POST) \\\n"
+        "  ({ __typeof__(BP) __cplus_bp = (BP); \\\n"
+        "     T __cplus_ov = (T)(__cplus_bp->FIELD); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
+        "     __cplus_bp->FIELD = __cplus_nv; \\\n"
+        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
         "#else\n"
         "#define CPLUS_CMPD_BIN(OP, P, T, B, BT, SG) \\\n"
         "  ((P) = (T)__cplus_inline_##OP##_i64( \\\n"
@@ -9600,6 +9798,18 @@ std::string instrumentDynamicArrayBounds(
         "  CPLUS_CMPD_BIN(OP, P, T, B, BT, SG)\n"
         "#define CPLUS_INC_NA(OP, P, T, BT, SG, D, POST) \\\n"
         "  CPLUS_INC(OP, P, T, BT, SG, D, POST)\n"
+        "#define CPLUS_CMPD_BIN_VEC(OP, BP, IDX, T, B, BT, SG) \\\n"
+        "  ((*(BP))[(IDX)] = (T)__cplus_inline_##OP##_i64( \\\n"
+        "      (int64_t)((*(BP))[(IDX)]), (int64_t)(B), (BT), (SG)))\n"
+        "#define CPLUS_INC_VEC(OP, BP, IDX, T, BT, SG, D, POST) \\\n"
+        "  ((*(BP))[(IDX)] = (T)__cplus_inline_##OP##_i64( \\\n"
+        "      (int64_t)((*(BP))[(IDX)]), (int64_t)(D), (BT), (SG)))\n"
+        "#define CPLUS_CMPD_BIN_BF(OP, BP, FIELD, T, B, BT, SG) \\\n"
+        "  ((BP)->FIELD = (T)__cplus_inline_##OP##_i64( \\\n"
+        "      (int64_t)((BP)->FIELD), (int64_t)(B), (BT), (SG)))\n"
+        "#define CPLUS_INC_BF(OP, BP, FIELD, T, BT, SG, D, POST) \\\n"
+        "  ((BP)->FIELD = (T)__cplus_inline_##OP##_i64( \\\n"
+        "      (int64_t)((BP)->FIELD), (int64_t)(D), (BT), (SG)))\n"
         "#endif\n"
         "#define CPLUS_NEG(X, T, BT, SG) \\\n"
         "  ((T)__cplus_inline_sub_i64(0, (int64_t)(X), (BT), (SG)))\n";
