@@ -1475,11 +1475,24 @@ public:
   /// C+ exposes a managed realloc as `cplus_realloc`; it has the same
   /// success-only ownership semantics as libc `realloc` and must use the same
   /// state machine (stale source/alias invalidation on success only).
+  /// Functions that inspect the allocator's out-of-band metadata by address
+  /// without dereferencing the block, and `cplus_check_live`.  Passing a
+  /// released pointer to them is the documented liveness probe, not a UAF.
+  static bool isLivenessQueryName(const std::string &n) {
+    static const std::set<std::string> kQueries = {
+        "cplus_check_live",          "stdlib_alloc_size",
+        "stdlib_alloc_elem_size",    "stdlib_alloc_length",
+        "stdlib_alloc_generation",   "stdlib_alloc_check_generation",
+        "stdlib_alloc_query_length"};
+    return kQueries.count(n) != 0;
+  }
+
   static bool isReallocName(const std::string &n) {
     // Public code reallocates through the checked `_s` API; it has the same
     // success-only ownership semantics as libc realloc (old pointer invalid
     // after success), so it must be tracked identically.
-    return n == "realloc" || n == "cplus_realloc" || n == "realloc_s";
+    return n == "realloc" || n == "cplus_realloc" || n == "realloc_s" ||
+           n == "stdlib_realloc";
   }
 
   /// Allocation entry points whose result is a fresh tracked heap block.  The
@@ -8535,7 +8548,7 @@ public:
     // Release/realloc calls are handled by their own release/double-free
     // checks below (including the `_s` safe API).
     if (report_ && !isReleaseName(name) &&
-        !isReallocName(name) && name != "cplus_check_live") {
+        !isReallocName(name) && !isLivenessQueryName(name)) {
       for (const Expr *arg : call->arguments()) {
         std::string an = castedVarName(arg);
         if (an.empty())
