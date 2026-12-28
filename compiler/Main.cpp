@@ -198,6 +198,8 @@ int main(int argc, char **argv) {
   Options opts;
   std::vector<std::string> positional;
   bool passThrough = false;
+  bool hasLinkInput = false;
+  bool linkOnly = false;
 
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -481,6 +483,7 @@ int main(int argc, char **argv) {
              ends(".o") || ends(".obj") || ends(".tbd");
     };
     if (isLinkInputArg(a)) {
+      hasLinkInput = true;
       opts.extraArgs.emplace_back(a);
       continue;
     }
@@ -588,33 +591,43 @@ int main(int argc, char **argv) {
       errs() << "error: no input files\n";
       return 1;
     }
-    printUsage(errs());
-    return 1;
-  }
-  if (positional[0] == "help") {
-    printUsage(outs());
-    return 0;
-  }
-
-  // `build`, `run` and `check` remain accepted as legacy aliases only when the
-  // first word is not an existing file, so a source file named `build` or
-  // `check` still compiles as a normal input.
-  auto isLegacyCommand = [](const std::string &s) {
-    return s == "build" || s == "run" || s == "check";
-  };
-  if (isLegacyCommand(positional[0]) && !llvm::sys::fs::exists(positional[0])) {
-    opts.command = positional[0];
-    for (size_t i = 1; i < positional.size(); ++i)
-      opts.inputs.push_back(positional[i]);
+    // Issue #881: object files and archives are link-only inputs. When they
+    // are the sole inputs this is a separate-compilation link step, not an
+    // empty invocation.
+    if (!hasLinkInput || opts.compileOnly || opts.assemblyOnly ||
+        opts.preprocessOnly) {
+      printUsage(errs());
+      return 1;
+    }
+    opts.command = "build";
+    linkOnly = true;
   } else {
-    opts.command = opts.syntaxOnly ? "check" : "build";
-    for (const auto &arg : positional)
-      opts.inputs.push_back(arg);
+    if (positional[0] == "help") {
+      printUsage(outs());
+      return 0;
+    }
+
+    // `build`, `run` and `check` remain accepted as legacy aliases only when
+    // the first word is not an existing file, so a source file named `build`
+    // or `check` still compiles as a normal input.
+    auto isLegacyCommand = [](const std::string &s) {
+      return s == "build" || s == "run" || s == "check";
+    };
+    if (isLegacyCommand(positional[0]) &&
+        !llvm::sys::fs::exists(positional[0])) {
+      opts.command = positional[0];
+      for (size_t i = 1; i < positional.size(); ++i)
+        opts.inputs.push_back(positional[i]);
+    } else {
+      opts.command = opts.syntaxOnly ? "check" : "build";
+      for (const auto &arg : positional)
+        opts.inputs.push_back(arg);
+    }
+    if (opts.syntaxOnly)
+      opts.command = "check";
+    if (!opts.inputs.empty())
+      opts.input = opts.inputs[0];
   }
-  if (opts.syntaxOnly)
-    opts.command = "check";
-  if (!opts.inputs.empty())
-    opts.input = opts.inputs[0];
 
   if (opts.command != "build" && opts.command != "run" &&
       opts.command != "check") {
@@ -623,7 +636,7 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  if (opts.input.empty()) {
+  if (opts.input.empty() && !linkOnly) {
     errs() << "error: no input files\n";
     return 1;
   }

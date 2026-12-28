@@ -2426,9 +2426,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   g_logLevel = logLevelFromString(opts.logLevel);
   DRIVER_LOG(CLOG_INFO, "c+ driver start: command=%s files=%zu",
              opts.command.c_str(), opts.inputs.size());
-  std::vector<std::string> inputs = opts.inputs.empty()
-                                        ? std::vector<std::string>{opts.input}
-                                        : opts.inputs;
+  std::vector<std::string> inputs = opts.inputs;
+  if (inputs.empty() && !opts.input.empty())
+    inputs.push_back(opts.input);
   JsonDiagRecord json;
   json.enabled = opts.diagnosticsFormat == "json";
   json.command = opts.command;
@@ -2438,8 +2438,23 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   // transcript a person sees is unchanged; only the stream differs.
   llvm::raw_ostream &human = json.enabled ? errs : os;
   if (inputs.empty()) {
-    errs << "error: no input files\n";
-    return 1;
+    // Issue #881: a link step may consist solely of object files/archives
+    // passed through extraArgs. Compile-only modes still need source input.
+    bool hasLinkInput = false;
+    for (const auto &a : opts.extraArgs) {
+      llvm::StringRef s(a);
+      if (s.ends_with(".a") || s.ends_with(".so") || s.ends_with(".dylib") ||
+          s.ends_with(".lib") || s.ends_with(".o") || s.ends_with(".obj") ||
+          s.ends_with(".tbd")) {
+        hasLinkInput = true;
+        break;
+      }
+    }
+    if (!hasLinkInput || opts.compileOnly || opts.assemblyOnly ||
+        opts.preprocessOnly || opts.command == "check") {
+      errs << "error: no input files\n";
+      return 1;
+    }
   }
   // A failed build must not leave a previous output at the target path
   // (issue #833). Disarmed on every successful build result below.

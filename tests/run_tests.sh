@@ -515,6 +515,19 @@ if matches "link_input_filter"; then
   fi
 fi
 
+# --- object-only link step (issue #881) ------------------------------------
+
+if matches "link_objects_only"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/link_objects_only.sh" \
+      >"$OUT/link_objects_only.suite.log" 2>&1; then
+    pass "link_objects_only"
+  else
+    cat "$OUT/link_objects_only.suite.log" >&2
+    fail "link_objects_only" "see tests/out/link_objects_only.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
