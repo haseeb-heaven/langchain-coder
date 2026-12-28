@@ -285,6 +285,32 @@ int main(void) {
                             ("strict", ["--strict", "--sanitize=none"])]:
             compile_and_run("chained_pointer_in_bounds_" + mode,
                             chained_in_bounds, flags, "4")
+        paren_template = r'''#include <stdio.h>
+int main(void) {
+  int a[4] = {1, 2, 3, 4};
+  int *p = a;
+  %s
+  int x = *p;
+  printf("%%d\n", x);
+  return 0;
+}
+'''
+        for label, stmt in [
+            ("paren_rhs", "p = (p + 4);"),
+            ("paren_add_eq", "p += (4);"),
+            ("paren_rhs_add", "p = p + (4);"),
+            ("paren_lhs_var", "p = ((p) + 4);"),
+        ]:
+            src = paren_template % stmt
+            for mode, flags in [
+                ("default", ["-fsyntax-only", "--default", "--no-werror",
+                             "--sanitize=none"]),
+                ("strict", ["-fsyntax-only", "--strict", "--no-werror",
+                            "--sanitize=none"]),
+            ]:
+                expect_reject("chained_pointer_one_past_%s_%s" %
+                              (label, mode), src, flags,
+                              ["CPLUS-BOUNDS", "out-of-bounds access"])
 
         # --- issue #884: `&a[N]` one-past pointer formation ----------------
         one_past_addr = r'''int main(void) {
@@ -297,6 +323,16 @@ int main(void) {
                             ("strict", ["--strict", "--sanitize=none"])]:
             compile_and_run("one_past_address_formation_" + mode,
                             one_past_addr, flags, "")
+        one_past_paren_addr = r'''int main(void) {
+  int a[4] = {1, 2, 3, 4};
+  int *end = &(a[4]);
+  return end == a + 4 ? 0 : 1;
+}
+'''
+        for mode, flags in [("default", ["--default", "--sanitize=none"]),
+                            ("strict", ["--strict", "--sanitize=none"])]:
+            compile_and_run("one_past_paren_address_formation_" + mode,
+                            one_past_paren_addr, flags, "")
         past_one_addr = r'''int main(void) {
   int a[4] = {1, 2, 3, 4};
   int *p = &a[5];
@@ -370,6 +406,26 @@ int main(void) {
   return 0;
 }
 '''
+        ptr_walk_body_assign = r'''#include <stdio.h>
+int main(void) {
+  int a[4] = {1, 2, 3, 4};
+  int *end = a + 4;
+  int s = 0;
+  for (int *p = a; p != end; ++p) { p = &a[4]; s += *p; }
+  printf("%d\n", s);
+  return 0;
+}
+'''
+        ptr_walk_body_add = r'''#include <stdio.h>
+int main(void) {
+  int a[4] = {1, 2, 3, 4};
+  int *end = a + 4;
+  int s = 0;
+  for (int *p = a; p != end; ++p) { p = p + 4; s += *p; }
+  printf("%d\n", s);
+  return 0;
+}
+'''
         for mode, flags in [
             ("default", ["-fsyntax-only", "--default", "--no-werror",
                          "--sanitize=none"]),
@@ -381,6 +437,10 @@ int main(void) {
             expect_reject("pointer_walk_for_inclusive_" + mode,
                           ptr_walk_inclusive, flags,
                           ["CPLUS-BOUNDS", "unproven offset"])
+            expect_reject("pointer_walk_for_body_assign_" + mode,
+                          ptr_walk_body_assign, flags, ["CPLUS-BOUNDS"])
+            expect_reject("pointer_walk_for_body_add_" + mode,
+                          ptr_walk_body_add, flags, ["CPLUS-BOUNDS"])
 
         vla_oob = r'''#include <stdio.h>
 int main(int argc, char **argv) {
