@@ -1022,13 +1022,37 @@ private:
     if (target.pointer) checkPointerValue(target, c.s, c.e);
     return 1;
   }
+  bool aggregateHasNonNull(const std::string &aggName, int depth = 0) const {
+    if (depth > 16) return false;
+    auto it = aggregates_.find(aggName);
+    if (it == aggregates_.end()) return false;
+    for (const MemberInfo &m : it->second.members) {
+      if (m.nonNullContract && m.pointer) return true;
+      if (m.aggregate && aggregateHasNonNull(m.aggregateName, depth + 1))
+        return true;
+    }
+    return false;
+  }
+  bool needsNonNullInit(const InitTarget &t) const {
+    if (t.nullable) return false;
+    if (t.pointer && t.nonNullContract) return true;
+    return t.aggregate && aggregateHasNonNull(t.aggregateName);
+  }
+  void reportImplicitZero(const InitTarget &t, size_t at,
+                          const std::string &memberName) {
+    if (!needsNonNullInit(t)) return;
+    std::string label = memberName.empty() ? t.label : memberName;
+    report(at, "zero-initialization of non-nullable pointer" +
+                   (label.empty() ? std::string() : " '" + label + "'"));
+  }
   void checkAggregateElements(const std::string &aggName, size_t begin,
-                              size_t end) {
+                              size_t end, size_t bracePos) {
     auto it = aggregates_.find(aggName);
     if (it == aggregates_.end()) return;
     const std::vector<MemberInfo> &members = it->second.members;
     if (members.empty()) return;
     std::vector<InitClause> clauses = splitClauses(begin, end);
+    std::vector<bool> initialized(members.size(), false);
     size_t current = 0;
     for (size_t idx = 0; idx < clauses.size(); ++idx) {
       const InitClause &c = clauses[idx];
@@ -1042,29 +1066,48 @@ private:
           int memberIdx = -1;
           if (resolveDesignator(base, c.s, eq, tgt, memberIdx)) {
             checkValue(tgt, eq + 1, c.e);
-            if (memberIdx >= 0)
+            if (memberIdx >= 0) {
+              initialized[static_cast<size_t>(memberIdx)] = true;
               current = static_cast<size_t>(memberIdx) + 1;
+            }
           }
         }
         continue;
       }
       if (current >= members.size()) continue;
+      initialized[current] = true;
       InitTarget tgt = memberTarget(members[current]);
       size_t used = consumePositional(tgt, clauses, idx, 0);
       if (used > 0) idx += used - 1;
       ++current;
     }
+    for (size_t m = 0; m < members.size(); ++m)
+      if (!initialized[m])
+        reportImplicitZero(memberTarget(members[m]), bracePos, members[m].name);
   }
-  void checkArrayElements(const InitTarget &target, size_t begin, size_t end) {
+  void checkArrayElements(const InitTarget &target, size_t begin, size_t end,
+                          size_t bracePos) {
     InitTarget elem = target;
     --elem.arrayDims;
     if (!elem.arrayLens.empty()) elem.arrayLens.erase(elem.arrayLens.begin());
+    int len = target.arrayLens.empty() ? 0 : target.arrayLens.front();
+    std::vector<bool> initialized(len > 0 ? static_cast<size_t>(len) : 0,
+                                  false);
     std::vector<InitClause> clauses = splitClauses(begin, end);
+    size_t current = 0;
     for (size_t idx = 0; idx < clauses.size(); ++idx) {
       const InitClause &c = clauses[idx];
       if (toks_[c.s].text == "[" || toks_[c.s].text == ".") {
         size_t eq = findTopLevelEquals(c.s, c.e);
         if (eq != kNPos) {
+          if (toks_[c.s].text == "[") {
+            size_t close = findClose(c.s, "[", "]");
+            if (close == c.s + 2 && toks_[c.s + 1].kind == TokKind::Number) {
+              int k = parseArrayLen(toks_[c.s + 1].text);
+              if (k >= 0 && k < len) initialized[static_cast<size_t>(k)] = true;
+              current = static_cast<size_t>(k) + 1;
+            }
+          }
           InitTarget tgt;
           int memberIdx = -1;
           if (resolveDesignator(target, c.s, eq, tgt, memberIdx))
@@ -1072,22 +1115,35 @@ private:
         }
         continue;
       }
+      if (len > 0 && current < static_cast<size_t>(len))
+        initialized[current] = true;
       size_t used = consumePositional(elem, clauses, idx, 0);
       if (used > 1) idx += used - 1;
+      ++current;
     }
+    if (needsNonNullInit(elem))
+      for (int k = 0; k < len; ++k)
+        if (!initialized[static_cast<size_t>(k)])
+          reportImplicitZero(elem, bracePos, "");
   }
   void checkInitializer(const InitTarget &target, size_t begin, size_t end) {
     if (begin >= end) return;
     if (target.arrayDims > 0) {
       if (!isBraceRange(begin, end)) return;
-      if (isZeroInitList(begin, end)) return;
-      checkArrayElements(target, begin + 1, end - 1);
+      if (isZeroInitList(begin, end)) {
+        reportImplicitZero(target, begin, target.label);
+        return;
+      }
+      checkArrayElements(target, begin + 1, end - 1, begin);
       return;
     }
     if (target.aggregate) {
       if (!isBraceRange(begin, end)) return;
-      if (isZeroInitList(begin, end)) return;
-      checkAggregateElements(target.aggregateName, begin + 1, end - 1);
+      if (isZeroInitList(begin, end)) {
+        reportImplicitZero(target, begin, target.label);
+        return;
+      }
+      checkAggregateElements(target.aggregateName, begin + 1, end - 1, begin);
       return;
     }
     if (target.pointer) checkValue(target, begin, end);
