@@ -1,7 +1,7 @@
 {
-  "generated": "2026-11-25T22:32:41.322451+00:00",
-  "host": "macOS-27.2.1-arm64-arm-64bit",
-  "compiler": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
+  "generated": "2026-12-28T03:22:52.090880+00:00",
+  "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "compiler": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
   "contracts_total": 29,
   "results": [
     {
@@ -12,28 +12,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/calloc.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/calloc.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/calloc.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/calloc.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/calloc.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/calloc.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/calloc.neg.c:3:37: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 9 exceeds heap allocation 'p' of 4 bytes\n  int main(void){ int *p=calloc(1,4); p[9]=1; free(p); return 0; }\n                                      ^\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/calloc.neg.c:3:37: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 9 exceeds heap allocation 'p' of 4 bytes\n  int main(void){ int *p=calloc(1,4); p[9]=1; free(p); return 0; }\n                                      ^\n",
           "timed_out": false
         }
       ]
@@ -46,28 +46,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fclose.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fclose.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fclose.pos.c ok\n",
-          "stderr": "",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fclose.pos.c ok\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fclose.pos.c:2:23: note: [CPLUS-PROVENANCE] provenance UNKNOWN: pointer 'f' comes from external function 'fopen' with no definition or sidecar summary; alias and lifetime checks are not established for it\n  int main(void){ FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"w\"); if(!f)return 1; fclose(f); return 0; }\n                        ^\n",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fclose.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fclose.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fclose.neg.c:3:88: error: double close of FILE* 'f'\nhelp: release the stream exactly once\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fclose.neg.c:3:88: error: double close of FILE* 'f'\nhelp: release the stream exactly once\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fclose.neg.c:2:23: note: [CPLUS-PROVENANCE] provenance UNKNOWN: pointer 'f' comes from external function 'fopen' with no definition or sidecar summary; alias and lifetime checks are not established for it\n  int main(void){ FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"w\"); if(!f)return 1; fclose(f); fclose(f); return 0; }\n                        ^\n",
           "timed_out": false
         }
       ]
@@ -80,28 +80,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fopen.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fopen.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fopen.pos.c ok\n",
-          "stderr": "",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fopen.pos.c ok\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fopen.pos.c:2:23: note: [CPLUS-PROVENANCE] provenance UNKNOWN: pointer 'f' comes from external function 'fopen' with no definition or sidecar summary; alias and lifetime checks are not established for it\n  int main(void){ FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"w\"); if(!f)return 1; fclose(f); return 0; }\n                        ^\n",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fopen.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fopen.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fopen.neg.c:3:88: error: use of closed FILE* 'f'\nhelp: the stream was already closed\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fopen.neg.c:3:88: error: use of closed FILE* 'f'\nhelp: the stream was already closed\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fopen.neg.c:2:23: note: [CPLUS-PROVENANCE] provenance UNKNOWN: pointer 'f' comes from external function 'fopen' with no definition or sidecar summary; alias and lifetime checks are not established for it\n  int main(void){ FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"w\"); if(!f)return 1; fclose(f); fputc('x',f); return 0; }\n                        ^\n",
           "timed_out": false
         }
       ]
@@ -114,28 +114,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fread.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fread.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fread.pos.c ok\n",
-          "stderr": "",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fread.pos.c ok\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fread.pos.c:2:34: note: [CPLUS-PROVENANCE] provenance UNKNOWN: pointer 'f' comes from external function 'fopen' with no definition or sidecar summary; alias and lifetime checks are not established for it\n  int main(void){ char b[4]; FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"rb\"); if(!f)return 1; size_t n=fread(b,1,4,f); fclose(f); return n==4?0:1; }\n                                   ^\n",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fread.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fread.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fread.neg.c:2:98: error: [CPLUS-FFI] fread reads 9 bytes into destination 'b' of 4 bytes\n  int main(void){ char b[4]; FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"rb\"); if(!f)return 1; size_t n=fread(b,1,9,f); fclose(f); return n==4?0:1; }\n                                                                                                   ^~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fread.neg.c:2:98: error: [CPLUS-FFI] fread reads 9 bytes into destination 'b' of 4 bytes\n  int main(void){ char b[4]; FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"rb\"); if(!f)return 1; size_t n=fread(b,1,9,f); fclose(f); return n==4?0:1; }\n                                                                                                   ^~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fread.neg.c:2:34: note: [CPLUS-PROVENANCE] provenance UNKNOWN: pointer 'f' comes from external function 'fopen' with no definition or sidecar summary; alias and lifetime checks are not established for it\n  int main(void){ char b[4]; FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"rb\"); if(!f)return 1; size_t n=fread(b,1,9,f); fclose(f); return n==4?0:1; }\n                                   ^\n",
           "timed_out": false
         }
       ]
@@ -148,28 +148,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/free.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/free.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/free.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/free.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/free.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/free.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/free.neg.c:3:52: error: [CPLUS-OWNER] invalid free of interior pointer 'p' via free\n  int main(void){ int *p=malloc(16); if(!p)return 1; free(p+1); return 0; }\n                                                     ^~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/free.neg.c:3:24: note: [CPLUS-SAFECC] possible memory leak: allocation held by 'p' reaches a function exit without being released on at least one path\n  int main(void){ int *p=malloc(16); if(!p)return 1; free(p+1); return 0; }\n                         ^~~~~~\nhelp: release the allocation on every exit path or transfer ownership explicitly (for example by returning it)\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/free.neg.c:3:52: error: [CPLUS-OWNER] invalid free of interior pointer 'p' via free\n  int main(void){ int *p=malloc(16); if(!p)return 1; free(p+1); return 0; }\n                                                     ^~~~\n",
           "timed_out": false
         }
       ]
@@ -182,28 +182,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fwrite.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fwrite.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fwrite.pos.c ok\n",
-          "stderr": "",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fwrite.pos.c ok\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fwrite.pos.c:2:38: note: [CPLUS-PROVENANCE] provenance UNKNOWN: pointer 'f' comes from external function 'fopen' with no definition or sidecar summary; alias and lifetime checks are not established for it\n  int main(void){ char b[4]={0}; FILE *f=fopen(\"/tmp/cplus_matrix.txt\",\"wb\"); if(!f)return 1; size_t n=fwrite(b,1,4,f); fclose(f); return n==4?0:1; }\n                                       ^\n",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fwrite.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fwrite.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/fwrite.neg.c:2:52: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer argument 3 passed to fwrite\n  int main(void){ char b[4]={0}; FILE *f=0; size_t n=fwrite(b,1,4,f); return n==4?0:1; }\n                                                     ^~~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/fwrite.neg.c:2:52: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer argument 3 passed to fwrite\n  int main(void){ char b[4]={0}; FILE *f=0; size_t n=fwrite(b,1,4,f); return n==4?0:1; }\n                                                     ^~~~~~\n",
           "timed_out": false
         }
       ]
@@ -216,28 +216,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/malloc.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/malloc.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/malloc.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/malloc.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/malloc.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/malloc.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/malloc.neg.c:3:35: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 9 exceeds heap allocation 'p' of 4 bytes\n  int main(void){ int *p=malloc(4); p[9]=1; free(p); return 0; }\n                                    ^\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/malloc.neg.c:3:35: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 9 exceeds heap allocation 'p' of 4 bytes\n  int main(void){ int *p=malloc(4); p[9]=1; free(p); return 0; }\n                                    ^\n",
           "timed_out": false
         }
       ]
@@ -250,28 +250,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memcpy.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memcpy.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memcpy.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memcpy.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memcpy.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memcpy.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memcpy.neg.c:3:33: warning: [CPLUS-FFI] 'memcpy' will always overflow; destination buffer has size 4, but size argument is 9\n  int main(void){ char a[4],b[8]; memcpy(a,b,9); return a[0]; }\n                                  ^~~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memcpy.neg.c:3:33: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] copy of 9 bytes exceeds destination 'a'\n  int main(void){ char a[4],b[8]; memcpy(a,b,9); return a[0]; }\n                                  ^~~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memcpy.neg.c:3:33: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] copy of 9 bytes exceeds source of length 8\n  int main(void){ char a[4],b[8]; memcpy(a,b,9); return a[0]; }\n                                  ^~~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memcpy.neg.c:3:33: warning: [CPLUS-FFI] 'memcpy' will always overflow; destination buffer has size 4, but size argument is 9\n  int main(void){ char a[4],b[8]; memcpy(a,b,9); return a[0]; }\n                                  ^~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memcpy.neg.c:3:33: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] copy of 9 bytes exceeds destination 'a'\n  int main(void){ char a[4],b[8]; memcpy(a,b,9); return a[0]; }\n                                  ^~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memcpy.neg.c:3:33: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] copy of 9 bytes exceeds source of length 8\n  int main(void){ char a[4],b[8]; memcpy(a,b,9); return a[0]; }\n                                  ^~~~~~\n",
           "timed_out": false
         }
       ]
@@ -284,28 +284,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memmove.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memmove.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memmove.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memmove.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memmove.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memmove.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memmove.neg.c:3:33: warning: [CPLUS-FFI] 'memmove' will always overflow; destination buffer has size 4, but size argument is 9\n  int main(void){ char a[4],b[8]; memmove(a,b,9); return a[0]; }\n                                  ^~~~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memmove.neg.c:3:33: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] copy of 9 bytes exceeds destination 'a'\n  int main(void){ char a[4],b[8]; memmove(a,b,9); return a[0]; }\n                                  ^~~~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memmove.neg.c:3:33: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] copy of 9 bytes exceeds source of length 8\n  int main(void){ char a[4],b[8]; memmove(a,b,9); return a[0]; }\n                                  ^~~~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memmove.neg.c:3:33: warning: [CPLUS-FFI] 'memmove' will always overflow; destination buffer has size 4, but size argument is 9\n  int main(void){ char a[4],b[8]; memmove(a,b,9); return a[0]; }\n                                  ^~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memmove.neg.c:3:33: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] copy of 9 bytes exceeds destination 'a'\n  int main(void){ char a[4],b[8]; memmove(a,b,9); return a[0]; }\n                                  ^~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memmove.neg.c:3:33: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] copy of 9 bytes exceeds source of length 8\n  int main(void){ char a[4],b[8]; memmove(a,b,9); return a[0]; }\n                                  ^~~~~~~\n",
           "timed_out": false
         }
       ]
@@ -318,28 +318,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memset.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memset.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memset.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memset.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memset.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memset.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memset.neg.c:3:28: warning: [CPLUS-FFI] 'memset' will always overflow; destination buffer has size 4, but size argument is 9\n  int main(void){ char a[4]; memset(a,0,9); return a[0]; }\n                             ^~~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/memset.neg.c:3:28: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] fill of 9 bytes exceeds destination 'a'\n  int main(void){ char a[4]; memset(a,0,9); return a[0]; }\n                             ^~~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memset.neg.c:3:28: warning: [CPLUS-FFI] 'memset' will always overflow; destination buffer has size 4, but size argument is 9\n  int main(void){ char a[4]; memset(a,0,9); return a[0]; }\n                             ^~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/memset.neg.c:3:28: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] fill of 9 bytes exceeds destination 'a'\n  int main(void){ char a[4]; memset(a,0,9); return a[0]; }\n                             ^~~~~~\n",
           "timed_out": false
         }
       ]
@@ -352,28 +352,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/realloc.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/realloc.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/realloc.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/realloc.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/realloc.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/realloc.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/realloc.neg.c:3:88: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 9 exceeds heap allocation 'q' of 4 bytes\n  int main(void){ int *p=malloc(4); if(!p)return 1; int *q=realloc(p,4); if(!q)return 1; q[9]=1; free(q); return 0; }\n                                                                                         ^\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/realloc.neg.c:3:88: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] array index 9 exceeds heap allocation 'q' of 4 bytes\n  int main(void){ int *p=malloc(4); if(!p)return 1; int *q=realloc(p,4); if(!q)return 1; q[9]=1; free(q); return 0; }\n                                                                                         ^\n",
           "timed_out": false
         }
       ]
@@ -386,28 +386,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcat.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcat.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcat.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcat.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcat.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcat.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcat.neg.c:3:32: warning: [CPLUS-FFI] 'strcat' will always overflow; destination buffer has size 2, but the source string has length 9 (including NUL byte)\n  int main(void){ char a[2]=\"x\"; strcat(a,\"overflow\"); return a[0]; }\n                                 ^~~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcat.neg.c:3:32: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] string concatenation needs 10 bytes but destination 'a' has capacity 2\n  int main(void){ char a[2]=\"x\"; strcat(a,\"overflow\"); return a[0]; }\n                                 ^~~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcat.neg.c:3:32: warning: [CPLUS-FFI] 'strcat' will always overflow; destination buffer has size 2, but the source string has length 9 (including NUL byte)\n  int main(void){ char a[2]=\"x\"; strcat(a,\"overflow\"); return a[0]; }\n                                 ^~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcat.neg.c:3:32: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] string concatenation needs 10 bytes but destination 'a' has capacity 2\n  int main(void){ char a[2]=\"x\"; strcat(a,\"overflow\"); return a[0]; }\n                                 ^~~~~~\n",
           "timed_out": false
         }
       ]
@@ -420,28 +420,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcpy.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcpy.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcpy.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcpy.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcpy.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcpy.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcpy.neg.c:3:28: warning: [CPLUS-FFI] 'strcpy' will always overflow; destination buffer has size 2, but the source string has length 9 (including NUL byte)\n  int main(void){ char a[2]; strcpy(a,\"overflow\"); return a[0]; }\n                             ^~~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strcpy.neg.c:3:28: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] string copy of 8 chars plus NUL exceeds destination 'a'\n  int main(void){ char a[2]; strcpy(a,\"overflow\"); return a[0]; }\n                             ^~~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcpy.neg.c:3:28: warning: [CPLUS-FFI] 'strcpy' will always overflow; destination buffer has size 2, but the source string has length 9 (including NUL byte)\n  int main(void){ char a[2]; strcpy(a,\"overflow\"); return a[0]; }\n                             ^~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strcpy.neg.c:3:28: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] string copy of 8 chars plus NUL exceeds destination 'a'\n  int main(void){ char a[2]; strcpy(a,\"overflow\"); return a[0]; }\n                             ^~~~~~\n",
           "timed_out": false
         }
       ]
@@ -454,28 +454,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strlen.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strlen.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strlen.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strlen.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strlen.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strlen.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strlen.neg.c:3:35: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer argument 0 passed to strlen\n  int main(void){ char *p=0; return strlen(p); }\n                                    ^~~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strlen.neg.c:3:35: error: [CPLUS-LIFETIME] [CPLUS-SAFE-LIFETIME] null pointer argument 0 passed to strlen\n  int main(void){ char *p=0; return strlen(p); }\n                                    ^~~~~~\n",
           "timed_out": false
         }
       ]
@@ -488,28 +488,28 @@
       "steps": [
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strncpy.pos.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strncpy.pos.c"
           ],
           "rc": 0,
-          "stdout": "check: /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strncpy.pos.c ok\n",
+          "stdout": "check: /Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strncpy.pos.c ok\n",
           "stderr": "",
           "timed_out": false
         },
         {
           "command": [
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+",
-            "check",
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/build/c+",
+            "-fsyntax-only",
             "--default",
             "--sanitize=none",
-            "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strncpy.neg.c"
+            "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strncpy.neg.c"
           ],
           "rc": 1,
           "stdout": "",
-          "stderr": "/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strncpy.neg.c:3:28: warning: [CPLUS-FFI] 'strncpy' will always overflow; destination buffer has size 2, but size argument is 9\n  int main(void){ char a[2]; strncpy(a,\"overflow\",9); return a[0]; }\n                             ^~~~~~~\n/Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/tests/compiler/libc_contract_matrix/cases/strncpy.neg.c:3:28: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] string copy of 9 bytes exceeds destination 'a'\n  int main(void){ char a[2]; strncpy(a,\"overflow\",9); return a[0]; }\n                             ^~~~~~~\n",
+          "stderr": "/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strncpy.neg.c:3:28: warning: [CPLUS-FFI] 'strncpy' will always overflow; destination buffer has size 2, but size argument is 9\n  int main(void){ char a[2]; strncpy(a,\"overflow\",9); return a[0]; }\n                             ^~~~~~~\n/Users/haseeb-mir/.capy/worktrees/jam_01MAX8DGY40QSTMA7MCX7GEVTX/c-plus/tests/compiler/libc_contract_matrix/cases/strncpy.neg.c:3:28: error: [CPLUS-BOUNDS] [CPLUS-SAFE-BOUNDS] string copy of 9 bytes exceeds destination 'a'\n  int main(void){ char a[2]; strncpy(a,\"overflow\",9); return a[0]; }\n                             ^~~~~~~\n",
           "timed_out": false
         }
       ]
