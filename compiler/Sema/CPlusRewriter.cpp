@@ -384,6 +384,7 @@ public:
     collectAutoClasses();
     collectNonClassBindings();
     collectArrays();
+    collectFunctionNames();
     collectDynamicPointers();
     collectMacroNames();
     collectVisibilityDeclarations();
@@ -1576,6 +1577,52 @@ private:
     }
     out.push_back({start, to});
     return out;
+  }
+
+  /// Collect file-scope function names so `auto fp = fn;` can decay a bare
+  /// function designator to its pointer type instead of emitting
+  /// `__typeof__(fn) fp`, which is an invalid function-typed variable.
+  void collectFunctionNames() {
+    static const std::set<std::string> kControl = {
+        "if", "for", "while", "switch", "return", "sizeof", "do", "case",
+        "typeof", "__typeof__"};
+    int brace = 0;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isPunct(i, "{")) {
+        ++brace;
+        continue;
+      }
+      if (ts.isPunct(i, "}")) {
+        if (brace > 0)
+          --brace;
+        continue;
+      }
+      if (brace != 0 || ts[i].kind != TokKind::Identifier ||
+          kControl.count(ts[i].text))
+        continue;
+      bool inClass = false;
+      for (const auto &c : classes_)
+        if (i >= c.keyword && i <= c.bodyClose)
+          inClass = true;
+      if (inClass || isPreprocessorLine(i))
+        continue;
+      size_t lp = ts.nextSig(i);
+      if (!ts.isPunct(lp, "("))
+        continue;
+      size_t rp = ts.matchParen(lp);
+      if (rp == kNPos)
+        continue;
+      size_t after = ts.nextSig(rp);
+      if (after == kNPos ||
+          (!ts.isPunct(after, "{") && !ts.isPunct(after, ";")))
+        continue;
+      size_t prev = ts.prevSig(i);
+      if (prev == kNPos ||
+          !(ts[prev].kind == TokKind::Identifier || ts.isPunct(prev, "*") ||
+            ts.isPunct(prev, "]") || ts.isPunct(prev, ")")))
+        continue;
+      functionNames_.insert(ts[i].text);
+    }
   }
 
   /// Collect function definitions whose parameters use C+ default arguments.
@@ -3197,6 +3244,10 @@ private:
         arrays_.count(ts[firstInit].text) &&
         ts.nextSig(firstInit) == end) {
       emit("__typeof__(&" + ts[firstInit].text + "[0])");
+    } else if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
+               functionNames_.count(ts[firstInit].text) &&
+               ts.nextSig(firstInit) == end) {
+      emit("__typeof__(&" + ts[firstInit].text + ")");
     } else {
       emit("__typeof__(");
       emitRange(eq + 1, end);
@@ -3944,6 +3995,7 @@ private:
   std::set<size_t> byRefAmpAt_;
   std::map<std::string, FieldType> fieldTypes_;
   std::map<std::string, size_t> arrays_;
+  std::set<std::string> functionNames_;
   std::vector<ScopedArrayExtent> scopedArrays_;
   std::set<std::string> dynamicPointers_;
   std::vector<DynamicLength> dynamicLengths_;

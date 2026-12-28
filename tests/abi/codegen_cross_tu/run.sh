@@ -2,6 +2,7 @@
 # Regression suite for ABI/code-generation defects fixed in the codegen audit:
 #  - template instantiations must not define duplicate symbols across TUs
 #  - function-pointer template type arguments must lower to valid C
+#  - `auto fp = fn;` must decay a bare function designator to a pointer
 #
 # Usage: CPLUS_BIN=/path/to/c+ sh tests/abi/codegen_cross_tu/run.sh
 set -u
@@ -44,5 +45,8 @@ check template_cross_tu "template_cross_tu 84 21" \
   "$CASES/template_cross_tu_main.cp"
 check template_fnptr_arg "fnptr_arg 4.50 6.00" \
   "$CASES/template_fnptr_arg.cp"
+check auto_fn_designator "auto_fn 10 12 4" \
+  "$CASES/auto_fn_designator.cp"
+
 echo "abi_codegen: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
