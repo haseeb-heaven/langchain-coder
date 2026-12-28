@@ -205,8 +205,12 @@ struct FuncDefaults {
   size_t nameIdx = 0;
   size_t lparen = 0;
   size_t rparen = 0;
+  size_t bodyClose = 0;
+  size_t declStart = 0;
   size_t paramCount = 0;
   std::vector<std::string> defaults; // per parameter, empty when none
+  std::vector<std::pair<size_t, size_t>> paramRanges; // declaration without default
+  std::vector<std::string> paramNames; // declarator name, empty when unnamed
 };
 
 struct ResourceInfo {
@@ -442,7 +446,9 @@ public:
   RewrittenSource run() {
     collectDeclarations();
     collectDefaultArgs();
+    collectDefaultCallArities();
     collectTypedefNames();
+    collectDefaultParamNames();
     collectVariableTypes();
     collectByRefParameters();
     collectFieldTypes();
@@ -1754,7 +1760,13 @@ private:
       if (!ts.isPunct(lp, "("))
         continue;
       size_t rp = ts.matchParen(lp);
-      if (rp == kNPos || !ts.isPunct(ts.nextSig(rp), "{"))
+      if (rp == kNPos)
+        continue;
+      size_t bodyOpen = ts.nextSig(rp);
+      if (!ts.isPunct(bodyOpen, "{"))
+        continue;
+      size_t bodyClose = ts.matchBrace(bodyOpen);
+      if (bodyClose == kNPos)
         continue;
 
       auto parts = splitTopLevel(lp + 1, rp);
@@ -1767,6 +1779,8 @@ private:
       f.nameIdx = i;
       f.lparen = lp;
       f.rparen = rp;
+      f.bodyClose = bodyClose;
+      f.declStart = declarationStart(i);
       f.paramCount = parts.size();
       bool any = false;
       for (const auto &part : parts) {
@@ -1782,6 +1796,9 @@ private:
             break;
           }
         }
+        size_t pEnd = (eq == kNPos) ? part.second : eq;
+        f.paramRanges.push_back({part.first, pEnd});
+        f.paramNames.push_back(std::string());
         if (eq == kNPos) {
           f.defaults.push_back(std::string());
         } else {
@@ -1791,8 +1808,97 @@ private:
       }
       if (!any)
         continue;
-      defaultsByName_[ts[i].text] = funcsWithDefaults_.size();
+      size_t idx = funcsWithDefaults_.size();
+      defaultsByName_[ts[i].text] = idx;
+      defaultDeclAt_[f.declStart] = idx;
+      defaultBodyCloseAt_[f.bodyClose] = idx;
       funcsWithDefaults_.push_back(f);
+    }
+  }
+
+  /// First token of the declaration that owns the function name at `nameIdx`.
+  size_t declarationStart(size_t nameIdx) const {
+    size_t start = nameIdx;
+    while (start > 0) {
+      size_t prev = start - 1;
+      if (ts.isPunct(prev, ";") || ts.isPunct(prev, "}"))
+        break;
+      if (ts.isPunct(prev, "#")) {
+        size_t e = prev;
+        while (e + 1 < ts.size() && ts[e + 1].line == ts[prev].line)
+          ++e;
+        start = ts.nextSig(e);
+        break;
+      }
+      start = prev;
+    }
+    while (start < nameIdx && ts.isTrivia(start))
+      ++start;
+    return start;
+  }
+
+  /// Record every arity a call site supplies for a defaulted function so the
+  /// declaration-scope thunks are declared and defined once per arity.
+  void collectDefaultCallArities() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts[i].kind != TokKind::Identifier)
+        continue;
+      auto it = defaultsByName_.find(ts[i].text);
+      if (it == defaultsByName_.end())
+        continue;
+      const FuncDefaults &f = funcsWithDefaults_[it->second];
+      if (f.nameIdx == i)
+        continue;
+      size_t lp = ts.nextSig(i);
+      if (!ts.isPunct(lp, "("))
+        continue;
+      size_t rp = ts.matchParen(lp);
+      if (rp == kNPos)
+        continue;
+      auto args = splitTopLevel(lp + 1, rp);
+      size_t argc = (args.size() == 1 &&
+                     joinTokens(ts, args[0].first, args[0].second).empty())
+                        ? 0
+                        : args.size();
+      if (argc < f.paramCount)
+        defaultThunkArities_[it->second].insert(argc);
+    }
+  }
+
+  /// Declarator name of one parameter, or kNPos when it is unnamed.
+  size_t parameterNameIndex(size_t from, size_t to) const {
+    int paren = 0, bracket = 0;
+    size_t last = kNPos;
+    for (size_t k = from; k < to; ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (ts.isPunct(k, "(")) { ++paren; continue; }
+      if (ts.isPunct(k, ")")) { --paren; continue; }
+      if (ts.isPunct(k, "[")) { ++bracket; continue; }
+      if (ts.isPunct(k, "]")) { --bracket; continue; }
+      if (paren != 0 || bracket != 0)
+        continue;
+      if (ts[k].kind != TokKind::Identifier)
+        continue;
+      const std::string &txt = ts[k].text;
+      if (isBuiltinTypeWord(txt) || isTypeStarter(txt) || txt == "restrict" ||
+          txt == "inline" || classNames_.count(txt) ||
+          typedefNames_.count(txt) || resourceNames_.count(txt) ||
+          externalClassNames_.count(txt))
+        continue;
+      last = k;
+    }
+    return last;
+  }
+
+  void collectDefaultParamNames() {
+    for (auto &f : funcsWithDefaults_) {
+      for (size_t k = 0; k < f.paramCount && k < f.paramRanges.size(); ++k) {
+        auto r = f.paramRanges[k];
+        size_t nameIdx = parameterNameIndex(r.first, r.second);
+        if (nameIdx != kNPos)
+          f.paramNames[k] = ts[nameIdx].text;
+      }
     }
   }
 
@@ -1925,7 +2031,8 @@ private:
     auto it = defaultsByName_.find(ts[i].text);
     if (it == defaultsByName_.end())
       return false;
-    const FuncDefaults &f = funcsWithDefaults_[it->second];
+    size_t fi = it->second;
+    const FuncDefaults &f = funcsWithDefaults_[fi];
     if (f.nameIdx == i)
       return false;
     size_t lp = ts.nextSig(i);
@@ -1939,7 +2046,22 @@ private:
                                                   args[0].second).empty())
                       ? 0
                       : args.size();
-    emitToken(i);
+    bool missing = false;
+    for (size_t k = argc; k < f.paramCount; ++k) {
+      if (f.defaults[k].empty()) {
+        diags_.error("no default argument for parameter " + std::to_string(k + 1) +
+                         " in call to '" + ts[i].text + "'",
+                     filename_, ts[i].line, ts[i].column);
+        missing = true;
+      }
+    }
+    std::string thunk = missing ? std::string()
+                                : defaultThunkFor(fi, argc);
+    if (!thunk.empty()) {
+      emit(thunk);
+    } else {
+      emitToken(i);
+    }
     emit("(");
     auto bit = byRefFunctions_.find(ts[i].text);
     if (bit != byRefFunctions_.end()) {
@@ -1950,21 +2072,138 @@ private:
     } else if (argc > 0) {
       emitRange(lp + 1, rp);
     }
-    for (size_t k = argc; k < f.paramCount; ++k) {
-      if (f.defaults[k].empty()) {
-        diags_.error("no default argument for parameter " + std::to_string(k + 1) +
-                         " in call to '" + ts[i].text + "'",
-                     filename_, ts[i].line, ts[i].column);
-        continue;
+    if (thunk.empty()) {
+      for (size_t k = argc; k < f.paramCount; ++k) {
+        if (f.defaults[k].empty())
+          continue;
+        if (argc > 0 || k > argc)
+          emit(", ");
+        emit(f.defaults[k]);
       }
-      if (argc > 0 || k > argc)
-        emit(", ");
-      emit(f.defaults[k]);
     }
     emit(")");
     skipTo_ = rp;
     changed_ = true;
     return true;
+  }
+
+  /// Name of the declaration-scope thunk that fills in the remaining
+  /// defaults when `argc` arguments are supplied, or an empty string when
+  /// the call must use the inline fallback.
+  std::string defaultThunkFor(size_t fi, size_t argc) const {
+    auto arity = defaultThunkArities_.find(fi);
+    if (arity == defaultThunkArities_.end() ||
+        !arity->second.count(argc))
+      return std::string();
+    const FuncDefaults &f = funcsWithDefaults_[fi];
+    for (size_t k = 0; k < f.paramNames.size(); ++k)
+      if (f.paramNames[k].empty())
+        return std::string();
+    return "__cplus_deflt_" + ts[f.nameIdx].text + "_" +
+           std::to_string(argc);
+  }
+
+  /// Render a token range as generated C, spelling borrowed class parameters
+  /// as the pointer the lowered signature actually uses.
+  std::string renderCTokens(size_t from, size_t to) const {
+    std::string out;
+    for (size_t k = from; k < to; ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (byRefAmpAt_.count(k))
+        continue;
+      if (byRefStarAt_.count(k)) {
+        if (!out.empty())
+          out += " ";
+        out += "*";
+      }
+      if (!out.empty())
+        out += " ";
+      out += tokenCText(ts[k]);
+    }
+    return out;
+  }
+
+  std::string defaultReturnType(const FuncDefaults &f) const {
+    std::string out;
+    for (size_t k = f.declStart; k < f.nameIdx; ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (ts.isIdent(k, "static") || ts.isIdent(k, "extern") ||
+          ts.isIdent(k, "inline"))
+        continue;
+      if (!out.empty())
+        out += " ";
+      out += tokenCText(ts[k]);
+    }
+    return out;
+  }
+
+  bool defaultReturnsVoid(const FuncDefaults &f) const {
+    bool sawVoid = false;
+    for (size_t k = f.declStart; k < f.nameIdx; ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (ts.isIdent(k, "static") || ts.isIdent(k, "extern") ||
+          ts.isIdent(k, "inline"))
+        continue;
+      if (ts.isPunct(k, "*"))
+        return false;
+      if (!ts.isIdent(k, "void"))
+        return false;
+      sawVoid = true;
+    }
+    return sawVoid;
+  }
+
+  /// Emit the declaration-scope thunks for one defaulted function.  Each
+  /// thunk is defined next to the function itself, so every default
+  /// expression resolves names in the declaration's scope.  Emitting a
+  /// call site as a thunk call keeps a shadowing local in the caller from
+  /// capturing the default.
+  void emitDefaultThunks(size_t fi, bool definitions) {
+    auto arity = defaultThunkArities_.find(fi);
+    if (arity == defaultThunkArities_.end())
+      return;
+    const FuncDefaults &f = funcsWithDefaults_[fi];
+    std::string fnName = ts[f.nameIdx].text;
+    std::string ret = defaultReturnType(f);
+    if (ret.empty())
+      return;
+    bool isVoid = defaultReturnsVoid(f);
+    for (size_t argc : arity->second) {
+      std::string thunk = defaultThunkFor(fi, argc);
+      if (thunk.empty())
+        continue;
+      emit("static " + ret + " " + thunk + "(");
+      if (argc == 0)
+        emit("void");
+      for (size_t k = 0; k < argc; ++k) {
+        if (k)
+          emit(", ");
+        emit(renderCTokens(f.paramRanges[k].first, f.paramRanges[k].second));
+      }
+      emit(")");
+      if (!definitions) {
+        emit(";\n");
+        continue;
+      }
+      emit(" {\n");
+      for (size_t k = argc; k < f.paramCount; ++k) {
+        emit("  " +
+             renderCTokens(f.paramRanges[k].first, f.paramRanges[k].second) +
+             " = " + f.defaults[k] + ";\n");
+      }
+      emit(isVoid ? "  " : "  return ");
+      emit(fnName + "(");
+      for (size_t k = 0; k < f.paramCount; ++k) {
+        if (k)
+          emit(", ");
+        emit(f.paramNames[k]);
+      }
+      emit(");\n}\n");
+    }
+    changed_ = true;
   }
 
   // --- C++ template spelling -------------------------------------------------
@@ -2148,6 +2387,11 @@ private:
 
   void emitTranslationUnit() {
     for (size_t i = 0; i < ts.size(); ++i) {
+      auto declThunks = defaultDeclAt_.find(i);
+      if (declThunks != defaultDeclAt_.end()) {
+        emitDefaultThunks(declThunks->second, false);
+        emit(lineDirective(filename_, ts[i].line));
+      }
       auto pending = suffixAt_.find(i);
       if (pending != suffixAt_.end()) {
         emit(pending->second);
@@ -2220,6 +2464,14 @@ private:
         for (int n = 0; n < extra->second; ++n)
           emit("}");
         extraBraces_.erase(extra);
+      }
+      auto bodyThunks = defaultBodyCloseAt_.find(i);
+      if (bodyThunks != defaultBodyCloseAt_.end()) {
+        emit("\n");
+        emitDefaultThunks(bodyThunks->second, true);
+        size_t next = ts.nextSig(i);
+        if (next < ts.size())
+          emit(lineDirective(filename_, ts[next].line));
       }
     }
   }
@@ -4134,6 +4386,9 @@ private:
   unsigned rangeCounter_ = 0;
   std::vector<FuncDefaults> funcsWithDefaults_;
   std::map<std::string, size_t> defaultsByName_;
+  std::map<size_t, size_t> defaultDeclAt_;
+  std::map<size_t, size_t> defaultBodyCloseAt_;
+  std::map<size_t, std::set<size_t>> defaultThunkArities_;
   std::vector<ResourceInfo> resources_;
   std::vector<ClassInfo> classes_;
   std::map<std::string, ClassInfo> externalClassInfos_;
