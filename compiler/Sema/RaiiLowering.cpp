@@ -105,6 +105,9 @@ struct DeclId {
 struct Scope {
   size_t closeOffset = 0;
   unsigned closeLine = 0;
+  /// Token index of the opening `{`, used to resolve the block's closing brace
+  /// when a `goto` leaves nested scopes.
+  size_t openTok = kNPos;
   std::vector<OwnedVar> vars;
   /// `T *p = &owner;` aliases declared in this scope, mapped to the owner name
   /// they borrow.  Scoped, so a shadowed alias cannot outlive its block and a
@@ -756,6 +759,51 @@ private:
     return false;
   }
 
+  /// Token index of the label named by the `goto` at `i`, bounded by the
+  /// enclosing function body so a label in a sibling function cannot match.
+  size_t gotoLabelToken(size_t i) const {
+    size_t lbl = nextSig(i);
+    if (!inFunction_ || scopes_.empty() || lbl >= toks_.size() ||
+        toks_[lbl].kind != TokKind::Identifier)
+      return kNPos;
+    size_t close = matchingBrace(scopes_.front().openTok);
+    const size_t functionEnd =
+        close != kNPos ? toks_[close].offset : scopes_.front().closeOffset;
+    for (size_t k = lbl; k < toks_.size(); ++k) {
+      if (toks_[k].offset > functionEnd)
+        return kNPos;
+      if (toks_[k].kind == TokKind::Identifier &&
+          toks_[k].text == toks_[lbl].text && isPunct(nextSig(k), ":"))
+        return k;
+    }
+    return kNPos;
+  }
+
+  /// Drops for owners in scopes that the `goto` at `i` leaves.  A scope is
+  /// exited when its closing brace lies before the label; same-block and
+  /// backward jumps cross no scope and return an empty string.
+  std::string gotoExitDrops(size_t i) {
+    if (scopes_.empty())
+      return std::string();
+    const size_t label = gotoLabelToken(i);
+    if (label == kNPos)
+      return std::string();
+    const size_t labelOffset = toks_[label].offset;
+    size_t from = scopes_.size();
+    for (size_t p = scopes_.size(); p > 0; --p) {
+      size_t close = matchingBrace(scopes_[p - 1].openTok);
+      if (close == kNPos)
+        break;
+      if (labelOffset > toks_[close].offset)
+        from = p - 1;
+      else
+        break;
+    }
+    if (from >= scopes_.size())
+      return std::string();
+    return dropsFor(from, scopes_.size(), {});
+  }
+
   /// Find the compound statement controlled by the `if`/`switch`/`while`
   /// whose condition contains the `setjmp` call at `i`.  kNPos when the
   /// guarded statement is not a compound block (the live-owner half of
@@ -1159,6 +1207,7 @@ private:
     Scope s;
     s.closeOffset = t.offset;
     s.closeLine = t.line;
+    s.openTok = i;
     s.functionBody = isFunction;
     s.bodyKind = isFunction ? 0 : blockKind(i);
     s.exceptionBlock = isFunction ? false : isExceptionBlockOpen(i);
@@ -1219,6 +1268,11 @@ private:
       handleDefer(i);
       return;
     }
+    // Any non-call use (address taken, argument, comparison, direct call with
+    // a cast) means the function-pointer binding is no longer provably the
+    // non-throwing callee recorded at its assignment.
+    if (nonThrowingAliases_.count(t.text) && !isPunct(nextSig(i), "("))
+      nonThrowingAliases_.erase(t.text);
     // Track explicit destructors.  Historically `explicitlyDropped_` suppressed
     // the automatic drop for the whole scope, but that set is path-insensitive:
     // a drop inside `if (cond)` leaked on the fall-through path.  Zeroing the
@@ -1437,6 +1491,13 @@ private:
       return;
     }
     if (t.text == "goto") {
+      // Issue #183: a jump that leaves a scope with live owners runs their
+      // drops at the goto site, before the branch.  `insertStatementCleanup`
+      // wraps the jump in a block so an `if (c) goto L;` cannot capture the
+      // injected call.  STRICT diagnostics stay fail-closed.
+      std::string exitDrops = gotoExitDrops(i);
+      if (!exitDrops.empty())
+        insertStatementCleanup(i, exitDrops);
       // STRICT fails closed when a managed/resource owner is live at the jump,
       // and also when the jump skips an owner declaration: the label is then
       // reached with an uninitialised handle that the scope-exit drop reads.
@@ -1532,7 +1593,8 @@ private:
     // region is live; DEFAULT keeps accepting ordinary callbacks because it
     // makes no soundness claim (issue #47).
     if (strict_ && mode_ != Mode::LegacyC &&
-        functionPointerVars_.count(t.text) && isPunct(nextSig(i), "(") &&
+        functionPointerVars_.count(t.text) &&
+        !nonThrowingAliases_.count(t.text) && isPunct(nextSig(i), "(") &&
         throwSkipsOwner()) {
       errorAt("indirect call through '" + t.text +
                   "' may throw and bypass C+ cleanup",
@@ -2051,6 +2113,43 @@ private:
     }
   }
 
+  /// True when the assignment at `eq` is not unconditional straight-line code
+  /// in the function body: it sits in a nested block or is controlled by a
+  /// bare `if`/`else`/loop/`switch`/`do` header.  A typed function-pointer
+  /// binding is only a proved non-throwing target when every execution path
+  /// reaches the same assignment.
+  bool assignmentIsConditional(size_t eq) const {
+    if (scopes_.empty() || !scopes_.back().functionBody)
+      return true;
+    int paren = 0;
+    for (size_t k = eq; k > 0;) {
+      size_t p = prevSig(k);
+      if (p == kNPos)
+        break;
+      if (isPunct(p, ")")) {
+        ++paren;
+      } else if (isPunct(p, "(")) {
+        if (paren > 0) {
+          --paren;
+          if (paren == 0) {
+            size_t kw = prevSig(p);
+            if (kw != kNPos &&
+                (isIdent(kw, "if") || isIdent(kw, "for") ||
+                 isIdent(kw, "while") || isIdent(kw, "switch")))
+              return true;
+          }
+        }
+      } else if (paren == 0) {
+        if (isPunct(p, ";") || isPunct(p, "{") || isPunct(p, "}"))
+          return false;
+        if (isIdent(p, "else") || isIdent(p, "do"))
+          return true;
+      }
+      k = p;
+    }
+    return false;
+  }
+
   void checkAssignment(size_t i) {
     // Track function-pointer aliases of process terminators / longjmp helpers.
     // A call through such an alias never returns, so any cleanup injected after
@@ -2069,13 +2168,25 @@ private:
           terminationAliases_.erase(toks_[target].text);
         // A function pointer bound to a helper whose body contains `throw`
         // has the same non-local-jump effect at its call site (issue #47).
-        // Reassignment to a normal function clears the alias, so ordinary
-        // callbacks are not flagged.
+        // Only an unconditional reassignment to a normal function clears the
+        // alias: a branch-local assignment leaves another path with the
+        // throwing target, so the conservative flag must be retained.
+        const bool conditional = assignmentIsConditional(i);
         if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
             throwHelpers_.count(toks_[rhs].text))
           throwAliases_.insert(toks_[target].text);
-        else
+        else if (!conditional)
           throwAliases_.erase(toks_[target].text);
+        // A pointer assigned a non-throwing function defined in this TU has a
+        // resolvable target, but only when the assignment is unconditional
+        // straight-line code: a branch-local assignment leaves another path
+        // with a different (or uninitialised) target, so it must fail closed.
+        if (rhs < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
+            definedFunctions_.count(toks_[rhs].text) &&
+            !throwHelpers_.count(toks_[rhs].text) && !assignmentIsConditional(i))
+          nonThrowingAliases_.insert(toks_[target].text);
+        else
+          nonThrowingAliases_.erase(toks_[target].text);
       }
     }
 
@@ -2632,8 +2743,10 @@ private:
         if (nm != kNPos && toks_[nm].kind == TokKind::Identifier)
           name = toks_[nm].text;
       }
-      if (!name.empty())
+      if (!name.empty()) {
         fns.push_back(FnDef{name, i, end});
+        definedFunctions_.insert(name);
+      }
       i = end;
     }
     auto callsHelper = [&](const FnDef &fn,
@@ -3418,6 +3531,11 @@ private:
   /// Variables declared with a function-pointer declarator.  A call through
   /// one is indirect and cannot be proven non-throwing in this TU.
   std::set<std::string> functionPointerVars_;
+  /// Function-pointer variables whose last visible assignment was a defined
+  /// function that does not throw; another use invalidates the binding.
+  std::set<std::string> nonThrowingAliases_;
+  /// Functions defined in this translation unit.
+  std::set<std::string> definedFunctions_;
   /// Functions declared `extern` without a definition in this TU.
   std::set<std::string> externalFunctions_;
   std::set<std::string> terminationHelpers_;

@@ -139,11 +139,10 @@ annotation) and [#851](https://github.com/haseeb-heaven/c-plus/issues/851):
   same-TU definition with no throw. Unresolved function-pointer calls or
   cross-TU calls reject in STRICT and stay permissive in DEFAULT (issue #47
   area).
-- Pre-existing gaps not changed by the campaign: `tests/compiler/throw_alias`
-  reports a STRICT false positive on `functionPointerVars_` (1 case);
-  `tests/compiler/raii_adversarial` records 6 default-mode `goto` cleanup
-  warnings (warnings are the designed behavior for plain jumps without
-  try/catch).
+- Fixed after the campaign: the `tests/compiler/throw_alias` STRICT false
+  positive on a function pointer assigned a resolved non-throwing function, and
+  the `tests/compiler/raii_adversarial` goto cases (destructors now run at the
+  jump site for scopes left by `goto`; the warning remains).
 - `longjmp` whose `setjmp` is inside the same `try` is rejected as a hard error
   by the new active-exception-block rule (reviewer note on #853); this is a
   deliberate conservative over-rejection.

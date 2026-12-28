@@ -9,6 +9,7 @@ PRE='#include <stdio.h>\nresource struct R { int id; };\nvoid R_drop(R *r){ if(r
 CASES={
  'neg_fnptr_throw': PRE+'static void boom(void){ throw 1; }\nint main(void){ void (*fp)(void)=boom; try { R r={1}; fp(); } catch (Exception e) { printf("CAUGHT\\n"); } return 0; }\n',
  'pos_fnptr_normal': PRE+'static void normal(void){ printf("NORMAL\\n"); }\nint main(void){ void (*fp)(void)=normal; try { R r={1}; fp(); } catch (Exception e) { printf("CAUGHT\\n"); } return 0; }\n',
+ 'neg_fnptr_branch_target': PRE+'static void bad(void){ throw 7; }\nstatic void good(void){ printf("GOOD\\n"); }\nint main(int argc, char **argv){ void (*fp)(void)=good; if (argc > 1) fp = bad; else fp = good; try { R r={1}; fp(); } catch (Exception e) { printf("CAUGHT\\n"); } return 0; }\n',
 }
 def run(argv,t=60):
  try:
