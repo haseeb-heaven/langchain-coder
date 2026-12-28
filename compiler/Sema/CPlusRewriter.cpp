@@ -4739,11 +4739,14 @@ bool isTriviaToken(const Token &t) {
   return t.kind == TokKind::Whitespace || t.kind == TokKind::Comment;
 }
 
-/// True for a constant preprocessor condition that is definitely 0, e.g.
-/// `#if 0`, `#if (0)`, `#if 0u`.  Only literals are recognised: an unknown
-/// macro may evaluate either way, so it is never treated as false.
-bool directiveConditionIsFalse(const std::vector<Token> &toks,
-                               const std::vector<size_t> &sig, size_t start) {
+enum class DirectiveCond { False, True, Unknown };
+
+/// Constant-fold a literal preprocessor condition such as `#if 0`, `#if (1)`
+/// or `#if 0u`.  Anything else (macros, expressions) is Unknown and never
+/// treated as taken or disabled.
+DirectiveCond directiveConditionValue(const std::vector<Token> &toks,
+                                      const std::vector<size_t> &sig,
+                                      size_t start) {
   size_t b = start, e = sig.size();
   while (e - b >= 2 && toks[sig[b]].kind == TokKind::Punct &&
          toks[sig[b]].text == "(" && toks[sig[e - 1]].kind == TokKind::Punct &&
@@ -4768,26 +4771,29 @@ bool directiveConditionIsFalse(const std::vector<Token> &toks,
     --e;
   }
   if (e - b != 1 || toks[sig[b]].kind != TokKind::Number)
-    return false;
+    return DirectiveCond::Unknown;
   std::string text = toks[sig[b]].text;
   while (!text.empty() && (text.back() == 'u' || text.back() == 'U' ||
                            text.back() == 'l' || text.back() == 'L'))
     text.pop_back();
   if (text.empty())
-    return false;
-  for (char c : text)
-    if (c != '0')
-      return false;
-  return true;
+    return DirectiveCond::Unknown;
+  char *end = nullptr;
+  unsigned long long value = std::strtoull(text.c_str(), &end, 0);
+  if (end == nullptr || *end != '\0')
+    return DirectiveCond::Unknown;
+  return value == 0 ? DirectiveCond::False : DirectiveCond::True;
 }
 
 /// Blank out tokens inside definitely-disabled preprocessor branches
-/// (`#if 0`, `#elif 0`) while leaving every directive and newline in place.
-/// The C+ lowering passes then only see tokens a preprocessor would keep,
-/// while Clang still runs the original conditional structure (issue #875).
+/// (`#if 0`, `#elif 0`, and branches after a definitely-taken branch) while
+/// leaving every directive and newline in place.  The C+ lowering passes then
+/// only see tokens a preprocessor would keep, while Clang still runs the
+/// original conditional structure (issue #875).
 void maskDisabledConditionals(std::vector<Token> &toks) {
   struct Frame {
     bool disabled = false;
+    bool taken = false;
   };
   std::vector<Frame> stack;
   auto anyDisabled = [&]() {
@@ -4825,16 +4831,27 @@ void maskDisabledConditionals(std::vector<Token> &toks) {
     }
     if (!directive.empty()) {
       if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
-        bool falseCond = directive == "if" &&
-                         directiveConditionIsFalse(toks, sig, restStart);
-        stack.push_back(Frame{falseCond});
+        DirectiveCond cond =
+            directive == "if"
+                ? directiveConditionValue(toks, sig, restStart)
+                : DirectiveCond::Unknown;
+        stack.push_back(Frame{cond == DirectiveCond::False,
+                              cond == DirectiveCond::True});
       } else if (directive == "elif") {
-        if (!stack.empty())
-          stack.back().disabled =
-              directiveConditionIsFalse(toks, sig, restStart);
+        if (!stack.empty()) {
+          Frame &top = stack.back();
+          if (top.taken) {
+            top.disabled = true;
+          } else {
+            DirectiveCond cond = directiveConditionValue(toks, sig, restStart);
+            top.disabled = cond == DirectiveCond::False;
+            if (cond == DirectiveCond::True)
+              top.taken = true;
+          }
+        }
       } else if (directive == "else") {
         if (!stack.empty())
-          stack.back().disabled = false;
+          stack.back().disabled = stack.back().taken;
       } else if (directive == "endif") {
         if (!stack.empty())
           stack.pop_back();
