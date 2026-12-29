@@ -618,6 +618,19 @@ if matches "issue_940"; then
   fi
 fi
 
+# --- defect #937: function-scope VLA typedef lowering ----------------------
+
+if matches "issue_937"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_937.sh" \
+      >"$OUT/issue_937.suite.log" 2>&1; then
+    pass "issue_937"
+  else
+    cat "$OUT/issue_937.suite.log" >&2
+    fail "issue_937" "see tests/out/issue_937.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \

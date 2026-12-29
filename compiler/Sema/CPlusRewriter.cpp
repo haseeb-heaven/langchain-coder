@@ -8145,6 +8145,25 @@ static bool lowerVariableLengthArrays(
     size_t lb = ts.nextSig(i);
     if (!ts.isPunct(lb, "["))
       continue;
+    // Issue #937: a function-scope C11 variably-modified typedef
+    // (`typedef int Vec[n];`) declares a type alias, not storage. Lowering it
+    // as an initialized pointer variable keeps the `typedef` specifier and
+    // emits invalid C (`typedef int *Vec = cplus_alloc_array(...)`). Leave the
+    // declaration to the backend, which handles C11 VLA typedefs natively.
+    bool isTypedefDecl = false;
+    for (size_t k = i; k > 0;) {
+      size_t p = ts.prevSig(k);
+      if (p == kNPos || ts.isPunct(p, ";") || ts.isPunct(p, "{") ||
+          ts.isPunct(p, "}"))
+        break;
+      if (ts.isIdent(p, "typedef")) {
+        isTypedefDecl = true;
+        break;
+      }
+      k = p;
+    }
+    if (isTypedefDecl)
+      continue;
     size_t rb = ts.matchBracket(lb);
     if (rb == kNPos || rb == ts.nextSig(lb))
       continue;
