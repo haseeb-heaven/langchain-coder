@@ -3,11 +3,11 @@
 class declared in a `.hp` header must lower method calls on the result.
 
 The class lives in a lowered `.hp` header, so the translation unit never sees
-its declaration; the function that returns it is either declared only in the
-header or defined locally right after the include directive.
+its declaration; the function that returns it may be declared only in the
+header (directly or through a header chain) or defined locally right after the
+include directive, even with another include before it.
 """
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,21 +15,44 @@ import tempfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 BIN = os.environ.get("CPLUS_BIN", os.path.join(ROOT, "build", "c+"))
 
-HDR = """#ifndef SHAPES_HP
-#define SHAPES_HP
-class Counter {
+CLASS_BODY = """class Counter {
   int v;
 public:
   Counter(int x) { this->v = x; }
   void add(int x) { this->v += x; }
   int get(void) { return this->v; }
 };
-Counter make_counter(int start);
+"""
+
+HDR = """#ifndef SHAPES_HP
+#define SHAPES_HP
+""" + CLASS_BODY + """Counter make_counter(int start);
+#endif
+"""
+
+CLASS_ONLY_HDR = """#ifndef CLS_HP
+#define CLS_HP
+""" + CLASS_BODY + """#endif
+"""
+
+BASE_HDR = """#ifndef BASE_HP
+#define BASE_HP
+""" + CLASS_BODY + """#endif
+"""
+
+CHAIN_HDR = """#ifndef CHAIN_HP
+#define CHAIN_HP
+#include "base.hp"
+Counter make_pipeline(int start);
 #endif
 """
 
 DEFS = """#include "shapes.hp"
 Counter make_counter(int start) { Counter c = Counter(start); return c; }
+"""
+
+PIPELINE_DEFS = """#include "chain.hp"
+Counter make_pipeline(int start) { Counter c = Counter(start); return c; }
 """
 
 MAIN_TWO_TU = """#include <stdio.h>
@@ -41,6 +64,17 @@ MAIN_ONE_TU = """#include <stdio.h>
 #include "shapes.hp"
 Counter make_counter(int start) { Counter c = Counter(start); return c; }
 int main(void) { auto c = make_counter(4); c.add(2); printf("%d\\n", c.get()); return 0; }
+"""
+
+MAIN_STDIO_BEFORE = """#include <stdio.h>
+#include "cls.hp"
+Counter make_counter(int start) { Counter c = Counter(start); return c; }
+int main(void) { auto c = make_counter(4); c.add(2); printf("%d\\n", c.get()); return 0; }
+"""
+
+MAIN_CHAIN = """#include <stdio.h>
+#include "chain.hp"
+int main(void) { auto c = make_pipeline(4); c.add(2); printf("%d\\n", c.get()); return 0; }
 """
 
 MAIN_EXPLICIT = """#include <stdio.h>
@@ -67,25 +101,39 @@ def main():
             failures.append(name)
 
     with tempfile.TemporaryDirectory(prefix="cplus_hp_auto_") as td:
-        shapes = os.path.join(td, "shapes.hp")
-        with open(shapes, "w") as f:
-            f.write(HDR)
-        defs = os.path.join(td, "shapes.cp")
-        with open(defs, "w") as f:
-            f.write(DEFS)
+        files = {
+            "shapes.hp": HDR,
+            "cls.hp": CLASS_ONLY_HDR,
+            "base.hp": BASE_HDR,
+            "chain.hp": CHAIN_HDR,
+            "shapes.cp": DEFS,
+        }
+        for name, text in files.items():
+            with open(os.path.join(td, name), "w") as f:
+                f.write(text)
+        other_sources = {
+            "pipeline.cp": PIPELINE_DEFS,
+        }
+        for name, text in other_sources.items():
+            with open(os.path.join(td, name), "w") as f:
+                f.write(text)
 
         cases = [
-            ("hp_auto_function_two_tu", [MAIN_TWO_TU], [defs]),
-            ("hp_auto_function_one_tu", [MAIN_ONE_TU], []),
-            ("hp_explicit_class_control", [MAIN_EXPLICIT], [defs]),
+            ("hp_auto_function_two_tu", MAIN_TWO_TU, ["shapes.cp"]),
+            ("hp_auto_function_one_tu", MAIN_ONE_TU, []),
+            ("hp_auto_function_stdio_before_include", MAIN_STDIO_BEFORE, []),
+            ("hp_auto_function_header_chain", MAIN_CHAIN, ["pipeline.cp"]),
+            ("hp_explicit_class_control", MAIN_EXPLICIT, ["shapes.cp"]),
         ]
-        for name, mains, extra in cases:
+        for name, main_src, extra in cases:
             main_path = os.path.join(td, name + ".cp")
             with open(main_path, "w") as f:
-                f.write(mains[0])
+                f.write(main_src)
             exe = os.path.join(td, name)
-            rc, out, err = run([BIN, "--sanitize=none", main_path] + extra +
-                               ["-o", exe])
+            cmd = [BIN, "--sanitize=none", main_path]
+            cmd += [os.path.join(td, src) for src in extra]
+            cmd += ["-o", exe]
+            rc, out, err = run(cmd)
             if rc != 0:
                 record(name, False, "compile rc=%d %s" % (rc, (out + err).strip()[:400]))
                 continue

@@ -1762,6 +1762,26 @@ private:
     return any ? commas + 1 : 0;
   }
 
+  /// True when the token at `idx` may precede a file-scope declaration's
+  /// return type.  Preprocessor-line tokens and stray EndOfFile tokens are
+  /// skipped so a directive (or a lowering pass's token-stream shape) before
+  /// the declaration never hides it; the last real code token must be a
+  /// statement boundary or a declaration qualifier.
+  bool precedesFileScopeDecl(size_t idx) const {
+    while (idx != kNPos &&
+           (ts[idx].kind == TokKind::EndOfFile || isPreprocessorLine(idx) ||
+            ts.isPunct(idx, "#")))
+      idx = ts.prevSig(idx);
+    if (idx == kNPos)
+      return true;
+    if (ts[idx].kind == TokKind::Identifier)
+      return isDeclQualifier(ts[idx].text) || ts.isIdent(idx, "struct") ||
+             ts.isIdent(idx, "union");
+    return ts[idx].kind == TokKind::Punct &&
+           (ts[idx].text == ";" || ts[idx].text == "{" ||
+            ts[idx].text == "}" || ts[idx].text == ":");
+  }
+
   /// Record file-scope function names that return a C+ class so
   /// `auto x = make(...)` recovers the class type for method-call lowering.
   void collectFunctionReturnClasses() {
@@ -1785,14 +1805,7 @@ private:
       if (p == kNPos || ts[p].kind != TokKind::Identifier ||
           !classNames_.count(ts[p].text))
         continue;
-      size_t before = ts.prevSig(p);
-      if (before != kNPos && !isPreprocessorLine(before) &&
-          !isDeclQualifier(ts[before].text) &&
-          !ts.isIdent(before, "struct") && !ts.isIdent(before, "union") &&
-          !(ts[before].kind == TokKind::Punct &&
-            (ts[before].text == ";" || ts[before].text == "{" ||
-             ts[before].text == "}" || ts[before].text == ":" ||
-             ts[before].text == "#")))
+      if (!precedesFileScopeDecl(ts.prevSig(p)))
         continue;
       functionReturnClasses_[ts[i].text] = ts[p].text;
     }
@@ -4920,6 +4933,8 @@ private:
   }
 
   bool isPreprocessorLine(size_t i) const {
+    if (i < ts.size() && ts.isPunct(i, "#"))
+      return true;
     size_t k = ts.prevSig(i);
     while (k != kNPos && ts[k].line == ts[i].line) {
       if (ts.isPunct(k, "#"))
