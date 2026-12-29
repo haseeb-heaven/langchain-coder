@@ -1414,7 +1414,72 @@ private:
         typedefVlas_[toks_[i].text] = {dims, i, enclosingScopeEnd(i),
                                        typeSize(toks_[prev].text)};
     }
+    collectTypedefVlaAliases();
     collectTypedefVlaObjects();
+  }
+
+  /// Resolve typedef-of-typedef names (`typedef Vec Vec2;`) to the original
+  /// folded VLA shape so objects declared through the second alias inherit the
+  /// same bounds (issue #961).
+  void collectTypedefVlaAliases() {
+    for (int round = 0; round < 8; ++round) {
+      bool added = false;
+      for (size_t i = 0; i < toks_.size(); ++i) {
+        if (toks_[i].kind != TokKind::Identifier)
+          continue;
+        auto it = typedefVlas_.find(toks_[i].text);
+        if (it == typedefVlas_.end() || i <= it->second.pos)
+          continue;
+        bool isTd = false;
+        for (size_t k = i; k > 0;) {
+          size_t p = prevSig(k);
+          if (p == kNPos || isPunct(p, ";") || isPunct(p, "{") ||
+              isPunct(p, "}"))
+            break;
+          if (isIdent(p, "typedef")) {
+            isTd = true;
+            break;
+          }
+          k = p;
+        }
+        if (!isTd)
+          continue;
+        size_t cursor = nextSig(i);
+        while (cursor != kNPos && toks_[cursor].kind == TokKind::Identifier &&
+               (toks_[cursor].text == "const" ||
+                toks_[cursor].text == "volatile" ||
+                toks_[cursor].text == "restrict"))
+          cursor = nextSig(cursor);
+        if (cursor == kNPos || toks_[cursor].kind != TokKind::Identifier)
+          continue;
+        const std::vector<size_t> baseDims = it->second.dims;
+        const size_t baseElem = it->second.elemBytes;
+        while (cursor != kNPos && toks_[cursor].kind == TokKind::Identifier) {
+          size_t nameTok = cursor;
+          bool exists = false;
+          auto eit = typedefVlas_.find(toks_[nameTok].text);
+          if (eit != typedefVlas_.end() && eit->second.pos == nameTok)
+            exists = true;
+          if (!exists) {
+            typedefVlas_[toks_[nameTok].text] = {
+                baseDims, nameTok, enclosingScopeEnd(nameTok), baseElem};
+            added = true;
+          }
+          size_t sep = nextSig(nameTok);
+          if (!isPunct(sep, ","))
+            break;
+          cursor = nextSig(sep);
+          while (cursor != kNPos &&
+                 toks_[cursor].kind == TokKind::Identifier &&
+                 (toks_[cursor].text == "const" ||
+                  toks_[cursor].text == "volatile" ||
+                  toks_[cursor].text == "restrict"))
+            cursor = nextSig(cursor);
+        }
+      }
+      if (!added)
+        break;
+    }
   }
 
   /// Issue #956: register local objects whose declared type is a folded VLA
@@ -1508,12 +1573,29 @@ private:
     size_t cursor = kNPos;
     if (isPunct(nx, "[")) {
       cursor = nx;
-    } else if (isPunct(nx, ")") && isPunct(prevSig(i), "*") &&
-               isPunct(prevSig(prevSig(i)), "(")) {
-      derefForm = true;
-      cursor = nextSig(nx);
     } else {
-      return;
+      auto wrapParens = [&](size_t &es, size_t &ee) {
+        for (;;) {
+          size_t ps = prevSig(es), ne = nextSig(ee);
+          if (ps == kNPos || ne == kNPos || !isPunct(ps, "(") ||
+              !isPunct(ne, ")") || match(ps, "(", ")") != ne)
+            break;
+          es = ps;
+          ee = ne;
+        }
+      };
+      size_t es = i, ee = i;
+      wrapParens(es, ee);
+      size_t star = prevSig(es);
+      if (star != kNPos && isPunct(star, "*")) {
+        es = star;
+        wrapParens(es, ee);
+        size_t after = nextSig(ee);
+        if (after != kNPos && isPunct(after, "[")) {
+          derefForm = true;
+          cursor = after;
+        }
+      }
     }
     if (!isPunct(cursor, "["))
       return;

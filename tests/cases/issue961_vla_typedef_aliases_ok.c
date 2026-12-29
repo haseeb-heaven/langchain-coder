@@ -15,5 +15,14 @@ int main(int argc, char **argv) {
   Vec *pv = &v;
   int p = argc - 1;
   printf("%d %d\n", pv[p][2], (*pv)[1]);
+  Vec a, b;
+  a[0] = 5;
+  b[1] = 6;
+  typedef Vec Vec2;
+  Vec2 w;
+  w[2] = 7;
+  printf("%d %d %d\n", a[0], b[1], w[2]);
+  Vec *row = arr;
+  printf("%d\n", row[j][1]);
   return 0;
 }
