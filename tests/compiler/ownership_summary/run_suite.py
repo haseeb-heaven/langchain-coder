@@ -250,6 +250,107 @@ def main():
             f"exit={rc2} stdout={out2.strip()!r}",
         )
 
+    # Issue #929: a library TU written in C+ syntax (auto, class, defer, ...)
+    # must be summarized from its lowered C, otherwise the sidecar loses every
+    # effect and a dependent TU accepts a cross-TU use-after-free.
+    cplus_lib_src = (
+        "#include <stdlib.h>\n"
+        "void free_it(void *p) {\n"
+        "    auto q = p;\n"
+        "    free(q);\n"
+        "}\n"
+    )
+    cplus_lib = os.path.join(CASE_DIR, "lib_cplus.cp")
+    with open(cplus_lib, "w") as f:
+        f.write(cplus_lib_src)
+    cplus_obj = os.path.join(CASE_DIR, "lib_cplus.o")
+    rc, out, err = run([BIN, "-c", cplus_lib, "-o", cplus_obj])
+    cplus_sidecar = cplus_obj + ".cplus-summary"
+    cplus_sidecar_text = ""
+    if os.path.exists(cplus_sidecar):
+        with open(cplus_sidecar) as f:
+            cplus_sidecar_text = f.read()
+    record(
+        "cplus_syntax_lib_sidecar",
+        rc == 0
+        and "fn free_it frees=0 borrows=- takes=- returns=0"
+        in cplus_sidecar_text,
+        f"rc={rc} sidecar={cplus_sidecar_text.splitlines()[:3]}",
+    )
+    cplus_uaf_main = os.path.join(CASE_DIR, "lib_cplus_uaf_main.c")
+    with open(cplus_uaf_main, "w") as f:
+        f.write(
+            "#include <stdlib.h>\n"
+            "void free_it(void *p);\n"
+            "int main(void) {\n"
+            "    int *p = malloc(sizeof(int));\n"
+            "    *p = 5;\n"
+            "    free_it(p);\n"
+            "    return *p;\n"
+            "}\n"
+        )
+    rc, out, err = run([BIN, "-fsyntax-only", cplus_uaf_main, cplus_obj])
+    combined = (out + err).strip()
+    record(
+        "cplus_syntax_lib_cross_tu_uaf_rejected",
+        rc != 0 and "use-after-free" in combined,
+        f"rc={rc} diag={combined.splitlines()[:2]}",
+    )
+    rc, out, err = run([BIN, "-fsyntax-only", cplus_uaf_main, cplus_lib])
+    combined = (out + err).strip()
+    record(
+        "cplus_syntax_lib_oneshot_uaf_rejected",
+        rc != 0 and "use-after-free" in combined,
+        f"rc={rc} diag={combined.splitlines()[:2]}",
+    )
+
+    # Positive half of #929: a valid C+ library TU still lowers, summarizes
+    # and compiles against a dependent TU.
+    cplus_ok_src = (
+        "#include <stdlib.h>\n"
+        "void *make_thing(void) {\n"
+        "    auto q = malloc(sizeof(int));\n"
+        "    return q;\n"
+        "}\n"
+    )
+    cplus_ok_lib = os.path.join(CASE_DIR, "lib_cplus_ok.cp")
+    with open(cplus_ok_lib, "w") as f:
+        f.write(cplus_ok_src)
+    cplus_ok_obj = os.path.join(CASE_DIR, "lib_cplus_ok.o")
+    rc, out, err = run([BIN, "-c", cplus_ok_lib, "-o", cplus_ok_obj])
+    ok_sidecar_text = ""
+    if os.path.exists(cplus_ok_obj + ".cplus-summary"):
+        with open(cplus_ok_obj + ".cplus-summary") as f:
+            ok_sidecar_text = f.read()
+    record(
+        "cplus_syntax_lib_positive_sidecar",
+        rc == 0 and "fn make_thing" in ok_sidecar_text
+        and "returns=1" in ok_sidecar_text,
+        f"rc={rc} sidecar={ok_sidecar_text.splitlines()[:3]}",
+    )
+    ok_main = os.path.join(CASE_DIR, "lib_cplus_ok_main.c")
+    with open(ok_main, "w") as f:
+        f.write(
+            "#include <stdlib.h>\n"
+            "#include <stdio.h>\n"
+            "void *make_thing(void);\n"
+            "int main(void) {\n"
+            "    int *p = (int *)make_thing();\n"
+            "    *p = 9;\n"
+            "    int v = *p;\n"
+            "    free(p);\n"
+            "    printf(\"%d\\n\", v);\n"
+            "    return 0;\n"
+            "}\n"
+        )
+    rc, out, err = run([BIN, "-fsyntax-only", ok_main, cplus_ok_obj])
+    combined = (out + err).strip()
+    record(
+        "cplus_syntax_lib_positive_compiles",
+        rc == 0,
+        f"rc={rc} output={combined[:200]}",
+    )
+
     # Explicit ownership annotation for an external C function through a
     # hand-written sidecar next to a stub object file.
     ext_src = (

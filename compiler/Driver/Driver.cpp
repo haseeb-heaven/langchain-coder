@@ -2997,8 +2997,18 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
         std::string sibling = readFile(inputs[j], &serr);
         if (!serr.empty())
           continue;
+        // The summary is extracted from lowered C: C+ syntax (auto, class,
+        // defer, ...) does not parse as C and would silently produce an empty
+        // map, hiding cross-TU effects (issue #929). Use a private diagnostic
+        // sink because the sibling is analysed on its own in this invocation.
+        DiagnosticEngine siblingDiags;
+        bool siblingOk = false;
+        std::string loweredSibling = lowerUnit(sibling, inputs[j], siblingDiags,
+                                               opts.mode, &siblingOk);
+        if (!siblingOk)
+          continue;
         for (const auto &kv :
-             extractOwnershipSummaries(sibling, astArgs, inputs[j]))
+             extractOwnershipSummaries(loweredSibling, astArgs, inputs[j]))
           mergeSummary(kv.first, kv.second);
       }
       for (const auto &a : opts.extraArgs) {
@@ -3309,7 +3319,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       // separately compiled dependent TU can consume its effects.
       std::string serr;
       std::map<std::string, OwnershipSummary> ownSummaries =
-          extractOwnershipSummaries(source, astArgs, input);
+          extractOwnershipSummaries(loweredText, astArgs, input);
       if (!writeOwnershipSummarySidecar(
               ownershipSummarySidecarPath(fileOutput), input, ownSummaries,
               &serr)) {
