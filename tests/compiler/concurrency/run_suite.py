@@ -117,6 +117,17 @@ UNSAFE = [
     ),
     # Issue #886: two pthread_create calls handing the same pointer object to
     # two threads must still be rejected.
+    # Issue #938: the shared-counter equivalent of a _Thread_local counter
+    # must still be rejected.
+    (
+        "issue938_shared_counter_race",
+        wrap(
+            "static int counter = 0;\n"
+            "static void *w(void *arg) { (void)arg; "
+            "for (int i = 0; i < 100; i++) counter++; return 0; }\n"
+        ),
+        "unsynchronized write to shared location 'counter'",
+    ),
     (
         "shared_arg_two_threads",
         "#include <pthread.h>\n"
@@ -199,6 +210,15 @@ SAFE = [
             "static const int limit = 100;\n"
             "static void *w(void *arg) { (void)arg; "
             "int x = limit; (void)x; return 0; }\n"
+        ),
+    ),
+    # Issue #938: each thread owns its own copy of a _Thread_local counter.
+    (
+        "issue938_thread_local_counter",
+        wrap(
+            "static _Thread_local int counter = 0;\n"
+            "static void *w(void *arg) { (void)arg; "
+            "for (int i = 0; i < 100; i++) counter++; return 0; }\n"
         ),
     ),
 ]
@@ -1304,6 +1324,47 @@ def main():
         not multi,
         f"rc={rc} multi_thread_diag={multi}",
     )
+
+    # Issue #938: a _Thread_local counter is per-thread, so it must be accepted
+    # in every safety mode while the shared-global equivalent stays rejected.
+    tls_path = os.path.join(CASE_DIR, "issue938_thread_local_counter_modes.c")
+    with open(tls_path, "w") as f:
+        f.write(wrap(
+            "static _Thread_local int counter = 0;\n"
+            "static void *w(void *arg) { (void)arg; "
+            "for (int i = 0; i < 100; i++) counter++; return 0; }\n"
+        ))
+    for mode, extra in (("safe", []), ("default", ["--default"]),
+                        ("strict", ["--strict"])):
+        rc, out, err = run(
+            [BIN, "-fsyntax-only"] + extra + ["--sanitize=none", tls_path]
+        )
+        combined = (out + err).strip()
+        record(
+            "issue938_thread_local_counter_" + mode,
+            rc == 0 and "[CPLUS-RACE] DETECTED" not in combined,
+            f"rc={rc} output={combined[:200]}",
+        )
+    shared_path = os.path.join(CASE_DIR, "issue938_shared_counter_race_modes.c")
+    with open(shared_path, "w") as f:
+        f.write(wrap(
+            "static int counter = 0;\n"
+            "static void *w(void *arg) { (void)arg; "
+            "for (int i = 0; i < 100; i++) counter++; return 0; }\n"
+        ))
+    for mode, extra in (("safe", []), ("default", ["--default"]),
+                        ("strict", ["--strict"])):
+        rc, out, err = run(
+            [BIN, "-fsyntax-only"] + extra + ["--sanitize=none", shared_path]
+        )
+        combined = (out + err).strip()
+        record(
+            "issue938_shared_counter_race_" + mode,
+            rc != 0
+            and "DETECTED unsynchronized write to shared location 'counter'"
+            in combined,
+            f"rc={rc} output={combined[:200]}",
+        )
 
     # ThreadSanitizer runtime validation where it actually works on this host.
     trivial = os.path.join(CASE_DIR, "tsan_trivial.c")

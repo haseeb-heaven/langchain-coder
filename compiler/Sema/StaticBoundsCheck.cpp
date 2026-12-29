@@ -5791,8 +5791,21 @@ private:
              isIdent(tagKw, "enum")))
           afterType = true;
       }
-      if (afterType ||
-          (prev != kNPos && (isPunct(prev, ";") || isPunct(prev, "}"))))
+      bool isThreadLocal = false;
+      size_t tscan = i;
+      while (tscan > 0) {
+        --tscan;
+        if (isPunct(tscan, ";") || isPunct(tscan, "}"))
+          break;
+        if (isIdent(tscan, "_Thread_local") || isIdent(tscan, "thread_local") ||
+            isIdent(tscan, "__thread"))
+          isThreadLocal = true;
+      }
+      // Each thread has its own instance of a thread-local object, so it is
+      // never a shared global between threads.
+      if (!isThreadLocal &&
+          (afterType ||
+           (prev != kNPos && (isPunct(prev, ";") || isPunct(prev, "}")))))
         globals_.insert(toks_[i].text);
         bool isVolatile = false;
         size_t scan = i;
