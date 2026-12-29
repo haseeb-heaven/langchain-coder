@@ -5,7 +5,7 @@
 #include <math.h>
 #include <stdarg.h>
 
-static unsigned char arena_bytes[1 << 14];
+static _Alignas(16) unsigned char arena_bytes[1 << 14];
 static size_t arena_top;
 static void *scoped_take(size_t n) {
     void *p = arena_bytes + arena_top;
