@@ -6953,13 +6953,15 @@ public:
     return true;
   }
 
-  // Only the controlling expression and the selected association of a
-  // `_Generic` are evaluated (C11 6.5.1.1).  An out-of-bounds constant in an
-  // unselected arm is not an access and must not be rejected (issue #941).
+  // The controlling expression of a `_Generic` selection is not evaluated
+  // (C11 6.5.1.1p2), so an out-of-bounds access in it is not a violation
+  // (issue #967).  Only the selected association is evaluated; an
+  // out-of-bounds constant in an unselected arm is not an access either
+  // (issue #941).
   bool TraverseGenericSelectionExpr(GenericSelectionExpr *op) {
     if (!report_ || op->isResultDependent())
       return RecursiveASTVisitor::TraverseGenericSelectionExpr(op);
-    bool r = TraverseStmt(op->getControllingExpr());
+    bool r = true;
     if (Expr *sel = op->getResultExpr())
       r &= TraverseStmt(sel);
     return r;

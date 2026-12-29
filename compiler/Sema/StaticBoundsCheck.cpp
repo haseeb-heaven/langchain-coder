@@ -4507,6 +4507,11 @@ private:
           else if (isPunct(k, "{")) ++brc;
           else if (isPunct(k, "}")) --brc;
           else if (par == 0 && brk == 0 && brc == 0 && isPunct(k, ",")) {
+            // C11 6.5.1.1p2: the controlling expression of a generic
+            // selection is not evaluated, so an out-of-bounds subscript in
+            // it is not an access (issue #967).  The associations after the
+            // first top-level comma are handled below/AST (issue #941).
+            markRange(lp + 1, k);
             markRange(k, rp);
             break;
           }
