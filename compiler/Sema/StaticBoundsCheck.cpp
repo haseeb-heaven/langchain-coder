@@ -54,6 +54,30 @@ struct TrackedArrayPointer {
   long offset = 0;           // constant element offset from the array base
   size_t pos = 0;            // token position of the tracked assignment
   bool rowPointer = false;   // `int (*r)[W] = a`: subscripts select rows
+  // Later `p += N` / `p++` statements move the pointer only after the point
+  // they execute, not for earlier reads.  Each entry is (token position,
+  // element delta) sorted by position; offset at a use is base + preceding
+  // deltas.
+  std::vector<std::pair<size_t, long>> offsetEvents;
+
+  long offsetAt(size_t at) const {
+    long off = offset;
+    for (const auto &ev : offsetEvents) {
+      if (ev.first >= at)
+        break;
+      off += ev.second;
+    }
+    return off;
+  }
+
+  void addOffsetEvent(size_t at, long delta) {
+    auto it = std::lower_bound(
+        offsetEvents.begin(), offsetEvents.end(), at,
+        [](const std::pair<size_t, long> &ev, size_t pos) {
+          return ev.first < pos;
+        });
+    offsetEvents.insert(it, {at, delta});
+  }
 };
 
 /// C integer type of a folded constant.  Constant folding that ignores the
@@ -2616,7 +2640,7 @@ private:
       auto b = arrayPtrs_.find(toks_[r + 2].text);
       if (a != arrayPtrs_.end() && b != arrayPtrs_.end() &&
           a->second.array == b->second.array) {
-        *out = a->second.offset - b->second.offset;
+        *out = a->second.offsetAt(r) - b->second.offsetAt(r);
         return true;
       }
     }
@@ -4194,7 +4218,7 @@ private:
       if (it == arrayPtrs_.end())
         return false;
       dims = &it->second.dims;
-      inherited = it->second.offset;
+      inherited = it->second.offsetAt(rhs);
       out->array = it->second.array;
       out->rowPointer = it->second.rowPointer;
     }
@@ -4239,8 +4263,8 @@ private:
             tp.array == existing->second.array &&
             tp.dims == existing->second.dims &&
             tp.rowPointer == existing->second.rowPointer) {
-          existing->second.offset = tp.offset;
-          existing->second.pos = i; // recorded at the `=` token
+          long prior = existing->second.offsetAt(i);
+          existing->second.addOffsetEvent(i, tp.offset - prior);
           continue;
         }
         arrayPtrInvalid_.insert(var);
@@ -4293,7 +4317,7 @@ private:
       if (it == arrayPtrs_.end())
         continue;
       if (known)
-        it->second.offset += delta;
+        it->second.addOffsetEvent(i, delta);
       else {
         arrayPtrInvalid_.insert(var);
         arrayPtrs_.erase(it);
@@ -4554,17 +4578,18 @@ private:
     auto fromAlias = [&](const TrackedArrayPointer &tp) {
       if (tp.dims.empty())
         return false;
+      long tpOffset = tp.offsetAt(pos);
       if (tp.rowPointer) {
         if (dim >= tp.dims.size())
           return false;
         *count = static_cast<long>(tp.dims[dim]);
-        *offset = (dim == 0) ? tp.offset : 0;
+        *offset = (dim == 0) ? tpOffset : 0;
       } else {
         long long total = 1;
         for (size_t d : tp.dims)
           total *= static_cast<long long>(d);
         *count = static_cast<long>(total);
-        *offset = tp.offset;
+        *offset = tpOffset;
       }
       return *count > 0;
     };
@@ -4832,6 +4857,7 @@ private:
     // subscript follows the closing parenthesis rather than the identifier.
     if (isPunct(lb, ")") && isPunct(prevSig(i), "*"))
       lb = nextSig(lb);
+    long tpOffset = tp.offsetAt(i);
     if (isPunct(lb, "[")) {
       if (tp.rowPointer) {
         // Pointer-to-row: the k-th subscript is checked against dims[k].
@@ -4844,7 +4870,7 @@ private:
           if (aliasIndexAt(cursor + 1, rb, &idx)) {
             // `int (*r)[W] = &a[K]` selects row K; the first subscript must
             // be added to K before comparing with the row count.
-            long absolute = idx + (d == 0 ? tp.offset : 0);
+            long absolute = idx + (d == 0 ? tpOffset : 0);
             if (absolute < 0)
               reportNegativeAliasIndex(toks_[cursor], absolute, tp.array,
                                        toks_[i].text);
@@ -4866,7 +4892,7 @@ private:
         // `&p[0]` only forms a pointer; do not treat it as an access.
         if (isPunct(prevSig(i), "&"))
           return;
-        long absolute = tp.offset + idx;
+        long absolute = tpOffset + idx;
         if (absolute < 0)
           reportNegativeAliasIndex(toks_[lb], absolute, tp.array,
                                    toks_[i].text);
