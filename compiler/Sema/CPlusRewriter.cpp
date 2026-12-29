@@ -10665,24 +10665,28 @@ bool looksLikeThrowIdentifierAt(const std::string &s, size_t t) {
   return false;
 }
 
-/// True when the translation unit declares or otherwise uses `throw` as a
-/// C identifier, in which case every `throw` spelling is data, not a C+
-/// keyword (issue #874).
-bool sourceUsesThrowIdentifier(const std::string &s) {
+/// True when the translation unit declares a function named `throw`, e.g.
+/// `static int throw(int x)`.  A `throw(...)` at statement start is then a
+/// call rather than a C+ throw of a parenthesised expression.  This only
+/// resolves the ambiguous call form; other occurrences are classified
+/// individually so a member such as `struct Pair { int throw; };` cannot
+/// disable lowering of a real `throw expr;` statement (issue #874).
+bool sourceDeclaresThrowFunction(const std::string &s) {
   for (size_t pos = 0;;) {
     size_t t = findWordC(s, pos, "throw");
     if (t == std::string::npos)
       return false;
-    if (looksLikeThrowIdentifierAt(s, t))
-      return true;
+    if (!isStatementStartC(s, t)) {
+      size_t after = skipSpace(s, t + 5);
+      if (after < s.size() && s[after] == '(')
+        return true;
+    }
     pos = t + 5;
   }
 }
 
 std::string lowerThrows(const std::string &s, bool &changed,
-                        bool throwIsIdentifier = false) {
-  if (throwIsIdentifier || sourceUsesThrowIdentifier(s))
-    return s;
+                        bool throwFunctionDeclared = false) {
   std::string out;
   size_t pos = 0;
   while (pos < s.size()) {
@@ -10691,7 +10695,13 @@ std::string lowerThrows(const std::string &s, bool &changed,
       out += s.substr(pos);
       break;
     }
-    if (looksLikeThrowIdentifierAt(s, t)) {
+    bool identifier = looksLikeThrowIdentifierAt(s, t);
+    if (!identifier && throwFunctionDeclared) {
+      const size_t after = skipSpace(s, t + 5);
+      if (after < s.size() && s[after] == '(')
+        identifier = true;
+    }
+    if (identifier) {
       out += s.substr(pos, t - pos + 5);
       pos = t + 5;
       continue;
@@ -10742,7 +10752,7 @@ std::string lowerThrows(const std::string &s, bool &changed,
 std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
                                 bool &changed, DiagnosticEngine *diags,
                                 const std::string &filename,
-                                bool throwIsIdentifier) {
+                                bool throwFunctionDeclared) {
   std::string out;
   size_t pos = 0;
   while (pos < source.size()) {
@@ -10770,8 +10780,8 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
     out += source.substr(pos, t - pos);
     const std::string body = lowerExceptionsImpl(
         lowerThrows(source.substr(open + 1, close - open - 1), changed,
-                    throwIsIdentifier),
-        counter, changed, diags, filename, throwIsIdentifier);
+                    throwFunctionDeclared),
+        counter, changed, diags, filename, throwFunctionDeclared);
 
     // C+ has a single `Exception` type, so extra catch clauses cannot be
     // type-matched.  Consume them (so no `catch` syntax leaks into the C) but
@@ -10803,8 +10813,8 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
         }
         const std::string handler = lowerExceptionsImpl(
             lowerThrows(source.substr(ho + 1, hc - ho - 1), changed,
-                        throwIsIdentifier),
-            counter, changed, diags, filename, throwIsIdentifier);
+                        throwFunctionDeclared),
+            counter, changed, diags, filename, throwFunctionDeclared);
         handlerCode = " Exception " + name + " = " + frame + ".base.exc; " +
                       handler;
         firstHandler = false;
@@ -10844,7 +10854,7 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
   }
   // Throws outside a try block are lowered too: they become deterministic
   // "unhandled C+ exception" fatals at runtime rather than compile errors.
-  return lowerThrows(out, changed, throwIsIdentifier);
+  return lowerThrows(out, changed, throwFunctionDeclared);
 }
 
 } // namespace
@@ -10854,9 +10864,9 @@ std::string lowerExceptions(const std::string &source,
                             const std::string &filename) {
   unsigned counter = 0;
   bool changed = false;
-  const bool throwIsIdentifier = sourceUsesThrowIdentifier(source);
+  const bool throwFunctionDeclared = sourceDeclaresThrowFunction(source);
   std::string out = lowerExceptionsImpl(source, counter, changed, diags,
-                                        filename, throwIsIdentifier);
+                                        filename, throwFunctionDeclared);
   if (!changed)
     return out;
   // Guard declarations so a source that includes "cplus/cplus.h" (which uses
