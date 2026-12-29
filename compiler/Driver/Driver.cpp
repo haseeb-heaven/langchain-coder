@@ -1177,6 +1177,9 @@ std::string preprocessModernHeaders(
                           lowered.find(cls + "_ctor(") != std::string::npos);
                     for (const auto &res : headerInfo.resourceTypes)
                       registerExternalResource(res);
+                    for (const auto &entry : headerInfo.functionReturnClasses)
+                      registerExternalFunctionReturnClass(entry.first,
+                                                          entry.second);
                     if (!writeFd(headerFd, lowered, &err))
                       llvm::sys::fs::remove(tempPath);
                   }

@@ -88,6 +88,12 @@ std::set<std::string> &externalResources() {
   return names;
 }
 
+/// Function name -> C+ class returned, registered from lowered `.hp` headers.
+std::map<std::string, std::string> &externalFunctionReturnClasses() {
+  static std::map<std::string, std::string> classes;
+  return classes;
+}
+
 /// File-scope visibility of a free function marked with the contextual
 /// `private` (declaring file only) or `internal` (declaring directory only)
 /// specifier.  Kept out of band so the lowered C and every ABI layout are
@@ -495,6 +501,7 @@ public:
       result.classSummaries.push_back(std::move(summary));
     }
     result.arrayLengths = arrays_;
+    result.functionReturnClasses = functionReturnClasses_;
     return result;
   }
 
@@ -1733,6 +1740,7 @@ private:
   /// Record file-scope function names that return a C+ class so
   /// `auto x = make(...)` recovers the class type for method-call lowering.
   void collectFunctionReturnClasses() {
+    functionReturnClasses_ = externalFunctionReturnClasses();
     for (size_t i = 0; i < ts.size(); ++i) {
       if (ts[i].kind != TokKind::Identifier)
         continue;
@@ -1753,7 +1761,7 @@ private:
           !classNames_.count(ts[p].text))
         continue;
       size_t before = ts.prevSig(p);
-      if (before != kNPos &&
+      if (before != kNPos && !isPreprocessorLine(before) &&
           !isDeclQualifier(ts[before].text) &&
           !ts.isIdent(before, "struct") && !ts.isIdent(before, "union") &&
           !(ts[before].kind == TokKind::Punct &&
@@ -5615,12 +5623,18 @@ void registerExternalResource(const std::string &name) {
   externalResources().insert(name);
 }
 
+void registerExternalFunctionReturnClass(const std::string &function,
+                                         const std::string &className) {
+  externalFunctionReturnClasses()[function] = className;
+}
+
 void clearExternalClasses() {
   externalClasses().clear();
   externalCtors().clear();
   externalResources().clear();
   externalVisibility().clear();
   externalClassSummaries().clear();
+  externalFunctionReturnClasses().clear();
 }
 
 namespace {
