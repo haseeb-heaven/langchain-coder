@@ -6822,6 +6822,18 @@ public:
     return true;
   }
 
+  // Only the controlling expression and the selected association of a
+  // `_Generic` are evaluated (C11 6.5.1.1).  An out-of-bounds constant in an
+  // unselected arm is not an access and must not be rejected (issue #941).
+  bool TraverseGenericSelectionExpr(GenericSelectionExpr *op) {
+    if (!report_ || op->isResultDependent())
+      return RecursiveASTVisitor::TraverseGenericSelectionExpr(op);
+    bool r = TraverseStmt(op->getControllingExpr());
+    if (Expr *sel = op->getResultExpr())
+      r &= TraverseStmt(sel);
+    return r;
+  }
+
   bool TraverseBinaryOperator(BinaryOperator *op) {
     if (!report_ ||
         (op->getOpcode() != BO_LAnd && op->getOpcode() != BO_LOr))
@@ -6837,8 +6849,17 @@ public:
     bool removed = !condVar.empty() && nullVars_.erase(condVar) > 0;
     if (removed)
       nonNullBranch_ = condVar;
+    // A constant left operand that decides the result makes the right operand
+    // unevaluated: `0 && a[10]`, `1 || a[10]`.  Traversing it rejected valid C.
+    bool shortCircuits = false;
+    Expr::EvalResult er;
+    if (op->getLHS()->EvaluateAsInt(er, ctx_) && er.Val.isInt()) {
+      bool zero = er.Val.getInt().isZero();
+      shortCircuits = (op->getOpcode() == BO_LAnd) ? zero : !zero;
+    }
     bool r = TraverseStmt(op->getLHS());
-    r &= TraverseStmt(op->getRHS());
+    if (!shortCircuits)
+      r &= TraverseStmt(op->getRHS());
     nonNullBranch_ = saved;
     if (removed)
       nullVars_.insert(condVar);
@@ -6858,10 +6879,23 @@ public:
     bool wasReleased = !condVar.empty() && releasedVars_.erase(condVar) > 0;
     if (removed || wasReleased)
       nonNullBranch_ = condVar;
+    // With a constant condition only the selected arm is evaluated: the other
+    // arm is unevaluated and its constants must not be rejected (issue #941).
+    bool knownCond = false;
+    bool condTrue = false;
+    Expr::EvalResult er;
+    if (op->getCond()->EvaluateAsInt(er, ctx_) && er.Val.isInt()) {
+      knownCond = true;
+      condTrue = !er.Val.getInt().isZero();
+    }
     bool r = TraverseStmt(op->getCond());
-    r &= TraverseStmt(op->getTrueExpr());
-    nonNullBranch_.clear();
-    r &= TraverseStmt(op->getFalseExpr());
+    if (!knownCond || condTrue)
+      r &= TraverseStmt(op->getTrueExpr());
+    if (!knownCond || !condTrue) {
+      if (!knownCond)
+        nonNullBranch_.clear();
+      r &= TraverseStmt(op->getFalseExpr());
+    }
     nonNullBranch_ = saved;
     if (removed)
       nullVars_.insert(condVar);
