@@ -657,6 +657,19 @@ if matches "issue_968"; then
   fi
 fi
 
+# --- defect #970: managed realloc rebind bounds ----------------------------
+
+if matches "issue_970"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_970.sh" \
+      >"$OUT/issue_970.suite.log" 2>&1; then
+    pass "issue_970"
+  else
+    cat "$OUT/issue_970.suite.log" >&2
+    fail "issue_970" "see tests/out/issue_970.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
