@@ -388,6 +388,31 @@ int main(void) {
                             ptr_walk_predeclared, flags, "10")
             compile_and_run("pointer_walk_for_inline_bound_" + mode,
                             ptr_walk_inline, flags, "10")
+        ptr_walk_write_through = r'''int main(void) {
+  int a[4] = {1, 2, 3, 4};
+  int *end = a + 4;
+  for (int *p = a; p != end; ++p) *p = 7;
+  return a[1] == 7 ? 0 : 1;
+}
+'''
+        ptr_walk_write_variants = r'''#include <stdio.h>
+int main(void) {
+  int a[4] = {1, 2, 3, 4};
+  int *end = a + 4;
+  for (int *p = a; p != end; ++p) (*p) = 5;
+  for (int *p = a; p != end; ++p) *(p) = 6;
+  for (int *p = a; p != end; ++p) p[0] = 8;
+  for (int *p = a; p != end; ++p) *p += 1;
+  printf("%d\n", a[1]);
+  return 0;
+}
+'''
+        for mode, flags in [("default", ["--default", "--sanitize=none"]),
+                            ("strict", ["--strict", "--sanitize=none"])]:
+            compile_and_run("pointer_walk_write_through_" + mode,
+                            ptr_walk_write_through, flags, "")
+            compile_and_run("pointer_walk_write_variants_" + mode,
+                            ptr_walk_write_variants, flags, "9")
         ptr_walk_past_end = r'''#include <stdio.h>
 int main(void) {
   int a[4] = {1, 2, 3, 4};
