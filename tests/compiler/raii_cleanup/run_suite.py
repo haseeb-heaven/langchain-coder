@@ -104,6 +104,14 @@ NEG = [
      "int main(void){ try { R a={1}; ext(); } catch (Exception e) { "
      "printf(\"C\\n\"); } return 0; }\n",
      "external function 'ext' may throw and bypass C+ cleanup"),
+    # Issue #932: a prototype without the `extern` keyword has external
+    # linkage and no visible body; STRICT must fail closed exactly like the
+    # explicit `extern` spelling.
+    ("neg_bodyless_throw_call",
+     PRE + "void ext(void);\n"
+     "int main(void){ try { R a={1}; ext(); } catch (Exception e) { "
+     "printf(\"C\\n\"); } return 0; }\n",
+     "external function 'ext' may throw and bypass C+ cleanup"),
     ("neg_opaque_fnptr_throw_call",
      PRE + "int main(void){ void (*fp)(void) = 0; "
      "try { R a={1}; fp(); } catch (Exception e) { "
@@ -180,6 +188,14 @@ POS = [
      "static void go(void){ R a={1}; R_drop(&a); R_reinit(&a, 2); }\n"
      "int main(void){ go(); printf(\"END\\n\"); return 0; }\n",
      "D1 D2 END\n"),
+    # Issue #932 positive: a prototype followed by its same-TU definition is
+    # not a bodyless external function, so a proven non-throwing call stays
+    # accepted while the owner is live.
+    ("pos_prototype_defined_call",
+     PRE + "void ext(void);\nvoid ext(void) { }\n"
+     "int main(void){ try { R a={1}; ext(); } catch (Exception e) { "
+     "printf(\"C\\n\"); } printf(\"END\\n\"); return 0; }\n",
+     "D1 END\n"),
 ]
 
 # Exception-path cleanup regressions.  These are built in the default safe

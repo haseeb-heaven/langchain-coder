@@ -209,6 +209,32 @@ if matches "cross_tu_free_ok"; then
   fi
 fi
 
+# --- strict cross-TU throwing helper with a live owner (issue #932) --------
+
+if matches "cross_tu_strict_throw"; then
+  if "$CPLUS" --strict --sanitize=none -fsyntax-only \
+        "$ROOT/tests/multitu/strict_throw_past_owner.cp" \
+        "$ROOT/tests/multitu/strict_throw_lib.cp" \
+        >"$OUT/cross_tu_strict_throw.log" 2>&1; then
+    fail "cross_tu_strict_throw" "bodyless cross-TU throwing helper accepted; see tests/out/cross_tu_strict_throw.log"
+  elif ! grep -q "may throw and bypass C+ cleanup" "$OUT/cross_tu_strict_throw.log"; then
+    fail "cross_tu_strict_throw" "diagnostic does not name the throwing helper; see tests/out/cross_tu_strict_throw.log"
+  else
+    pass "cross_tu_strict_throw"
+  fi
+fi
+
+if matches "cross_tu_strict_throw_ok"; then
+  if "$CPLUS" --strict --sanitize=none -fsyntax-only \
+        "$ROOT/tests/multitu/strict_call_no_owner.cp" \
+        "$ROOT/tests/multitu/strict_throw_lib.cp" \
+        >"$OUT/cross_tu_strict_throw_ok.log" 2>&1; then
+    pass "cross_tu_strict_throw_ok"
+  else
+    fail "cross_tu_strict_throw_ok" "valid cross-TU call rejected; see tests/out/cross_tu_strict_throw_ok.log"
+  fi
+fi
+
 # --- cross-translation-unit ownership summaries (issue #376) ---------------
 
 if matches "ownership_summary"; then

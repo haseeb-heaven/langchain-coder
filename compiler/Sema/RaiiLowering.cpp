@@ -2957,6 +2957,73 @@ private:
         break;
       }
     }
+    // Issue #932: a file-scope prototype without `extern` (e.g.
+    // `void helper(void);`) still has external linkage and no visible body.
+    // Its ability to throw is unknowable, so STRICT must fail closed on a
+    // call made while a try-region owner is live, just like an explicit
+    // `extern` declaration.  `definedFunctions_` already holds every function
+    // defined in this TU, so a prototype followed by its definition stays
+    // analyzable by body.  Function-pointer declarations are excluded by the
+    // `(*name)` shape, and generated `cplus_` runtime helpers are skipped.
+    int braceDepth = 0;
+    size_t stmtStart = 0;
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (isPunct(i, "{")) {
+        ++braceDepth;
+        stmtStart = i + 1;
+        continue;
+      }
+      if (isPunct(i, "}")) {
+        if (braceDepth > 0)
+          --braceDepth;
+        stmtStart = i + 1;
+        continue;
+      }
+      if (braceDepth != 0)
+        continue;
+      if (isPunct(i, "#")) {
+        // Preprocessor directives are not terminated by `;`. Start the next
+        // statement after the whole directive so its tokens (e.g. `#define`'s
+        // body) cannot poison the declaration scan that follows.
+        unsigned line = toks_[i].line;
+        while (i + 1 < toks_.size() && toks_[i + 1].line == line)
+          ++i;
+        stmtStart = i + 1;
+        continue;
+      }
+      if (isPunct(i, ";")) {
+        stmtStart = i + 1;
+        continue;
+      }
+      if (!isPunct(i, "("))
+        continue;
+      size_t close = matchingParen(i);
+      if (close == kNPos || !isPunct(nextSig(close), ";"))
+        continue;
+      if (isPunct(nextSig(i), "*"))
+        continue;
+      size_t nm = prevSig(i);
+      if (nm == kNPos || nm <= stmtStart ||
+          toks_[nm].kind != TokKind::Identifier)
+        continue;
+      bool skip = false;
+      for (size_t k = stmtStart; k < nm; ++k) {
+        if (isTrivia(k))
+          continue;
+        if (isPunct(k, "=") || isPunct(k, "#") || isIdent(k, "typedef") ||
+            isIdent(k, "static")) {
+          skip = true;
+          break;
+        }
+      }
+      if (skip)
+        continue;
+      const std::string &name = toks_[nm].text;
+      if (definedFunctions_.count(name) || startsWith(name, "cplus_") ||
+          startsWith(name, "__cplus_"))
+        continue;
+      externalFunctions_.insert(name);
+    }
   }
 
   /// Preprocessor directives are skipped by scan(), so a macro such as
