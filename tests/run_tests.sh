@@ -631,6 +631,19 @@ if matches "issue_937"; then
   fi
 fi
 
+# --- defect #956: VLA typedef alias bounds checking ------------------------
+
+if matches "issue_956"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_956.sh" \
+      >"$OUT/issue_956.suite.log" 2>&1; then
+    pass "issue_956"
+  else
+    cat "$OUT/issue_956.suite.log" >&2
+    fail "issue_956" "see tests/out/issue_956.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
