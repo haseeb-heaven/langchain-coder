@@ -287,6 +287,19 @@ if matches "ownership_lifetime"; then
   fi
 fi
 
+# --- runtime print/scan regressions (#969/#971) -----------------------------
+
+if matches "runtime_969_971"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/runtime/issues_969_971/run_suite.py" \
+      >"$OUT/runtime_969_971.suite.log" 2>&1; then
+    pass "runtime_969_971"
+  else
+    cat "$OUT/runtime_969_971.suite.log" >&2
+    fail "runtime_969_971" "see tests/out/runtime_969_971.suite.log"
+  fi
+fi
+
 # --- runtime guard regressions (#164/#165/#166, wired so a future
 # reconciliation cannot silently drop them again) -----------------------------
 
