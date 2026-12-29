@@ -158,6 +158,7 @@ struct ParamDefaults {
   bool hasAny = false;
   std::vector<std::pair<size_t, size_t>> ranges; ///< declaration w/o default
   std::vector<std::string> defaults;             ///< empty when none
+  std::vector<std::pair<size_t, size_t>> defaultRanges; ///< default tokens
   std::vector<std::string> names;                ///< declarator name, or empty
 };
 
@@ -2257,9 +2258,11 @@ private:
       info.ranges.push_back({part.first, pEnd});
       if (eq == kNPos) {
         info.defaults.emplace_back();
+        info.defaultRanges.push_back({kNPos, kNPos});
       } else {
         info.hasAny = true;
         info.defaults.push_back(joinTokens(ts, eq + 1, part.second));
+        info.defaultRanges.push_back({eq + 1, part.second});
       }
       size_t nameIdx = parameterNameIndex(part.first, pEnd);
       info.names.push_back(nameIdx == kNPos ? std::string() : ts[nameIdx].text);
@@ -2271,6 +2274,31 @@ private:
     if (k >= p.ranges.size())
       return std::string();
     return joinTokens(ts, p.ranges[k].first, p.ranges[k].second);
+  }
+
+  /// Render a default expression for a wrapper body.  A method wrapper binds
+  /// `this` as `self`, so `this->field` in the default must resolve to the
+  /// wrapper's parameter the way it does inside a method body.
+  std::string defaultExprText(const ParamDefaults &p, size_t k,
+                              bool isCtor) const {
+    if (k >= p.defaults.size())
+      return std::string();
+    if (isCtor || k >= p.defaultRanges.size() ||
+        p.defaultRanges[k].first == kNPos)
+      return p.defaults[k];
+    std::string out;
+    for (size_t i = p.defaultRanges[k].first; i < p.defaultRanges[k].second;
+         ++i) {
+      if (ts.isTrivia(i))
+        continue;
+      if (!out.empty())
+        out += " ";
+      if (ts.isIdent(i, "this"))
+        out += "self";
+      else
+        out += tokenCText(ts[i]);
+    }
+    return out;
   }
 
   std::string paramListWithoutDefaults(const ParamDefaults &p) const {
@@ -2359,7 +2387,7 @@ private:
         emit(") {\n");
         for (size_t k = argc; k < m.params.count; ++k) {
           emit("  " + paramDeclText(m.params, k) + " = " +
-               m.params.defaults[k] + ";\n");
+               defaultExprText(m.params, k, isCtor) + ";\n");
         }
         std::string callee = isCtor
                                  ? ctorSymbolFor(c.name, m.params.count)
