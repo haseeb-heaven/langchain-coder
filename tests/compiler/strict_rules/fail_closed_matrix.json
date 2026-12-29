@@ -669,6 +669,18 @@
         "is a borrow and must not be moved"
       ],
       "documented": "CakeFlowVisitor: a _View borrow is non-owning and cannot be moved"
+    },
+    {
+      "id": "parse-delimiter-nesting",
+      "tag": "CPLUS-PARSE",
+      "expect": "error",
+      "fixture": [
+        "fc_parse_nesting.cp"
+      ],
+      "must_contain": [
+        "nesting depth exceeds maximum of 512"
+      ],
+      "documented": "Driver::lowerUnit rejects excessive delimiter nesting before the parser stack overflows (issue #906)"
     }
   ],
   "untested_categories": [

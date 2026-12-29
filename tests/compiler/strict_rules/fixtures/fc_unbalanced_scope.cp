@@ -1,5 +1,5 @@
 #include <stdlib.h>
-#if 0
+#ifdef CPLUS_MATRIX_NEVER_DEFINED
 void dead(void) {
 /*cplus$own:p:free_p*/
 int *p = malloc(4);
