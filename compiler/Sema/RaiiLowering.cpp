@@ -727,7 +727,7 @@ private:
       }
       if (toks_[k].kind != TokKind::Identifier)
         continue;
-      if (toks_[k].text == "defer")
+      if (toks_[k].text == "defer" && isDeferStatement(k))
         return true;
       if (!resourceTypes_.count(toks_[k].text))
         continue;
@@ -848,7 +848,59 @@ private:
     return jumpSkipsOwnerInit(body + 1, matchingBrace(body));
   }
 
+  /// True when the `defer` token at `i` is a C+ defer statement.  The word is
+  /// an ordinary C identifier in a declaration (`int defer = 4;`), a member
+  /// name, or any expression position; only a `defer` at statement start
+  /// inside a function body, followed by a statement, is the keyword.  This is
+  /// the same per-occurrence discipline as try/throw (issue #874), and keeps
+  /// the RAII lowering from treating a file-scope identifier as a defer
+  /// statement (issue #897).
+  bool isDeferStatement(size_t i) const {
+    if (!inFunction_ || scopes_.empty())
+      return false;
+    // A `defer` inside another defer's cleanup body is part of that body, not
+    // a nested statement; never lower it recursively.
+    for (const auto &d : defers_)
+      if (toks_[i].offset >= d.startOffset && toks_[i].offset < d.endOffset)
+        return false;
+    size_t p = prevSig(i);
+    if (p != kNPos &&
+        !(isPunct(p, ";") || isPunct(p, "{") || isPunct(p, "}") ||
+          isPunct(p, ":") || isPunct(p, ")") || isIdent(p, "else") ||
+          isIdent(p, "do")))
+      return false;
+    // The deferred body may be any statement: a block, a call/assignment
+    // beginning with an identifier, or a statement/expression beginning with
+    // a prefix operator (`defer (cleanup());`, `defer *(&flag) = 5;`,
+    // `defer ++flag;`).  A token that continues an expression whose operand is
+    // `defer` itself (assignment, subscript, member access, postfix ++/--, or
+    // a bare `;`) means this is an ordinary identifier instead.
+    size_t body = nextSig(i);
+    if (body >= toks_.size())
+      return false;
+    const Token &b = toks_[body];
+    if (b.kind == TokKind::Identifier || isPunct(body, "{"))
+      return true;
+    if (b.kind != TokKind::Punct)
+      return false;
+    if (isPunct(body, "(") || isPunct(body, "*") || isPunct(body, "&") ||
+        isPunct(body, "!") || isPunct(body, "~") || isPunct(body, "-") ||
+        isPunct(body, "+"))
+      return true;
+    if (isPunct(body, "++") || isPunct(body, "--")) {
+      size_t operand = nextSig(body);
+      return operand < toks_.size() &&
+             (toks_[operand].kind == TokKind::Identifier ||
+              isPunct(operand, "(") || isPunct(operand, "*"));
+    }
+    return false;
+  }
+
   void handleDefer(size_t i) {
+    if (scopes_.empty()) {
+      errorAt("defer is only allowed inside a function", toks_[i]);
+      return;
+    }
     // A braced cleanup body `defer { ... }` is its own statement: it ends at
     // the matching `}` (with an optional trailing `;`), not at the next
     // top-level `;`.  Scanning past the block pulled the statements that
@@ -856,7 +908,7 @@ private:
     // and their source position was left empty (issue #339).
     size_t end = kNPos;
     bool braced = false;
-    size_t body = nextSig(i + 1);
+    size_t body = nextSig(i);
     if (body != kNPos && isPunct(body, "{")) {
       size_t close = matchingBrace(body);
       if (close != kNPos) {
@@ -1264,7 +1316,7 @@ private:
   }
 
   void handleIdentifier(size_t i, const Token &t) {
-    if (t.text == "defer") {
+    if (t.text == "defer" && isDeferStatement(i)) {
       handleDefer(i);
       return;
     }
