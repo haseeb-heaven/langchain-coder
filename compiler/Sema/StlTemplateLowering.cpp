@@ -1995,14 +1995,35 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
         if (rep.find('(') != std::string::npos ||
             rep.find('[') != std::string::npos)
           rep = "__typeof__(" + rep + ")";
+        // A multi-word type argument (`unsigned int`, `long long`,
+        // `struct X`) must keep the words separated when the substituted
+        // tokens are emitted; without a whitespace token the rewriter glues
+        // them into one identifier (`unsignedint`).
+        bool havePiece = false;
+        bool prevWord = false;
+        auto pushPiece = [&](const std::string &text, TokKind kind) {
+          bool word = (kind == TokKind::Identifier || kind == TokKind::Number);
+          if (havePiece && prevWord && word) {
+            Token ws = t;
+            ws.kind = TokKind::Whitespace;
+            ws.text = " ";
+            out.push_back(ws);
+          }
+          Token nt = t;
+          nt.text = text;
+          nt.kind = kind;
+          out.push_back(nt);
+          havePiece = true;
+          prevWord = word;
+        };
         std::string cur;
         for (size_t c=0;c<=rep.size();c++) {
           char ch = (c<rep.size()?rep[c]:' ');
           bool split = c==rep.size() || ch==' ' || ch=='*' || ch=='<' || ch=='>' ||
                        ch==',' || ch=='&';
           if (split) {
-            if (!cur.empty()) { Token nt=t; nt.text=cur; nt.kind=TokKind::Identifier; out.push_back(nt); cur.clear(); }
-            if (c<rep.size() && ch!=' ') { Token nt=t; nt.text=std::string(1,ch); nt.kind=TokKind::Punct; out.push_back(nt); }
+            if (!cur.empty()) { pushPiece(cur, TokKind::Identifier); cur.clear(); }
+            if (c<rep.size() && ch!=' ') pushPiece(std::string(1,ch), TokKind::Punct);
           } else cur += ch;
         }
         continue;
