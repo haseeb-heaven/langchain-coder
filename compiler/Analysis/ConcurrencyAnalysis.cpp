@@ -233,6 +233,7 @@ public:
     collectFunctions();
     collectThreadEntries();
     resolveThreadEntries();
+    buildReachability();
     for (const auto &entry : entryCounts_) {
       auto fit = funcs_.find(entry.first);
       if (fit == funcs_.end()) {
@@ -290,12 +291,66 @@ private:
   bool hostReachable(const std::string &name) const {
     return name == "main" || calledNames_.count(name) != 0;
   }
+
+  // Functions reachable from main and from any thread entry over direct calls
+  // and function references. A launcher reachable only from main runs on a
+  // single thread; one reachable from a thread entry may run concurrently.
+  void buildReachability() {
+    std::map<std::string, std::set<std::string>> edges;
+    struct RefCollector : RecursiveASTVisitor<RefCollector> {
+      std::set<std::string> &out;
+      explicit RefCollector(std::set<std::string> &o) : out(o) {}
+      bool VisitCallExpr(CallExpr *c) {
+        if (const FunctionDecl *fd = c->getDirectCallee())
+          out.insert(fd->getNameAsString());
+        return true;
+      }
+      bool VisitDeclRefExpr(DeclRefExpr *ref) {
+        if (const auto *fd = dyn_cast<FunctionDecl>(ref->getDecl()))
+          out.insert(fd->getNameAsString());
+        return true;
+      }
+    };
+    for (const auto &kv : funcs_) {
+      std::set<std::string> out;
+      RefCollector rc(out);
+      rc.TraverseStmt(kv.second->getBody());
+      edges[kv.first] = out;
+    }
+    auto reach = [&](const std::string &start, std::set<std::string> &dest) {
+      if (!funcs_.count(start))
+        return;
+      std::vector<std::string> stack{start};
+      while (!stack.empty()) {
+        std::string cur = stack.back();
+        stack.pop_back();
+        if (!dest.insert(cur).second)
+          continue;
+        auto eit = edges.find(cur);
+        if (eit == edges.end())
+          continue;
+        for (const auto &c : eit->second)
+          stack.push_back(c);
+      }
+    };
+    reach("main", mainThreadReachable_);
+    for (const auto &e : entryCounts_)
+      reach(e.first, entryThreadReachable_);
+  }
+
+  bool isSingleThreadedLauncher(const std::string &owner) const {
+    return !owner.empty() && mainThreadReachable_.count(owner) &&
+           !entryThreadReachable_.count(owner);
+  }
   std::map<std::string, std::string> globalPointerAlias_;
   std::map<std::string, std::set<std::string>> entryArgCandidates_;
   std::set<std::string> entryArgUnknown_;
   std::map<std::string, std::set<std::string>> entryArgDistinct_;
   std::map<std::string, std::set<const CallExpr *>> entrySpawnSites_;
   std::map<std::string, std::set<const CallExpr *>> entryDistinctSites_;
+  std::map<const CallExpr *, std::string> spawnOwner_;
+  std::set<std::string> mainThreadReachable_;
+  std::set<std::string> entryThreadReachable_;
   bool sawSpawn_ = false;
 
   // Per-thread-entry state.
@@ -527,8 +582,10 @@ private:
         }
         if (idx < call->getNumArgs()) {
           A.sawSpawn_ = true;
-          if (current)
+          if (current) {
             A.hostFuncs_.insert(current->getNameAsString());
+            A.spawnOwner_[call] = current->getNameAsString();
+          }
           EntryRef ref = A.resolveEntryExpr(call->getArg(idx));
           if (!ref.name.empty()) {
             A.entryCounts_[ref.name]++;
@@ -540,10 +597,9 @@ private:
               else {
                 A.entryArgCandidates_[ref.name].insert(loc);
                 A.entrySpawnSites_[ref.name].insert(call);
-                // The launcher itself must run on a single thread; a spawn
-                // site inside a thread entry can execute concurrently.
-                if (current && current->getNameAsString() == "main" &&
-                    A.distinctPerIterationArg(call, argExpr)) {
+                // The launcher itself must run on a single thread; that is
+                // checked in analyzeEntry once the call graph is known.
+                if (A.distinctPerIterationArg(call, argExpr)) {
                   A.entryArgDistinct_[ref.name].insert(loc);
                   A.entryDistinctSites_[ref.name].insert(call);
                 }
@@ -1729,8 +1785,12 @@ private:
         auto dsit = entryDistinctSites_.find(name);
         if (dit != entryArgDistinct_.end() && dit->second.count(argLoc) &&
             sit != entrySpawnSites_.end() && sit->second.size() == 1 &&
-            dsit != entryDistinctSites_.end() && dsit->second.size() == 1)
-          privateArgBase_ = argLoc;
+            dsit != entryDistinctSites_.end() && dsit->second.size() == 1) {
+          auto oit = spawnOwner_.find(*sit->second.begin());
+          if (oit != spawnOwner_.end() &&
+              isSingleThreadedLauncher(oit->second))
+            privateArgBase_ = argLoc;
+        }
       }
     }
     active_.insert(fd);

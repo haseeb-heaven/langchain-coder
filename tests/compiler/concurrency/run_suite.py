@@ -788,6 +788,27 @@ WAVE3_SAFE = [
         "  return slots[0].value;\n"
         "}\n",
     ),
+    (
+        # #945 control: a single-threaded launcher helper called from main.
+        "slots_main_helper_launcher_control",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "static void start_all(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "}\n"
+        "int main(void) { start_all(); return slots[0].value; }\n",
+    ),
 ]
 
 WAVE3_UNSAFE = [
