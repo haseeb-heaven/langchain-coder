@@ -111,6 +111,29 @@ std::map<std::string, std::vector<VisibilityDecl>> &externalVisibility() {
   return decls;
 }
 
+/// A macro defined in a lowered `.hp` header whose expansion calls a
+/// visibility-restricted function.  A call site that expands one of these
+/// macros is the same call and must be checked against the caller's file.
+struct ExternalVisibilityMacro {
+  bool functionLike = false;
+  std::vector<std::string> functions;
+};
+
+std::map<std::string, ExternalVisibilityMacro> &externalVisibilityMacros() {
+  static std::map<std::string, ExternalVisibilityMacro> macros;
+  return macros;
+}
+
+/// A `#define` or `#undef` directive in the current token stream.
+struct MacroDef {
+  std::string name;
+  size_t pos = static_cast<size_t>(-1); ///< index of the '#' token
+  bool functionLike = false;
+  bool undef = false;
+  size_t bodyBegin = static_cast<size_t>(-1);
+  size_t bodyEnd = static_cast<size_t>(-1);
+};
+
 std::string normalizedPath(const std::string &path) {
   std::string unified;
   for (char c : path)
@@ -480,6 +503,8 @@ public:
     collectDynamicPointers();
     collectMacroNames();
     collectVisibilityDeclarations();
+    collectMacroDefinitions();
+    collectHeaderVisibilityMacros();
     checkVisibilityCalls();
     emitTranslationUnit();
 
@@ -5054,6 +5079,205 @@ private:
     return false;
   }
 
+  /// Record every `#define`/`#undef` so a macro use can be resolved against
+  /// the definition in effect at that point in the source.
+  void collectMacroDefinitions() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (!ts.isPunct(i, "#"))
+        continue;
+      size_t directive = ts.nextSig(i);
+      if (directive >= ts.size())
+        continue;
+      if (ts.isIdent(directive, "undef")) {
+        size_t name = ts.nextSig(directive);
+        if (name < ts.size() && ts[name].kind == TokKind::Identifier) {
+          MacroDef d;
+          d.name = ts[name].text;
+          d.pos = i;
+          d.undef = true;
+          macroDefs_.push_back(std::move(d));
+        }
+        continue;
+      }
+      if (!ts.isIdent(directive, "define"))
+        continue;
+      size_t name = ts.nextSig(directive);
+      if (name >= ts.size() || ts[name].kind != TokKind::Identifier)
+        continue;
+      MacroDef d;
+      d.name = ts[name].text;
+      d.pos = i;
+      size_t bodyBegin = ts.nextSig(name);
+      if (bodyBegin < ts.size() && ts.isPunct(bodyBegin, "(") &&
+          ts[bodyBegin].offset == ts[name].offset + ts[name].text.size()) {
+        d.functionLike = true;
+        size_t rp = ts.matchParen(bodyBegin);
+        bodyBegin = rp == kNPos ? kNPos : ts.nextSig(rp);
+      }
+      d.bodyBegin = bodyBegin;
+      d.bodyEnd = bodyBegin;
+      if (bodyBegin < ts.size()) {
+        const unsigned startLine = ts[i].line;
+        size_t k = bodyBegin;
+        while (k < ts.size()) {
+          if (ts.isTrivia(k)) {
+            ++k;
+            continue;
+          }
+          const bool continued =
+              d.bodyEnd > bodyBegin && ts.isPunct(d.bodyEnd - 1, "\\");
+          if (ts[k].line != startLine && !continued)
+            break;
+          d.bodyEnd = k + 1;
+          ++k;
+        }
+      }
+      macroDefs_.push_back(std::move(d));
+    }
+  }
+
+  /// The macro definition in effect at `usePos`, or null when the name is not
+  /// a macro there (never defined or already `#undef`'d).
+  const MacroDef *macroAt(const std::string &name, size_t usePos) const {
+    const MacroDef *found = nullptr;
+    for (const MacroDef &d : macroDefs_) {
+      if (d.pos >= usePos)
+        break;
+      if (d.name != name)
+        continue;
+      found = d.undef ? nullptr : &d;
+    }
+    return found;
+  }
+
+  /// Functions reachable through a macro expansion (transitively through
+  /// other macros) that are visibility-restricted when called by this TU.
+  void restrictedMacroFunctions(const std::string &name, size_t usePos,
+                                std::set<std::string> &visited,
+                                std::vector<std::string> &out) const {
+    if (!visited.insert(name).second)
+      return;
+    const MacroDef *local = macroAt(name, usePos);
+    if (local != nullptr) {
+      if (local->bodyBegin == kNPos)
+        return;
+      for (size_t k = local->bodyBegin; k < local->bodyEnd; ++k) {
+        if (ts[k].kind != TokKind::Identifier)
+          continue;
+        const std::string &ident = ts[k].text;
+        size_t prev = ts.prevSig(k);
+        bool memberLike = prev != kNPos && prev >= local->bodyBegin &&
+                          (ts.isPunct(prev, ".") || ts.isPunct(prev, "->") ||
+                           ts.isPunct(prev, "::"));
+        if (externalVisibility().count(ident) &&
+            ts.isPunct(ts.nextSig(k), "(") && !memberLike) {
+          out.push_back(ident);
+          continue;
+        }
+        auto ext = externalVisibilityMacros().find(ident);
+        if (ext != externalVisibilityMacros().end()) {
+          for (const std::string &fn : ext->second.functions)
+            out.push_back(fn);
+          continue;
+        }
+        if (macroAt(ident, usePos) != nullptr)
+          restrictedMacroFunctions(ident, usePos, visited, out);
+      }
+      return;
+    }
+    auto ext = externalVisibilityMacros().find(name);
+    if (ext != externalVisibilityMacros().end())
+      for (const std::string &fn : ext->second.functions)
+        out.push_back(fn);
+  }
+
+  /// Remember header-defined macros that wrap restricted functions so later
+  /// translation units reject their use from an unauthorised file.
+  void collectHeaderVisibilityMacros() {
+    if (!headerMode_)
+      return;
+    for (const MacroDef &d : macroDefs_) {
+      if (d.undef || d.bodyBegin == kNPos)
+        continue;
+      std::set<std::string> visited;
+      std::vector<std::string> functions;
+      restrictedMacroFunctions(d.name, d.pos + 1, visited, functions);
+      if (functions.empty())
+        continue;
+      ExternalVisibilityMacro &entry = externalVisibilityMacros()[d.name];
+      entry.functionLike = entry.functionLike || d.functionLike;
+      for (const std::string &fn : functions) {
+        if (std::find(entry.functions.begin(), entry.functions.end(), fn) ==
+            entry.functions.end())
+          entry.functions.push_back(fn);
+      }
+    }
+  }
+
+  /// VIS-1/VIS-2: a macro that expands to a call to a private/internal
+  /// function is the same call, so a use site is rejected for the macro's
+  /// expanded function unless the caller is allowed to call it.
+  void checkMacroVisibilityCalls() {
+    std::set<std::pair<size_t, std::string>> reported;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts[i].kind != TokKind::Identifier || isPreprocessorLine(i))
+        continue;
+      const std::string &name = ts[i].text;
+      const MacroDef *local = macroAt(name, i);
+      auto ext = externalVisibilityMacros().find(name);
+      if (local == nullptr && ext == externalVisibilityMacros().end())
+        continue;
+      bool functionLike = false;
+      if (local != nullptr)
+        functionLike = functionLike || local->functionLike;
+      if (ext != externalVisibilityMacros().end())
+        functionLike = functionLike || ext->second.functionLike;
+      if (functionLike && !ts.isPunct(ts.nextSig(i), "("))
+        continue;
+      std::set<std::string> visited;
+      std::vector<std::string> functions;
+      restrictedMacroFunctions(name, i, visited, functions);
+      for (const std::string &fn : functions) {
+        auto entry = externalVisibility().find(fn);
+        if (entry == externalVisibility().end())
+          continue;
+        bool allowed = false;
+        const VisibilityDecl *denied = nullptr;
+        for (const VisibilityDecl &decl : entry->second) {
+          if (visibilityAllowed(decl, filename_)) {
+            allowed = true;
+            break;
+          }
+          if (!denied)
+            denied = &decl;
+        }
+        if (allowed || !denied)
+          continue;
+        if (!reported.insert({i, fn}).second)
+          continue;
+        const char *scope = denied->fileOnly ? "private" : "internal";
+        Diag diag;
+        diag.level = DiagLevel::Error;
+        diag.message = std::string("[CPLUS-VISIBILITY] function '") + fn +
+                       "' is " + scope + " and cannot be called from '" +
+                       normalizedPath(filename_) + "' (expanded from macro '" +
+                       name + "')";
+        diag.file = filename_;
+        diag.line = ts[i].line;
+        diag.column = ts[i].column;
+        diag.help =
+            std::string("declared '") + scope + "' at " + denied->file + ":" +
+            std::to_string(denied->line) + ":" +
+            std::to_string(denied->column) + "; " +
+            (denied->fileOnly
+                 ? "a private function may only be called from that file"
+                 : "an internal function may only be called from files in '" +
+                       directoryOf(denied->file) + "'");
+        diags_.report(std::move(diag));
+      }
+    }
+  }
+
   void checkVisibilityCalls() {
     if (externalVisibility().empty())
       return;
@@ -5131,6 +5355,7 @@ private:
                      directoryOf(denied->file) + "'");
       diags_.report(std::move(diag));
     }
+    checkMacroVisibilityCalls();
   }
 
   TokenStream ts;
@@ -5165,6 +5390,7 @@ private:
   std::map<std::string, std::map<size_t, std::string>> ctorSymbols_;
   std::set<std::string> externalClassNames_;
   std::set<size_t> visibilityTokens_;
+  std::vector<MacroDef> macroDefs_;
   std::set<std::string> macroNames_;
   std::set<std::string> typedefNames_;
   std::map<std::string, std::string> varClasses_;
@@ -5633,6 +5859,7 @@ void clearExternalClasses() {
   externalCtors().clear();
   externalResources().clear();
   externalVisibility().clear();
+  externalVisibilityMacros().clear();
   externalClassSummaries().clear();
   externalFunctionReturnClasses().clear();
 }
