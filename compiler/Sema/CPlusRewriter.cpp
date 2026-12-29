@@ -6179,6 +6179,13 @@ const std::vector<CheckedAllocSite> &checkedFreeSites() {
   return checkedAllocSiteRegistry(true);
 }
 
+static bool evalArrayExtentTokens(const std::vector<Token> &toks,
+                                  const std::vector<size_t> &sig, size_t begin,
+                                  size_t end, size_t *out);
+static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
+                                      const std::vector<size_t> &sig,
+                                      size_t bracePos, size_t closePos);
+
 namespace {
 
 /// One text edit applied to the lowered C. `priority` orders nested edits at
@@ -8971,6 +8978,64 @@ static void collectAliasBoundsSites(
     if (ts.isPunct(op, "-"))
       ext.name += " (negative)";
     addSite(toks[idx].offset, toks[rp].offset, ext);
+  }
+  // C11 compound literal array: `(int[]){ 10, 20, 30 }[i]` (issue #939).
+  // The literal's extent is known here, so a dynamic index gets the same
+  // runtime bounds check as a named array with the same length.
+  for (size_t si = 0; si < sig.size(); ++si) {
+    if (!ts.isPunct(sig[si], "("))
+      continue;
+    size_t rp = ts.matchParen(sig[si]);
+    if (rp == kNPos)
+      continue;
+    size_t brace = ts.nextSig(rp);
+    if (brace >= toks.size() || !ts.isPunct(brace, "{"))
+      continue;
+    size_t lb = kNPos, rb = kNPos;
+    for (size_t k = sig[si] + 1; k < rp; ++k) {
+      if (ts.isPunct(k, "[")) {
+        size_t r = ts.matchBracket(k);
+        if (r != kNPos && r <= rp) { lb = k; rb = r; }
+        break;
+      }
+    }
+    if (lb == kNPos || rb == kNPos)
+      continue;
+    size_t closeBrace = ts.matchBrace(brace);
+    if (closeBrace == kNPos)
+      continue;
+    size_t sub = ts.nextSig(closeBrace);
+    if (sub >= toks.size() || !ts.isPunct(sub, "["))
+      continue;
+    size_t subClose = ts.matchBracket(sub);
+    if (subClose == kNPos || subClose == ts.nextSig(sub))
+      continue;
+    size_t first = ts.nextSig(sub);
+    if (first >= subClose)
+      continue;
+    if (toks[first].kind == TokKind::Number && ts.nextSig(first) >= subClose)
+      continue; // constant index: static checker diagnoses it
+    size_t extent = 0;
+    if (ts.nextSig(lb) != rb) {
+      size_t lbPos =
+          std::lower_bound(sig.begin(), sig.end(), lb) - sig.begin();
+      size_t rbPos =
+          std::lower_bound(sig.begin(), sig.end(), rb) - sig.begin();
+      size_t folded = 0;
+      if (!evalArrayExtentTokens(toks, sig, lbPos + 1, rbPos, &folded))
+        continue;
+      extent = folded;
+    } else {
+      size_t bracePos =
+          std::lower_bound(sig.begin(), sig.end(), brace) - sig.begin();
+      size_t closePos =
+          std::lower_bound(sig.begin(), sig.end(), closeBrace) - sig.begin();
+      extent = inferBraceInitExtentSig(toks, sig, bracePos, closePos);
+    }
+    if (extent == 0)
+      continue;
+    AliasExtent ext{std::to_string(extent), "compound literal"};
+    addSite(toks[first].offset, toks[subClose].offset, ext);
   }
 }
 
