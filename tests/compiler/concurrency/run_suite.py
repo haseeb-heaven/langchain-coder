@@ -851,6 +851,49 @@ WAVE3_SAFE = [
         "  return slots[0].value;\n"
         "}\n",
     ),
+    (
+        # #964/#965 review control: a single spawn outside any loop handing
+        # out one constant element gets that element privately.
+        "slots_single_spawn_constant",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static void *w(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s[0].value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  struct slot slots[4] = {{0}};\n"
+        "  pthread_t t;\n"
+        "  pthread_create(&t, 0, w, &slots[0]);\n"
+        "  pthread_join(t, 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
+    (
+        # #964/#965 review control: a while loop with a counted induction
+        # variable hands out distinct elements.
+        "slots_while_loop_control",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *w(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i = 0;\n"
+        "  while (i < 4) {\n"
+        "    pthread_create(&t[i], 0, w, &slots[i]);\n"
+        "    i++;\n"
+        "  }\n"
+        "  for (int j = 0; j < 4; ++j)\n"
+        "    pthread_join(t[j], 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
 ]
 
 WAVE3_UNSAFE = [

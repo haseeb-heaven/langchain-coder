@@ -870,9 +870,77 @@ private:
     return false;
   }
 
+  static int countWritesTo(const Stmt *s, const VarDecl *v) {
+    if (!s || !v)
+      return 0;
+    struct WriteCounter : RecursiveASTVisitor<WriteCounter> {
+      const VarDecl *target;
+      int count = 0;
+      explicit WriteCounter(const VarDecl *v) : target(v) {}
+      bool VisitBinaryOperator(BinaryOperator *bo) {
+        if (bo->isAssignmentOp() &&
+            declRefVar(bo->getLHS()) == target)
+          ++count;
+        return true;
+      }
+      bool VisitUnaryOperator(UnaryOperator *uo) {
+        if (uo->getOpcode() == UO_AddrOf || uo->isIncrementDecrementOp()) {
+          if (declRefVar(uo->getSubExpr()) == target)
+            ++count;
+        }
+        return true;
+      }
+    } finder(v);
+    finder.TraverseStmt(const_cast<Stmt *>(s));
+    return finder.count;
+  }
+
+  // The induction variable of a `while (i < n) { ...; i++; }` loop: a local
+  // integer named in the condition that is stepped positively exactly once in
+  // an unconditional top-level statement of the loop body and nowhere else.
+  const VarDecl *whileLoopVar(const Stmt *loop) const {
+    const auto *ws = dyn_cast_or_null<WhileStmt>(loop);
+    if (!ws || !ws->getCond())
+      return nullptr;
+    std::set<const VarDecl *> candidates;
+    struct CondRefs : RecursiveASTVisitor<CondRefs> {
+      std::set<const VarDecl *> &out;
+      explicit CondRefs(std::set<const VarDecl *> &o) : out(o) {}
+      bool VisitDeclRefExpr(DeclRefExpr *ref) {
+        if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
+          if (vd->hasLocalStorage() && vd->getType()->isIntegerType())
+            out.insert(vd);
+        return true;
+      }
+    } condRefs(candidates);
+    condRefs.TraverseStmt(const_cast<Expr *>(ws->getCond()));
+    const auto *cs = dyn_cast<CompoundStmt>(ws->getBody());
+    if (!cs)
+      return nullptr;
+    const VarDecl *found = nullptr;
+    for (const VarDecl *v : candidates) {
+      int directSteps = 0;
+      for (const Stmt *child : cs->body()) {
+        const auto *ex = dyn_cast<Expr>(child);
+        if (ex && isPositiveStep(ex, v))
+          ++directSteps;
+      }
+      if (directSteps != 1 || countWritesTo(ws->getBody(), v) != 1)
+        continue;
+      if (found)
+        return nullptr;
+      found = v;
+    }
+    return found;
+  }
+
   // The induction variable of a counted `for (i = 0; ...; i++)` loop whose
-  // body does not otherwise modify it: each iteration sees a distinct value.
+  // body does not otherwise modify it: each iteration sees a distinct value,
+  // or of a counted while loop as described in whileLoopVar().
   const VarDecl *simpleLoopVar(const Stmt *loop) const {
+    const auto *ws = dyn_cast_or_null<WhileStmt>(loop);
+    if (ws)
+      return whileLoopVar(ws);
     const auto *fs = dyn_cast_or_null<ForStmt>(loop);
     if (!fs)
       return nullptr;
@@ -940,10 +1008,19 @@ private:
     const auto *ase = slotSubscriptIn(arg);
     if (!ase)
       return false;
+    const Stmt *loop = enclosingLoop(spawn);
+    const Expr *idx = ase->getIdx() ? ase->getIdx()->IgnoreParenCasts()
+                                    : nullptr;
+    if (!loop) {
+      // A spawn site outside any loop runs once; a constant element index
+      // still denotes one private slot for that single worker.
+      Expr::EvalResult r;
+      return idx && idx->EvaluateAsInt(r, ctx_) && r.Val.isInt();
+    }
     const VarDecl *idxVar = declRefVar(ase->getIdx());
     if (!idxVar)
       return false;
-    const VarDecl *loopVar = simpleLoopVar(enclosingLoop(spawn));
+    const VarDecl *loopVar = simpleLoopVar(loop);
     return loopVar != nullptr && loopVar == idxVar;
   }
 
