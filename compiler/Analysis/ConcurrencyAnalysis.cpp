@@ -691,6 +691,14 @@ private:
     return vd && vd->getType()->isAtomicType();
   }
 
+  // C11 thread storage duration gives each thread its own instance of the
+  // object, so a file-scope _Thread_local variable is never a shared location
+  // between threads.
+  static bool isSharedVarDecl(const VarDecl *vd) {
+    return vd && vd->isFileVarDecl() &&
+           vd->getTLSKind() == VarDecl::TLS_None;
+  }
+
   bool locationIsAtomic(const std::string &loc) const {
     std::string root = loc.substr(0, loc.find_first_of(".&["));
     auto it = globals_.find(root);
@@ -999,7 +1007,7 @@ private:
     }
     if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
-      if (vd && vd->isFileVarDecl()) {
+      if (isSharedVarDecl(vd)) {
         std::string loc = vd->getNameAsString();
         auto at = globalPointerAlias_.find(loc);
         if (at != globalPointerAlias_.end())
@@ -1035,7 +1043,7 @@ private:
       return {};
     if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
-      if (!vd || !vd->isFileVarDecl())
+      if (!isSharedVarDecl(vd))
         return {};
       return vd->getNameAsString();
     }
@@ -1095,7 +1103,7 @@ private:
       auto at = localAlias_.find(vd);
       if (at != localAlias_.end())
         return at->second;
-      if (vd->isFileVarDecl())
+      if (isSharedVarDecl(vd))
         return vd->getNameAsString();
       return {};
     }
