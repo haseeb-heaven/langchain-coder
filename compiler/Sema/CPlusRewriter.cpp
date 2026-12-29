@@ -3002,6 +3002,46 @@ private:
     return joinTokens(ts, m.itemStart, m.retEnd == kNPos ? m.nameIdx : m.retEnd);
   }
 
+  /// Class named by a method's return type when it returns a class value
+  /// (`struct Inner`, `Inner`), else empty.  Pointer returns are excluded:
+  /// `p.m()` is only the receiver shape for a value.
+  std::string methodReturnedClass(const MethodInfo &m) const {
+    std::string ret = methodReturnType(m);
+    std::vector<std::string> words;
+    std::string word;
+    for (char ch : ret) {
+      if (ch == ' ' || ch == '\t' || ch == '\n') {
+        if (!word.empty()) {
+          words.push_back(word);
+          word.clear();
+        }
+      } else {
+        word += ch;
+      }
+    }
+    if (!word.empty())
+      words.push_back(word);
+    std::string name;
+    for (const std::string &w : words) {
+      if (w == "const" || w == "volatile" || w == "struct" || w == "union")
+        continue;
+      if (w == "*" || w == "&" || !name.empty())
+        return std::string();
+      name = w;
+    }
+    if (name.empty() || classNamed(name) == kNPos)
+      return std::string();
+    return name;
+  }
+
+  const MethodInfo *classMethodNamed(const ClassInfo &c,
+                                     const std::string &name) const {
+    for (const MethodInfo &m : c.methods)
+      if (m.name == name)
+        return &m;
+    return nullptr;
+  }
+
   void emitMethodSignature(const ClassInfo &c, const MethodInfo &m,
                            const std::string &ret,
                            bool externalDecl = false) {
@@ -4662,6 +4702,124 @@ private:
         (ts[i].text == kw::kSelf || ts[i].text == "this");
     bool ampFirstReceiver =
         ctorSelfReceiver || (!arrow && !isByRefVar(receiverName, i));
+
+    // `obj.a().b()`: the receiver of `b` is the class value returned by `a`.
+    // A returned struct has no address for the lowered method function, so
+    // stage each intermediate value in a statement-expression temporary.
+    if (cls != nullptr && methodRp != kNPos) {
+      const MethodInfo *curMethod = classMethodNamed(*cls, methodName);
+      std::string firstRet =
+          curMethod != nullptr ? methodReturnedClass(*curMethod)
+                               : std::string();
+      size_t nextOp = ts.nextSig(methodRp);
+      if (!firstRet.empty() &&
+          (ts.isPunct(nextOp, ".") || ts.isPunct(nextOp, "->"))) {
+        struct ChainLink {
+          std::string symbol;
+          size_t lparen = kNPos;
+          size_t rparen = kNPos;
+          std::string retClass;
+        };
+        std::vector<ChainLink> links;
+        links.push_back({callSymbol, lparen, methodRp, firstRet});
+        std::string linkRet = firstRet;
+        size_t opPos = nextOp;
+        bool chainOk = true;
+        while (ts.isPunct(opPos, ".") || ts.isPunct(opPos, "->")) {
+          size_t member = ts.nextSig(opPos);
+          if (member >= ts.size() || ts[member].kind != TokKind::Identifier) {
+            chainOk = false;
+            break;
+          }
+          size_t lp2 = ts.nextSig(member);
+          if (!ts.isPunct(lp2, "(")) {
+            chainOk = false;
+            break;
+          }
+          size_t rp2 = ts.matchParen(lp2);
+          if (rp2 == kNPos) {
+            chainOk = false;
+            break;
+          }
+          size_t nextClsIdx = classNamed(linkRet);
+          const ClassInfo *nextCls =
+              nextClsIdx == kNPos ? nullptr : &classes_[nextClsIdx];
+          if (nextCls == nullptr ||
+              !nextCls->methodNames.count(ts[member].text)) {
+            chainOk = false;
+            break;
+          }
+          size_t argc2 = callArity(lp2, rp2);
+          std::string sym2 = linkRet + "_" + ts[member].text;
+          const MethodInfo *dm2 =
+              findMethodDefaults(*nextCls, ts[member].text, argc2);
+          if (dm2 != nullptr)
+            sym2 = methodDefaultThunkName(*nextCls, *dm2, argc2);
+          const MethodInfo *mi2 =
+              classMethodNamed(*nextCls, ts[member].text);
+          size_t afterRp = ts.nextSig(rp2);
+          bool more =
+              ts.isPunct(afterRp, ".") || ts.isPunct(afterRp, "->");
+          std::string nextRet;
+          if (more) {
+            nextRet =
+                mi2 != nullptr ? methodReturnedClass(*mi2) : std::string();
+            if (nextRet.empty()) {
+              chainOk = false;
+              break;
+            }
+          }
+          links.push_back({sym2, lp2, rp2, nextRet});
+          if (more) {
+            linkRet = nextRet;
+            opPos = afterRp;
+          } else {
+            break;
+          }
+        }
+        bool allTemps = true;
+        for (size_t li = 0; li + 1 < links.size(); ++li)
+          if (links[li].retClass.empty())
+            allTemps = false;
+        if (chainOk && links.size() > 1 && allTemps) {
+          emit("({ ");
+          std::string prevTemp;
+          for (size_t li = 0; li < links.size(); ++li) {
+            const ChainLink &link = links[li];
+            bool last = li + 1 == links.size();
+            std::string temp;
+            if (!last) {
+              temp = "__cplus_chain" + std::to_string(rangeCounter_++);
+              emit(link.retClass + " " + temp + " = ");
+            }
+            emit(link.symbol + "(");
+            if (li == 0) {
+              if (ampFirstReceiver)
+                emit("&");
+              for (size_t k = i; k <= receiverEnd; ++k)
+                emitToken(k);
+            } else {
+              emit("&" + prevTemp);
+            }
+            size_t firstArg = ts.nextSig(link.lparen);
+            if (firstArg < link.rparen) {
+              emit(", ");
+              emitRange(link.lparen + 1, link.rparen, selfClass);
+            }
+            emit(")");
+            if (!last) {
+              emit("; ");
+              prevTemp = temp;
+            } else {
+              emit("; })");
+            }
+          }
+          skipTo_ = links.back().rparen;
+          changed_ = true;
+          return true;
+        }
+      }
+    }
 
     emit(callSymbol + "(");
     if (ampFirstReceiver)
