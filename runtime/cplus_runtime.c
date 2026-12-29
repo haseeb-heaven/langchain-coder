@@ -2270,7 +2270,7 @@ static void cplus_scan_signed_checked(void *dest, size_t size,
     cplus_print_fatal(CPLUS_EXIT_IO, "input error", file, line, detail);
   }
   errno = 0;
-  v = strtoll(token, &end, 0);
+  v = strtoll(token, &end, 10);
   if (end == token || *end != '\0') {
     snprintf(detail, sizeof(detail),
              "cannot store '%s' into '%s' (%s) - expected a valid integer, not text/extra characters",
@@ -2339,7 +2339,7 @@ static void cplus_scan_unsigned_checked(void *dest, size_t size,
                       detail);
   }
   errno = 0;
-  v = strtoull(token, &end, 0);
+  v = strtoull(token, &end, 10);
   if (end == token || *end != '\0') {
     snprintf(detail, sizeof(detail),
              "cannot store '%s' into '%s' (%s) - expected a valid unsigned integer, not text/extra characters",
