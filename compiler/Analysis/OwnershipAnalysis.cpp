@@ -2476,10 +2476,16 @@ extractOwnershipSummaries(const std::string &source,
              n == "strdup" || n == "strndup" || n == "aligned_alloc" ||
              n == "cplus_alloc" || n == "cplus_zalloc" ||
              n == "cplus_new" || n == "cplus_new_array" ||
-             n == "cplus_alloc_array";
+             n == "cplus_alloc_array" ||
+             // Lowered C wraps allocator calls in the managed-allocation
+             // registry (CPlusRewriter), so the summary must recognize the
+             // generated wrappers as well as the source-level names.
+             n == "cplus_register_allocation" ||
+             n == "cplus_realloc_registered";
     }
     static bool isRelease(const std::string &n) {
-      return n == "free" || n == "cplus_release";
+      return n == "free" || n == "cplus_release" ||
+             n == "cplus_free_registered";
     }
     static bool isLockAcquire(const std::string &n) {
       return n == "pthread_mutex_lock" || n == "pthread_mutex_trylock" ||
