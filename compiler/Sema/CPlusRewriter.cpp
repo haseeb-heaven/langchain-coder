@@ -5166,18 +5166,27 @@ private:
     }
   }
 
-  /// The macro definition in effect at `usePos`, or null when the name is not
-  /// a macro there (never defined or already `#undef`'d).
-  const MacroDef *macroAt(const std::string &name, size_t usePos) const {
+  enum class LocalMacroState { None, Defined, Undef };
+
+  /// State of the last local `#define`/`#undef` for `name` at `usePos`.
+  /// `Undef` is distinct from `None`: an `#undef` suppresses a header macro
+  /// of the same name, so it must not fall through to the header registry.
+  LocalMacroState localMacroState(const std::string &name, size_t usePos,
+                                  const MacroDef **def) const {
     const MacroDef *found = nullptr;
     for (const MacroDef &d : macroDefs_) {
       if (d.pos >= usePos)
         break;
-      if (d.name != name)
-        continue;
-      found = d.undef ? nullptr : &d;
+      if (d.name == name)
+        found = &d;
     }
-    return found;
+    *def = nullptr;
+    if (found == nullptr)
+      return LocalMacroState::None;
+    if (found->undef)
+      return LocalMacroState::Undef;
+    *def = found;
+    return LocalMacroState::Defined;
   }
 
   /// Convert a token range into macro-expansion tokens (no trivia).
@@ -5203,11 +5212,14 @@ private:
   };
 
   /// Definition in effect for `name` at `usePos`: a local `#define` wins over
-  /// a header macro with the same name.
+  /// a header macro with the same name, and a local `#undef` hides it.
   bool lookupMacro(const std::string &name, size_t usePos,
                    MacroBody *out) const {
-    const MacroDef *local = macroAt(name, usePos);
-    if (local != nullptr) {
+    const MacroDef *local = nullptr;
+    LocalMacroState state = localMacroState(name, usePos, &local);
+    if (state == LocalMacroState::Undef)
+      return false;
+    if (state == LocalMacroState::Defined) {
       out->functionLike = local->functionLike;
       out->params = local->params;
       out->body = local->bodyBegin == kNPos

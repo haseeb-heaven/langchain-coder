@@ -226,6 +226,16 @@ else
   bad "reject_private_call_via_header_macro_alias" "expected exit 1; see tests/visibility/out/macro_header_alias_private.log"
 fi
 
+# 15. Positive: after a local #undef a header wrapper no longer restricts.
+if "$CPLUS" --sanitize=none "$ROOT/tests/visibility/cross_tu/app/main_public_macro_undef.cp" \
+     -o "$OUT/public_macro_undef" >"$OUT/public_macro_undef.log" 2>&1 &&
+   "$OUT/public_macro_undef" >"$OUT/public_macro_undef.stdout" 2>"$OUT/public_macro_undef.stderr" &&
+   [ "$(cat "$OUT/public_macro_undef.stdout")" = "11" ]; then
+  ok "allow_local_code_after_header_macro_undef"
+else
+  bad "allow_local_code_after_header_macro_undef" "see tests/visibility/out/public_macro_undef.log"
+fi
+
 echo "visibility tests: $PASS passed, $FAIL failed"
 if [ "$FAIL" -ne 0 ]; then
   printf '%b\n' "$failed"
