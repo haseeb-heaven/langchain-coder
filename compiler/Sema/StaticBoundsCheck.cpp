@@ -5448,6 +5448,11 @@ private:
         if (findShape(toks_[id].text, id, &dims) && !dims->empty()) {
           out->base = toks_[id].text;
           out->elemBytes = arrayElemBytes(out->base, from);
+          if (out->elemBytes == 0) {
+            size_t width = 0;
+            if (stringArrayElemBytes(toks_[id].text, id, &width))
+              out->elemBytes = width;
+          }
         } else {
           size_t width = 0;
           if (!stringArrayElemBytes(toks_[id].text, id, &width))
@@ -5467,6 +5472,11 @@ private:
       if (findShape(name, from, &dims) && !dims->empty()) {
         base.base = name;
         base.elemBytes = arrayElemBytes(name, from);
+        if (base.elemBytes == 0) {
+          size_t width = 0;
+          if (stringArrayElemBytes(name, from, &width))
+            base.elemBytes = width;
+        }
       } else {
         size_t width = 0;
         if (stringArrayElemBytes(name, from, &width)) {

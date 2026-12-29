@@ -250,6 +250,7 @@ struct DeclScope {
 struct ScopedArrayExtent {
   std::string name;
   size_t extent = 0;
+  std::string elementClass; ///< C+ class of the array element, if any
   size_t from = 0; ///< first byte offset where the declaration is visible
   size_t to = 0;   ///< last byte offset of the enclosing scope
 };
@@ -453,6 +454,7 @@ public:
     collectByRefParameters();
     collectFieldTypes();
     collectBitFieldNames();
+    collectFunctionReturnClasses();
     collectAutoClasses();
     collectNonClassBindings();
     collectArrays();
@@ -1590,35 +1592,87 @@ private:
   }
 
   /// True when `nameIdx` looks like the declared name of an array rather than
-  /// an array subscript in an expression.
+  /// an array subscript in an expression.  Walks back over pointer stars and
+  /// declaration qualifiers so `int *ptrs[2]` is recognised as a declaration.
   bool isDeclarationName(size_t nameIdx) const {
-    size_t prev = ts.prevSig(nameIdx);
-    if (prev == kNPos)
+    size_t base = declaratorBase(nameIdx);
+    if (base == kNPos || ts[base].kind != TokKind::Identifier)
       return false;
-    auto isPrimitive = [](const std::string &s) {
-      static const std::set<std::string> kPrimitives = {
-          "int",     "char",   "short",  "long",   "float", "double",
-          "_Bool",   "void",   "size_t", "struct", "union", "enum",
-          "unsigned", "signed", "const", "volatile", "static", "extern",
-          "register", "_Atomic"};
-      return kPrimitives.count(s) != 0;
-    };
-    if (isPrimitive(ts[prev].text) || classNames_.count(ts[prev].text) ||
-        resourceNames_.count(ts[prev].text))
+    static const std::set<std::string> kPrimitives = {
+        "int",     "char",   "short",  "long",   "float", "double",
+        "_Bool",   "void",   "size_t", "struct", "union", "enum",
+        "unsigned", "signed", "const", "volatile", "static", "extern",
+        "register", "_Atomic"};
+    const std::string &word = ts[base].text;
+    if (kPrimitives.count(word) || classNames_.count(word) ||
+        resourceNames_.count(word) || typedefNames_.count(word))
       return true;
-    if (ts[prev].kind != TokKind::Identifier)
-      return false;
-    static const std::set<std::string> kControl = {
-        "return", "if", "else", "for", "while", "do", "switch",
-        "case", "break", "continue", "goto", "sizeof"};
-    if (kControl.count(ts[prev].text))
-      return false;
-    size_t prev2 = ts.prevSig(prev);
-    if (prev2 == kNPos)
-      return false;
-    return isPrimitive(ts[prev2].text) || ts.isPunct(prev2, ";") ||
-           ts.isPunct(prev2, "{") || ts.isPunct(prev2, "}") ||
-           ts.isPunct(prev2, "(") || ts.isPunct(prev2, ",");
+    size_t kind = ts.prevSig(base);
+    return kind != kNPos && (ts.isIdent(kind, "struct") ||
+                             ts.isIdent(kind, "union") ||
+                             ts.isIdent(kind, "enum"));
+  }
+
+  /// C+ class (or resource) named by the declaration specifier before `idx`,
+  /// skipping pointer stars and qualifiers. Empty when the type is not one.
+  std::string declaredClassBefore(size_t idx) const {
+    size_t p = ts.prevSig(idx);
+    while (p != kNPos &&
+           (ts.isPunct(p, "*") || isDeclQualifier(ts[p].text)))
+      p = ts.prevSig(p);
+    if (p == kNPos || ts[p].kind != TokKind::Identifier)
+      return std::string();
+    if (classNames_.count(ts[p].text) || resourceNames_.count(ts[p].text))
+      return ts[p].text;
+    return std::string();
+  }
+
+  /// Number of decoded characters in a single string literal token.  The
+  /// enclosing quotes are not counted and escape sequences count as the one
+  /// character they encode.
+  static size_t stringLiteralChars(const std::string &lit) {
+    if (lit.size() < 2)
+      return 0;
+    size_t i = 1;
+    const size_t end = lit.size() - 1;
+    size_t count = 0;
+    auto isHex = [](char c) {
+      return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+             (c >= 'A' && c <= 'F');
+    };
+    while (i < end) {
+      if (lit[i] != '\\') {
+        ++count;
+        ++i;
+        continue;
+      }
+      ++i;
+      if (i >= end)
+        break;
+      if (lit[i] == '\n') {
+        ++i; // spliced line
+        continue;
+      }
+      if (lit[i] >= '0' && lit[i] <= '7') {
+        int digits = 0;
+        while (i < end && digits < 3 && lit[i] >= '0' && lit[i] <= '7') {
+          ++i;
+          ++digits;
+        }
+      } else if (lit[i] == 'x') {
+        ++i;
+        while (i < end && isHex(lit[i]))
+          ++i;
+      } else if (lit[i] == 'u' || lit[i] == 'U') {
+        ++i;
+        while (i < end && isHex(lit[i]))
+          ++i;
+      } else {
+        ++i;
+      }
+      ++count;
+    }
+    return count;
   }
 
   /// Number of top-level elements in an aggregate initialiser.
@@ -1641,8 +1695,44 @@ private:
     return any ? commas + 1 : 0;
   }
 
+  /// Record file-scope function names that return a C+ class so
+  /// `auto x = make(...)` recovers the class type for method-call lowering.
+  void collectFunctionReturnClasses() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts[i].kind != TokKind::Identifier)
+        continue;
+      size_t lp = ts.nextSig(i);
+      if (!ts.isPunct(lp, "("))
+        continue;
+      size_t rp = ts.matchParen(lp);
+      if (rp == kNPos)
+        continue;
+      size_t after = ts.nextSig(rp);
+      if (after == kNPos ||
+          (!ts.isPunct(after, "{") && !ts.isPunct(after, ";")))
+        continue;
+      size_t p = ts.prevSig(i);
+      while (p != kNPos && ts.isPunct(p, "*"))
+        p = ts.prevSig(p);
+      if (p == kNPos || ts[p].kind != TokKind::Identifier ||
+          !classNames_.count(ts[p].text))
+        continue;
+      size_t before = ts.prevSig(p);
+      if (before != kNPos &&
+          !isDeclQualifier(ts[before].text) &&
+          !ts.isIdent(before, "struct") && !ts.isIdent(before, "union") &&
+          !(ts[before].kind == TokKind::Punct &&
+            (ts[before].text == ";" || ts[before].text == "{" ||
+             ts[before].text == "}" || ts[before].text == ":" ||
+             ts[before].text == "#")))
+        continue;
+      functionReturnClasses_[ts[i].text] = ts[p].text;
+    }
+  }
+
   /// `auto state = (Class){...}` is a class-typed variable too, so method
-  /// call sugar must know its class.
+  /// call sugar must know its class.  The same holds for an `auto`
+  /// initialised from a function whose return type is a class.
   void collectAutoClasses() {
     for (size_t i = 0; i < ts.size(); ++i) {
       if (!ts.isIdent(i, "auto"))
@@ -1653,19 +1743,26 @@ private:
       if (name >= ts.size() || ts[name].kind != TokKind::Identifier ||
           !ts.isPunct(eq, "=") || tok >= ts.size())
         continue;
-      size_t cls = kNPos;
+      std::string clsName;
       if (ts.isPunct(tok, "(")) {
-        cls = ts.nextSig(tok);          // auto x = (Class){...}
+        size_t cls = ts.nextSig(tok);   // auto x = (Class){...}
+        if (cls < ts.size() && ts[cls].kind == TokKind::Identifier &&
+            classNames_.count(ts[cls].text))
+          clsName = ts[cls].text;
       } else if (ts[tok].kind == TokKind::Identifier &&
                  ts.isPunct(ts.nextSig(tok), "(")) {
-        cls = tok;                      // auto x = Class(...)
+        if (classNames_.count(ts[tok].text)) {
+          clsName = ts[tok].text;       // auto x = Class(...)
+        } else {
+          auto fit = functionReturnClasses_.find(ts[tok].text);
+          if (fit != functionReturnClasses_.end())
+            clsName = fit->second;      // auto x = make(...)
+        }
       }
-      if (cls == kNPos || cls >= ts.size() ||
-          ts[cls].kind != TokKind::Identifier ||
-          !classNames_.count(ts[cls].text))
+      if (clsName.empty())
         continue;
-      varClasses_[ts[name].text] = ts[cls].text;
-      recordBinding(ts[name].text, name, ts[cls].text);
+      varClasses_[ts[name].text] = clsName;
+      recordBinding(ts[name].text, name, clsName);
     }
   }
 
@@ -1687,12 +1784,31 @@ private:
         if (!ts.isPunct(eq, "="))
           continue;
         size_t brace = ts.nextSig(eq);
-        if (!ts.isPunct(brace, "{"))
+        if (ts.isPunct(brace, "{")) {
+          size_t end = ts.matchBrace(brace);
+          if (end == kNPos)
+            continue;
+          len = initializerCount(brace, end);
+        } else if (ts[brace].kind == TokKind::StringLit) {
+          // `char word[] = "hi"` infers its extent from the literal plus the
+          // terminating NUL. Adjacent literals concatenate.
+          size_t base = declaratorBase(i);
+          if (base == kNPos || !ts.isIdent(base, "char"))
+            continue;
+          size_t chars = 0;
+          size_t k = brace;
+          while (k < ts.size() && ts[k].kind == TokKind::StringLit) {
+            chars += stringLiteralChars(ts[k].text);
+            k = ts.nextSig(k);
+          }
+          if (k >= ts.size() ||
+              !(ts.isPunct(k, ";") || ts.isPunct(k, ",") ||
+                ts.isPunct(k, "}")))
+            continue;
+          len = chars + 1;
+        } else {
           continue;
-        size_t end = ts.matchBrace(brace);
-        if (end == kNPos)
-          continue;
-        len = initializerCount(brace, end);
+        }
       } else if (ts[inner].kind == TokKind::Number) {
         len = static_cast<size_t>(strtoull(ts[inner].text.c_str(), nullptr, 0));
       }
@@ -1704,6 +1820,7 @@ private:
         ScopedArrayExtent e;
         e.name = ts[i].text;
         e.extent = len;
+        e.elementClass = declaredClassBefore(i);
         std::tie(e.from, e.to) = visibleByteRange(i);
         scopedArrays_.push_back(std::move(e));
       }
@@ -3141,6 +3258,11 @@ private:
     std::string idx = "__cplus_range_i" + std::to_string(rangeCounter_++);
     std::string elemExpr = range + "[" + idx + "]";
     bool isContainer = false;
+    std::string elementClass;
+    for (const ScopedArrayExtent &e : scopedArrays_)
+      if (e.name == range && e.from <= ts[i].offset &&
+          ts[i].offset <= e.to && !e.elementClass.empty())
+        elementClass = e.elementClass;
     if (len.empty()) {
       std::string cls = classOfVar(range, i);
       const ClassInfo *ci = nullptr;
@@ -3194,6 +3316,19 @@ private:
     }
     if (elementType.empty())
       return false;
+    bool elementIsAuto = false;
+    for (size_t k = first; k < name; ++k)
+      if (ts.isIdent(k, "auto"))
+        elementIsAuto = true;
+    if (elementIsAuto && !elementClass.empty()) {
+      VarBinding b;
+      b.name = var;
+      b.className = elementClass;
+      b.declIdx = name;
+      b.from = body;
+      b.to = bodyClose;
+      varBindings_.push_back(std::move(b));
+    }
     emit("for (size_t " + idx + " = 0; " + idx + " < " + len + "; " +
          idx + "++) { " + elementType + var + " = " + elemExpr + ";");
     extraBraces_[bodyClose]++;
@@ -4466,6 +4601,7 @@ private:
   std::set<std::string> macroNames_;
   std::set<std::string> typedefNames_;
   std::map<std::string, std::string> varClasses_;
+  std::map<std::string, std::string> functionReturnClasses_;
   std::vector<VarBinding> varBindings_;
   // Class parameters written by value are lowered to borrowed pointers.
   std::map<std::string, std::vector<bool>> byRefFunctions_;
