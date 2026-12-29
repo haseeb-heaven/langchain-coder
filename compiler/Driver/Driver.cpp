@@ -2397,6 +2397,7 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
 static std::vector<std::string> backendArgs(const DriverOptions &opts) {
   std::vector<std::string> args;
   args.push_back(opts.mode == Mode::LegacyC ? "-std=gnu89" : "-std=gnu17");
+  args.push_back("-fbracket-depth=" + std::to_string(kMaxNestingDepth));
   args.push_back("-fno-common");
   args.push_back("-Wno-unused-parameter");
   args.push_back("-DCPLUS=1");
