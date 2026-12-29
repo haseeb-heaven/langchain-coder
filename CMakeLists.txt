@@ -397,6 +397,29 @@ target_compile_definitions(cplus_core PRIVATE
   CPLUS_RUNTIME_LIB="$<TARGET_FILE:cplus_runtime>")
 add_dependencies(c+ cplus_runtime)
 
+# Safe-C (`stdlib/safe/...`) programs link libcplus_safecrt.a and
+# libcplus_hardened.a automatically, so the `c+` target must produce both
+# archives; otherwise the documented README workflow fails to link.  The
+# helper scripts are incremental and write into the build tree the driver
+# searches next to the compiler binary.
+if(NOT MSVC)
+  add_custom_target(cplus_safecrt_archive
+    COMMAND ${CMAKE_COMMAND} -E env
+            "CPLUS_SAFECRT_OUT=${CMAKE_BINARY_DIR}/safe"
+            /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_safecrt.sh
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Building Safe-C runtime archive (libcplus_safecrt.a)"
+    VERBATIM)
+  add_custom_target(cplus_hardened_libc_archive
+    COMMAND ${CMAKE_COMMAND} -E env
+            "CPLUS_LIBC_OUT=${CMAKE_BINARY_DIR}/libc"
+            /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/libc/build_libc.sh
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Building hardened libc archive (libcplus_hardened.a)"
+    VERBATIM)
+  add_dependencies(c+ cplus_safecrt_archive cplus_hardened_libc_archive)
+endif()
+
 install(TARGETS c+ cplus_runtime
   RUNTIME DESTINATION bin
   ARCHIVE DESTINATION lib)
