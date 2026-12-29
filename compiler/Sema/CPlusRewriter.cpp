@@ -153,6 +153,14 @@ std::string directoryOf(const std::string &path) {
   return p.substr(0, slash);
 }
 
+struct ParamDefaults {
+  size_t count = 0;
+  bool hasAny = false;
+  std::vector<std::pair<size_t, size_t>> ranges; ///< declaration w/o default
+  std::vector<std::string> defaults;             ///< empty when none
+  std::vector<std::string> names;                ///< declarator name, or empty
+};
+
 struct MethodInfo {
   std::string name;
   size_t itemStart = 0;
@@ -165,6 +173,7 @@ struct MethodInfo {
   bool declaredOnly = false; ///< in-class declaration, body defined later
   bool defaulted = false;    ///< `T() = default;`
   bool deleted = false;      ///< `T() = delete;`
+  ParamDefaults params;
 };
 
 struct ClassInfo {
@@ -449,6 +458,7 @@ public:
     collectDefaultArgs();
     collectDefaultCallArities();
     collectTypedefNames();
+    collectMethodDefaults();
     collectDefaultParamNames();
     collectVariableTypes();
     collectByRefParameters();
@@ -2214,6 +2224,165 @@ private:
     }
   }
 
+  /// Split a method/constructor parameter list into the declarations without
+  /// their default initializers, plus the default expressions themselves.
+  ParamDefaults analyzeParamList(size_t lparen, size_t rparen) const {
+    ParamDefaults info;
+    if (lparen == kNPos || rparen == kNPos || rparen <= lparen)
+      return info;
+    auto parts = splitTopLevel(lparen + 1, rparen);
+    if (parts.size() == 1) {
+      std::string only = joinTokens(ts, parts[0].first, parts[0].second);
+      if (only.empty() || only == "void")
+        return info;
+    }
+    info.count = parts.size();
+    for (const auto &part : parts) {
+      size_t eq = kNPos;
+      int paren = 0, bracket = 0, brace = 0;
+      for (size_t k = part.first; k < part.second; ++k) {
+        if (ts.isPunct(k, "(")) ++paren;
+        else if (ts.isPunct(k, ")")) --paren;
+        else if (ts.isPunct(k, "[")) ++bracket;
+        else if (ts.isPunct(k, "]")) --bracket;
+        else if (ts.isPunct(k, "{")) ++brace;
+        else if (ts.isPunct(k, "}")) --brace;
+        else if (ts.isPunct(k, "=") && paren == 0 && bracket == 0 &&
+                 brace == 0) {
+          eq = k;
+          break;
+        }
+      }
+      size_t pEnd = eq == kNPos ? part.second : eq;
+      info.ranges.push_back({part.first, pEnd});
+      if (eq == kNPos) {
+        info.defaults.emplace_back();
+      } else {
+        info.hasAny = true;
+        info.defaults.push_back(joinTokens(ts, eq + 1, part.second));
+      }
+      size_t nameIdx = parameterNameIndex(part.first, pEnd);
+      info.names.push_back(nameIdx == kNPos ? std::string() : ts[nameIdx].text);
+    }
+    return info;
+  }
+
+  std::string paramDeclText(const ParamDefaults &p, size_t k) const {
+    if (k >= p.ranges.size())
+      return std::string();
+    return joinTokens(ts, p.ranges[k].first, p.ranges[k].second);
+  }
+
+  std::string paramListWithoutDefaults(const ParamDefaults &p) const {
+    std::string out;
+    for (size_t k = 0; k < p.count; ++k) {
+      if (k)
+        out += ", ";
+      out += paramDeclText(p, k);
+    }
+    return out;
+  }
+
+  bool methodDefaultsCover(const ParamDefaults &p, size_t argc) const {
+    if (!p.hasAny || argc >= p.count)
+      return false;
+    for (size_t k = 0; k < p.count; ++k) {
+      if (p.names[k].empty())
+        return false;
+      if (k >= argc && p.defaults[k].empty())
+        return false;
+    }
+    return true;
+  }
+
+  const MethodInfo *findMethodDefaults(const ClassInfo &c,
+                                       const std::string &name,
+                                       size_t argc) const {
+    const MethodInfo *best = nullptr;
+    for (const MethodInfo &m : c.methods) {
+      if (m.name != name || !methodDefaultsCover(m.params, argc))
+        continue;
+      if (best == nullptr || m.params.count < best->params.count)
+        best = &m;
+    }
+    return best;
+  }
+
+  std::string methodDefaultThunkName(const ClassInfo &c, const MethodInfo &m,
+                                     size_t argc) const {
+    if (m.name == c.name)
+      return "__cplus_deflt_" + c.name + "_ctor_" +
+             std::to_string(m.params.count) + "_" + std::to_string(argc);
+    return "__cplus_deflt_" + c.name + "_" + m.name + "_" +
+           std::to_string(argc);
+  }
+
+  void collectMethodDefaults() {
+    for (auto &c : classes_)
+      for (auto &m : c.methods)
+        m.params = analyzeParamList(m.lparen, m.rparen);
+  }
+
+  /// Emit the per-arity wrappers that apply a method's or constructor's
+  /// default arguments in the declaration scope.  A call with fewer arguments
+  /// routes through the wrapper, so defaults referencing fields (`self`) or
+  /// earlier parameters resolve the way the declaration wrote them.
+  void emitMethodDefaultThunks(const ClassInfo &c) {
+    for (const MethodInfo &m : c.methods) {
+      if (!m.params.hasAny || m.deleted)
+        continue;
+      bool isCtor = m.name == c.name;
+      std::string ret = isCtor ? c.name : methodReturnType(m);
+      if (ret.empty())
+        continue;
+      bool isVoid = !isCtor && ret == "void";
+      for (size_t argc = 0; argc < m.params.count; ++argc) {
+        if (!methodDefaultsCover(m.params, argc))
+          continue;
+        std::string thunk = methodDefaultThunkName(c, m, argc);
+        emit("static inline " + ret + " " + thunk + "(");
+        if (isCtor) {
+          if (argc == 0)
+            emit("void");
+          for (size_t k = 0; k < argc; ++k) {
+            if (k)
+              emit(", ");
+            emit(paramDeclText(m.params, k));
+          }
+        } else {
+          emit(c.name + " *self");
+          for (size_t k = 0; k < argc; ++k) {
+            emit(", ");
+            emit(paramDeclText(m.params, k));
+          }
+        }
+        emit(") {\n");
+        for (size_t k = argc; k < m.params.count; ++k) {
+          emit("  " + paramDeclText(m.params, k) + " = " +
+               m.params.defaults[k] + ";\n");
+        }
+        std::string callee = isCtor
+                                 ? ctorSymbolFor(c.name, m.params.count)
+                                 : c.name + "_" + m.name;
+        emit(isVoid ? "  " : "  return ");
+        emit(callee + "(");
+        bool first = true;
+        if (!isCtor) {
+          emit("self");
+          first = false;
+        }
+        for (size_t k = 0; k < m.params.count; ++k) {
+          if (!first)
+            emit(", ");
+          emit(m.params.names[k]);
+          first = false;
+        }
+        emit(");\n}\n");
+        changed_ = true;
+      }
+    }
+  }
+
   bool tryEmitDefaultDefinition(size_t i) {
     auto it = defaultsByName_.find(ts[i].text);
     if (it == defaultsByName_.end())
@@ -2838,11 +3007,14 @@ private:
                            bool externalDecl = false) {
     if (!externalDecl)
       emitMemberLinkage(c.name);
+    ParamDefaults pd = m.params;
+    if (pd.ranges.empty() && paramArity(m.lparen, m.rparen) > 0)
+      pd = analyzeParamList(m.lparen, m.rparen);
+    std::string params = paramListWithoutDefaults(pd);
     if (m.name == c.name) {
       emit(c.name + " " +
            ctorSymbolFor(c.name, paramArity(m.lparen, m.rparen)) + "(");
-      std::string params = trimmedParamList(ts, m.lparen, m.rparen);
-      if (!params.empty() && params != "void")
+      if (!params.empty())
         emit(params);
       else
         emit("void");
@@ -2850,8 +3022,7 @@ private:
       return;
     }
     emit(ret + " " + c.name + "_" + m.name + "(" + c.name + " *self");
-    std::string params = trimmedParamList(ts, m.lparen, m.rparen);
-    if (!params.empty() && params != "void") {
+    if (!params.empty()) {
       emit(", ");
       emit(params);
     }
@@ -2894,6 +3065,7 @@ private:
       emitMethodSignature(c, m, ret, headerMode_ && m.declaredOnly);
       emit(";\n");
     }
+    emitMethodDefaultThunks(c);
     if (c.syntheticCtor) {
       emit(lineDirective(filename_, ts[c.bodyOpen].line));
       emit(c.name + " " + ctorSymbolFor(c.name, 0) + "(void) {\n" + c.name +
@@ -4163,6 +4335,17 @@ private:
       size_t arity = callArity(lp, rp);
       auto ci = ctorSymbols_.find(ts[i].text);
       if (ci != ctorSymbols_.end() && !ci->second.count(arity)) {
+        size_t classIdx = classNamed(ts[i].text);
+        const MethodInfo *dm =
+            classIdx == kNPos
+                ? nullptr
+                : findMethodDefaults(classes_[classIdx], ts[i].text, arity);
+        if (dm != nullptr) {
+          emit(methodDefaultThunkName(classes_[classIdx], *dm, arity));
+          skipTo_ = i;
+          changed_ = true;
+          return true;
+        }
         diags_.error("no constructor for '" + ts[i].text + "' takes " +
                          std::to_string(arity) + " argument(s)",
                      filename_, ts[i].line, ts[i].column);
@@ -4227,6 +4410,14 @@ private:
     const ClassInfo &c = classes_[ci];
     auto ctor = ctorSymbols_.find(c.name);
     bool zeroArity = ctor != ctorSymbols_.end() && ctor->second.count(0);
+    std::string zeroSymbol;
+    if (zeroArity) {
+      zeroSymbol = ctor->second.at(0);
+    } else {
+      const MethodInfo *dm = findMethodDefaults(c, c.name, 0);
+      if (dm != nullptr)
+        zeroSymbol = methodDefaultThunkName(c, *dm, 0);
+    }
     size_t name = ts.nextSig(i);
     if (name == kNPos || ts[name].kind != TokKind::Identifier)
       return false;
@@ -4235,14 +4426,14 @@ private:
     size_t open = enclosingBrace(i);
     if (open == kNPos || !braceIsBlock(open))
       return false;
-    if (!zeroArity) {
+    if (zeroSymbol.empty()) {
       if (!c.fieldInits.empty())
         diags_.error("class '" + c.name + "' declares field initializers but "
                      "has no zero-argument constructor",
                      filename_, ts[i].line, ts[i].column);
       return false;
     }
-    emit(c.name + " " + ts[name].text + " = " + ctor->second.at(0) + "()");
+    emit(c.name + " " + ts[name].text + " = " + zeroSymbol + "()");
     skipTo_ = name;
     changed_ = true;
     return true;
@@ -4455,14 +4646,25 @@ private:
       }
     }
 
-    emit(className + "_" + ts[methodIdx].text + "(");
+    size_t methodRp = ts.matchParen(lparen);
+    std::string callSymbol = className + "_" + ts[methodIdx].text;
+    if (cls != nullptr && methodRp != kNPos) {
+      size_t argc = callArity(lparen, methodRp);
+      const MethodInfo *dm = findMethodDefaults(*cls, methodName, argc);
+      if (dm != nullptr)
+        callSymbol = methodDefaultThunkName(*cls, *dm, argc);
+    }
     // Inside a constructor body, `this` / `self` names the value `_cplus_self`
     // rather than a `Class *self` parameter, so `this->method()` needs `&`.
     // Otherwise arrow and borrowed-reference receivers are already pointers.
     bool ctorSelfReceiver =
         ctorBody_ && i == receiverEnd &&
         (ts[i].text == kw::kSelf || ts[i].text == "this");
-    if (ctorSelfReceiver || (!arrow && !isByRefVar(receiverName, i)))
+    bool ampFirstReceiver =
+        ctorSelfReceiver || (!arrow && !isByRefVar(receiverName, i));
+
+    emit(callSymbol + "(");
+    if (ampFirstReceiver)
       emit("&");
     for (size_t k = i; k <= receiverEnd; ++k)
       emitToken(k);
