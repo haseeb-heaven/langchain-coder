@@ -2961,10 +2961,11 @@ private:
     // `void helper(void);`) still has external linkage and no visible body.
     // Its ability to throw is unknowable, so STRICT must fail closed on a
     // call made while a try-region owner is live, just like an explicit
-    // `extern` declaration.  `definedFunctions_` already holds every function
-    // defined in this TU, so a prototype followed by its definition stays
-    // analyzable by body.  Function-pointer declarations are excluded by the
-    // `(*name)` shape, and generated `cplus_` runtime helpers are skipped.
+    // `extern` declaration.  Every declarator in a comma-separated list is
+    // recorded.  `definedFunctions_` already holds every function defined in
+    // this TU, so a prototype followed by its definition stays analyzable by
+    // body.  Function-pointer declarations are excluded by the `(*name)`
+    // shape, and generated `cplus_` runtime helpers are skipped.
     int braceDepth = 0;
     size_t stmtStart = 0;
     for (size_t i = 0; i < toks_.size(); ++i) {
@@ -2998,7 +2999,10 @@ private:
       if (!isPunct(i, "("))
         continue;
       size_t close = matchingParen(i);
-      if (close == kNPos || !isPunct(nextSig(close), ";"))
+      if (close == kNPos)
+        continue;
+      size_t afterClose = nextSig(close);
+      if (!isPunct(afterClose, ";") && !isPunct(afterClose, ","))
         continue;
       if (isPunct(nextSig(i), "*"))
         continue;

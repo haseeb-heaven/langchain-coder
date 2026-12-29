@@ -112,6 +112,13 @@ NEG = [
      "int main(void){ try { R a={1}; ext(); } catch (Exception e) { "
      "printf(\"C\\n\"); } return 0; }\n",
      "external function 'ext' may throw and bypass C+ cleanup"),
+    # A comma-separated prototype list must record every declarator, not just
+    # the last one, so the first bodyless callee still fails closed.
+    ("neg_comma_bodyless_throw_call",
+     PRE + "void ext(void), other(void);\n"
+     "int main(void){ try { R a={1}; ext(); } catch (Exception e) { "
+     "printf(\"C\\n\"); } return 0; }\n",
+     "external function 'ext' may throw and bypass C+ cleanup"),
     ("neg_opaque_fnptr_throw_call",
      PRE + "int main(void){ void (*fp)(void) = 0; "
      "try { R a={1}; fp(); } catch (Exception e) { "
