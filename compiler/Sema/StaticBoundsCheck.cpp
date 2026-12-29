@@ -4817,6 +4817,72 @@ private:
     }
   }
 
+  /// True when a declaration type specifier appears between `from` and the
+  /// start of the enclosing statement/parameter-list boundary.  Used to tell
+  /// a comma-separated declaration (`int a, *p;`) from a call argument
+  /// (`f(a, *p)`) so the dereference check is not skipped in argument lists.
+  bool hasDeclTypeBefore(size_t from) const {
+    if (from == kNPos)
+      return false;
+    int paren = 0, bracket = 0, brace = 0;
+    for (size_t k = from + 1; k > 0; --k) {
+      size_t t = k - 1;
+      if (isPunct(t, ")")) {
+        ++paren;
+      } else if (isPunct(t, "(")) {
+        if (paren == 0)
+          return false;
+        --paren;
+      } else if (isPunct(t, "]")) {
+        ++bracket;
+      } else if (isPunct(t, "[")) {
+        if (bracket == 0)
+          return false;
+        --bracket;
+      } else if (isPunct(t, "}")) {
+        ++brace;
+      } else if (isPunct(t, "{")) {
+        if (brace == 0)
+          return false;
+        --brace;
+      }
+      if (paren || bracket || brace)
+        continue;
+      if (isPunct(t, ";"))
+        return false;
+      if (toks_[t].kind == TokKind::Identifier &&
+          (isTypeWord(toks_[t].text) || isIdent(t, "struct") ||
+           isIdent(t, "union") || isIdent(t, "enum")))
+        return true;
+    }
+    return false;
+  }
+
+  /// True when `*id` (with the star at `star`) is a pointer declarator rather
+  /// than a unary dereference.  A call argument after a comma is not a
+  /// declarator, so `printf("%d", *p)` is checked.
+  bool isPointerDeclaratorAt(size_t star, size_t id) const {
+    size_t after = nextSig(id);
+    if (!(isPunct(after, ";") || isPunct(after, ",") || isPunct(after, "=") ||
+          isPunct(after, "[") || isPunct(after, ")")))
+      return false;
+    size_t before = prevSig(star);
+    while (before != kNPos &&
+           (isPunct(before, "*") || isIdent(before, "const") ||
+            isIdent(before, "volatile") || isIdent(before, "restrict") ||
+            isIdent(before, "__restrict") || isIdent(before, "__restrict__")))
+      before = prevSig(before);
+    if (before == kNPos)
+      return false;
+    if (toks_[before].kind == TokKind::Identifier &&
+        (isTypeWord(toks_[before].text) || isIdent(before, "struct") ||
+         isIdent(before, "union") || isIdent(before, "enum")))
+      return true;
+    if (isPunct(before, ","))
+      return hasDeclTypeBefore(prevSig(before));
+    return false;
+  }
+
   /// Rules (negative index, one-past pointer, multi-dimensional bounds):
   /// check a dereference or a subscript chain through a tracked alias.  Every
   /// index and every extent used here is a compile-time constant, so valid
@@ -4910,13 +4976,9 @@ private:
       return;
     if (isPunct(prevSig(prevSig(i)), "&"))
       return;
-    size_t before = prevSig(prevSig(i));
-    if (before != kNPos &&
-        ((toks_[before].kind == TokKind::Identifier &&
-          isTypeWord(toks_[before].text)) ||
-         isPunct(before, ",") || isPunct(before, "*")))
+    if (isPointerDeclaratorAt(prevSig(i), i))
       return;
-    long absolute = tp.rowPointer ? 0 : tp.offset;
+    long absolute = tp.rowPointer ? 0 : tpOffset;
     long long extent = byteUnit ? total : static_cast<long long>(tp.dims[0]);
     if (absolute < 0)
       reportNegativeAliasIndex(toks_[i], absolute, tp.array, toks_[i].text);
