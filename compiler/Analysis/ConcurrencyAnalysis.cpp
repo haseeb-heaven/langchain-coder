@@ -1086,14 +1086,15 @@ private:
     ev.locks = locks_;
     ev.loc = srcLoc;
     // A per-iteration array element handed uniquely to this thread is
-    // exclusive only if nothing else can touch the array while the thread
-    // is live; finalize() verifies that before suppressing the race.
+    // exclusive only for that single element: its own members (`slots[i].x`)
+    // inherit the slot, a further subscript (`s[1]`, `slots[i][...]`) reaches
+    // a neighbouring element and does not. finalize() still verifies that
+    // nothing else can touch the array while the thread is live.
     if (!privateArgBase_.empty() &&
         (loc == privateArgBase_ ||
          (loc.size() > privateArgBase_.size() &&
           loc.compare(0, privateArgBase_.size(), privateArgBase_) == 0 &&
-          (loc[privateArgBase_.size()] == '.' ||
-           loc[privateArgBase_.size()] == '['))))
+          loc[privateArgBase_.size()] == '.')))
       ev.slotBase = privateArgBase_;
     events_.push_back(ev);
     // Enforce guarded_by annotations regardless of which mutex is held.
@@ -1741,13 +1742,14 @@ private:
     if (root.empty())
       return true;
     for (const auto &ev : events_) {
-      if (ev.location == loc)
-        continue;
       if (ev.host && (ev.beforeSpawn || ev.afterJoin))
         continue;
       if (ev.slotBase == slotBase)
         continue;
-      if (arrayRootOf(ev.location) == root)
+      // A live host access on the same symbolic location (for example the
+      // same loop index expression) aliases the slot just as a different
+      // spelling of the element would.
+      if (ev.location == loc || arrayRootOf(ev.location) == root)
         return true;
     }
     return false;

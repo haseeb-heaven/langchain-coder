@@ -849,6 +849,53 @@ WAVE3_UNSAFE = [
         "DETECTED unsynchronized write to shared location 'slots[i].value'",
     ),
     (
+        # #925 soundness: a live host write on the same slot expression races.
+        "slots_host_write_same_index",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    slots[i].value = 9;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return 0;\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'slots[i].value'",
+    ),
+    (
+        # #925 soundness: indexing past the slot reaches a neighbouring element.
+        "slots_neighbour_element",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  s[1].value = 8;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return 0;\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'slots[i][].value'",
+    ),
+    (
         # #926: two local pointer copies of one global reach the same storage.
         "race_local_ptr_arg_copies",
         "#include <pthread.h>\n"
