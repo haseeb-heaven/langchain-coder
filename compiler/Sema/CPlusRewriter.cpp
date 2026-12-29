@@ -6968,11 +6968,23 @@ collectTokenArithmeticSites(const std::string &source) {
           // Right boundary: last significant token before the next
           // multiplicative or low-precedence operator at this level.
           size_t endIdx = kNPos;
-          for (size_t q = d + 1; q < d0.size(); ++q)
+          for (size_t q = d + 1; q < d0.size(); ++q) {
             if (isMulOp(toks[d0[q]]) || isLowPrec(toks[d0[q]])) {
+              // `*` is a binary operator only between two complete factors;
+              // the `*` in `sizeof *p` is a unary dereference and belongs to
+              // the right operand, not the end of the product.
+              if (toks[d0[q]].text == "*") {
+                const bool binaryStar =
+                    q > 0 && q + 1 < d0.size() &&
+                    canEndFactor(toks[d0[q - 1]]) &&
+                    canStartFactor(toks[d0[q + 1]]);
+                if (!binaryStar)
+                  continue;
+              }
               endIdx = prevSigTok(toks, d0[q]);
               break;
             }
+          }
           if (endIdx == kNPos) {
             endIdx = argEnd;
             while (endIdx > argStart && isTriviaTok(toks[endIdx - 1])) --endIdx;
