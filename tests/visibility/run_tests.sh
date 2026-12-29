@@ -236,6 +236,35 @@ else
   bad "allow_local_code_after_header_macro_undef" "see tests/visibility/out/public_macro_undef.log"
 fi
 
+# 16. Negative: variadic and token-pasting macro wrappers do not bypass VIS-1.
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_variadic_private.cp" >"$OUT/macro_variadic_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_variadic_private.log"; then
+  ok "reject_private_call_via_variadic_macro"
+else
+  bad "reject_private_call_via_variadic_macro" "expected exit 1; see tests/visibility/out/macro_variadic_private.log"
+fi
+
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_paste_private.cp" >"$OUT/macro_paste_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_paste_private.log"; then
+  ok "reject_private_call_via_token_pasting_macro"
+else
+  bad "reject_private_call_via_token_pasting_macro" "expected exit 1; see tests/visibility/out/macro_paste_private.log"
+fi
+
+# 17. Positive: variadic and token-pasting wrappers around a public function
+#     stay accepted.
+if "$CPLUS" --sanitize=none "$ROOT/tests/visibility/cross_tu/app/main_public_macro_variadic_paste.cp" \
+     "$ROOT/tests/visibility/cross_tu/provider/defs.cp" \
+     -o "$OUT/public_macro_variadic_paste" >"$OUT/public_macro_variadic_paste.log" 2>&1 &&
+   "$OUT/public_macro_variadic_paste" >"$OUT/public_macro_variadic_paste.stdout" 2>"$OUT/public_macro_variadic_paste.stderr" &&
+   [ "$(cat "$OUT/public_macro_variadic_paste.stdout")" = "11" ]; then
+  ok "allow_public_call_via_variadic_and_paste_macro"
+else
+  bad "allow_public_call_via_variadic_and_paste_macro" "see tests/visibility/out/public_macro_variadic_paste.log"
+fi
+
 echo "visibility tests: $PASS passed, $FAIL failed"
 if [ "$FAIL" -ne 0 ]; then
   printf '%b\n' "$failed"

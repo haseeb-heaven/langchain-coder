@@ -122,9 +122,22 @@ struct MacroToken {
 /// translation units can follow its expansion and see through wrapper macros.
 struct HeaderMacroDef {
   bool functionLike = false;
+  bool variadic = false;
   std::vector<std::string> params;
   std::vector<MacroToken> body;
 };
+
+/// True when pasting two macro tokens yields an identifier spelling.
+bool isMacroIdentifierSpelling(const std::string &text) {
+  if (text.empty())
+    return false;
+  if (!(std::isalpha(static_cast<unsigned char>(text[0])) || text[0] == '_'))
+    return false;
+  for (char c : text)
+    if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_'))
+      return false;
+  return true;
+}
 
 std::map<std::string, HeaderMacroDef> &externalMacros() {
   static std::map<std::string, HeaderMacroDef> macros;
@@ -136,6 +149,7 @@ struct MacroDef {
   std::string name;
   size_t pos = static_cast<size_t>(-1); ///< index of the '#' token
   bool functionLike = false;
+  bool variadic = false;
   bool undef = false;
   size_t bodyBegin = static_cast<size_t>(-1);
   size_t bodyEnd = static_cast<size_t>(-1);
@@ -5138,9 +5152,12 @@ private:
         if (rp == kNPos) {
           bodyBegin = kNPos;
         } else {
-          for (size_t a = ts.nextSig(bodyBegin); a < rp; a = ts.nextSig(a))
+          for (size_t a = ts.nextSig(bodyBegin); a < rp; a = ts.nextSig(a)) {
             if (ts[a].kind == TokKind::Identifier)
               d.params.push_back(ts[a].text);
+            else if (ts.isPunct(a, "..."))
+              d.variadic = true;
+          }
           bodyBegin = ts.nextSig(rp);
         }
       }
@@ -5207,6 +5224,7 @@ private:
 
   struct MacroBody {
     bool functionLike = false;
+    bool variadic = false;
     std::vector<std::string> params;
     std::vector<MacroToken> body;
   };
@@ -5221,6 +5239,7 @@ private:
       return false;
     if (state == LocalMacroState::Defined) {
       out->functionLike = local->functionLike;
+      out->variadic = local->variadic;
       out->params = local->params;
       out->body = local->bodyBegin == kNPos
                       ? std::vector<MacroToken>()
@@ -5231,6 +5250,7 @@ private:
     if (ext == externalMacros().end())
       return false;
     out->functionLike = ext->second.functionLike;
+    out->variadic = ext->second.variadic;
     out->params = ext->second.params;
     out->body = ext->second.body;
     return true;
@@ -5310,28 +5330,97 @@ private:
           out.push_back(t);
           continue;
         }
-        if (args.empty() && def.params.size() == 1)
-          args.push_back({});
-        if (args.size() != def.params.size()) {
-          out.push_back(t);
-          continue;
+        if (def.variadic) {
+          if (args.size() < def.params.size()) {
+            out.push_back(t);
+            continue;
+          }
+        } else {
+          if (args.empty() && def.params.size() == 1)
+            args.push_back({});
+          if (args.size() != def.params.size()) {
+            out.push_back(t);
+            continue;
+          }
         }
         std::set<std::string> subActive = active;
         subActive.insert(t.text);
         std::map<std::string, std::vector<MacroToken>> substituted;
-        for (size_t p = 0; p < def.params.size(); ++p)
+        std::map<std::string, std::vector<MacroToken>> rawSubstituted;
+        for (size_t p = 0; p < def.params.size(); ++p) {
+          rawSubstituted[def.params[p]] = args[p];
           substituted[def.params[p]] =
               expandMacroTokens(args[p], usePos, depth + 1, subActive);
-        for (const MacroToken &bt : def.body) {
-          if (bt.ident) {
-            auto it = substituted.find(bt.text);
-            if (it != substituted.end()) {
-              expanded.insert(expanded.end(), it->second.begin(),
-                              it->second.end());
+        }
+        if (def.variadic) {
+          std::vector<MacroToken> raw;
+          for (size_t p = def.params.size(); p < args.size(); ++p) {
+            if (p > def.params.size()) {
+              MacroToken comma;
+              comma.text = ",";
+              raw.push_back(std::move(comma));
+            }
+            raw.insert(raw.end(), args[p].begin(), args[p].end());
+          }
+          rawSubstituted["__VA_ARGS__"] = raw;
+          substituted["__VA_ARGS__"] =
+              expandMacroTokens(raw, usePos, depth + 1, subActive);
+        }
+        auto findSubst = [&](const std::string &nm,
+                             bool raw) -> const std::vector<MacroToken> * {
+          const auto &first = raw ? rawSubstituted : substituted;
+          auto it = first.find(nm);
+          if (it != first.end())
+            return &it->second;
+          const auto &second = raw ? substituted : rawSubstituted;
+          auto it2 = second.find(nm);
+          if (it2 != second.end())
+            return &it2->second;
+          return nullptr;
+        };
+        std::vector<MacroToken> bodyTokens;
+        for (size_t b = 0; b < def.body.size(); ++b) {
+          const MacroToken &bt = def.body[b];
+          if (!bt.ident && bt.text == "#" && b + 1 < def.body.size() &&
+              def.body[b + 1].ident) {
+            if (const std::vector<MacroToken> *rit =
+                    findSubst(def.body[b + 1].text, true)) {
+              std::string text = "\"";
+              for (const MacroToken &rt : *rit)
+                text += rt.text;
+              text += "\"";
+              MacroToken str;
+              str.text = std::move(text);
+              bodyTokens.push_back(std::move(str));
+              ++b;
               continue;
             }
           }
-          expanded.push_back(bt);
+          if (bt.ident) {
+            const bool adjacentPaste =
+                (b > 0 && !def.body[b - 1].ident &&
+                 def.body[b - 1].text == "##") ||
+                (b + 1 < def.body.size() && !def.body[b + 1].ident &&
+                 def.body[b + 1].text == "##");
+            if (const std::vector<MacroToken> *sub =
+                    findSubst(bt.text, adjacentPaste)) {
+              bodyTokens.insert(bodyTokens.end(), sub->begin(), sub->end());
+              continue;
+            }
+          }
+          bodyTokens.push_back(bt);
+        }
+        for (size_t b = 0; b < bodyTokens.size(); ++b) {
+          if (!bodyTokens[b].ident && bodyTokens[b].text == "##") {
+            if (!expanded.empty() && b + 1 < bodyTokens.size()) {
+              expanded.back().text += bodyTokens[b + 1].text;
+              expanded.back().ident =
+                  isMacroIdentifierSpelling(expanded.back().text);
+              ++b;
+            }
+            continue;
+          }
+          expanded.push_back(bodyTokens[b]);
         }
         nextIdx = after;
       } else {
@@ -5358,6 +5447,7 @@ private:
       }
       HeaderMacroDef def;
       def.functionLike = d.functionLike;
+      def.variadic = d.variadic;
       def.params = d.params;
       if (d.bodyBegin != kNPos)
         def.body = macroTokenSeq(d.bodyBegin, d.bodyEnd);
