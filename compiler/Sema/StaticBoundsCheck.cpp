@@ -2831,7 +2831,8 @@ private:
             size_t n = nextSig(k);
             if (n < end && (isPunct(n, "++") || isPunct(n, "--")))
               mods.push_back({toks_[k].text, k, true});
-            else if (n < end && isAssignOpToken(toks_[n])) {
+            else if (n < end && isAssignOpToken(toks_[n]) &&
+                     !isPunct(p, "*")) {
               // The write happens after the RHS is evaluated, so anchor it at
               // the end of the full expression.  `i = (i++, 5)` then has the
               // comma operator between the increment and the write and stays

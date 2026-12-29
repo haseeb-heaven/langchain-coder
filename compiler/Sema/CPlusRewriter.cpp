@@ -8211,18 +8211,21 @@ static bool identifierWrittenInRange(const TokenStream &ts,
   for (size_t k = from; k <= to && k < ts.size(); ++k) {
     if (ts[k].kind != TokKind::Identifier || ts[k].text != name) continue;
     size_t next = ts.nextSig(k);
-    if (next < ts.size() &&
+    size_t prev = ts.prevSig(k);
+    bool throughDeref = prev != kNPos && ts.isPunct(prev, "*");
+    if (next < ts.size() && (ts.isPunct(next, "++") || ts.isPunct(next, "--")))
+      return true;
+    if (!throughDeref && next < ts.size() &&
         (ts.isPunct(next, "=") || ts.isPunct(next, "+=") ||
          ts.isPunct(next, "-=") || ts.isPunct(next, "*=") ||
          ts.isPunct(next, "/=") || ts.isPunct(next, "%=") ||
          ts.isPunct(next, "&=") || ts.isPunct(next, "|=") ||
          ts.isPunct(next, "^=") || ts.isPunct(next, "<<=") ||
-         ts.isPunct(next, ">>=") || ts.isPunct(next, "++") ||
-         ts.isPunct(next, "--")))
+         ts.isPunct(next, ">>=")))
       return true;
-    size_t prev = ts.prevSig(k);
-    if (prev != kNPos && (ts.isPunct(prev, "++") || ts.isPunct(prev, "--") ||
-                          ts.isPunct(prev, "&")))
+    if (prev != kNPos && (ts.isPunct(prev, "++") || ts.isPunct(prev, "--")))
+      return true;
+    if (prev != kNPos && ts.isPunct(prev, "&") && !ts.isPunct(next, "["))
       return true;
   }
   return false;
