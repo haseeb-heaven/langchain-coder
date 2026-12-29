@@ -1585,6 +1585,12 @@ public:
     bool zeroInit = false; // calloc-style zero initialisation
     const VarDecl *decl = nullptr;
     ExtentOrigin origin = ExtentOrigin::Unknown;
+    // Signed byte displacement from the object's start for pointer aliases
+    // such as `int *q = p + 4;`.  Subscripts and dereferences of q are
+    // checked against the original allocation's full extent (issue #943).
+    long long baseOffset = 0;
+    // Spelling of the allocating owner, used in alias diagnostics.
+    std::string rootName;
     // Set when a pointer is known to originate from a tracked object but an
     // intervening operation (union type punning, for example) destroyed the
     // addressable extent. STRICT fails closed on a dereference of such a
@@ -3135,6 +3141,7 @@ public:
         st.bytes = n;
         st.decl = vd;
         st.origin = ExtentOrigin::Heap;
+        st.rootName = vd->getNameAsString();
         heapAllocs_[declKey(vd)] = st;
         identityAllocs_[identityKeyForDecl(vd)] = st;
       }
@@ -3188,6 +3195,7 @@ public:
     st.zeroInit = (isCallocLike || callee == "cplus_zalloc");
     st.decl = vd;
     st.origin = ExtentOrigin::Heap;
+    st.rootName = vd->getNameAsString();
     heapAllocs_[declKey(vd)] = st;
     // Identity view: a shadowed declaration with the same spelling must not
     // inherit the other object's extent. The name-keyed entry above still
@@ -3263,6 +3271,42 @@ public:
       return nullptr;
     e = stripStmtExpr(e);
     const Expr *x = e->IgnoreParenCasts();
+    // Pointer arithmetic on a tracked heap pointer carries the allocation's
+    // extent with the constant displacement applied.  Without this an alias
+    // (`int *q = p + 4; *q`) lost the heap state and bypassed the #909 check.
+    if (const auto *bo = dyn_cast<BinaryOperator>(x)) {
+      if (bo->getOpcode() == BO_Add || bo->getOpcode() == BO_Sub) {
+        const Expr *ptrE = nullptr;
+        const Expr *offE = nullptr;
+        if (bo->getLHS()->getType()->isPointerType() &&
+            bo->getRHS()->getType()->isIntegerType()) {
+          ptrE = bo->getLHS();
+          offE = bo->getRHS();
+        } else if (bo->getOpcode() == BO_Add &&
+                   bo->getRHS()->getType()->isPointerType() &&
+                   bo->getLHS()->getType()->isIntegerType()) {
+          ptrE = bo->getRHS();
+          offE = bo->getLHS();
+        }
+        if (ptrE && offE) {
+          const HeapAllocState *base = heapStateOf(ptrE);
+          if (base && base->bytes >= 0) {
+            static thread_local HeapAllocState shifted;
+            shifted = *base;
+            llvm::APSInt k;
+            if (knownConst(offE, k) && fits64(k)) {
+              long long n = k.getSExtValue();
+              if (bo->getOpcode() == BO_Sub) n = -n;
+              const auto *pt = ptrE->getType()->getAs<PointerType>();
+              unsigned long long es =
+                  pt ? ctx_.getTypeSize(pt->getPointeeType()) / 8u : 0;
+              shifted.baseOffset += n * static_cast<long long>(es);
+            }
+            return &shifted;
+          }
+        }
+      }
+    }
     std::string identity = identityKey(e);
     if (!identity.empty()) {
       auto iit = identityAllocs_.find(identity);
@@ -3514,13 +3558,12 @@ public:
       if (name.empty())
         name = "argument-derived pointer";
     }
-    if (idx < 0) {
-      report(loc, std::string("negative array index on ") +
-                      extentLabel(st->origin) + " '" + name + "'");
+    if (st->bytes < 0) {
+      if (idx < 0 && st->baseOffset == 0)
+        report(loc, std::string("negative array index on ") +
+                        extentLabel(st->origin) + " '" + name + "'");
       return;
     }
-    if (st->bytes < 0)
-      return;
     const auto *pt = sub->getBase()->IgnoreParenImpCasts()->getType()->getAs<PointerType>();
     if (!pt)
       return;
@@ -3533,8 +3576,13 @@ public:
       elemSize = (unsigned long long)(ctx_.getTypeSize(elem) / 8u);
     if (elemSize == 0)
       return;
-    unsigned long long off = (unsigned long long)idx * elemSize;
-    if (off >= (unsigned long long)st->bytes)
+    long long off = st->baseOffset +
+                    static_cast<long long>(idx) * static_cast<long long>(elemSize);
+    if (off < 0)
+      report(loc, std::string("negative array index on ") +
+                      extentLabel(st->origin) + " '" + name + "'");
+    else if (static_cast<unsigned long long>(off) >=
+             static_cast<unsigned long long>(st->bytes))
       report(loc, "array index " + std::to_string(idx) + " exceeds " +
                       extentLabel(st->origin) + " '" + name + "' of " +
                       std::to_string(st->bytes) + " bytes");
@@ -3649,7 +3697,8 @@ public:
                     !elem->isDependentType() && !elem->isIncompleteType())
                   es = (unsigned long long)(ctx_.getTypeSize(elem) / 8u);
                 if (es != 0) {
-                  long long byteOff = off * (long long)es;
+                  long long byteOff =
+                      baseSt->baseOffset + off * (long long)es;
                   if (byteOff < 0 ||
                       (unsigned long long)byteOff >=
                           (unsigned long long)baseSt->bytes)
@@ -3662,6 +3711,30 @@ public:
             }
           }
         }
+      } else if (st->bytes > 0 &&
+                 (st->baseOffset < 0 ||
+                  static_cast<unsigned long long>(st->baseOffset) >=
+                      static_cast<unsigned long long>(st->bytes))) {
+        // The dereferenced alias points past the tracked allocation.
+        unsigned long long es = 0;
+        if (const auto *pt = subx->getType()->getAs<PointerType>()) {
+          QualType elem = pt->getPointeeType();
+          if ((elem->isIntegerType() || elem->isCharType() ||
+               elem->isFloatingType() || elem->isEnumeralType() ||
+               elem->isRecordType() || elem->isPointerType()) &&
+              !elem->isDependentType() && !elem->isIncompleteType())
+            es = static_cast<unsigned long long>(
+                ctx_.getTypeSize(elem) / 8u);
+        }
+        long long offElems =
+            es && st->baseOffset % static_cast<long long>(es) == 0
+                ? st->baseOffset / static_cast<long long>(es)
+                : st->baseOffset;
+        const std::string root =
+            st->rootName.empty() ? name : st->rootName;
+        report(loc, "pointer offset " + std::to_string(offElems) +
+                        " exceeds " + extentLabel(st->origin) + " '" + root +
+                        "'");
       }
       // Uninitialized-heap reads are intentionally NOT diagnosed here:
       // writes through aliases, out-parameters and callees are not tracked
@@ -6779,6 +6852,20 @@ public:
       auto sit = stackArrayExtents_.find(initName);
       if (sit != stackArrayExtents_.end())
         stackArrayExtents_[declKey(vd)] = sit->second;
+    }
+    // An alias initialised from a pointer offset (`int *q = p + k;`) inherits
+    // the tracked extent plus the displacement, so the #909 heap bounds check
+    // still fires through q (issue #943).
+    if (conditionalDepth_ == 0 && vd->getType()->isPointerType() &&
+        vd->getInit()) {
+      if (const HeapAllocState *st = heapStateOf(vd->getInit())) {
+        if (st->bytes >= 0 || st->provenanceLost) {
+          HeapAllocState copied = *st;
+          copied.decl = vd;
+          heapAllocs_[declKey(vd)] = copied;
+          identityAllocs_[identityKeyForDecl(vd)] = copied;
+        }
+      }
     }
     if (report_ && vd->getInit() && conditionalDepth_ == 0)
       noteInteriorAlias(declKey(vd), vd->getInit());
