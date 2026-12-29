@@ -52,6 +52,8 @@ struct AccessEvent {
   bool afterJoin = false;
   std::set<std::string> locks;
   SourceLocation loc;
+  // Set when the access goes through a per-iteration spawn slot argument.
+  std::string slotBase;
 };
 
 struct ThreadSafetyAnnotations {
@@ -681,86 +683,117 @@ private:
     return base + "[" + text + "]";
   }
 
-  static void addLoopVarFromExpr(const Expr *e,
-                                 std::set<const VarDecl *> &vars) {
+  static const VarDecl *declRefVar(const Expr *e) {
     if (!e)
-      return;
+      return nullptr;
     if (const auto *ref = dyn_cast<DeclRefExpr>(e->IgnoreParenCasts()))
-      if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-        vars.insert(vd);
-    for (const Stmt *child : e->children())
-      if (const auto *ce = dyn_cast<Expr>(child))
-        addLoopVarFromExpr(ce, vars);
+      return dyn_cast<VarDecl>(ref->getDecl());
+    return nullptr;
   }
 
-  static void addLoopVarsFromInit(const Stmt *s,
-                                  std::set<const VarDecl *> &vars) {
-    if (!s)
-      return;
-    if (const auto *ds = dyn_cast<DeclStmt>(s)) {
-      for (const Decl *d : ds->decls())
-        if (const auto *vd = dyn_cast<VarDecl>(d))
-          vars.insert(vd);
-      return;
-    }
-    if (const auto *ex = dyn_cast<Expr>(s)) {
-      if (const auto *bo = dyn_cast<BinaryOperator>(ex)) {
+  static bool varWrittenIn(const Stmt *s, const VarDecl *v) {
+    if (!s || !v)
+      return false;
+    struct WriteFinder : RecursiveASTVisitor<WriteFinder> {
+      const VarDecl *target;
+      bool written = false;
+      explicit WriteFinder(const VarDecl *v) : target(v) {}
+      bool VisitBinaryOperator(BinaryOperator *bo) {
         if (bo->isAssignmentOp()) {
-          addLoopVarFromExpr(bo->getLHS(), vars);
-          return;
+          if (const auto *ref =
+                  dyn_cast<DeclRefExpr>(bo->getLHS()->IgnoreParenCasts()))
+            if (ref->getDecl() == target)
+              written = true;
         }
+        return true;
       }
-      addLoopVarFromExpr(ex, vars);
-    }
+      bool VisitUnaryOperator(UnaryOperator *uo) {
+        if (uo->getOpcode() == UO_AddrOf || uo->isIncrementDecrementOp()) {
+          if (const auto *ref =
+                  dyn_cast<DeclRefExpr>(uo->getSubExpr()->IgnoreParenCasts()))
+            if (ref->getDecl() == target)
+              written = true;
+        }
+        return true;
+      }
+    } finder(v);
+    finder.TraverseStmt(const_cast<Stmt *>(s));
+    return finder.written;
   }
 
-  std::set<const VarDecl *> enclosingLoopVars(const Stmt *s) const {
-    std::set<const VarDecl *> vars;
+  const Stmt *enclosingLoop(const Stmt *s) const {
     if (!s)
-      return vars;
+      return nullptr;
     DynTypedNode cur = DynTypedNode::create(*s);
     for (int depth = 0; depth < 16; ++depth) {
       DynTypedNodeList parents = ctx_.getParents(cur);
       if (parents.empty())
         break;
       const DynTypedNode &parent = *parents.begin();
-      if (const auto *fs = parent.get<ForStmt>()) {
-        addLoopVarsFromInit(fs->getInit(), vars);
-        addLoopVarFromExpr(fs->getCond(), vars);
-        addLoopVarFromExpr(fs->getInc(), vars);
-        break;
-      }
-      if (const auto *ws = parent.get<WhileStmt>()) {
-        addLoopVarFromExpr(ws->getCond(), vars);
-        break;
-      }
-      if (const auto *ds = parent.get<DoStmt>()) {
-        addLoopVarFromExpr(ds->getCond(), vars);
-        break;
-      }
+      if (const auto *fs = parent.get<ForStmt>())
+        return fs;
+      if (const auto *ws = parent.get<WhileStmt>())
+        return ws;
+      if (const auto *ds = parent.get<DoStmt>())
+        return ds;
       cur = parent;
     }
-    return vars;
+    return nullptr;
   }
 
-  static bool exprRefsAnyVar(const Expr *e,
-                             const std::set<const VarDecl *> &vars) {
-    if (!e)
+  bool isPositiveStep(const Expr *inc, const VarDecl *v) const {
+    if (!inc || !v)
       return false;
-    if (const auto *ref = dyn_cast<DeclRefExpr>(e))
-      if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
-        if (vars.count(vd))
-          return true;
-    for (const Stmt *child : e->children())
-      if (const auto *ce = dyn_cast<Expr>(child))
-        if (exprRefsAnyVar(ce, vars))
-          return true;
+    inc = inc->IgnoreParenCasts();
+    if (const auto *uo = dyn_cast<UnaryOperator>(inc))
+      return uo->isIncrementOp() && declRefVar(uo->getSubExpr()) == v;
+    const auto *bo = dyn_cast<BinaryOperator>(inc);
+    if (!bo)
+      return false;
+    auto positiveInt = [&](const Expr *e) {
+      Expr::EvalResult r;
+      return e && e->EvaluateAsInt(r, ctx_) && r.Val.isInt() &&
+             r.Val.getInt() > 0;
+    };
+    if (bo->getOpcode() == BO_AddAssign && declRefVar(bo->getLHS()) == v)
+      return positiveInt(bo->getRHS());
+    if (bo->getOpcode() == BO_Assign && declRefVar(bo->getLHS()) == v) {
+      const auto *add = dyn_cast<BinaryOperator>(bo->getRHS()->IgnoreParenCasts());
+      if (add && add->getOpcode() == BO_Add)
+        return (declRefVar(add->getLHS()) == v && positiveInt(add->getRHS())) ||
+               (declRefVar(add->getRHS()) == v && positiveInt(add->getLHS()));
+    }
     return false;
   }
 
-  // A spawn argument of the form `&arr[i]` where `i` is a non-constant
-  // index driven by an enclosing loop hands every spawned thread its own
-  // element; such an element is not shared with the other iterations.
+  // The induction variable of a counted `for (i = 0; ...; i++)` loop whose
+  // body does not otherwise modify it: each iteration sees a distinct value.
+  const VarDecl *simpleLoopVar(const Stmt *loop) const {
+    const auto *fs = dyn_cast_or_null<ForStmt>(loop);
+    if (!fs)
+      return nullptr;
+    const VarDecl *v = nullptr;
+    if (const auto *ds = dyn_cast_or_null<DeclStmt>(fs->getInit())) {
+      for (const Decl *d : ds->decls())
+        if (const auto *vd = dyn_cast<VarDecl>(d)) {
+          v = vd;
+          break;
+        }
+    } else if (const auto *bo = dyn_cast_or_null<BinaryOperator>(fs->getInit())) {
+      if (bo->isAssignmentOp())
+        v = declRefVar(bo->getLHS());
+    }
+    if (!v || !isPositiveStep(fs->getInc(), v))
+      return nullptr;
+    if (varWrittenIn(fs->getBody(), v))
+      return nullptr;
+    return v;
+  }
+
+  // A spawn argument of the form `&arr[i]` where `i` is the induction
+  // variable of a counted enclosing loop hands every spawned thread its own
+  // element; an arbitrary index expression (`i % 2`, `i / 2`, ...) may not be
+  // injective and is never treated as exclusive.
   bool distinctPerIterationArg(const CallExpr *spawn, const Expr *arg) const {
     const Expr *e = stripParenCasts(arg);
     const auto *uo = e ? dyn_cast<UnaryOperator>(e) : nullptr;
@@ -770,16 +803,11 @@ private:
     const auto *ase = sub ? dyn_cast<ArraySubscriptExpr>(sub) : nullptr;
     if (!ase)
       return false;
-    const Expr *idx = stripParenCasts(ase->getIdx());
-    if (!idx || idx->isValueDependent())
+    const VarDecl *idxVar = declRefVar(ase->getIdx());
+    if (!idxVar)
       return false;
-    Expr::EvalResult r;
-    if (idx->EvaluateAsInt(r, ctx_) && r.Val.isInt())
-      return false;
-    std::set<const VarDecl *> loopVars = enclosingLoopVars(spawn);
-    if (loopVars.empty())
-      return false;
-    return exprRefsAnyVar(idx, loopVars);
+    const VarDecl *loopVar = simpleLoopVar(enclosingLoop(spawn));
+    return loopVar != nullptr && loopVar == idxVar;
   }
 
   // True when a local pointer variable is assigned only at its declaration,
@@ -1047,15 +1075,6 @@ private:
                     SourceLocation srcLoc) {
     if (loc.empty())
       return;
-    // A per-iteration array element handed uniquely to this thread is not
-    // shared with the other spawned threads.
-    if (!privateArgBase_.empty() &&
-        (loc == privateArgBase_ ||
-         (loc.size() > privateArgBase_.size() &&
-          loc.compare(0, privateArgBase_.size(), privateArgBase_) == 0 &&
-          (loc[privateArgBase_.size()] == '.' ||
-           loc[privateArgBase_.size()] == '['))))
-      return;
     AccessEvent ev;
     ev.entry = entryName_;
     ev.location = loc;
@@ -1066,6 +1085,16 @@ private:
     ev.afterJoin = hostMode_ && hostJoined_;
     ev.locks = locks_;
     ev.loc = srcLoc;
+    // A per-iteration array element handed uniquely to this thread is
+    // exclusive only if nothing else can touch the array while the thread
+    // is live; finalize() verifies that before suppressing the race.
+    if (!privateArgBase_.empty() &&
+        (loc == privateArgBase_ ||
+         (loc.size() > privateArgBase_.size() &&
+          loc.compare(0, privateArgBase_.size(), privateArgBase_) == 0 &&
+          (loc[privateArgBase_.size()] == '.' ||
+           loc[privateArgBase_.size()] == '['))))
+      ev.slotBase = privateArgBase_;
     events_.push_back(ev);
     // Enforce guarded_by annotations regardless of which mutex is held.
     auto git = annot_.guardedBy.find(loc);
@@ -1694,6 +1723,36 @@ private:
     hostJoined_ = false;
   }
 
+  static std::string arrayRootOf(const std::string &loc) {
+    size_t b = loc.find('[');
+    if (b == std::string::npos)
+      return {};
+    size_t d = loc.find('.');
+    size_t end = (d != std::string::npos && d < b) ? d : b;
+    return loc.substr(0, end);
+  }
+
+  // True when a live event outside the thread's own slot alias could reach
+  // the same array elements (for example a direct `slots[0]` write by the
+  // host between spawn and join, or a second slot alias over the same array).
+  bool slotAliasedElsewhere(const std::string &loc,
+                            const std::string &slotBase) const {
+    const std::string root = arrayRootOf(slotBase);
+    if (root.empty())
+      return true;
+    for (const auto &ev : events_) {
+      if (ev.location == loc)
+        continue;
+      if (ev.host && (ev.beforeSpawn || ev.afterJoin))
+        continue;
+      if (ev.slotBase == slotBase)
+        continue;
+      if (arrayRootOf(ev.location) == root)
+        return true;
+    }
+    return false;
+  }
+
   void finalize() {
     // Group events by location.
     std::map<std::string, std::vector<const AccessEvent *>> byLoc;
@@ -1709,6 +1768,30 @@ private:
           break;
         }
       if (!hasThreadAccess)
+        continue;
+      // A per-iteration slot element is exclusive only when every thread
+      // access goes through that slot and no other live event in the program
+      // can alias the same array.
+      std::string slotBase;
+      std::string slotEntry;
+      bool slotPrivate = true;
+      for (const AccessEvent *ev : kv.second) {
+        if (ev->host)
+          continue;
+        if (ev->slotBase.empty()) {
+          slotPrivate = false;
+          break;
+        }
+        if (!slotEntry.empty() && slotEntry != ev->entry) {
+          slotPrivate = false;
+          break;
+        }
+        slotEntry = ev->entry;
+        slotBase = ev->slotBase;
+      }
+      if (slotPrivate && slotBase.empty())
+        slotPrivate = false;
+      if (slotPrivate && !slotAliasedElsewhere(loc, slotBase))
         continue;
       bool hasWrite = false, hasRead = false, hasPlain = false, hasAtomic = false;
       std::map<std::string, std::vector<std::set<std::string>>> protectedLocks;
