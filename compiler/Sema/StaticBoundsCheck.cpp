@@ -42,6 +42,16 @@ struct ArrayShape {
   size_t elemBytes = 0;
 };
 
+/// A variably-modified typedef whose extent folded to a compile-time
+/// constant (`typedef int Vec[n];`), kept so objects declared through the
+/// alias (`Vec v;`) inherit the same extent for bounds checking.
+struct TypedefVla {
+  std::vector<size_t> dims;
+  size_t pos;
+  size_t scopeEnd;
+  size_t elemBytes;
+};
+
 /// A pointer whose value is a provable constant offset (in elements) from a
 /// fixed array.  This is what lets the checker see `p[-1]` in
 /// `int *p = a; p[-1];` or a one-past dereference in
@@ -1372,6 +1382,62 @@ private:
       localArrays_.push_back({i, toks_[i].text, dims, enclosingScopeEnd(i)});
       constantVlaNames_.insert(toks_[i].text);
       constantVlaDeclPos_.insert(i); // precise declaration-site suppression
+      // Issue #956: a variably-modified typedef (`typedef int Vec[n];`) gives
+      // the alias a type, not storage.  Remember its folded extent so objects
+      // declared through the alias (`Vec v;`) inherit the same bounds.
+      bool isTypedef = false;
+      for (size_t k = i; k > 0;) {
+        size_t p = prevSig(k);
+        if (p == kNPos || isPunct(p, ";") || isPunct(p, "{") ||
+            isPunct(p, "}"))
+          break;
+        if (isIdent(p, "typedef")) {
+          isTypedef = true;
+          break;
+        }
+        k = p;
+      }
+      if (isTypedef)
+        typedefVlas_[toks_[i].text] = {dims, i, enclosingScopeEnd(i),
+                                       typeSize(toks_[prev].text)};
+    }
+    collectTypedefVlaObjects();
+  }
+
+  /// Issue #956: register local objects whose declared type is a folded VLA
+  /// typedef alias, so `typedef int Vec[n]; Vec v; v[9]` is bounds-checked
+  /// exactly like the equivalent plain VLA `int a[n]`.
+  void collectTypedefVlaObjects() {
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (toks_[i].kind != TokKind::Identifier)
+        continue;
+      auto it = typedefVlas_.find(toks_[i].text);
+      if (it == typedefVlas_.end())
+        continue;
+      const TypedefVla &alias = it->second;
+      if (i <= alias.pos)
+        continue;
+      if (alias.scopeEnd != kNPos && i > alias.scopeEnd)
+        continue; // alias left scope
+      size_t decl = nextSig(i);
+      while (decl != kNPos && toks_[decl].kind == TokKind::Identifier &&
+             (toks_[decl].text == "const" ||
+              toks_[decl].text == "volatile" ||
+              toks_[decl].text == "restrict"))
+        decl = nextSig(decl);
+      if (decl == kNPos || toks_[decl].kind != TokKind::Identifier)
+        continue; // pointer or expression use of the alias, not an object
+      size_t scopeEnd = enclosingScopeEnd(decl);
+      while (decl != kNPos && toks_[decl].kind == TokKind::Identifier) {
+        localArrays_.push_back(
+            {decl, toks_[decl].text, alias.dims, scopeEnd, alias.elemBytes});
+        constantVlaNames_.insert(toks_[decl].text);
+        constantVlaDeclPos_.insert(decl);
+        size_t sep = nextSig(decl);
+        if (!isPunct(sep, ","))
+          break;
+        decl = nextSig(sep);
+      }
     }
   }
 
@@ -9432,6 +9498,7 @@ private:
   std::map<std::string, std::map<size_t, long>> paramConstUnique_;
   std::map<std::string, std::set<size_t>> paramConstSeen_;
   std::set<size_t> constantVlaDeclPos_;
+  std::map<std::string, TypedefVla> typedefVlas_;
   // A realloc/cplus_realloc whose new size cannot be folded replaces a known
   // extent with an unknown one; positions here invalidate older shapes.
   std::map<std::string, std::vector<size_t>> reallocInvalidAt_;
