@@ -213,6 +213,7 @@ public:
     checkMacroStatements();
     checkForkThreads();
     checkRestrictAliasing();
+    collectUnevaluatedTokens();
     for (size_t i = 0; i < toks_.size(); ++i) {
       if (isIdent(i, "for"))
         checkLoop(i);
@@ -4432,51 +4433,6 @@ private:
     return false;
   }
 
-  /// `_Generic(controlling, T: expr, ...)`: only the selected association is
-  /// evaluated.  The token pass does not know which type is selected, so it
-  /// defers every association expression to the typed AST pass.
-  bool inGenericAssociation(size_t pos) const {
-    int paren = 0, bracket = 0, brace = 0;
-    for (size_t k = pos; k > 0;) {
-      --k;
-      if (isPunct(k, ")")) { ++paren; continue; }
-      if (isPunct(k, "(")) {
-        if (paren > 0) { --paren; continue; }
-        size_t prev = prevSig(k);
-        if (prev != kNPos && isIdent(prev, "_Generic")) {
-          int p2 = 0, b2 = 0, br2 = 0, commas = 0;
-          for (size_t j = k + 1; j < pos; ++j) {
-            if (isPunct(j, "(")) ++p2;
-            else if (isPunct(j, ")")) --p2;
-            else if (isPunct(j, "[")) ++b2;
-            else if (isPunct(j, "]")) --b2;
-            else if (isPunct(j, "{")) ++br2;
-            else if (isPunct(j, "}")) --br2;
-            else if (p2 == 0 && b2 == 0 && br2 == 0 && isPunct(j, ","))
-              ++commas;
-          }
-          if (commas > 0)
-            return true;
-        }
-        continue;
-      }
-      if (isPunct(k, "]")) { ++bracket; continue; }
-      if (isPunct(k, "[")) {
-        if (bracket > 0) { --bracket; continue; }
-      }
-      if (isPunct(k, "}")) { ++brace; continue; }
-      if (isPunct(k, "{")) {
-        if (brace > 0) { --brace; continue; }
-        return false;
-      }
-      if (paren > 0 || bracket > 0 || brace > 0)
-        continue;
-      if (isPunct(k, ";"))
-        return false;
-    }
-    return false;
-  }
-
   /// Indices of a top-level expression's start (the token after the previous
   /// statement/operator boundary), used to evaluate a short-circuit or
   /// conditional condition without a full parser.
@@ -4506,146 +4462,106 @@ private:
     return 0;
   }
 
-  /// True when `pos` is in the unevaluated right operand of a short-circuit
-  /// whose constant left operand decides the result (`0 && x`, `1 || x`).
-  bool inDeadShortCircuit(size_t pos) const {
-    int paren = 0, bracket = 0, brace = 0;
-    for (size_t k = pos; k > 0;) {
-      --k;
-      if (isPunct(k, ")")) { ++paren; continue; }
-      if (isPunct(k, "(")) {
-        if (paren > 0) { --paren; continue; }
+  /// Precompute every token that sits in an unevaluated operand: an
+  /// unselected `_Generic` association, or the dead short-circuit/conditional
+  /// arm decidable from a constant condition (issue #941).  Doing this once
+  /// keeps the per-token checks O(1) on large TUs.
+  void collectUnevaluatedTokens() {
+    unevaluated_.assign(toks_.size(), false);
+    auto markRange = [&](size_t a, size_t b) {
+      for (size_t k = a; k < b && k < toks_.size(); ++k)
+        unevaluated_[k] = true;
+    };
+    auto exprEnd = [&](size_t start) -> size_t {
+      int par = 0, brk = 0, brc = 0;
+      size_t end = start;
+      for (size_t k = start; k < toks_.size(); ++k) {
+        if (isPunct(k, "(")) ++par;
+        else if (isPunct(k, ")")) { if (par == 0) break; --par; }
+        else if (isPunct(k, "[")) ++brk;
+        else if (isPunct(k, "]")) { if (brk == 0) break; --brk; }
+        else if (isPunct(k, "{")) ++brc;
+        else if (isPunct(k, "}")) { if (brc == 0) break; --brc; }
+        else if (par == 0 && brk == 0 && brc == 0 &&
+                 (isPunct(k, ";") || isPunct(k, ",") || isPunct(k, "?") ||
+                  isPunct(k, ":")))
+          break;
+        end = k + 1;
       }
-      if (isPunct(k, "]")) { ++bracket; continue; }
-      if (isPunct(k, "[")) {
-        if (bracket > 0) { --bracket; continue; }
-      }
-      if (isPunct(k, "}")) { ++brace; continue; }
-      if (isPunct(k, "{")) {
-        if (brace > 0) { --brace; continue; }
-        return false;
-      }
-      if (paren > 0 || bracket > 0 || brace > 0)
+      return end;
+    };
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (isIdent(i, "_Generic")) {
+        size_t lp = nextSig(i);
+        if (!isPunct(lp, "("))
+          continue;
+        size_t rp = match(lp, "(", ")");
+        if (rp == kNPos)
+          continue;
+        int par = 0, brk = 0, brc = 0;
+        for (size_t k = lp + 1; k < rp; ++k) {
+          if (isPunct(k, "(")) ++par;
+          else if (isPunct(k, ")")) --par;
+          else if (isPunct(k, "[")) ++brk;
+          else if (isPunct(k, "]")) --brk;
+          else if (isPunct(k, "{")) ++brc;
+          else if (isPunct(k, "}")) --brc;
+          else if (par == 0 && brk == 0 && brc == 0 && isPunct(k, ",")) {
+            markRange(k, rp);
+            break;
+          }
+        }
         continue;
-      if (isPunct(k, ";") || isPunct(k, ","))
-        return false;
-      if (isPunct(k, "&&") || isPunct(k, "||")) {
+      }
+      if (isPunct(i, "&&") || isPunct(i, "||")) {
         long v = 0;
-        if (literalConstValue(exprStartBefore(k), k, &v)) {
-          if ((isPunct(k, "&&") && v == 0) ||
-              (isPunct(k, "||") && v != 0))
-            return true;
+        if (!literalConstValue(exprStartBefore(i), i, &v))
+          continue;
+        bool sc = (isPunct(i, "&&") && v == 0) || (isPunct(i, "||") && v != 0);
+        if (!sc)
+          continue;
+        size_t start = nextSig(i);
+        markRange(start, exprEnd(start));
+        continue;
+      }
+      if (isPunct(i, "?")) {
+        size_t ci = kNPos;
+        int par = 0, brk = 0, brc = 0, td = 0;
+        for (size_t k = i + 1; k < toks_.size(); ++k) {
+          if (isPunct(k, "(")) { ++par; continue; }
+          if (isPunct(k, ")")) { if (par == 0) break; --par; continue; }
+          if (isPunct(k, "[")) { ++brk; continue; }
+          if (isPunct(k, "]")) { if (brk == 0) break; --brk; continue; }
+          if (isPunct(k, "{")) { ++brc; continue; }
+          if (isPunct(k, "}")) { if (brc == 0) break; --brc; continue; }
+          if (par || brk || brc) continue;
+          if (isPunct(k, ";") || isPunct(k, ",")) break;
+          if (isPunct(k, "?")) ++td;
+          else if (isPunct(k, ":")) {
+            if (td == 0) { ci = k; break; }
+            --td;
+          }
         }
-        continue;
-      }
-    }
-    return false;
-  }
-
-  /// True when `pos` is in the unselected arm of a conditional whose constant
-  /// condition selects the other arm (`0 ? x : y`, `1 ? y : x`).
-  bool inDeadConditionalArm(size_t pos) const {
-    int paren = 0, bracket = 0, brace = 0, tdepth = 0;
-    size_t qi = kNPos;
-    for (size_t k = pos; k > 0;) {
-      --k;
-      if (isPunct(k, ")")) { ++paren; continue; }
-      if (isPunct(k, "(")) {
-        if (paren > 0) { --paren; continue; }
-      }
-      if (isPunct(k, "]")) { ++bracket; continue; }
-      if (isPunct(k, "[")) {
-        if (bracket > 0) { --bracket; continue; }
-      }
-      if (isPunct(k, "}")) { ++brace; continue; }
-      if (isPunct(k, "{")) {
-        if (brace > 0) { --brace; continue; }
-        return false;
-      }
-      if (paren > 0 || bracket > 0 || brace > 0)
-        continue;
-      if (isPunct(k, ";") || isPunct(k, ","))
-        return false;
-      if (isPunct(k, ":")) {
-        ++tdepth;
-        continue;
-      }
-      if (isPunct(k, "?")) {
-        if (tdepth == 0) {
-          qi = k;
-          break;
-        }
-        --tdepth;
-      }
-    }
-    if (qi == kNPos)
-      return false;
-    size_t ci = kNPos;
-    int p2 = 0, b2 = 0, br2 = 0, t2 = 0;
-    for (size_t k = qi + 1; k < toks_.size(); ++k) {
-      if (isPunct(k, "(")) { ++p2; continue; }
-      if (isPunct(k, ")")) {
-        if (p2 == 0) break;
-        --p2;
-        continue;
-      }
-      if (isPunct(k, "[")) { ++b2; continue; }
-      if (isPunct(k, "]")) {
-        if (b2 == 0) break;
-        --b2;
-        continue;
-      }
-      if (isPunct(k, "{")) { ++br2; continue; }
-      if (isPunct(k, "}")) {
-        if (br2 == 0) break;
-        --br2;
-        continue;
-      }
-      if (p2 || b2 || br2)
-        continue;
-      if (isPunct(k, ";") || isPunct(k, ","))
-        break;
-      if (isPunct(k, "?")) ++t2;
-      else if (isPunct(k, ":")) {
-        if (t2 == 0) { ci = k; break; }
-        --t2;
-      }
-    }
-    if (ci == kNPos)
-      return false;
-    bool inTrue = pos > qi && pos < ci;
-    bool inFalse = false;
-    if (pos > ci) {
-      inFalse = true;
-      int p3 = 0, b3 = 0, br3 = 0;
-      for (size_t k = ci + 1; k < pos; ++k) {
-        if (isPunct(k, "(")) ++p3;
-        else if (isPunct(k, ")")) { if (p3 > 0) --p3; }
-        else if (isPunct(k, "[")) ++b3;
-        else if (isPunct(k, "]")) { if (b3 > 0) --b3; }
-        else if (isPunct(k, "{")) ++br3;
-        else if (isPunct(k, "}")) { if (br3 > 0) --br3; }
-        else if (p3 == 0 && b3 == 0 && br3 == 0 &&
-                 (isPunct(k, ";") || isPunct(k, ","))) {
-          inFalse = false;
-          break;
+        if (ci == kNPos)
+          continue;
+        long cond = 0;
+        if (!literalConstValue(exprStartBefore(i), i, &cond))
+          continue;
+        if (cond == 0)
+          markRange(i + 1, ci);
+        else {
+          size_t start = nextSig(ci);
+          markRange(start, exprEnd(start));
         }
       }
     }
-    if (!inTrue && !inFalse)
-      return false;
-    long cond = 0;
-    if (!literalConstValue(exprStartBefore(qi), qi, &cond))
-      return false;
-    return (cond == 0 && inTrue) || (cond != 0 && inFalse);
   }
 
   /// True when `from` sits inside an unevaluated operand: `sizeof`, an
   /// unselected `_Generic` association, or a dead short-circuit/conditional
   /// arm (issue #941).
   bool inUnevaluatedContext(size_t from) const {
-    if (inGenericAssociation(from) || inDeadShortCircuit(from) ||
-        inDeadConditionalArm(from))
+    if (from < unevaluated_.size() && unevaluated_[from])
       return true;
     int paren = 0;
     for (size_t k = from; k > 0;) {
@@ -4669,6 +4585,7 @@ private:
   /// extent.  Only call sites that pass the address of a *provable* array
   /// alias are recorded, so an unknown inner pointer stays silent.
   std::map<std::string, TrackedArrayPointer> ptr2Params_;
+  std::vector<bool> unevaluated_;
 
   void collectPointerToPointerParams() {
     for (size_t i = 0; i < toks_.size(); ++i) {
