@@ -268,6 +268,26 @@ std::string defaultOutputName(const std::string &input) {
   return result;
 }
 
+/// Sidecars are written beside the object file. Destinations such as
+/// /dev/null or /dev/stdout are valid compile outputs but not regular files
+/// in a writable directory, so there is nowhere to place a sidecar there.
+static bool outputCanHostSidecar(const std::string &path) {
+  llvm::sys::fs::file_status st;
+  if (!llvm::sys::fs::status(path, st) &&
+      st.type() != llvm::sys::fs::file_type::regular_file)
+    return false;
+  llvm::StringRef parent = llvm::sys::path::parent_path(path);
+  if (parent.empty())
+    parent = ".";
+#ifndef _WIN32
+  if (::access(parent.str().c_str(), W_OK) != 0)
+    return false;
+#else
+  (void)parent;
+#endif
+  return true;
+}
+
 /// Paths that this invocation may write as its build result. A failed build
 /// removes them so a previous executable/object cannot be mistaken for the
 /// output of the current invocation. Issue #833.
@@ -303,7 +323,7 @@ plannedOutputPaths(const DriverOptions &opts,
     if (!opts.output.empty()) {
       add(opts.output);
     } else {
-      const char *suffix = opts.compileOnly ? ".o" : ".s";
+      const char *suffix = opts.assemblyOnly ? ".s" : ".o";
       for (const auto &in : inputs)
         add(defaultOutputName(in) + suffix);
     }
@@ -1552,6 +1572,16 @@ static bool isSafeOptimizationFlag(llvm::StringRef s) {
   return false;
 }
 
+/// Link inputs given as bare paths (static archives, shared objects and
+/// object files) are files, not flags. They must survive the linker-only
+/// filter on a `-c` step and are accepted by the STRICT allow-list, where
+/// cross-TU ABI is checked through each object's interface manifest.
+static bool isLinkInputPath(llvm::StringRef s) {
+  return s.ends_with(".a") || s.ends_with(".so") || s.ends_with(".dylib") ||
+         s.ends_with(".lib") || s.ends_with(".o") || s.ends_with(".obj") ||
+         s.ends_with(".tbd");
+}
+
 static bool strictSafePassthroughAllowed(const std::vector<std::string> &extra) {
   for (size_t i = 0; i < extra.size(); ++i) {
     llvm::StringRef raw = extra[i];
@@ -1561,6 +1591,11 @@ static bool strictSafePassthroughAllowed(const std::vector<std::string> &extra) 
     // Never allow the @ spelling in STRICT.
     if (raw.starts_with("@"))
       return false;
+    // Objects and archives reach the STRICT link through the manifest check
+    // below; rejecting them as pass-through tokens made every separate
+    // compilation link fail in STRICT while --default accepted it.
+    if (!raw.starts_with("-") && isLinkInputPath(raw))
+      continue;
     // A double-dash token is NOT merely a spelling variant of its single-dash
     // form: Clang reserves `--foo` for its own options, several of which change
     // behaviour (--ld-path=, --language=, --include=, --target=). Deciding on
@@ -2359,10 +2394,17 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
   for (size_t i = 0; i < args.size(); ++i) {
     llvm::StringRef a = args[i];
     if (a == "-L" || a == "-l" || a == "-framework" ||
-        a == "-weak_framework" || a == "-isystem" || a == "-include" ||
-        a == "-imacros" || a == "-x" || a == "--language") {
+        a == "-weak_framework" || a == "-x" || a == "--language") {
       if (i + 1 < args.size())
         ++i;
+      continue;
+    }
+    // -isystem DIR, -include FILE and -imacros FILE are compile-affecting
+    // preprocessor options, not linker flags; keep them on the compile step.
+    if (a == "-isystem" || a == "-include" || a == "-imacros") {
+      out.push_back(a.str());
+      if (i + 1 < args.size())
+        out.push_back(args[++i]);
       continue;
     }
     // -xc / -xc++ / -xobjective-c (joined) and --language=c
@@ -2374,11 +2416,6 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
     // objects and object files) must not reach a -c compile step. Otherwise
     // a c+ invocation hands a multi-megabyte archive to Clang as C
     // source, which parses it for minutes.
-    auto isLinkInput = [](llvm::StringRef s) {
-      return s.ends_with(".a") || s.ends_with(".so") || s.ends_with(".dylib") ||
-             s.ends_with(".lib") || s.ends_with(".o") || s.ends_with(".obj") ||
-             s.ends_with(".tbd");
-    };
     // -fuse-ld=* and -static-lib* are equally link-only: Clang rejects them
     // with -Wunused-command-line-argument on a -c invocation. -pthread and
     // -static are deliberately kept: the former defines _REENTRANT while
@@ -2387,7 +2424,7 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
         a.starts_with("-Wl,") || a == "-shared" ||
         a.starts_with("-fuse-ld") || a.starts_with("-static-lib") ||
         a.starts_with("-framework") || a.starts_with("-weak_framework") ||
-        isLinkInput(a))
+        isLinkInputPath(a))
       continue;
     out.push_back(args[i]);
   }
@@ -2707,10 +2744,10 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   }
   std::string output = opts.output;
   if (output.empty() && !opts.preprocessOnly) {
-    if (opts.compileOnly)
-      output = defaultOutputName(inputs[0]) + ".o";
-    else if (opts.assemblyOnly)
+    if (opts.assemblyOnly)
       output = defaultOutputName(inputs[0]) + ".s";
+    else if (opts.compileOnly)
+      output = defaultOutputName(inputs[0]) + ".o";
     else
       output =
           opts.target == TargetKind::Wasm32Wasi ? "a.wasm" : "a.out";
@@ -2793,8 +2830,19 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       // unused" warning into a hard error. The shared filter keeps the
       // compilation-affecting flags (-D/-I/-fsanitize=*) intact, and the
       // final link step still receives every original extraArgs verbatim.
-      for (const auto &a : withoutLinkerFlags(opts.extraArgs))
-        rtArgs.push_back(a);
+      // User -include/-imacros/-isystem injections belong to the app's
+      // translation units only; forwarding them here would compile the
+      // injected header into the runtime object as duplicate symbols.
+      std::vector<std::string> rtExtra = withoutLinkerFlags(opts.extraArgs);
+      for (size_t i = 0; i < rtExtra.size(); ++i) {
+        if (rtExtra[i] == "-include" || rtExtra[i] == "-imacros" ||
+            rtExtra[i] == "-isystem") {
+          if (i + 1 < rtExtra.size())
+            ++i;
+          continue;
+        }
+        rtArgs.push_back(rtExtra[i]);
+      }
       appendSafetyTail(rtArgs);
       if (runProgram(clang, rtArgs) != 0) {
         errs << "error: failed to compile instrumented C+ runtime\n";
@@ -2819,10 +2867,10 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     std::string localManifestErr;
     std::string fileOutput = output;
     if (opts.output.empty()) {
-      if (opts.compileOnly)
-        fileOutput = defaultOutputName(input) + ".o";
-      else if (opts.assemblyOnly)
+      if (opts.assemblyOnly)
         fileOutput = defaultOutputName(input) + ".s";
+      else if (opts.compileOnly)
+        fileOutput = defaultOutputName(input) + ".o";
     }
     clearExternalClasses();
     DiagnosticEngine diags;
@@ -3255,14 +3303,15 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       DRIVER_LOG(CLOG_ERROR, "compile failed: %s rc=%d", input.c_str(), rc);
       return json.finish(rc, os);
     }
-    if (opts.mode == Mode::Safe && opts.compileOnly && !output.empty()) {
-      // Emit the out-of-band ownership summary beside the object so a
-      // separately compiled dependent TU can consume this TU's effects.
+    if (opts.mode == Mode::Safe && opts.compileOnly && !opts.assemblyOnly &&
+        !fileOutput.empty() && outputCanHostSidecar(fileOutput)) {
+      // Emit the out-of-band ownership summary beside this TU's object so a
+      // separately compiled dependent TU can consume its effects.
       std::string serr;
       std::map<std::string, OwnershipSummary> ownSummaries =
           extractOwnershipSummaries(source, astArgs, input);
       if (!writeOwnershipSummarySidecar(
-              ownershipSummarySidecarPath(output), input, ownSummaries,
+              ownershipSummarySidecarPath(fileOutput), input, ownSummaries,
               &serr)) {
         errs << "error: cannot write ownership summary: " << serr << "\n";
         return json.finish(1, os);
@@ -3270,7 +3319,8 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       if (haveLocalManifest) {
         std::string ierr;
         if (!writeInterfaceManifestFile(
-                interfaceManifestPathForObject(output), localManifest, &ierr)) {
+                interfaceManifestPathForObject(fileOutput), localManifest,
+                &ierr)) {
           errs << "error: cannot write interface manifest: " << ierr << "\n";
           return json.finish(1, os);
         }
@@ -3299,9 +3349,28 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       return false;
     };
     for (const auto &a : opts.extraArgs) {
-      if (!(llvm::StringRef(a).ends_with(".o") ||
-            llvm::StringRef(a).ends_with(".obj")))
+      llvm::StringRef ar(a);
+      if (!(ar.ends_with(".o") || ar.ends_with(".obj"))) {
+        // Archives and shared libraries carry no C+ interface manifest, so
+        // STRICT cannot verify their ABI; reject them unless explicitly
+        // trusted, matching how a manifest-less object is treated.
+        if (ar.starts_with("-") || !isLinkInputPath(ar))
+          continue;
+        if (isTrustedObject(a)) {
+          if (opts.verbose)
+            human << "note: trusted legacy link input without manifest: " << a
+                  << "\n";
+          continue;
+        }
+        if (opts.strict) {
+          errs << "error: [CPLUS-ABI] UNKNOWN: link input '" << a
+               << "' has no C+ interface manifest; STRICT cannot establish "
+                  "cross-TU ABI compatibility (set CPLUS_TRUSTED_ABI_OBJECTS="
+               << a << " for a legacy or trusted archive)\n";
+          return json.finish(1, os);
+        }
         continue;
+      }
       std::string ipath = interfaceManifestPathForObject(a);
       if (!llvm::sys::fs::exists(ipath)) {
         if (isTrustedObject(a)) {

@@ -602,19 +602,28 @@ int main(int argc, char **argv) {
     opts.command = "build";
     linkOnly = true;
   } else {
-    if (positional[0] == "help") {
+    // A directory cannot be a source file, so a `build/`, `run/` or `check/`
+    // directory in the CWD must not shadow the legacy subcommand. Only an
+    // existing regular file with the command's name is treated as an input.
+    auto isExistingSourceFile = [](const std::string &s) {
+      llvm::sys::fs::file_status st;
+      if (llvm::sys::fs::status(s, st))
+        return false;
+      return st.type() == llvm::sys::fs::file_type::regular_file;
+    };
+    if (positional[0] == "help" && !isExistingSourceFile(positional[0])) {
       printUsage(outs());
       return 0;
     }
 
     // `build`, `run` and `check` remain accepted as legacy aliases only when
-    // the first word is not an existing file, so a source file named `build`
-    // or `check` still compiles as a normal input.
+    // the first word is not an existing regular file, so a source file named
+    // `build` or `check` still compiles as a normal input.
     auto isLegacyCommand = [](const std::string &s) {
       return s == "build" || s == "run" || s == "check";
     };
     if (isLegacyCommand(positional[0]) &&
-        !llvm::sys::fs::exists(positional[0])) {
+        !isExistingSourceFile(positional[0])) {
       opts.command = positional[0];
       for (size_t i = 1; i < positional.size(); ++i)
         opts.inputs.push_back(positional[i]);
