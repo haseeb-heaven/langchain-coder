@@ -8478,6 +8478,111 @@ static std::string allocCount(const std::string &countText,
   return c;
 }
 
+/// Extent of a C11 compound-literal array at `lp`:
+/// `(int[]){ 10, 20, 30 }` or `(int[4]){ 1 }`.  `closeBrace` receives the
+/// matching `}` so callers can recognise trailing pointer arithmetic.
+static bool compoundLiteralArrayExtent(const std::vector<Token> &toks,
+                                       const TokenStream &ts, size_t lp,
+                                       size_t limit, size_t *extent,
+                                       size_t *closeBrace) {
+  if (lp >= toks.size() || !ts.isPunct(lp, "("))
+    return false;
+  size_t rp = ts.matchParen(lp);
+  if (rp == kNPos || rp >= limit)
+    return false;
+  size_t lb = kNPos, rb = kNPos;
+  for (size_t k = lp + 1; k < rp; ++k) {
+    if (ts.isPunct(k, "[")) {
+      size_t r = ts.matchBracket(k);
+      if (r != kNPos && r < rp) {
+        lb = k;
+        rb = r;
+      }
+      break;
+    }
+  }
+  if (lb == kNPos || rb == kNPos)
+    return false;
+  size_t brace = ts.nextSig(rp);
+  if (brace >= limit || !ts.isPunct(brace, "{"))
+    return false;
+  size_t cb = ts.matchBrace(brace);
+  if (cb == kNPos || cb <= brace)
+    return false;
+  *closeBrace = cb;
+  if (ts.nextSig(lb) != rb) {
+    size_t e = ts.nextSig(lb);
+    if (e >= rb || toks[e].kind != TokKind::Number)
+      return false;
+    char *endp = nullptr;
+    unsigned long long v = strtoull(toks[e].text.c_str(), &endp, 0);
+    if (!endp || *endp != '\0' || v == 0)
+      return false;
+    *extent = static_cast<size_t>(v);
+    return true;
+  }
+  size_t cursor = 0, maxExt = 0;
+  bool any = false;
+  size_t i = ts.nextSig(brace);
+  while (i < cb) {
+    long elemIndex = static_cast<long>(cursor);
+    bool designated = false;
+    size_t j = i;
+    while (j < cb) {
+      if (ts.isPunct(j, "[")) {
+        size_t r = ts.matchBracket(j);
+        if (r == kNPos || r >= cb)
+          break;
+        if (!designated) {
+          size_t v = ts.nextSig(j);
+          if (v < r && toks[v].kind == TokKind::Number) {
+            char *ep = nullptr;
+            unsigned long long n = strtoull(toks[v].text.c_str(), &ep, 0);
+            if (ep && *ep == '\0') {
+              elemIndex = static_cast<long>(n);
+              designated = true;
+            }
+          }
+        }
+        j = ts.nextSig(r);
+        continue;
+      }
+      if (ts.isPunct(j, ".")) {
+        j = ts.nextSig(j);
+        if (j < cb && toks[j].kind == TokKind::Identifier)
+          j = ts.nextSig(j);
+        continue;
+      }
+      break;
+    }
+    int par = 0, brk = 0, brc = 0;
+    while (j < cb) {
+      if (ts.isPunct(j, "(")) ++par;
+      else if (ts.isPunct(j, ")")) { if (par > 0) --par; }
+      else if (ts.isPunct(j, "[")) ++brk;
+      else if (ts.isPunct(j, "]")) { if (brk > 0) --brk; }
+      else if (ts.isPunct(j, "{")) ++brc;
+      else if (ts.isPunct(j, "}")) { if (brc > 0) --brc; }
+      else if (ts.isPunct(j, ",") && par == 0 && brk == 0 && brc == 0)
+        break;
+      j = ts.nextSig(j);
+    }
+    if (elemIndex < 0)
+      elemIndex = 0;
+    if (static_cast<size_t>(elemIndex) + 1 > maxExt)
+      maxExt = static_cast<size_t>(elemIndex) + 1;
+    cursor = static_cast<size_t>(elemIndex) + 1;
+    any = true;
+    if (j < cb)
+      j = ts.nextSig(j);
+    i = j;
+  }
+  if (!any || maxExt == 0)
+    return false;
+  *extent = maxExt;
+  return true;
+}
+
 static bool resolveAliasExtent(
     const std::string &src, const std::vector<Token> &toks,
     const TokenStream &ts, size_t from, size_t end, size_t sitePos,
@@ -8667,6 +8772,29 @@ static void collectAliasBoundsSites(
       continue;
 
     AliasExtent ext;
+    // Pointer initialised from a compound literal array (issue #939):
+    // `int *p = (int[]){ 10, 20, 30 };` and `int *q = (int[]){...} + 1;`.
+    size_t clExtent = 0, clClose = kNPos;
+    if (compoundLiteralArrayExtent(toks, ts, rhs, rend, &clExtent, &clClose)) {
+      long long offset = 0;
+      size_t after = ts.nextSig(clClose);
+      if (after < rend && (ts.isPunct(after, "+") || ts.isPunct(after, "-"))) {
+        size_t num = ts.nextSig(after);
+        if (num < rend && toks[num].kind == TokKind::Number) {
+          char *ep = nullptr;
+          long long amount = strtoll(toks[num].text.c_str(), &ep, 0);
+          if (ep && *ep == '\0')
+            offset = ts.isPunct(after, "-") ? -amount : amount;
+        }
+      }
+      long long remaining = static_cast<long long>(clExtent) - offset;
+      if (remaining < 0)
+        remaining = 0;
+      AliasExtent cl{std::to_string(remaining), name};
+      scopeExtent(ts, lhs, cl);
+      facts[name] = cl;
+      continue;
+    }
     if (resolveAliasExtent(src, toks, ts, rhs, rend, rhs, facts, members, rows,
                            ptrAlias, ext)) {
       scopeExtent(ts, lhs, ext);

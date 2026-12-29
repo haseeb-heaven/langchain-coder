@@ -6709,10 +6709,29 @@ public:
                   !ovd->getType()->isPointerType())
                 stackAliasOwner_[declKey(vd)] =
                     declKey(ovd);
-      if (const auto *cle = dyn_cast<CompoundLiteralExpr>(
-              init->IgnoreParenCasts()))
-        if (const auto *cat = ctx_.getAsConstantArrayType(cle->getType()))
-          compoundLiteralVars_[vd] = cat->getSize().getZExtValue();
+      // Pointer decay of a compound literal array: carry the literal's
+      // extent (minus a constant pointer offset) so constant subscripts
+      // through the named pointer stay bounded too (issue #939).
+      const Expr *clInit = init->IgnoreParenCasts();
+      long long clOffset = 0;
+      while (const auto *bo = dyn_cast<BinaryOperator>(clInit)) {
+        if (bo->getOpcode() != BO_Add && bo->getOpcode() != BO_Sub)
+          break;
+        Expr::EvalResult r;
+        if (!bo->getRHS()->EvaluateAsInt(r, ctx_) || !r.Val.isInt())
+          break;
+        long long delta = r.Val.getInt().getSExtValue();
+        clOffset += (bo->getOpcode() == BO_Sub ? -delta : delta);
+        clInit = bo->getLHS()->IgnoreParenCasts();
+      }
+      if (const auto *cle = dyn_cast<CompoundLiteralExpr>(clInit))
+        if (const auto *cat = ctx_.getAsConstantArrayType(cle->getType())) {
+          long long ext =
+              static_cast<long long>(cat->getSize().getZExtValue()) - clOffset;
+          if (ext < 0)
+            ext = 0;
+          compoundLiteralVars_[vd] = static_cast<unsigned long long>(ext);
+        }
       if (const auto *call = dyn_cast<CallExpr>(init)) {
         if (call->getDirectCallee() &&
             functionsReturningFreed_.count(
