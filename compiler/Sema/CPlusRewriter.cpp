@@ -111,16 +111,23 @@ std::map<std::string, std::vector<VisibilityDecl>> &externalVisibility() {
   return decls;
 }
 
-/// A macro defined in a lowered `.hp` header whose expansion calls a
-/// visibility-restricted function.  A call site that expands one of these
-/// macros is the same call and must be checked against the caller's file.
-struct ExternalVisibilityMacro {
-  bool functionLike = false;
-  std::vector<std::string> functions;
+/// One spelling in a macro expansion; kind is tracked so parameter
+/// substitution only matches identifier tokens.
+struct MacroToken {
+  std::string text;
+  bool ident = false;
 };
 
-std::map<std::string, ExternalVisibilityMacro> &externalVisibilityMacros() {
-  static std::map<std::string, ExternalVisibilityMacro> macros;
+/// A macro defined in a lowered `.hp` header, remembered so later
+/// translation units can follow its expansion and see through wrapper macros.
+struct HeaderMacroDef {
+  bool functionLike = false;
+  std::vector<std::string> params;
+  std::vector<MacroToken> body;
+};
+
+std::map<std::string, HeaderMacroDef> &externalMacros() {
+  static std::map<std::string, HeaderMacroDef> macros;
   return macros;
 }
 
@@ -132,6 +139,7 @@ struct MacroDef {
   bool undef = false;
   size_t bodyBegin = static_cast<size_t>(-1);
   size_t bodyEnd = static_cast<size_t>(-1);
+  std::vector<std::string> params;
 };
 
 std::string normalizedPath(const std::string &path) {
@@ -504,7 +512,7 @@ public:
     collectMacroNames();
     collectVisibilityDeclarations();
     collectMacroDefinitions();
-    collectHeaderVisibilityMacros();
+    collectHeaderMacros();
     checkVisibilityCalls();
     emitTranslationUnit();
 
@@ -5127,7 +5135,14 @@ private:
           ts[bodyBegin].offset == ts[name].offset + ts[name].text.size()) {
         d.functionLike = true;
         size_t rp = ts.matchParen(bodyBegin);
-        bodyBegin = rp == kNPos ? kNPos : ts.nextSig(rp);
+        if (rp == kNPos) {
+          bodyBegin = kNPos;
+        } else {
+          for (size_t a = ts.nextSig(bodyBegin); a < rp; a = ts.nextSig(a))
+            if (ts[a].kind == TokKind::Identifier)
+              d.params.push_back(ts[a].text);
+          bodyBegin = ts.nextSig(rp);
+        }
       }
       d.bodyBegin = bodyBegin;
       d.bodyEnd = bodyBegin;
@@ -5165,68 +5180,239 @@ private:
     return found;
   }
 
-  /// Functions reachable through a macro expansion (transitively through
-  /// other macros) that are visibility-restricted when called by this TU.
-  void restrictedMacroFunctions(const std::string &name, size_t usePos,
-                                std::set<std::string> &visited,
-                                std::vector<std::string> &out) const {
-    if (!visited.insert(name).second)
-      return;
-    const MacroDef *local = macroAt(name, usePos);
-    if (local != nullptr) {
-      if (local->bodyBegin == kNPos)
-        return;
-      for (size_t k = local->bodyBegin; k < local->bodyEnd; ++k) {
-        if (ts[k].kind != TokKind::Identifier)
-          continue;
-        const std::string &ident = ts[k].text;
-        size_t prev = ts.prevSig(k);
-        bool memberLike = prev != kNPos && prev >= local->bodyBegin &&
-                          (ts.isPunct(prev, ".") || ts.isPunct(prev, "->") ||
-                           ts.isPunct(prev, "::"));
-        if (externalVisibility().count(ident) &&
-            ts.isPunct(ts.nextSig(k), "(") && !memberLike) {
-          out.push_back(ident);
-          continue;
-        }
-        auto ext = externalVisibilityMacros().find(ident);
-        if (ext != externalVisibilityMacros().end()) {
-          for (const std::string &fn : ext->second.functions)
-            out.push_back(fn);
-          continue;
-        }
-        if (macroAt(ident, usePos) != nullptr)
-          restrictedMacroFunctions(ident, usePos, visited, out);
-      }
-      return;
+  /// Convert a token range into macro-expansion tokens (no trivia).
+  std::vector<MacroToken> macroTokenSeq(size_t from, size_t to) const {
+    std::vector<MacroToken> out;
+    if (from == kNPos || from >= ts.size())
+      return out;
+    for (size_t k = from; k < to && k < ts.size(); ++k) {
+      if (ts.isTrivia(k) || ts[k].kind == TokKind::EndOfFile)
+        continue;
+      MacroToken t;
+      t.text = ts[k].text;
+      t.ident = ts[k].kind == TokKind::Identifier;
+      out.push_back(std::move(t));
     }
-    auto ext = externalVisibilityMacros().find(name);
-    if (ext != externalVisibilityMacros().end())
-      for (const std::string &fn : ext->second.functions)
-        out.push_back(fn);
+    return out;
   }
 
-  /// Remember header-defined macros that wrap restricted functions so later
-  /// translation units reject their use from an unauthorised file.
-  void collectHeaderVisibilityMacros() {
+  struct MacroBody {
+    bool functionLike = false;
+    std::vector<std::string> params;
+    std::vector<MacroToken> body;
+  };
+
+  /// Definition in effect for `name` at `usePos`: a local `#define` wins over
+  /// a header macro with the same name.
+  bool lookupMacro(const std::string &name, size_t usePos,
+                   MacroBody *out) const {
+    const MacroDef *local = macroAt(name, usePos);
+    if (local != nullptr) {
+      out->functionLike = local->functionLike;
+      out->params = local->params;
+      out->body = local->bodyBegin == kNPos
+                      ? std::vector<MacroToken>()
+                      : macroTokenSeq(local->bodyBegin, local->bodyEnd);
+      return true;
+    }
+    auto ext = externalMacros().find(name);
+    if (ext == externalMacros().end())
+      return false;
+    out->functionLike = ext->second.functionLike;
+    out->params = ext->second.params;
+    out->body = ext->second.body;
+    return true;
+  }
+
+  /// Split a function-like macro invocation starting at the '(' at `openIdx`.
+  static bool parseMacroArgs(const std::vector<MacroToken> &seq,
+                             size_t openIdx,
+                             std::vector<std::vector<MacroToken>> &args,
+                             size_t *afterIdx) {
+    if (openIdx >= seq.size() || seq[openIdx].ident ||
+        seq[openIdx].text != "(")
+      return false;
+    std::vector<MacroToken> cur;
+    int paren = 0, bracket = 0, brace = 0;
+    bool sawComma = false;
+    for (size_t k = openIdx + 1; k < seq.size(); ++k) {
+      const MacroToken &t = seq[k];
+      if (!t.ident) {
+        if (t.text == "(") ++paren;
+        else if (t.text == ")") {
+          if (paren == 0 && bracket == 0 && brace == 0) {
+            if (sawComma || !cur.empty())
+              args.push_back(cur);
+            *afterIdx = k + 1;
+            return true;
+          }
+          if (paren > 0) --paren;
+        } else if (t.text == "[") ++bracket;
+        else if (t.text == "]") --bracket;
+        else if (t.text == "{") ++brace;
+        else if (t.text == "}") --brace;
+        else if (t.text == "," && paren == 0 && bracket == 0 &&
+                 brace == 0) {
+          args.push_back(cur);
+          cur.clear();
+          sawComma = true;
+          continue;
+        }
+      }
+      cur.push_back(t);
+    }
+    return false;
+  }
+
+  /// Expand macro invocations in `seq` using definitions in effect at
+  /// `usePos`.  Parameters are substituted positionally, and expansion is
+  /// recursive with an active-name guard so self-referential macros stop.
+  std::vector<MacroToken>
+  expandMacroTokens(const std::vector<MacroToken> &seq, size_t usePos,
+                    int depth, std::set<std::string> &active) const {
+    std::vector<MacroToken> out;
+    if (depth > 16)
+      return seq;
+    for (size_t i = 0; i < seq.size(); ++i) {
+      const MacroToken &t = seq[i];
+      if (!t.ident || active.count(t.text)) {
+        out.push_back(t);
+        continue;
+      }
+      MacroBody def;
+      if (!lookupMacro(t.text, usePos, &def)) {
+        out.push_back(t);
+        continue;
+      }
+      std::vector<MacroToken> expanded;
+      size_t nextIdx = i + 1;
+      if (def.functionLike) {
+        if (i + 1 >= seq.size() || seq[i + 1].ident ||
+            seq[i + 1].text != "(") {
+          out.push_back(t);
+          continue;
+        }
+        std::vector<std::vector<MacroToken>> args;
+        size_t after = 0;
+        if (!parseMacroArgs(seq, i + 1, args, &after)) {
+          out.push_back(t);
+          continue;
+        }
+        if (args.empty() && def.params.size() == 1)
+          args.push_back({});
+        if (args.size() != def.params.size()) {
+          out.push_back(t);
+          continue;
+        }
+        std::set<std::string> subActive = active;
+        subActive.insert(t.text);
+        std::map<std::string, std::vector<MacroToken>> substituted;
+        for (size_t p = 0; p < def.params.size(); ++p)
+          substituted[def.params[p]] =
+              expandMacroTokens(args[p], usePos, depth + 1, subActive);
+        for (const MacroToken &bt : def.body) {
+          if (bt.ident) {
+            auto it = substituted.find(bt.text);
+            if (it != substituted.end()) {
+              expanded.insert(expanded.end(), it->second.begin(),
+                              it->second.end());
+              continue;
+            }
+          }
+          expanded.push_back(bt);
+        }
+        nextIdx = after;
+      } else {
+        expanded = def.body;
+      }
+      std::set<std::string> subActive = active;
+      subActive.insert(t.text);
+      expanded = expandMacroTokens(expanded, usePos, depth + 1, subActive);
+      out.insert(out.end(), expanded.begin(), expanded.end());
+      i = nextIdx - 1;
+    }
+    return out;
+  }
+
+  /// Remember header macros so a later translation unit can expand them and
+  /// find calls to restricted functions hidden behind wrapper macros.
+  void collectHeaderMacros() {
     if (!headerMode_)
       return;
     for (const MacroDef &d : macroDefs_) {
-      if (d.undef || d.bodyBegin == kNPos)
+      if (d.undef) {
+        externalMacros().erase(d.name);
         continue;
-      std::set<std::string> visited;
-      std::vector<std::string> functions;
-      restrictedMacroFunctions(d.name, d.pos + 1, visited, functions);
-      if (functions.empty())
-        continue;
-      ExternalVisibilityMacro &entry = externalVisibilityMacros()[d.name];
-      entry.functionLike = entry.functionLike || d.functionLike;
-      for (const std::string &fn : functions) {
-        if (std::find(entry.functions.begin(), entry.functions.end(), fn) ==
-            entry.functions.end())
-          entry.functions.push_back(fn);
+      }
+      HeaderMacroDef def;
+      def.functionLike = d.functionLike;
+      def.params = d.params;
+      if (d.bodyBegin != kNPos)
+        def.body = macroTokenSeq(d.bodyBegin, d.bodyEnd);
+      externalMacros()[d.name] = std::move(def);
+    }
+  }
+
+  /// True when the token at `idx` in `seq` is the callee of a call, either
+  /// directly `fn(...)` or through a parenthesized designator `(fn)(...)`.
+  /// `tail` supplies tokens that follow a macro expansion at its use site.
+  static bool calledAt(const std::vector<MacroToken> &seq, size_t idx,
+                       const std::vector<MacroToken> &tail) {
+    auto tokAt = [&](size_t k) -> const MacroToken * {
+      if (k < seq.size())
+        return &seq[k];
+      size_t t = k - seq.size();
+      if (t < tail.size())
+        return &tail[t];
+      return nullptr;
+    };
+    const MacroToken *nxt = tokAt(idx + 1);
+    if (nxt != nullptr && !nxt->ident && nxt->text == "(")
+      return true;
+    size_t l = idx, r = idx;
+    bool wrapped = false;
+    while (l > 0) {
+      const MacroToken *lp = tokAt(l - 1);
+      const MacroToken *rp = tokAt(r + 1);
+      if (lp != nullptr && !lp->ident && lp->text == "(" &&
+          rp != nullptr && !rp->ident && rp->text == ")") {
+        --l;
+        ++r;
+        wrapped = true;
+      } else {
+        break;
       }
     }
+    if (!wrapped)
+      return false;
+    const MacroToken *after = tokAt(r + 1);
+    return after != nullptr && !after->ident && after->text == "(";
+  }
+
+  /// True when the identifier token at `i` in the TU stream is called,
+  /// allowing a parenthesized designator like `(fn)(...)`.
+  bool calledInStream(size_t i) const {
+    size_t next = ts.nextSig(i);
+    if (next < ts.size() && ts.isPunct(next, "("))
+      return true;
+    size_t l = i, r = i;
+    bool wrapped = false;
+    while (l > 0) {
+      size_t lp = ts.prevSig(l);
+      size_t rp = ts.nextSig(r);
+      if (lp != kNPos && ts.isPunct(lp, "(") && rp < ts.size() &&
+          ts.isPunct(rp, ")")) {
+        l = lp;
+        r = rp;
+        wrapped = true;
+      } else {
+        break;
+      }
+    }
+    if (!wrapped)
+      return false;
+    size_t after = ts.nextSig(r);
+    return after < ts.size() && ts.isPunct(after, "(");
   }
 
   /// VIS-1/VIS-2: a macro that expands to a call to a private/internal
@@ -5238,20 +5424,59 @@ private:
       if (ts[i].kind != TokKind::Identifier || isPreprocessorLine(i))
         continue;
       const std::string &name = ts[i].text;
-      const MacroDef *local = macroAt(name, i);
-      auto ext = externalVisibilityMacros().find(name);
-      if (local == nullptr && ext == externalVisibilityMacros().end())
+      MacroBody def;
+      if (!lookupMacro(name, i, &def))
         continue;
-      bool functionLike = false;
-      if (local != nullptr)
-        functionLike = functionLike || local->functionLike;
-      if (ext != externalVisibilityMacros().end())
-        functionLike = functionLike || ext->second.functionLike;
-      if (functionLike && !ts.isPunct(ts.nextSig(i), "("))
-        continue;
-      std::set<std::string> visited;
-      std::vector<std::string> functions;
-      restrictedMacroFunctions(name, i, visited, functions);
+      std::vector<MacroToken> callSeq;
+      MacroToken nameTok;
+      nameTok.text = name;
+      nameTok.ident = true;
+      callSeq.push_back(nameTok);
+      size_t invokeEnd = i + 1;
+      if (def.functionLike) {
+        size_t lp = ts.nextSig(i);
+        if (lp >= ts.size() || !ts.isPunct(lp, "("))
+          continue;
+        size_t rp = ts.matchParen(lp);
+        if (rp == kNPos)
+          continue;
+        for (size_t k = lp; k <= rp; ++k) {
+          if (ts.isTrivia(k) || ts[k].kind == TokKind::EndOfFile)
+            continue;
+          MacroToken t;
+          t.text = ts[k].text;
+          t.ident = ts[k].kind == TokKind::Identifier;
+          callSeq.push_back(std::move(t));
+        }
+        invokeEnd = rp + 1;
+      }
+      std::vector<MacroToken> tail;
+      size_t tailFrom = ts.nextSig(invokeEnd - 1);
+      for (size_t k = tailFrom; k < ts.size() && tail.size() < 16; ++k) {
+        if (ts.isTrivia(k) || ts[k].kind == TokKind::EndOfFile)
+          continue;
+        MacroToken t;
+        t.text = ts[k].text;
+        t.ident = ts[k].kind == TokKind::Identifier;
+        tail.push_back(std::move(t));
+        if (!t.ident && (t.text == ";" || t.text == "{" || t.text == "}"))
+          break;
+      }
+      std::set<std::string> active;
+      std::vector<MacroToken> expanded =
+          expandMacroTokens(callSeq, i, 0, active);
+      std::set<std::string> functions;
+      for (size_t k = 0; k < expanded.size(); ++k) {
+        if (!expanded[k].ident ||
+            !externalVisibility().count(expanded[k].text))
+          continue;
+        if (k > 0 && !expanded[k - 1].ident &&
+            (expanded[k - 1].text == "." || expanded[k - 1].text == "->" ||
+             expanded[k - 1].text == "::"))
+          continue;
+        if (calledAt(expanded, k, tail))
+          functions.insert(expanded[k].text);
+      }
       for (const std::string &fn : functions) {
         auto entry = externalVisibility().find(fn);
         if (entry == externalVisibility().end())
@@ -5313,7 +5538,8 @@ private:
       if (entry == externalVisibility().end())
         continue;
       size_t next = ts.nextSig(i);
-      if (next >= ts.size() || !ts.isPunct(next, "("))
+      bool directCall = next < ts.size() && ts.isPunct(next, "(");
+      if (!directCall && !calledInStream(i))
         continue;
       size_t prev = ts.prevSig(i);
       if (prev != kNPos &&
@@ -5326,7 +5552,7 @@ private:
         continue;
       // A file-scope function declarator (prototype or definition) is not a
       // call: `int foo(int);` / `private int foo(int) { ... }`.
-      if (brace == 0) {
+      if (brace == 0 && directCall) {
         size_t rp = ts.matchParen(next);
         size_t after = rp == kNPos ? kNPos : ts.nextSig(rp);
         bool declaratorTail =
@@ -5874,7 +6100,7 @@ void clearExternalClasses() {
   externalCtors().clear();
   externalResources().clear();
   externalVisibility().clear();
-  externalVisibilityMacros().clear();
+  externalMacros().clear();
   externalClassSummaries().clear();
   externalFunctionReturnClasses().clear();
 }

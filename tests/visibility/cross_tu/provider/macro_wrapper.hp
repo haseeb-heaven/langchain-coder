@@ -3,5 +3,6 @@
 #define CPLUS_VISIBILITY_MACRO_WRAPPER_HP
 #include "provider.hp"
 #define PROVIDER_CALL_SECRET(x) provider_secret(x)
+#define PROVIDER_SECRET provider_secret
 #define PROVIDER_CALL_PUBLIC(x) provider_public(x)
 #endif
