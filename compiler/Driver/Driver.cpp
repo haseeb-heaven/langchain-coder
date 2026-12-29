@@ -2436,7 +2436,10 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
 
 static std::vector<std::string> backendArgs(const DriverOptions &opts) {
   std::vector<std::string> args;
-  args.push_back(opts.mode == Mode::LegacyC ? "-std=gnu89" : "-std=gnu17");
+  // Issue #940: the legacy C compatibility mode must accept the same standard
+  // C99/C11 constructs as clang's default and Safe mode. Explicit user -std=
+  // flags are appended after the backend arguments and still win.
+  args.push_back("-std=gnu17");
   args.push_back("-fbracket-depth=" + std::to_string(kMaxNestingDepth));
   args.push_back("-fno-common");
   args.push_back("-Wno-unused-parameter");
