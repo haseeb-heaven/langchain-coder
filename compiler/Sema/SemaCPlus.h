@@ -68,6 +68,9 @@ struct RewrittenSource {
   std::vector<std::string> classTypes;
   /// Metadata for each class declared in this translation unit.
   std::vector<ExternalClassSummary> classSummaries;
+  /// Function name -> C+ class returned, for functions whose declaration was
+  /// seen in this unit (including lowered `.hp` headers).
+  std::map<std::string, std::string> functionReturnClasses;
   /// Extents of fixed-size arrays declared in this translation unit, used by
   /// `arr.len` and by the static bounds check.
   std::map<std::string, size_t> arrayLengths;

@@ -2894,6 +2894,8 @@ bool lowerStlTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
   std::string prefix;
   for (const auto &code : generated) prefix += code + "\n";
   std::vector<Token> wrappers = lexCPlus(prefix);
+  if (!wrappers.empty() && wrappers.back().kind == TokKind::EndOfFile)
+    wrappers.pop_back();
   // A wrapper must follow the element types it names, and must precede the
   // first declaration that uses it -- a policy container used as a class field
   // is such a use, so the field type has to be complete at the field.

@@ -353,6 +353,19 @@ if matches "bounds_arithmetic"; then
   fi
 fi
 
+# --- auto from a function returning a .hp class (issue #930) ----------------
+
+if matches "hp_auto_class_return"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/hp_auto_class_return/run_suite.py" \
+      >"$OUT/hp_auto_class_return.suite.log" 2>&1; then
+    pass "hp_auto_class_return"
+  else
+    cat "$OUT/hp_auto_class_return.suite.log" >&2
+    fail "hp_auto_class_return" "see tests/out/hp_auto_class_return.suite.log"
+  fi
+fi
+
 # --- raw-C string / object-extent gaps (issue #382) ------------------------
 
 if matches "raw_extent"; then

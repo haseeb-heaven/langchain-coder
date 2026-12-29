@@ -134,6 +134,108 @@ else
   bad "cross_tu_reject_internal" "expected exit 1; see tests/visibility/out/cross_internal.log"
 fi
 
+# 8. Negative: a caller-local macro wrapper does not bypass VIS-1.
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_private.cp" >"$OUT/macro_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_private.log"; then
+  ok "reject_private_call_via_macro"
+else
+  bad "reject_private_call_via_macro" "expected exit 1; see tests/visibility/out/macro_private.log"
+fi
+
+# 9. Negative: a caller-local macro wrapper does not bypass VIS-2.
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_internal.cp" >"$OUT/macro_internal.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_internal' is internal" "$OUT/macro_internal.log"; then
+  ok "reject_internal_call_via_macro"
+else
+  bad "reject_internal_call_via_macro" "expected exit 1; see tests/visibility/out/macro_internal.log"
+fi
+
+# 10. Negative: a macro wrapper defined in a header is still a call site.
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_header_private.cp" >"$OUT/macro_header_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_header_private.log"; then
+  ok "reject_private_call_via_header_macro"
+else
+  bad "reject_private_call_via_header_macro" "expected exit 1; see tests/visibility/out/macro_header_private.log"
+fi
+
+# 11. Positive: macro wrappers around public functions stay accepted.
+if "$CPLUS" --sanitize=none "$ROOT/tests/visibility/cross_tu/app/main_public_macro.cp" \
+     "$ROOT/tests/visibility/cross_tu/provider/defs.cp" \
+     -o "$OUT/public_macro" >"$OUT/public_macro.log" 2>&1 &&
+   "$OUT/public_macro" >"$OUT/public_macro.stdout" 2>"$OUT/public_macro.stderr" &&
+   [ "$(cat "$OUT/public_macro.stdout")" = "11" ]; then
+  ok "allow_public_call_via_macro"
+else
+  bad "allow_public_call_via_macro" "see tests/visibility/out/public_macro.log"
+fi
+
+if "$CPLUS" --sanitize=none "$ROOT/tests/visibility/cross_tu/app/main_public_macro_header.cp" \
+     "$ROOT/tests/visibility/cross_tu/provider/defs.cp" \
+     -o "$OUT/public_macro_header" >"$OUT/public_macro_header.log" 2>&1 &&
+   "$OUT/public_macro_header" >"$OUT/public_macro_header.stdout" 2>"$OUT/public_macro_header.stderr" &&
+   [ "$(cat "$OUT/public_macro_header.stdout")" = "11" ]; then
+  ok "allow_public_call_via_header_macro"
+else
+  bad "allow_public_call_via_header_macro" "see tests/visibility/out/public_macro_header.log"
+fi
+
+# 12. Negative: object-like aliases, parenthesized designators and
+#     argument-forwarding macros do not bypass VIS-1.
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_alias_private.cp" >"$OUT/macro_alias_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_alias_private.log"; then
+  ok "reject_private_call_via_object_macro_alias"
+else
+  bad "reject_private_call_via_object_macro_alias" "expected exit 1; see tests/visibility/out/macro_alias_private.log"
+fi
+
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_parens_private.cp" >"$OUT/macro_parens_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_parens_private.log"; then
+  ok "reject_private_call_via_parenthesized_macro"
+else
+  bad "reject_private_call_via_parenthesized_macro" "expected exit 1; see tests/visibility/out/macro_parens_private.log"
+fi
+
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_forward_private.cp" >"$OUT/macro_forward_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_forward_private.log"; then
+  ok "reject_private_call_via_forwarding_macro"
+else
+  bad "reject_private_call_via_forwarding_macro" "expected exit 1; see tests/visibility/out/macro_forward_private.log"
+fi
+
+# 13. Negative: the same alias/forwarding bypasses do not beat VIS-2.
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_alias_internal.cp" >"$OUT/macro_alias_internal.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_internal' is internal" "$OUT/macro_alias_internal.log"; then
+  ok "reject_internal_call_via_macro_alias"
+else
+  bad "reject_internal_call_via_macro_alias" "expected exit 1; see tests/visibility/out/macro_alias_internal.log"
+fi
+
+# 14. Negative: a header-defined object-like alias is still a call site.
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_header_alias_private.cp" >"$OUT/macro_header_alias_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_header_alias_private.log"; then
+  ok "reject_private_call_via_header_macro_alias"
+else
+  bad "reject_private_call_via_header_macro_alias" "expected exit 1; see tests/visibility/out/macro_header_alias_private.log"
+fi
+
+# 15. Positive: after a local #undef a header wrapper no longer restricts.
+if "$CPLUS" --sanitize=none "$ROOT/tests/visibility/cross_tu/app/main_public_macro_undef.cp" \
+     -o "$OUT/public_macro_undef" >"$OUT/public_macro_undef.log" 2>&1 &&
+   "$OUT/public_macro_undef" >"$OUT/public_macro_undef.stdout" 2>"$OUT/public_macro_undef.stderr" &&
+   [ "$(cat "$OUT/public_macro_undef.stdout")" = "11" ]; then
+  ok "allow_local_code_after_header_macro_undef"
+else
+  bad "allow_local_code_after_header_macro_undef" "see tests/visibility/out/public_macro_undef.log"
+fi
+
 echo "visibility tests: $PASS passed, $FAIL failed"
 if [ "$FAIL" -ne 0 ]; then
   printf '%b\n' "$failed"
