@@ -644,6 +644,19 @@ if matches "issue_956"; then
   fi
 fi
 
+# --- defect #968: method-call argument in print()/println() ---------------
+
+if matches "issue_968"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_968.sh" \
+      >"$OUT/issue_968.suite.log" 2>&1; then
+    pass "issue_968"
+  else
+    cat "$OUT/issue_968.suite.log" >&2
+    fail "issue_968" "see tests/out/issue_968.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \

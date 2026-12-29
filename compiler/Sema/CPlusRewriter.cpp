@@ -3940,34 +3940,32 @@ private:
                 }
               }
               if (hasAnySeq) {
-                std::string out = "do { ";
+                emit("do { ");
                 for (size_t sIdx = 1; sIdx < spans.size(); ++sIdx) {
                   if (!chunks[sIdx - 1].empty())
-                    out += "print_fmt(\"" + chunks[sIdx - 1] + "\"); ";
+                    emit("print_fmt(\"" + chunks[sIdx - 1] + "\"); ");
                   size_t firstSig = ts.nextSig(spans[sIdx].first - 1);
                   if (isPrintable[sIdx] && infos[sIdx].hasSeq) {
-                    out += emitSeqLoop(infos[sIdx], ts[firstSig].text, false) +
-                           " ";
+                    emit(emitSeqLoop(infos[sIdx], ts[firstSig].text, false) +
+                         " ");
                   } else if (isPrintable[sIdx] && infos[sIdx].hasCStr) {
                     std::string recv = infos[sIdx].byRef
                                            ? ts[firstSig].text
                                            : ("&" + ts[firstSig].text);
-                    out += "print_fmt(\"{}\", " + infos[sIdx].cls + "_c_str(" +
-                           recv + ")); ";
+                    emit("print_fmt(\"{}\", " + infos[sIdx].cls + "_c_str(" +
+                         recv + ")); ");
                   } else {
-                    out += "print_fmt(\"{}\", " +
-                           joinTokens(ts, spans[sIdx].first,
-                                      spans[sIdx].second) +
-                           "); ";
+                    emit("print_fmt(\"{}\", ");
+                    emitRange(spans[sIdx].first, spans[sIdx].second);
+                    emit("); ");
                   }
                 }
                 const std::string &tail = chunks.back();
                 if (withNewline)
-                  out += "println_fmt(\"" + tail + "\"); ";
+                  emit("println_fmt(\"" + tail + "\"); ");
                 else if (!tail.empty())
-                  out += "print_fmt(\"" + tail + "\"); ";
-                out += "} while (0)";
-                emit(out);
+                  emit("print_fmt(\"" + tail + "\"); ");
+                emit("} while (0)");
                 skipTo_ = rp;
                 changed_ = true;
                 return true;
@@ -3978,9 +3976,22 @@ private:
       }
 
       bool rewroteAny = false;
-      std::string joinedArgs;
       for (size_t sIdx = 0; sIdx < spans.size(); ++sIdx) {
-        if (sIdx > 0) joinedArgs += ", ";
+        size_t s0 = spans[sIdx].first;
+        size_t s1 = spans[sIdx].second;
+        size_t firstSig = ts.nextSig(s0 - 1);
+        PrintableInfo info;
+        if (firstSig < s1 && ts[firstSig].kind == TokKind::Identifier &&
+            ts.nextSig(firstSig) >= s1 &&
+            classifyPrintable(ts[firstSig].text, info) && info.hasCStr) {
+          rewroteAny = true;
+        }
+      }
+      if (!rewroteAny)
+        return false;
+      emit(ts[i].text + "(");
+      for (size_t sIdx = 0; sIdx < spans.size(); ++sIdx) {
+        if (sIdx > 0) emit(", ");
         size_t s0 = spans[sIdx].first;
         size_t s1 = spans[sIdx].second;
         size_t firstSig = ts.nextSig(s0 - 1);
@@ -3990,15 +4001,12 @@ private:
             classifyPrintable(ts[firstSig].text, info) && info.hasCStr) {
           std::string recv =
               info.byRef ? ts[firstSig].text : ("&" + ts[firstSig].text);
-          joinedArgs += info.cls + "_c_str(" + recv + ")";
-          rewroteAny = true;
+          emit(info.cls + "_c_str(" + recv + ")");
         } else {
-          joinedArgs += joinTokens(ts, s0, s1);
+          emitRange(s0, s1);
         }
       }
-      if (!rewroteAny)
-        return false;
-      emit(ts[i].text + "(" + joinedArgs + ")");
+      emit(")");
       skipTo_ = rp;
       changed_ = true;
       return true;
