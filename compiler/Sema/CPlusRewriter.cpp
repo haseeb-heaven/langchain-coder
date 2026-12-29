@@ -12000,6 +12000,7 @@ static std::string rewriteThrowVariableStatements(const std::string &s) {
   };
   std::vector<ThrowVarScope> scopes;
   std::vector<size_t> bareThrows;
+  std::vector<std::pair<size_t, size_t>> catchBodies;
   bstack.clear();
   pstack.clear();
   for (size_t i = 0; i < s.size();) {
@@ -12056,11 +12057,32 @@ static std::string rewriteThrowVariableStatements(const std::string &s) {
           } else if (!bstack.empty()) {
             open = bstack.back();
             close = closeBrace[open];
+          } else if (pstack.empty()) {
+            // A file-scope declaration is visible to the rest of the TU.
+            open = i;
+            close = s.size() - 1;
           }
           if (open != npos && close != npos)
             scopes.push_back({i, open, close});
         } else if (isBareThrowStatementAt(s, i)) {
-          bareThrows.push_back(i);
+          bool inCatch = false;
+          for (const auto &cb : catchBodies)
+            if (cb.first <= i && i <= cb.second) {
+              inCatch = true;
+              break;
+            }
+          if (!inCatch)
+            bareThrows.push_back(i);
+        }
+      } else if (end - i == 5 && s.compare(i, 5, "catch") == 0) {
+        size_t lp = skipSpace(s, end);
+        if (lp < s.size() && s[lp] == '(') {
+          size_t rp = closeParen[lp];
+          if (rp != npos) {
+            size_t ho = skipSpace(s, rp + 1);
+            if (ho < s.size() && s[ho] == '{' && closeBrace[ho] != npos)
+              catchBodies.push_back({ho, closeBrace[ho]});
+          }
         }
       }
       i = end;
