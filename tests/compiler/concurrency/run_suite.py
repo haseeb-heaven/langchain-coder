@@ -829,6 +829,28 @@ WAVE3_SAFE = [
         "}\n"
         "int main(void) { start_all(); return slots[0].value; }\n",
     ),
+    (
+        # #964/#965 control: a host-local slot array with one launcher site
+        # and no live host access stays accepted.
+        "slots_local_array_control",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s[0].value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  struct slot slots[4] = {{0}};\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
 ]
 
 WAVE3_UNSAFE = [
@@ -1053,6 +1075,44 @@ WAVE3_UNSAFE = [
         "  return g;\n"
         "}\n",
         "DETECTED unsynchronized write to shared location 'g'",
+    ),
+    (
+        # #964: two worker entries in one loop share the same slot element.
+        "slots_two_worker_entries",
+        "#include <pthread.h>\n"
+        "static void *w1(void *arg) { int *s = arg; s[0]++; return 0; }\n"
+        "static void *w2(void *arg) { int *s = arg; s[0]++; return 0; }\n"
+        "int main(void) {\n"
+        "  int slots[4] = {0};\n"
+        "  pthread_t t1[4], t2[4];\n"
+        "  for (int i = 0; i < 4; i++) {\n"
+        "    pthread_create(&t1[i], 0, w1, &slots[i]);\n"
+        "    pthread_create(&t2[i], 0, w2, &slots[i]);\n"
+        "  }\n"
+        "  for (int i = 0; i < 4; i++) { pthread_join(t1[i], 0); "
+        "pthread_join(t2[i], 0); }\n"
+        "  return slots[0];\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'slots[i]' in "
+        "thread function 'w1'",
+    ),
+    (
+        # #965: a host write through a pointer alias to a slot array races.
+        "slots_host_alias_write",
+        "#include <pthread.h>\n"
+        "static void *w(void *arg) { int *s = arg; s[0]++; return 0; }\n"
+        "int main(void) {\n"
+        "  int slots[4] = {0};\n"
+        "  int *alias = slots;\n"
+        "  pthread_t t[4];\n"
+        "  for (int i = 0; i < 4; i++) "
+        "pthread_create(&t[i], 0, w, &slots[i]);\n"
+        "  alias[0] = 99;\n"
+        "  for (int i = 0; i < 4; i++) pthread_join(t[i], 0);\n"
+        "  return slots[0];\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'slots[i]' in "
+        "thread function 'w'",
     ),
 ]
 
