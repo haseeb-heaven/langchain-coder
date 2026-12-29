@@ -4514,6 +4514,11 @@ private:
         continue;
       }
       if (isPunct(i, "&&") || isPunct(i, "||")) {
+        size_t prev = prevSig(i);
+        if (prev == kNPos ||
+            !(toks_[prev].kind == TokKind::Number || isPunct(prev, ")") ||
+              isPunct(prev, "!")))
+          continue; // only a literal-decididable left operand can fold
         long v = 0;
         if (!literalConstValue(exprStartBefore(i), i, &v))
           continue;
@@ -4525,6 +4530,11 @@ private:
         continue;
       }
       if (isPunct(i, "?")) {
+        size_t prev = prevSig(i);
+        if (prev == kNPos ||
+            !(toks_[prev].kind == TokKind::Number || isPunct(prev, ")") ||
+              isPunct(prev, "!")))
+          continue;
         size_t ci = kNPos;
         int par = 0, brk = 0, brc = 0, td = 0;
         for (size_t k = i + 1; k < toks_.size(); ++k) {
