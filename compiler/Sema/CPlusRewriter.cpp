@@ -452,6 +452,7 @@ public:
     collectVariableTypes();
     collectByRefParameters();
     collectFieldTypes();
+    collectBitFieldNames();
     collectAutoClasses();
     collectNonClassBindings();
     collectArrays();
@@ -1428,6 +1429,40 @@ private:
         continue;
       scanBody(open, close);
       i = close;
+    }
+  }
+
+  /// Record member names declared as bit-fields (`unsigned b : 5;`) in
+  /// struct/union bodies so `auto x = s.b;` can decay the initialiser before
+  /// applying __typeof__ (clang rejects `typeof` on a bit-field, issue #880).
+  void collectBitFieldNames() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (!ts.isIdent(i, "struct") && !ts.isIdent(i, "union"))
+        continue;
+      size_t open = ts.nextSig(i);
+      if (open < ts.size() && ts[open].kind == TokKind::Identifier)
+        open = ts.nextSig(open);
+      if (open >= ts.size() || !ts.isPunct(open, "{"))
+        continue;
+      size_t close = ts.matchBrace(open);
+      if (close == kNPos)
+        continue;
+      int paren = 0, bracket = 0, brace = 0;
+      for (size_t k = open + 1; k < close; ++k) {
+        if (ts.isPunct(k, "(")) ++paren;
+        else if (ts.isPunct(k, ")")) --paren;
+        else if (ts.isPunct(k, "[")) ++bracket;
+        else if (ts.isPunct(k, "]")) --bracket;
+        else if (ts.isPunct(k, "{")) ++brace;
+        else if (ts.isPunct(k, "}")) --brace;
+        else if (brace == 0 && paren == 0 && bracket == 0 &&
+                 ts.isPunct(k, ":")) {
+          size_t name = ts.prevSig(k);
+          if (name != kNPos && name > open &&
+              ts[name].kind == TokKind::Identifier)
+            bitFieldNames_.insert(ts[name].text);
+        }
+      }
     }
   }
 
@@ -3631,7 +3666,34 @@ private:
     // would otherwise try to declare an array variable from an array value,
     // so emit a pointer type for known fixed arrays.
     size_t firstInit = ts.nextSig(eq);
-    if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
+    // `__typeof__` rejects a bit-field operand.  A member access that names a
+    // bit-field is decayed with a comma expression first, so the lvalue
+    // conversion yields the field's promoted scalar type (issue #880).
+    bool bitFieldInit = false;
+    size_t initBegin = firstInit;
+    size_t initEnd = end;
+    while (initBegin < initEnd && ts.isPunct(initBegin, "(")) {
+      size_t rp = ts.matchParen(initBegin);
+      if (rp == kNPos || rp >= initEnd || ts.prevSig(initEnd) != rp)
+        break;
+      initBegin = ts.nextSig(initBegin);
+      initEnd = rp;
+    }
+    if (initBegin < initEnd) {
+      size_t last = ts.prevSig(initEnd);
+      size_t dot = last != kNPos ? ts.prevSig(last) : kNPos;
+      if (last != kNPos && last >= initBegin &&
+          ts[last].kind == TokKind::Identifier && dot != kNPos &&
+          dot >= initBegin &&
+          (ts.isPunct(dot, ".") || ts.isPunct(dot, "->")) &&
+          bitFieldNames_.count(ts[last].text) != 0)
+        bitFieldInit = true;
+    }
+    if (bitFieldInit) {
+      emit("__typeof__((0, ");
+      emitRange(eq + 1, end);
+      emit("))");
+    } else if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
         arrays_.count(ts[firstInit].text) &&
         ts.nextSig(firstInit) == end) {
       emit("__typeof__(&" + ts[firstInit].text + "[0])");
@@ -4411,6 +4473,7 @@ private:
   std::set<size_t> byRefStarAt_;
   std::set<size_t> byRefAmpAt_;
   std::map<std::string, FieldType> fieldTypes_;
+  std::set<std::string> bitFieldNames_;
   std::map<std::string, size_t> arrays_;
   std::set<std::string> functionNames_;
   std::vector<ScopedArrayExtent> scopedArrays_;
@@ -4798,6 +4861,101 @@ struct SafetyInsertion {
   std::string text;
   size_t replace = 0; // source bytes consumed at `offset`
 };
+
+/// Decomposition of a non-addressable checked-arithmetic lvalue target.
+/// Bit-fields (`obj.field`, `ptr->field`) and vector elements (`base[idx]`)
+/// cannot have their address taken, so the macro must bind their base and
+/// index/member separately to evaluate each subexpression exactly once.
+struct ParsedNonAddressableLvalue {
+  bool ok = false;
+  bool bitfield = false;
+  bool arrow = false;
+  size_t sepOffset = 0;  ///< '.'/'->' for bit-field; '[' for vector element
+  size_t sepLength = 0;
+  size_t closeOffset = 0;///< field identifier offset; ']' offset for vector
+  size_t closeLength = 0;
+};
+
+static ParsedNonAddressableLvalue
+parseNonAddressableLvalue(const std::string &source, size_t begin, size_t end) {
+  ParsedNonAddressableLvalue result;
+  if (begin >= end || end > source.size())
+    return result;
+  const std::vector<Token> toks =
+      lexCPlus(source.substr(begin, end - begin));
+  std::vector<const Token *> sig;
+  for (const Token &t : toks)
+    if (t.kind != TokKind::Whitespace && t.kind != TokKind::Comment &&
+        t.kind != TokKind::EndOfFile)
+      sig.push_back(&t);
+  if (sig.empty())
+    return result;
+  auto isPunct = [](const Token *t, const char *s) {
+    return t->kind == TokKind::Punct && t->text == s;
+  };
+  // Strip balanced parentheses around the whole lvalue.
+  while (sig.size() >= 2 && isPunct(sig.front(), "(") &&
+         isPunct(sig.back(), ")")) {
+    int depth = 0;
+    bool wraps = true;
+    for (size_t i = 0; i < sig.size(); ++i) {
+      if (isPunct(sig[i], "(")) ++depth;
+      else if (isPunct(sig[i], ")")) --depth;
+      if (depth == 0 && i + 1 < sig.size()) {
+        wraps = false;
+        break;
+      }
+    }
+    if (!wraps || depth != 0)
+      break;
+    sig.erase(sig.begin());
+    sig.pop_back();
+  }
+  if (sig.empty())
+    return result;
+  auto absOffset = [&](const Token *t) {
+    return begin + t->offset;
+  };
+  // Bit-field access: <object-expr> . field or <pointer-expr> -> field.
+  if (sig.size() >= 3 && sig.back()->kind == TokKind::Identifier &&
+      (isPunct(sig[sig.size() - 2], ".") ||
+       isPunct(sig[sig.size() - 2], "->"))) {
+    const Token *sep = sig[sig.size() - 2];
+    result.ok = true;
+    result.bitfield = true;
+    result.arrow = sep->text == "->";
+    result.sepOffset = absOffset(sep);
+    result.sepLength = sep->text.size();
+    result.closeOffset = absOffset(sig.back());
+    result.closeLength = sig.back()->text.size();
+    return result;
+  }
+  // Vector element: <vector-lvalue> [ index ].
+  if (isPunct(sig.back(), "]")) {
+    int depth = 0;
+    size_t openIdx = sig.size();
+    for (size_t i = sig.size(); i-- > 0;) {
+      if (isPunct(sig[i], "]")) ++depth;
+      else if (isPunct(sig[i], "[")) {
+        --depth;
+        if (depth == 0) {
+          openIdx = i;
+          break;
+        }
+      }
+    }
+    if (openIdx > 0 && openIdx + 1 < sig.size()) {
+      result.ok = true;
+      result.bitfield = false;
+      result.sepOffset = absOffset(sig[openIdx]);
+      result.sepLength = 1;
+      result.closeOffset = absOffset(sig.back());
+      result.closeLength = 1;
+      return result;
+    }
+  }
+  return result;
+}
 
 const char *checkedOpName(CheckedArithmeticSite::Op kind) {
   switch (kind) {
@@ -6090,14 +6248,14 @@ collectNonnullDerefSites(const std::string &source,
   // with __typeof__ is still invalid C.
   const std::set<std::string> typeNames = collectDeclTypeNames(toks, sig);
   std::vector<ScopedArrayDecl> declaredArrays;
-  auto recordDeclaredArray = [&](size_t si) {
-    const std::string name = toks[sig[si - 1]].text;
-    NonnullScope scope = scopeForArrayDecl(toks, sig, si - 1);
+  auto recordNonPointerDeclAt = [&](size_t nameSi) {
+    const std::string name = toks[sig[nameSi]].text;
+    NonnullScope scope = scopeForArrayDecl(toks, sig, nameSi);
     if (scope.inParens && scope.open == kNPos)
       return; // prototype parameter: no body in which it could be derefed
     if (scope.open != kNPos && isAggregateBody(toks, sig, scope.open))
       return; // struct/union/enum member, not a local pointer binding
-    const size_t declOffset = toks[sig[si - 1]].offset;
+    const size_t declOffset = toks[sig[nameSi]].offset;
     ScopedArrayDecl decl;
     decl.name = name;
     if (scope.open == kNPos) {
@@ -6111,6 +6269,9 @@ collectNonnullDerefSites(const std::string &source,
                     : endOfToken(toks[sig[scope.close]]);
     }
     declaredArrays.push_back(std::move(decl));
+  };
+  auto recordDeclaredArray = [&](size_t si) {
+    recordNonPointerDeclAt(si - 1);
   };
   for (size_t si = 1; si < sig.size(); ++si) {
     if (!(toks[sig[si]].kind == TokKind::Punct &&
@@ -6149,6 +6310,144 @@ collectNonnullDerefSites(const std::string &source,
       }
       if (declBound)
         recordDeclaredArray(si);
+    }
+  }
+
+  // GCC/Clang vector-extension variables are not pointers: `v[i]` accesses a
+  // vector element and must not be wrapped in CPLUS_NONNULL (the macro's
+  // `const void *` cast is invalid for a vector type; issue #879).  Collect
+  // vector typedef names and non-pointer declarations of those types (plus
+  // inline `__attribute__((vector_size(N)))` variables), scoped lexically.
+  {
+    std::set<std::string> vectorTypes;
+    auto skipAttrGroups = [&](size_t k) -> size_t {
+      while (k < sig.size() && toks[sig[k]].kind == TokKind::Identifier &&
+             (toks[sig[k]].text == "__attribute__" ||
+              toks[sig[k]].text == "__attribute")) {
+        size_t lp = k + 1;
+        if (lp >= sig.size() || !(toks[sig[lp]].kind == TokKind::Punct &&
+                                  toks[sig[lp]].text == "("))
+          break;
+        size_t rp = matchParenSig(toks, sig, lp);
+        if (rp == kNPos)
+          return sig.size();
+        k = rp + 1;
+      }
+      return k;
+    };
+    for (size_t si = 0; si < sig.size(); ++si) {
+      const Token &t = toks[sig[si]];
+      if (t.kind != TokKind::Identifier || t.text != "typedef")
+        continue;
+      size_t end = si + 1;
+      bool hasVectorAttr = false;
+      while (end < sig.size()) {
+        const Token &u = toks[sig[end]];
+        if (u.kind == TokKind::Punct && u.text == ";")
+          break;
+        if (u.kind == TokKind::Identifier &&
+            (u.text == "vector_size" || u.text == "ext_vector_type"))
+          hasVectorAttr = true;
+        ++end;
+      }
+      if (end >= sig.size() || !hasVectorAttr)
+        continue;
+      std::string declName;
+      size_t k = si + 1;
+      while (k < end) {
+        const Token &u = toks[sig[k]];
+        if (u.kind == TokKind::Identifier &&
+            (u.text == "__attribute__" || u.text == "__attribute")) {
+          k = skipAttrGroups(k);
+          continue;
+        }
+        if (u.kind == TokKind::Identifier && !isDeclTypeTok(u.text) &&
+            u.text != "typedef" && u.text != "vector_size" &&
+            u.text != "ext_vector_type")
+          declName = u.text;
+        ++k;
+      }
+      if (!declName.empty())
+        vectorTypes.insert(declName);
+    }
+
+    auto inTypedefStmt = [&](size_t si) {
+      for (size_t k = si; k > 0; --k) {
+        const Token &u = toks[sig[k - 1]];
+        if (u.kind == TokKind::Punct &&
+            (u.text == ";" || u.text == "{" || u.text == "}"))
+          break;
+        if (u.kind == TokKind::Identifier && u.text == "typedef")
+          return true;
+      }
+      return false;
+    };
+
+    for (size_t si = 0; si < sig.size(); ++si) {
+      const Token &t = toks[sig[si]];
+      if (t.kind != TokKind::Identifier || !vectorTypes.count(t.text))
+        continue;
+      if (inTypedefStmt(si))
+        continue;
+      bool declCtx = si == 0;
+      if (!declCtx) {
+        const Token &p = toks[sig[si - 1]];
+        if (p.kind == TokKind::Punct &&
+            (p.text == ";" || p.text == "{" || p.text == "}" ||
+             p.text == "(" || p.text == ","))
+          declCtx = true;
+        else if (p.kind == TokKind::Identifier &&
+                 (p.text == "const" || p.text == "volatile" ||
+                  p.text == "static" || p.text == "register" ||
+                  p.text == "_Atomic"))
+          declCtx = true;
+      }
+      if (!declCtx || si + 1 >= sig.size())
+        continue;
+      if (toks[sig[si + 1]].kind != TokKind::Identifier ||
+          isDeclTypeTok(toks[sig[si + 1]].text))
+        continue;
+      recordNonPointerDeclAt(si + 1);
+      size_t k = si + 2;
+      while (k < sig.size()) {
+        const Token &u = toks[sig[k]];
+        if (u.kind == TokKind::Punct &&
+            (u.text == "=" || u.text == ";" || u.text == "(" ||
+             u.text == "{" || u.text == "[" || u.text == ")"))
+          break;
+        if (u.kind == TokKind::Punct && u.text == "," &&
+            k + 1 < sig.size() &&
+            toks[sig[k + 1]].kind == TokKind::Identifier &&
+            !isDeclTypeTok(toks[sig[k + 1]].text))
+          recordNonPointerDeclAt(k + 1);
+        ++k;
+      }
+    }
+
+    for (size_t si = 0; si < sig.size(); ++si) {
+      const Token &t = toks[sig[si]];
+      if (t.kind != TokKind::Identifier ||
+          (t.text != "__attribute__" && t.text != "__attribute"))
+        continue;
+      size_t lp = si + 1;
+      if (lp >= sig.size() || !(toks[sig[lp]].kind == TokKind::Punct &&
+                                toks[sig[lp]].text == "("))
+        continue;
+      size_t rp = matchParenSig(toks, sig, lp);
+      if (rp == kNPos)
+        continue;
+      bool hasVectorAttr = false;
+      for (size_t k = lp; k <= rp; ++k)
+        if (toks[sig[k]].kind == TokKind::Identifier &&
+            (toks[sig[k]].text == "vector_size" ||
+             toks[sig[k]].text == "ext_vector_type"))
+          hasVectorAttr = true;
+      if (!hasVectorAttr || si == 0)
+        continue;
+      if (toks[sig[si - 1]].kind != TokKind::Identifier ||
+          inTypedefStmt(si))
+        continue;
+      recordNonPointerDeclAt(si - 1);
     }
   }
 
@@ -8641,17 +8940,58 @@ std::string instrumentDynamicArrayBounds(
       const std::string tail = ", " + dst + ", " + bits + ", " + sgn +
                                ", 1, " + (postfix ? "1" : "0") +
                                (discarded ? "))" : ")");
+      const size_t lhsBegin =
+          postfix ? site.begin : site.op + site.opLength;
+      const size_t lhsEnd = postfix ? site.op : site.end;
+      const ParsedNonAddressableLvalue parsed =
+          site.nonAddressable
+              ? parseNonAddressableLvalue(source, lhsBegin, lhsEnd)
+              : ParsedNonAddressableLvalue{};
+      if (parsed.ok) {
+        const char *macro = parsed.bitfield ? "CPLUS_INC_BF("
+                                            : "CPLUS_INC_VEC(";
+        const std::string argOpen = parsed.bitfield
+                                        ? (parsed.arrow ? "(" : "&(")
+                                        : "&(";
+        insertions.push_back(
+            {lhsBegin, span, 0,
+             std::string(discarded ? "(void)(" : "") + macro + op + ", " +
+                 argOpen,
+             0});
+        insertions.push_back(
+            {parsed.sepOffset, span, 1,
+             parsed.bitfield ? "), " : "), (", parsed.sepLength});
+        const size_t closeEnd = parsed.closeOffset + parsed.closeLength;
+        const size_t tailOffset =
+            parsed.bitfield ? closeEnd : parsed.closeOffset;
+        const size_t opEnd = site.op + site.opLength;
+        size_t closeReplace = parsed.bitfield ? 0 : parsed.closeLength;
+        if (opEnd > tailOffset)
+          closeReplace = std::max(closeReplace, opEnd - tailOffset);
+        insertions.push_back(
+            {tailOffset, span, 2,
+             std::string(parsed.bitfield ? ", " : "), ") + dst + ", " + bits +
+                 ", " + sgn + ", 1, " + (postfix ? "1" : "0") + ")" +
+                 (discarded ? ")" : ""),
+             closeReplace});
+        if (!postfix)
+          insertions.push_back(
+              {site.op, span, 1, "", site.opLength});
+        continue;
+      }
+      const char *incMacro =
+          site.nonAddressable ? "CPLUS_INC_NA(" : "CPLUS_INC(";
       if (postfix) {
         // `a++`: prefix before `a`, convert the operator into macro args.
         insertions.push_back({site.begin, span, 0,
                               std::string(discarded ? "(void)(" : "") +
-                                  "CPLUS_INC(" + op + ", ", 0});
+                                  incMacro + op + ", ", 0});
         insertions.push_back({site.op, span, 1, tail, site.opLength});
       } else {
         // `++a`: swallow the operator, append macro args after the operand.
         insertions.push_back({site.begin, span, 0,
                               std::string(discarded ? "(void)(" : "") +
-                                  "CPLUS_INC(" + op + ", ", 0});
+                                  incMacro + op + ", ", 0});
         insertions.push_back({site.op, span, 1, "", site.opLength});
         insertions.push_back({site.end, span, 2, tail, 0});
       }
@@ -8693,9 +9033,44 @@ std::string instrumentDynamicArrayBounds(
     // --- compound assignment: preserve the lvalue update ---
     if (compound) {
       const bool discarded = inDiscardedCommaTail(site.begin, site.end);
+      const ParsedNonAddressableLvalue parsed =
+          site.nonAddressable
+              ? parseNonAddressableLvalue(source, site.begin, site.op)
+              : ParsedNonAddressableLvalue{};
+      if (parsed.ok) {
+        const char *macro = parsed.bitfield ? "CPLUS_CMPD_BIN_BF("
+                                            : "CPLUS_CMPD_BIN_VEC(";
+        const std::string argOpen = parsed.bitfield
+                                        ? (parsed.arrow ? "(" : "&(")
+                                        : "&(";
+        insertions.push_back(
+            {site.begin, span, 0,
+             std::string(discarded ? "(void)(" : "") + macro +
+                 std::string(checkedOpName(kind)) + ", " + argOpen,
+             0});
+        insertions.push_back(
+            {parsed.sepOffset, span, 1,
+             parsed.bitfield ? "), " : "), (", parsed.sepLength});
+        const size_t closeEnd = parsed.closeOffset + parsed.closeLength;
+        const size_t tailOffset =
+            parsed.bitfield ? closeEnd : parsed.closeOffset;
+        const size_t opEnd = site.op + site.opLength;
+        size_t closeReplace = parsed.bitfield ? 0 : parsed.closeLength;
+        if (opEnd > tailOffset)
+          closeReplace = std::max(closeReplace, opEnd - tailOffset);
+        insertions.push_back(
+            {tailOffset, span, 2,
+             std::string(parsed.bitfield ? ", " : "), ") + dst + ", ",
+             closeReplace});
+        insertions.push_back(
+            {site.end, span, 2,
+             ", " + bits + ", " + sgn + ")" + (discarded ? ")" : ""), 0});
+        continue;
+      }
       insertions.push_back({site.begin, span, 0,
                             std::string(discarded ? "(void)(" : "") +
-                                "CPLUS_CMPD_BIN(" +
+                                (site.nonAddressable ? "CPLUS_CMPD_BIN_NA("
+                                                     : "CPLUS_CMPD_BIN(") +
                                 std::string(checkedOpName(kind)) + ", ", 0});
       insertions.push_back({site.op, span, 1, ", " + dst + ", ",
                             site.opLength});
@@ -9370,6 +9745,48 @@ std::string instrumentDynamicArrayBounds(
         "     *__cplus_ap = (T)__cplus_inline_##OP##_i64( \\\n"
         "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
         "     (POST) ? __cplus_ov : *__cplus_ap; })\n"
+        // Non-addressable lvalues (bit-fields, vector elements): take a
+        // temporary copy, check, and write the result back.
+        "#define CPLUS_CMPD_BIN_NA(OP, P, T, B, BT, SG) \\\n"
+        "  ({ T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)(P), (int64_t)(B), (BT), (SG)); \\\n"
+        "     (P) = __cplus_nv; __cplus_nv; })\n"
+        "#define CPLUS_INC_NA(OP, P, T, BT, SG, D, POST) \\\n"
+        "  ({ T __cplus_ov = (T)(P); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
+        "     (P) = __cplus_nv; \\\n"
+        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
+        // Vector elements and bit-fields bind their base and index/field
+        // separately so side-effectful subscripts evaluate exactly once.
+        "#define CPLUS_CMPD_BIN_VEC(OP, BP, IDX, T, B, BT, SG) \\\n"
+        "  ({ __typeof__(BP) __cplus_vp = (BP); \\\n"
+        "     int64_t __cplus_vi = (int64_t)(IDX); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)((*__cplus_vp)[__cplus_vi]), (int64_t)(B), (BT), (SG)); \\\n"
+        "     (*__cplus_vp)[__cplus_vi] = __cplus_nv; \\\n"
+        "     __cplus_nv; })\n"
+        "#define CPLUS_INC_VEC(OP, BP, IDX, T, BT, SG, D, POST) \\\n"
+        "  ({ __typeof__(BP) __cplus_vp = (BP); \\\n"
+        "     int64_t __cplus_vi = (int64_t)(IDX); \\\n"
+        "     T __cplus_ov = (T)((*__cplus_vp)[__cplus_vi]); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
+        "     (*__cplus_vp)[__cplus_vi] = __cplus_nv; \\\n"
+        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
+        "#define CPLUS_CMPD_BIN_BF(OP, BP, FIELD, T, B, BT, SG) \\\n"
+        "  ({ __typeof__(BP) __cplus_bp = (BP); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)(__cplus_bp->FIELD), (int64_t)(B), (BT), (SG)); \\\n"
+        "     __cplus_bp->FIELD = __cplus_nv; \\\n"
+        "     __cplus_nv; })\n"
+        "#define CPLUS_INC_BF(OP, BP, FIELD, T, BT, SG, D, POST) \\\n"
+        "  ({ __typeof__(BP) __cplus_bp = (BP); \\\n"
+        "     T __cplus_ov = (T)(__cplus_bp->FIELD); \\\n"
+        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
+        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
+        "     __cplus_bp->FIELD = __cplus_nv; \\\n"
+        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
         "#else\n"
         "#define CPLUS_CMPD_BIN(OP, P, T, B, BT, SG) \\\n"
         "  ((P) = (T)__cplus_inline_##OP##_i64( \\\n"
@@ -9377,6 +9794,22 @@ std::string instrumentDynamicArrayBounds(
         "#define CPLUS_INC(OP, P, T, BT, SG, D, POST) \\\n"
         "  ((P) = (T)__cplus_inline_##OP##_i64((int64_t)(P), \\\n"
         "      (int64_t)(D), (BT), (SG)))\n"
+        "#define CPLUS_CMPD_BIN_NA(OP, P, T, B, BT, SG) \\\n"
+        "  CPLUS_CMPD_BIN(OP, P, T, B, BT, SG)\n"
+        "#define CPLUS_INC_NA(OP, P, T, BT, SG, D, POST) \\\n"
+        "  CPLUS_INC(OP, P, T, BT, SG, D, POST)\n"
+        "#define CPLUS_CMPD_BIN_VEC(OP, BP, IDX, T, B, BT, SG) \\\n"
+        "  ((*(BP))[(IDX)] = (T)__cplus_inline_##OP##_i64( \\\n"
+        "      (int64_t)((*(BP))[(IDX)]), (int64_t)(B), (BT), (SG)))\n"
+        "#define CPLUS_INC_VEC(OP, BP, IDX, T, BT, SG, D, POST) \\\n"
+        "  ((*(BP))[(IDX)] = (T)__cplus_inline_##OP##_i64( \\\n"
+        "      (int64_t)((*(BP))[(IDX)]), (int64_t)(D), (BT), (SG)))\n"
+        "#define CPLUS_CMPD_BIN_BF(OP, BP, FIELD, T, B, BT, SG) \\\n"
+        "  ((BP)->FIELD = (T)__cplus_inline_##OP##_i64( \\\n"
+        "      (int64_t)((BP)->FIELD), (int64_t)(B), (BT), (SG)))\n"
+        "#define CPLUS_INC_BF(OP, BP, FIELD, T, BT, SG, D, POST) \\\n"
+        "  ((BP)->FIELD = (T)__cplus_inline_##OP##_i64( \\\n"
+        "      (int64_t)((BP)->FIELD), (int64_t)(D), (BT), (SG)))\n"
         "#endif\n"
         "#define CPLUS_NEG(X, T, BT, SG) \\\n"
         "  ((T)__cplus_inline_sub_i64(0, (int64_t)(X), (BT), (SG)))\n";

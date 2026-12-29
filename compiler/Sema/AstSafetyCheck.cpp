@@ -74,6 +74,16 @@ inline std::string normalizeFortifyName(std::string n) {
 /// (e.g. `__int128`). All narrowing call sites must check this first.
 inline bool fits64(const llvm::APSInt &v) { return v.getBitWidth() <= 64; }
 
+/// True for lvalues that cannot have their address taken: a bit-field
+/// access or a vector-extension element (`v[i]`).  Checked-arithmetic
+/// guards for these must update through a temporary copy.
+inline bool isNonAddressableUpdateTarget(const Expr *e) {
+  if (!e)
+    return false;
+  e = e->IgnoreParens();
+  return e->refersToBitField() || e->refersToVectorElement();
+}
+
 /// One scanf conversion that writes a string (or scanset) destination.
 struct ScanfStringConversion {
   /// Variadic argument slot; assignment-suppressed conversions consume none.
@@ -2465,6 +2475,8 @@ public:
     site.opLength = opLen;
     site.end = end;
     site.compound = compound;
+    site.nonAddressable =
+        compound && isNonAddressableUpdateTarget(op->getLHS());
     site.bits = bits;
     site.isSigned = ty->isSignedIntegerType();
     site.type = ty.getCanonicalType().getAsString(pp);
@@ -2576,6 +2588,10 @@ public:
     site.isSigned = ty->isSignedIntegerType();
     site.type = ty.getCanonicalType().getAsString(pp);
     site.postfix = postfix;
+    site.nonAddressable =
+        (kind == CheckedArithmeticSite::Op::Inc ||
+         kind == CheckedArithmeticSite::Op::Dec) &&
+        isNonAddressableUpdateTarget(operand);
     arithmeticSites_.push_back(std::move(site));
     return true;
   }

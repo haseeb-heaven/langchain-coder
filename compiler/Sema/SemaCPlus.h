@@ -116,6 +116,9 @@ struct CheckedArithmeticSite {
   // emitted as an lvalue-preserving guard.
   bool compound = false; ///< `+=`, `-=`, ... : preserve the lvalue update
   bool postfix = false;  ///< `a++`/`a--` (false => `++a`/`--a`)
+  bool nonAddressable = false; ///< target lvalue is a bit-field or vector
+                               ///< element: update through a temporary copy
+                               ///< instead of taking its address
   // AllocExtent-only fields.  When non-empty these are used verbatim;
   // otherwise the rewriter splits [begin,op)/[op+opLength,end).
   std::string countExpr; ///< element count expression (e.g. "n")

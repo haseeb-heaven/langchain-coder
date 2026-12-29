@@ -300,6 +300,20 @@ if matches "arithmetic"; then
   fi
 fi
 
+# --- codegen instrumentation regressions (#878, #879, #880) ----------------
+
+if matches "codegen_instrumentation"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/codegen_instrumentation_878_880/run_suite.py" \
+      >"$OUT/codegen_instrumentation.suite.log" 2>&1; then
+    pass "codegen_instrumentation"
+  else
+    cat "$OUT/codegen_instrumentation.suite.log" >&2
+    fail "codegen_instrumentation" \
+      "see tests/out/codegen_instrumentation.suite.log"
+  fi
+fi
+
 # --- bounds and arithmetic audit regressions (#830, #831, #832) ------------
 
 if matches "bounds_arithmetic"; then
