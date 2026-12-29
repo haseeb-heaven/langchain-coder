@@ -6179,6 +6179,13 @@ const std::vector<CheckedAllocSite> &checkedFreeSites() {
   return checkedAllocSiteRegistry(true);
 }
 
+static bool evalArrayExtentTokens(const std::vector<Token> &toks,
+                                  const std::vector<size_t> &sig, size_t begin,
+                                  size_t end, size_t *out);
+static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
+                                      const std::vector<size_t> &sig,
+                                      size_t bracePos, size_t closePos);
+
 namespace {
 
 /// One text edit applied to the lowered C. `priority` orders nested edits at
@@ -8471,6 +8478,264 @@ static std::string allocCount(const std::string &countText,
   return c;
 }
 
+/// Extent of a C11 compound-literal array at `lp`:
+/// `(int[]){ 10, 20, 30 }` or `(int[4]){ 1 }`.  `closeBrace` receives the
+/// matching `}` so callers can recognise trailing pointer arithmetic.
+static bool compoundLiteralArrayExtent(const std::vector<Token> &toks,
+                                       const TokenStream &ts, size_t lp,
+                                       size_t limit, size_t *extent,
+                                       size_t *closeBrace) {
+  if (lp >= toks.size() || !ts.isPunct(lp, "("))
+    return false;
+  size_t rp = ts.matchParen(lp);
+  if (rp == kNPos || rp >= limit)
+    return false;
+  size_t lb = kNPos, rb = kNPos;
+  for (size_t k = lp + 1; k < rp; ++k) {
+    if (ts.isPunct(k, "[")) {
+      size_t r = ts.matchBracket(k);
+      if (r != kNPos && r < rp) {
+        lb = k;
+        rb = r;
+      }
+      break;
+    }
+  }
+  if (lb == kNPos || rb == kNPos)
+    return false;
+  size_t brace = ts.nextSig(rp);
+  if (brace >= limit || !ts.isPunct(brace, "{"))
+    return false;
+  size_t cb = ts.matchBrace(brace);
+  if (cb == kNPos || cb <= brace)
+    return false;
+  *closeBrace = cb;
+  if (ts.nextSig(lb) != rb) {
+    size_t e = ts.nextSig(lb);
+    if (e >= rb || toks[e].kind != TokKind::Number)
+      return false;
+    char *endp = nullptr;
+    unsigned long long v = strtoull(toks[e].text.c_str(), &endp, 0);
+    if (!endp || *endp != '\0' || v == 0)
+      return false;
+    *extent = static_cast<size_t>(v);
+    return true;
+  }
+  size_t cursor = 0, maxExt = 0;
+  bool any = false;
+  size_t i = ts.nextSig(brace);
+  while (i < cb) {
+    long elemIndex = static_cast<long>(cursor);
+    bool designated = false;
+    size_t j = i;
+    while (j < cb) {
+      if (ts.isPunct(j, "[")) {
+        size_t r = ts.matchBracket(j);
+        if (r == kNPos || r >= cb)
+          break;
+        if (!designated) {
+          size_t v = ts.nextSig(j);
+          if (v < r && toks[v].kind == TokKind::Number) {
+            char *ep = nullptr;
+            unsigned long long n = strtoull(toks[v].text.c_str(), &ep, 0);
+            if (ep && *ep == '\0') {
+              elemIndex = static_cast<long>(n);
+              designated = true;
+            }
+          }
+        }
+        j = ts.nextSig(r);
+        continue;
+      }
+      if (ts.isPunct(j, ".")) {
+        j = ts.nextSig(j);
+        if (j < cb && toks[j].kind == TokKind::Identifier)
+          j = ts.nextSig(j);
+        continue;
+      }
+      break;
+    }
+    int par = 0, brk = 0, brc = 0;
+    while (j < cb) {
+      if (ts.isPunct(j, "(")) ++par;
+      else if (ts.isPunct(j, ")")) { if (par > 0) --par; }
+      else if (ts.isPunct(j, "[")) ++brk;
+      else if (ts.isPunct(j, "]")) { if (brk > 0) --brk; }
+      else if (ts.isPunct(j, "{")) ++brc;
+      else if (ts.isPunct(j, "}")) { if (brc > 0) --brc; }
+      else if (ts.isPunct(j, ",") && par == 0 && brk == 0 && brc == 0)
+        break;
+      j = ts.nextSig(j);
+    }
+    if (elemIndex < 0)
+      elemIndex = 0;
+    if (static_cast<size_t>(elemIndex) + 1 > maxExt)
+      maxExt = static_cast<size_t>(elemIndex) + 1;
+    cursor = static_cast<size_t>(elemIndex) + 1;
+    any = true;
+    if (j < cb)
+      j = ts.nextSig(j);
+    i = j;
+  }
+  if (!any || maxExt == 0)
+    return false;
+  *extent = maxExt;
+  return true;
+}
+
+static void trimSigRange(const TokenStream &ts, size_t &from, size_t &end) {
+  while (from < end && ts.isTrivia(from))
+    ++from;
+  while (end > from && ts.isTrivia(end - 1))
+    --end;
+}
+
+/// Strip parentheses that wrap the whole token range so `((int[]){...})`
+/// resolves to the compound literal inside.
+static void stripOuterParens(const TokenStream &ts, size_t &from, size_t &end) {
+  for (;;) {
+    trimSigRange(ts, from, end);
+    if (from + 1 >= end || !ts.isPunct(from, "("))
+      return;
+    size_t rp = ts.matchParen(from);
+    if (rp == kNPos)
+      return;
+    size_t last = ts.prevSig(end);
+    if (last == kNPos || rp != last)
+      return;
+    from = ts.nextSig(from);
+    end = rp;
+  }
+}
+
+/// One additive term of a pointer expression derived from a compound literal:
+/// the literal itself (possibly parenthesized) or `&literal[K]`.
+static bool compoundLiteralTermExtent(const std::vector<Token> &toks,
+                                      const TokenStream &ts, size_t from,
+                                      size_t end, size_t *extent,
+                                      long long *extraOffset) {
+  stripOuterParens(ts, from, end);
+  if (from >= end)
+    return false;
+  *extraOffset = 0;
+  size_t close = kNPos;
+  if (ts.isPunct(from, "&")) {
+    size_t litFrom = ts.nextSig(from);
+    if (litFrom >= end ||
+        !compoundLiteralArrayExtent(toks, ts, litFrom, end, extent, &close))
+      return false;
+    size_t after = ts.nextSig(close);
+    if (after < end) {
+      if (!ts.isPunct(after, "["))
+        return false;
+      size_t rb = ts.matchBracket(after);
+      if (rb == kNPos || rb >= end)
+        return false;
+      size_t v = ts.nextSig(after);
+      if (v >= rb || toks[v].kind != TokKind::Number)
+        return false;
+      char *ep = nullptr;
+      long long idx = strtoll(toks[v].text.c_str(), &ep, 0);
+      if (!ep || *ep != '\0')
+        return false;
+      *extraOffset = idx;
+    }
+    return true;
+  }
+  if (!compoundLiteralArrayExtent(toks, ts, from, end, extent, &close))
+    return false;
+  if (ts.nextSig(close) < end)
+    return false;
+  return true;
+}
+
+/// Extent remaining from a pointer expression initialised from a compound
+/// literal array (issue #939): sums additive constant offsets on either side
+/// (`lit + 1 + 1`, `1 + lit`, `lit - 2`) and handles `&lit[K]` plus
+/// parenthesized literals.
+static bool compoundLiteralPointerExtent(const std::vector<Token> &toks,
+                                         const TokenStream &ts, size_t from,
+                                         size_t end, long long *remaining) {
+  size_t f = from, e = end;
+  trimSigRange(ts, f, e);
+  if (f >= e)
+    return false;
+  stripOuterParens(ts, f, e);
+  if (f >= e)
+    return false;
+  std::vector<std::pair<int, std::pair<size_t, size_t>>> terms;
+  int paren = 0, bracket = 0, brace = 0;
+  int sign = 1;
+  size_t termStart = kNPos;
+  auto flush = [&](size_t stop) {
+    if (termStart != kNPos && termStart < stop)
+      terms.push_back({sign, {termStart, stop}});
+    termStart = kNPos;
+    sign = 1;
+  };
+  for (size_t k = f; k < e; ++k) {
+    if (ts.isTrivia(k))
+      continue;
+    if (ts.isPunct(k, "(")) ++paren;
+    else if (ts.isPunct(k, ")")) { if (paren > 0) --paren; }
+    else if (ts.isPunct(k, "[")) ++bracket;
+    else if (ts.isPunct(k, "]")) { if (bracket > 0) --bracket; }
+    else if (ts.isPunct(k, "{")) ++brace;
+    else if (ts.isPunct(k, "}")) { if (brace > 0) --brace; }
+    if (paren == 0 && bracket == 0 && brace == 0 &&
+        (ts.isPunct(k, "+") || ts.isPunct(k, "-"))) {
+      if (termStart == kNPos) {
+        sign *= ts.isPunct(k, "-") ? -1 : 1;
+        continue;
+      }
+      flush(k);
+      sign = ts.isPunct(k, "-") ? -1 : 1;
+      continue;
+    }
+    if (termStart == kNPos)
+      termStart = k;
+  }
+  flush(e);
+  if (terms.empty())
+    return false;
+  long long totalOffset = 0;
+  size_t extent = 0;
+  bool found = false;
+  for (const auto &term : terms) {
+    size_t tf = term.second.first, te = term.second.second;
+    trimSigRange(ts, tf, te);
+    if (tf >= te)
+      continue;
+    size_t sf = tf, se = te;
+    stripOuterParens(ts, sf, se);
+    if (sf < se && toks[sf].kind == TokKind::Number &&
+        ts.nextSig(sf) >= se) {
+      char *ep = nullptr;
+      long long v = strtoll(toks[sf].text.c_str(), &ep, 0);
+      if (!ep || *ep != '\0')
+        return false;
+      totalOffset += term.first * v;
+      continue;
+    }
+    size_t ext = 0;
+    long long extra = 0;
+    if (!compoundLiteralTermExtent(toks, ts, tf, te, &ext, &extra))
+      return false;
+    if (found)
+      return false;
+    extent = ext;
+    found = true;
+    totalOffset += term.first * extra;
+  }
+  if (!found)
+    return false;
+  long long rem = static_cast<long long>(extent) - totalOffset;
+  if (rem < 0)
+    rem = 0;
+  *remaining = rem;
+  return true;
+}
+
 static bool resolveAliasExtent(
     const std::string &src, const std::vector<Token> &toks,
     const TokenStream &ts, size_t from, size_t end, size_t sitePos,
@@ -8660,6 +8925,16 @@ static void collectAliasBoundsSites(
       continue;
 
     AliasExtent ext;
+    // Pointer initialised from a compound literal array (issue #939):
+    // `int *p = (int[]){ 10, 20, 30 };`, parenthesized/already-offset forms,
+    // `&(int[]){...}[K]` and leading `1 + (int[]){...}`.
+    long long clRemaining = 0;
+    if (compoundLiteralPointerExtent(toks, ts, rhs, rend, &clRemaining)) {
+      AliasExtent cl{std::to_string(clRemaining), name};
+      scopeExtent(ts, lhs, cl);
+      facts[name] = cl;
+      continue;
+    }
     if (resolveAliasExtent(src, toks, ts, rhs, rend, rhs, facts, members, rows,
                            ptrAlias, ext)) {
       scopeExtent(ts, lhs, ext);
@@ -8971,6 +9246,64 @@ static void collectAliasBoundsSites(
     if (ts.isPunct(op, "-"))
       ext.name += " (negative)";
     addSite(toks[idx].offset, toks[rp].offset, ext);
+  }
+  // C11 compound literal array: `(int[]){ 10, 20, 30 }[i]` (issue #939).
+  // The literal's extent is known here, so a dynamic index gets the same
+  // runtime bounds check as a named array with the same length.
+  for (size_t si = 0; si < sig.size(); ++si) {
+    if (!ts.isPunct(sig[si], "("))
+      continue;
+    size_t rp = ts.matchParen(sig[si]);
+    if (rp == kNPos)
+      continue;
+    size_t brace = ts.nextSig(rp);
+    if (brace >= toks.size() || !ts.isPunct(brace, "{"))
+      continue;
+    size_t lb = kNPos, rb = kNPos;
+    for (size_t k = sig[si] + 1; k < rp; ++k) {
+      if (ts.isPunct(k, "[")) {
+        size_t r = ts.matchBracket(k);
+        if (r != kNPos && r <= rp) { lb = k; rb = r; }
+        break;
+      }
+    }
+    if (lb == kNPos || rb == kNPos)
+      continue;
+    size_t closeBrace = ts.matchBrace(brace);
+    if (closeBrace == kNPos)
+      continue;
+    size_t sub = ts.nextSig(closeBrace);
+    if (sub >= toks.size() || !ts.isPunct(sub, "["))
+      continue;
+    size_t subClose = ts.matchBracket(sub);
+    if (subClose == kNPos || subClose == ts.nextSig(sub))
+      continue;
+    size_t first = ts.nextSig(sub);
+    if (first >= subClose)
+      continue;
+    if (toks[first].kind == TokKind::Number && ts.nextSig(first) >= subClose)
+      continue; // constant index: static checker diagnoses it
+    size_t extent = 0;
+    if (ts.nextSig(lb) != rb) {
+      size_t lbPos =
+          std::lower_bound(sig.begin(), sig.end(), lb) - sig.begin();
+      size_t rbPos =
+          std::lower_bound(sig.begin(), sig.end(), rb) - sig.begin();
+      size_t folded = 0;
+      if (!evalArrayExtentTokens(toks, sig, lbPos + 1, rbPos, &folded))
+        continue;
+      extent = folded;
+    } else {
+      size_t bracePos =
+          std::lower_bound(sig.begin(), sig.end(), brace) - sig.begin();
+      size_t closePos =
+          std::lower_bound(sig.begin(), sig.end(), closeBrace) - sig.begin();
+      extent = inferBraceInitExtentSig(toks, sig, bracePos, closePos);
+    }
+    if (extent == 0)
+      continue;
+    AliasExtent ext{std::to_string(extent), "compound literal"};
+    addSite(toks[first].offset, toks[subClose].offset, ext);
   }
 }
 
@@ -9976,6 +10309,75 @@ static bool evalArrayExtentTokens(const std::vector<Token> &toks,
   *out = static_cast<size_t>(value);
   return true;
 }
+
+/// C99/C11 array length from a brace initializer: one past the largest
+/// designated index, or one past the last element for positional initializers.
+/// Counting commas gave `{ [1] = 5, [4] = 6 }` a length of 2 instead of 5
+/// (issue #942).  `bracePos`/`closePos` index the significant-token vector.
+static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
+                                      const std::vector<size_t> &sig,
+                                      size_t bracePos, size_t closePos) {
+  size_t cursor = 0, extent = 0;
+  bool any = false;
+  size_t i = bracePos + 1;
+  while (i < closePos) {
+    long elemIndex = static_cast<long>(cursor);
+    bool designated = false;
+    size_t j = i;
+    while (j < closePos) {
+      const Token &t = toks[sig[j]];
+      if (t.kind == TokKind::Punct && t.text == "[") {
+        int d = 0;
+        size_t rb = kNPos;
+        for (size_t k = j; k < closePos; ++k) {
+          const Token &u = toks[sig[k]];
+          if (u.kind != TokKind::Punct) continue;
+          if (u.text == "[") ++d;
+          else if (u.text == "]" && --d == 0) { rb = k; break; }
+        }
+        if (rb == kNPos) break;
+        if (!designated) {
+          size_t folded = 0;
+          if (evalArrayExtentTokens(toks, sig, j + 1, rb, &folded)) {
+            elemIndex = static_cast<long>(folded);
+            designated = true;
+          }
+        }
+        j = rb + 1;
+        continue;
+      }
+      if (t.kind == TokKind::Punct && t.text == ".") {
+        j += 1;
+        if (j < closePos && toks[sig[j]].kind == TokKind::Identifier) j += 1;
+        continue;
+      }
+      break;
+    }
+    int paren = 0, bracket = 0, brace = 0;
+    while (j < closePos) {
+      const Token &u = toks[sig[j]];
+      if (u.kind == TokKind::Punct) {
+        if (u.text == "(") ++paren;
+        else if (u.text == ")") { if (paren > 0) --paren; }
+        else if (u.text == "[") ++bracket;
+        else if (u.text == "]") { if (bracket > 0) --bracket; }
+        else if (u.text == "{") ++brace;
+        else if (u.text == "}") { if (brace > 0) --brace; }
+        else if (u.text == "," && paren == 0 && bracket == 0 && brace == 0)
+          break;
+      }
+      ++j;
+    }
+    if (elemIndex < 0) elemIndex = 0;
+    extent = std::max(extent, static_cast<size_t>(elemIndex) + 1);
+    cursor = static_cast<size_t>(elemIndex) + 1;
+    any = true;
+    if (j < closePos) j += 1;
+    i = j;
+  }
+  return any ? extent : 0;
+}
+
 /// Fixed-size arrays in the lowered C with the byte span where each name is
 /// visible.  The rewriter exports a translation-unit-wide name -> extent map;
 /// a later declaration of the same name in an unrelated function overwrites
@@ -10021,18 +10423,15 @@ collectScopedArrayExtents(const std::string &source) {
       if (brace < sig.size() && toks[sig[brace]].kind == TokKind::Punct &&
           toks[sig[brace]].text == "{") {
         int depth = 0;
-        size_t commas = 0;
-        bool any = false;
-        for (size_t k = brace + 1; k < sig.size(); ++k) {
+        size_t close = kNPos;
+        for (size_t k = brace; k < sig.size(); ++k) {
           const Token &u = toks[sig[k]];
-          if (u.kind != TokKind::Punct) { any = true; continue; }
-          if (u.text == "{") { ++depth; any = true; }
-          else if (u.text == "}") {
-            if (depth == 0) break;
-            --depth;
-          } else if (u.text == "," && depth == 0) ++commas;
+          if (u.kind != TokKind::Punct) continue;
+          if (u.text == "{") ++depth;
+          else if (u.text == "}" && --depth == 0) { close = k; break; }
         }
-        extent = any ? commas + 1 : 0;
+        if (close != kNPos)
+          extent = inferBraceInitExtentSig(toks, sig, brace, close);
       }
     }
     if (extent == 0) continue;

@@ -213,6 +213,7 @@ public:
     checkMacroStatements();
     checkForkThreads();
     checkRestrictAliasing();
+    collectUnevaluatedTokens();
     for (size_t i = 0; i < toks_.size(); ++i) {
       if (isIdent(i, "for"))
         checkLoop(i);
@@ -788,6 +789,8 @@ private:
   /// Check a subscript chain such as g[i/4][i%4] against the array's shape.
   void checkSubscriptChain(size_t nameIdx, long vlo, long vhi,
                            const std::string &var) {
+    if (inUnevaluatedContext(nameIdx))
+      return;
     const std::vector<size_t> *dims = nullptr;
     if (!findShape(toks_[nameIdx].text, nameIdx, &dims))
       return;
@@ -1720,6 +1723,7 @@ private:
   /// and must be rejected rather than trapped at runtime by the bounds guard.
   void checkTernaryIndexSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t lb = nextSig(i);
     if (!isPunct(lb, "[")) return;
     size_t rb = match(lb, "[", "]");
@@ -1803,6 +1807,7 @@ private:
   /// reported; a tight guard on that index suppresses the report.
   void checkPhiIndexSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t lb = nextSig(i);
     if (!isPunct(lb, "[")) return;
     size_t rb = match(lb, "[", "]");
@@ -2079,6 +2084,7 @@ private:
   /// genuinely unknown argument only warn (DEFAULT remains permissive).
   void checkRecursiveArraySubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t lb = nextSig(i);
     if (!isPunct(lb, "[")) return;
     const std::vector<size_t> *dims = nullptr;
@@ -2222,6 +2228,7 @@ private:
   }
 
   void checkOutParamHeapSubscript(size_t i) {
+    if (inUnevaluatedContext(i)) return;
     auto it = outParamExtent_.find(toks_[i].text);
     if (it == outParamExtent_.end() || i < it->second.first ||
         it->second.second == 0)
@@ -2494,6 +2501,7 @@ private:
   /// untouched.
   void checkStructFieldSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     auto sit = varStruct_.find(toks_[i].text);
     if (sit == varStruct_.end()) return;
     std::string tag = sit->second;
@@ -2628,6 +2636,7 @@ private:
   /// no diagnostic here — the AST owner applies STRICT fail-closed there.
   void checkRecursivePointerParamSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t lb = nextSig(i);
     if (!isPunct(lb, "[")) return;
     size_t rb = match(lb, "[", "]");
@@ -2829,6 +2838,7 @@ private:
 
   void checkFoldedIndexSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t memberPrev = prevSig(i);
     if (memberPrev != kNPos && (isPunct(memberPrev, ".") ||
                                 isPunct(memberPrev, "->")))
@@ -4391,8 +4401,178 @@ private:
     }
   }
 
-  /// True when `from` sits inside `sizeof(...)`, whose operand is unevaluated.
+  /// Fold a bare integer constant (optionally parenthesized/signed).
+  bool literalConstValue(size_t from, size_t to, long *out) const {
+    while (from < to && trivia(from))
+      ++from;
+    while (to > from && trivia(to - 1))
+      --to;
+    if (from >= to)
+      return false;
+    if (isPunct(from, "(")) {
+      size_t close = match(from, "(", ")");
+      if (close != kNPos && close + 1 <= to)
+        return literalConstValue(from + 1, close, out);
+    }
+    if (isPunct(from, "!") && from + 1 < to) {
+      long v = 0;
+      if (!literalConstValue(from + 1, to, &v))
+        return false;
+      *out = !v;
+      return true;
+    }
+    if ((isPunct(from, "+") || isPunct(from, "-")) && from + 1 < to) {
+      long v = 0;
+      if (!literalConstValue(from + 1, to, &v))
+        return false;
+      *out = isPunct(from, "-") ? -v : v;
+      return true;
+    }
+    if (to == from + 1 && number(toks_[from], out))
+      return true;
+    return false;
+  }
+
+  /// Indices of a top-level expression's start (the token after the previous
+  /// statement/operator boundary), used to evaluate a short-circuit or
+  /// conditional condition without a full parser.
+  size_t exprStartBefore(size_t from) const {
+    int paren = 0, bracket = 0, brace = 0;
+    for (size_t j = from; j > 0;) {
+      --j;
+      if (isPunct(j, ")")) ++paren;
+      else if (isPunct(j, "(")) {
+        if (paren > 0) --paren;
+        else return j + 1;
+      } else if (isPunct(j, "]")) ++bracket;
+      else if (isPunct(j, "[")) {
+        if (bracket > 0) --bracket;
+        else return j + 1;
+      } else if (isPunct(j, "}")) ++brace;
+      else if (isPunct(j, "{")) {
+        if (brace > 0) --brace;
+        else return j + 1;
+      } else if (paren == 0 && bracket == 0 && brace == 0 &&
+                 (isPunct(j, ";") || isPunct(j, "=") || isPunct(j, ",") ||
+                  isPunct(j, "?") || isPunct(j, ":") || isPunct(j, "&&") ||
+                  isPunct(j, "||") || isIdent(j, "return"))) {
+        return j + 1;
+      }
+    }
+    return 0;
+  }
+
+  /// Precompute every token that sits in an unevaluated operand: an
+  /// unselected `_Generic` association, or the dead short-circuit/conditional
+  /// arm decidable from a constant condition (issue #941).  Doing this once
+  /// keeps the per-token checks O(1) on large TUs.
+  void collectUnevaluatedTokens() {
+    unevaluated_.assign(toks_.size(), false);
+    auto markRange = [&](size_t a, size_t b) {
+      for (size_t k = a; k < b && k < toks_.size(); ++k)
+        unevaluated_[k] = true;
+    };
+    auto exprEnd = [&](size_t start) -> size_t {
+      int par = 0, brk = 0, brc = 0;
+      size_t end = start;
+      for (size_t k = start; k < toks_.size(); ++k) {
+        if (isPunct(k, "(")) ++par;
+        else if (isPunct(k, ")")) { if (par == 0) break; --par; }
+        else if (isPunct(k, "[")) ++brk;
+        else if (isPunct(k, "]")) { if (brk == 0) break; --brk; }
+        else if (isPunct(k, "{")) ++brc;
+        else if (isPunct(k, "}")) { if (brc == 0) break; --brc; }
+        else if (par == 0 && brk == 0 && brc == 0 &&
+                 (isPunct(k, ";") || isPunct(k, ",") || isPunct(k, "?") ||
+                  isPunct(k, ":")))
+          break;
+        end = k + 1;
+      }
+      return end;
+    };
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (isIdent(i, "_Generic")) {
+        size_t lp = nextSig(i);
+        if (!isPunct(lp, "("))
+          continue;
+        size_t rp = match(lp, "(", ")");
+        if (rp == kNPos)
+          continue;
+        int par = 0, brk = 0, brc = 0;
+        for (size_t k = lp + 1; k < rp; ++k) {
+          if (isPunct(k, "(")) ++par;
+          else if (isPunct(k, ")")) --par;
+          else if (isPunct(k, "[")) ++brk;
+          else if (isPunct(k, "]")) --brk;
+          else if (isPunct(k, "{")) ++brc;
+          else if (isPunct(k, "}")) --brc;
+          else if (par == 0 && brk == 0 && brc == 0 && isPunct(k, ",")) {
+            markRange(k, rp);
+            break;
+          }
+        }
+        continue;
+      }
+      if (isPunct(i, "&&") || isPunct(i, "||")) {
+        size_t prev = prevSig(i);
+        if (prev == kNPos ||
+            !(toks_[prev].kind == TokKind::Number || isPunct(prev, ")") ||
+              isPunct(prev, "!")))
+          continue; // only a literal-decididable left operand can fold
+        long v = 0;
+        if (!literalConstValue(exprStartBefore(i), i, &v))
+          continue;
+        bool sc = (isPunct(i, "&&") && v == 0) || (isPunct(i, "||") && v != 0);
+        if (!sc)
+          continue;
+        size_t start = nextSig(i);
+        markRange(start, exprEnd(start));
+        continue;
+      }
+      if (isPunct(i, "?")) {
+        size_t prev = prevSig(i);
+        if (prev == kNPos ||
+            !(toks_[prev].kind == TokKind::Number || isPunct(prev, ")") ||
+              isPunct(prev, "!")))
+          continue;
+        size_t ci = kNPos;
+        int par = 0, brk = 0, brc = 0, td = 0;
+        for (size_t k = i + 1; k < toks_.size(); ++k) {
+          if (isPunct(k, "(")) { ++par; continue; }
+          if (isPunct(k, ")")) { if (par == 0) break; --par; continue; }
+          if (isPunct(k, "[")) { ++brk; continue; }
+          if (isPunct(k, "]")) { if (brk == 0) break; --brk; continue; }
+          if (isPunct(k, "{")) { ++brc; continue; }
+          if (isPunct(k, "}")) { if (brc == 0) break; --brc; continue; }
+          if (par || brk || brc) continue;
+          if (isPunct(k, ";") || isPunct(k, ",")) break;
+          if (isPunct(k, "?")) ++td;
+          else if (isPunct(k, ":")) {
+            if (td == 0) { ci = k; break; }
+            --td;
+          }
+        }
+        if (ci == kNPos)
+          continue;
+        long cond = 0;
+        if (!literalConstValue(exprStartBefore(i), i, &cond))
+          continue;
+        if (cond == 0)
+          markRange(i + 1, ci);
+        else {
+          size_t start = nextSig(ci);
+          markRange(start, exprEnd(start));
+        }
+      }
+    }
+  }
+
+  /// True when `from` sits inside an unevaluated operand: `sizeof`, an
+  /// unselected `_Generic` association, or a dead short-circuit/conditional
+  /// arm (issue #941).
   bool inUnevaluatedContext(size_t from) const {
+    if (from < unevaluated_.size() && unevaluated_[from])
+      return true;
     int paren = 0;
     for (size_t k = from; k > 0;) {
       --k;
@@ -4415,6 +4595,7 @@ private:
   /// extent.  Only call sites that pass the address of a *provable* array
   /// alias are recorded, so an unknown inner pointer stays silent.
   std::map<std::string, TrackedArrayPointer> ptr2Params_;
+  std::vector<bool> unevaluated_;
 
   void collectPointerToPointerParams() {
     for (size_t i = 0; i < toks_.size(); ++i) {
@@ -4448,6 +4629,7 @@ private:
   }
 
   void checkPointerToPointerSubscript(size_t i) {
+    if (inUnevaluatedContext(i)) return;
     auto it = ptr2Params_.find(toks_[i].text);
     if (it == ptr2Params_.end()) return;
     // `(*pp)[k]`: the identifier is the operand of `*`, and the subscript
@@ -4780,6 +4962,18 @@ private:
   }
 
   void checkParamIndexSubscript(size_t i) {
+    // Only dereferences and subscripts need the unevaluated-context test;
+    // running it for every token made large files quadratic.
+    if (!isPunct(i, "*") && toks_[i].kind != TokKind::Identifier)
+      return;
+    if (toks_[i].kind == TokKind::Identifier) {
+      size_t lb0 = nextSig(i);
+      bool bracket = isPunct(lb0, "[");
+      bool deref = isPunct(lb0, ")") && isPunct(prevSig(i), "*") &&
+                   isPunct(nextSig(lb0), "[");
+      if (!bracket && !deref)
+        return;
+    }
     if (inUnevaluatedContext(i))
       return;
     // Formed dereference `*(base + idx)` (or `idx + base`).
@@ -5086,6 +5280,8 @@ private:
 
   void checkPointerArithmetic(size_t i) {
     if (toks_[i].kind != TokKind::Identifier)
+      return;
+    if (inUnevaluatedContext(i))
       return;
     size_t arrayExtent = 0;
     if (!findExtent(toks_[i].text, i, &arrayExtent))
