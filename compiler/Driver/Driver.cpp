@@ -5,6 +5,7 @@
 
 #include "Analysis/OwnershipAnalysis.h"
 #include "Analysis/InterfaceManifest.h"
+#include "Sema/CPlusLexer.h"
 #include "Sema/CPlusRewriter.h"
 #include "Sema/NonNullCheck.h"
 #include "Sema/RaiiLowering.h"
@@ -809,11 +810,55 @@ struct JsonDiagRecord {
 
 } // namespace
 
+/// Issue #906: Clang's recursive-descent expression parser consumes stack
+/// proportional to delimiter nesting and overflows around 1500 nested
+/// parentheses, aborting the compiler with SIGILL/SIGSEGV instead of a
+/// diagnostic. Refuse such input up front. The bound is comfortably above
+/// real code (Clang's own default bracket depth is 256) and far below the
+/// depth at which the parser stack overflows.
+static constexpr unsigned kMaxNestingDepth = 512;
+
+/// Report an error and return false once delimiter nesting exceeds the limit.
+/// Tokens come from the C+ lexer, so comments and string/char literals cannot
+/// trip the guard. Digraph spellings (`<:`, `<%`, `:>`, `%>`) count as their
+/// primary bracket forms.
+static bool checkNestingDepth(const std::string &source,
+                              const std::string &filename,
+                              DiagnosticEngine &diags) {
+  unsigned depth = 0;
+  for (const Token &tok : lexCPlus(source)) {
+    if (tok.kind != TokKind::Punct)
+      continue;
+    bool open = tok.text == "(" || tok.text == "[" || tok.text == "{" ||
+                tok.text == "<:" || tok.text == "<%";
+    bool close = tok.text == ")" || tok.text == "]" || tok.text == "}" ||
+                 tok.text == ":>" || tok.text == "%>";
+    if (open)
+      ++depth;
+    else if (close && depth > 0)
+      --depth;
+    if (depth > kMaxNestingDepth) {
+      diags.error("[CPLUS-PARSE] nesting depth exceeds maximum of " +
+                      std::to_string(kMaxNestingDepth) +
+                      "; reduce the nesting to avoid a parser stack overflow",
+                  filename, tok.line, tok.column);
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Lower one translation unit (source file or header) to plain C.
 std::string lowerUnit(const std::string &text, const std::string &name,
                       DiagnosticEngine &diags, Mode mode, bool *ok,
                       RewrittenSource *outRewritten = nullptr,
                       bool headerMode = false, bool strict = false) {
+  if (!checkNestingDepth(text, name, diags)) {
+    if (outRewritten)
+      *outRewritten = RewrittenSource{};
+    *ok = false;
+    return std::string();
+  }
   RewrittenSource rewritten = rewriteCPlusSource(text, diags, name, headerMode);
   if (mode == Mode::Safe) {
     checkStaticBounds(text, rewritten.arrayLengths, diags, name, strict);
