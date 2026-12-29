@@ -3349,9 +3349,28 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       return false;
     };
     for (const auto &a : opts.extraArgs) {
-      if (!(llvm::StringRef(a).ends_with(".o") ||
-            llvm::StringRef(a).ends_with(".obj")))
+      llvm::StringRef ar(a);
+      if (!(ar.ends_with(".o") || ar.ends_with(".obj"))) {
+        // Archives and shared libraries carry no C+ interface manifest, so
+        // STRICT cannot verify their ABI; reject them unless explicitly
+        // trusted, matching how a manifest-less object is treated.
+        if (ar.starts_with("-") || !isLinkInputPath(ar))
+          continue;
+        if (isTrustedObject(a)) {
+          if (opts.verbose)
+            human << "note: trusted legacy link input without manifest: " << a
+                  << "\n";
+          continue;
+        }
+        if (opts.strict) {
+          errs << "error: [CPLUS-ABI] UNKNOWN: link input '" << a
+               << "' has no C+ interface manifest; STRICT cannot establish "
+                  "cross-TU ABI compatibility (set CPLUS_TRUSTED_ABI_OBJECTS="
+               << a << " for a legacy or trusted archive)\n";
+          return json.finish(1, os);
+        }
         continue;
+      }
       std::string ipath = interfaceManifestPathForObject(a);
       if (!llvm::sys::fs::exists(ipath)) {
         if (isTrustedObject(a)) {

@@ -38,6 +38,18 @@ if ! run_timeout 60 "$CPLUS" --strict main.o lib.o -o app >log3 2>&1; then
 fi
 out=$(./app)
 [ "$out" = "5" ] || fail "927: linked app printed '$out'"
+# An archive has no interface manifest: STRICT must reject it unless trusted.
+ar rcs libadd.a lib.o || fail "927: ar failed"
+if run_timeout 60 "$CPLUS" --strict main.o libadd.a -o app_a >log4 2>&1; then
+  fail "927: STRICT linked unchecked archive"
+fi
+grep -q "CPLUS-ABI" log4 || fail "927: archive rejection lacked CPLUS-ABI diagnostic"
+if ! CPLUS_TRUSTED_ABI_OBJECTS=libadd.a run_timeout 60 "$CPLUS" --strict \
+    main.o libadd.a -o app_t >log5 2>&1; then
+  fail "927: trusted archive link failed" log5
+fi
+out=$(./app_t)
+[ "$out" = "5" ] || fail "927: trusted archive app printed '$out'"
 
 # --- #928: multi-file -c writes per-TU sidecars and manifests ---------------
 mkdir -p "$T/928" && cd "$T/928" || fail "928 setup"
