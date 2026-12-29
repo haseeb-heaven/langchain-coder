@@ -3001,7 +3001,19 @@ private:
       size_t close = matchingParen(i);
       if (close == kNPos)
         continue;
+      // Issue #944: an attribute (or other parenthesised declarator suffix
+      // such as `asm("name")`) sits between the parameter list and the
+      // terminating `;` or `,`.  Skip every such suffix so a bodyless
+      // prototype is still recorded and STRICT fails closed on its call.
       size_t afterClose = nextSig(close);
+      while (afterClose < toks_.size() &&
+             toks_[afterClose].kind == TokKind::Identifier &&
+             isPunct(nextSig(afterClose), "(")) {
+        size_t argClose = matchingParen(nextSig(afterClose));
+        if (argClose == kNPos)
+          break;
+        afterClose = nextSig(argClose);
+      }
       if (!isPunct(afterClose, ";") && !isPunct(afterClose, ","))
         continue;
       if (isPunct(nextSig(i), "*"))
