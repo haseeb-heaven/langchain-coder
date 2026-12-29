@@ -459,6 +459,7 @@ public:
     collectNonClassBindings();
     collectArrays();
     collectFunctionNames();
+    collectFunctionReturnTypes();
     collectDynamicPointers();
     collectMacroNames();
     collectVisibilityDeclarations();
@@ -541,6 +542,16 @@ private:
       externalClassInfos_[summary.name] = std::move(info);
     }
     collectOutOfLineMethods();
+    for (const auto &c : classes_) {
+      if (!c.hasDrop)
+        continue;
+      bool known = false;
+      for (const auto &t : resourceTypes_)
+        if (t == c.name)
+          known = true;
+      if (!known)
+        resourceTypes_.push_back(c.name);
+    }
     resolveCtorSymbols();
     for (const auto &c : classes_)
       if (c.hasCtor)
@@ -676,6 +687,12 @@ private:
                          "constructor in C+",
                          filename_, ts[nameIdx].line, ts[nameIdx].column);
           }
+          std::string dropParams = trimmedParamList(ts, lparen, rparen);
+          std::string dropRet = joinTokens(ts, m.itemStart, m.nameIdx);
+          if (m.name == "drop" && !m.deleted &&
+              (dropParams.empty() || dropParams == "void") &&
+              (dropRet.empty() || dropRet == "void"))
+            c->hasDrop = true;
           if (m.deleted)
             c->deletedMethods.insert(m.name);
           c->methodNames.insert(m.name);
@@ -954,17 +971,24 @@ private:
       decl.bodyOpen = bodyOpen;
       decl.bodyClose = bodyClose;
       decl.declaredOnly = true;
+      const bool isDrop = decl.name == "drop" &&
+                          paramArity(m.lparen, m.rparen) == 0 &&
+                          joinTokens(ts, start, i) == "void";
       if (externalClass) {
         ClassInfo &info = externalClassInfos_[m.className];
         info.methodNames.insert(decl.name);
         if (m.isCtor)
           info.hasCtor = true;
+        if (isDrop)
+          info.hasDrop = true;
       } else {
         if (!classes_[ci].methodNames.count(decl.name))
           classes_[ci].methods.push_back(decl);
         classes_[ci].methodNames.insert(decl.name);
         if (m.isCtor)
           classes_[ci].hasCtor = true;
+        if (isDrop)
+          classes_[ci].hasDrop = true;
       }
       outOfLine_.push_back(m);
       i = bodyClose;
@@ -1892,6 +1916,142 @@ private:
             ts.isPunct(prev, "]") || ts.isPunct(prev, ")")))
         continue;
       functionNames_.insert(ts[i].text);
+    }
+  }
+
+  /// Record the return type name of each top-level function so `auto h =
+  /// make_handle();` can identify an owning result (issue #899).
+  void collectFunctionReturnTypes() {
+    static const std::set<std::string> kControl = {
+        "if", "for", "while", "switch", "return", "sizeof", "do", "case",
+        "typeof", "__typeof__"};
+    int brace = 0;
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isPunct(i, "{")) {
+        ++brace;
+        continue;
+      }
+      if (ts.isPunct(i, "}")) {
+        if (brace > 0)
+          --brace;
+        continue;
+      }
+      if (brace != 0 || ts[i].kind != TokKind::Identifier ||
+          kControl.count(ts[i].text))
+        continue;
+      bool inClass = false;
+      for (const auto &c : classes_)
+        if (i >= c.keyword && i <= c.bodyClose)
+          inClass = true;
+      if (inClass || isPreprocessorLine(i))
+        continue;
+      size_t lp = ts.nextSig(i);
+      if (!ts.isPunct(lp, "("))
+        continue;
+      size_t rp = ts.matchParen(lp);
+      if (rp == kNPos)
+        continue;
+      size_t after = ts.nextSig(rp);
+      if (after == kNPos ||
+          (!ts.isPunct(after, "{") && !ts.isPunct(after, ";")))
+        continue;
+      size_t prev = ts.prevSig(i);
+      if (prev == kNPos || ts[prev].kind != TokKind::Identifier ||
+          isDeclTypeWord(ts[prev].text))
+        continue;
+      funcReturnTypes_[ts[i].text] = ts[prev].text;
+    }
+  }
+
+  /// True when a type has a `_drop` destructor generated for it: a resource
+  /// struct or a class that declares/defines `drop()`.
+  bool typeHasDrop(const std::string &name) const {
+    for (const auto &t : resourceTypes_)
+      if (t == name)
+        return true;
+    return false;
+  }
+
+  /// Infer the owning type of an `auto` initializer when the initializer is
+  /// a class construction, a compound literal, or a call returning an owning
+  /// type.  Empty when the initializer does not produce an owned value.
+  std::string autoDropType(size_t initBegin, size_t initEnd) const {
+    if (initBegin >= initEnd)
+      return std::string();
+    size_t t = initBegin;
+    if (ts.isPunct(t, "(")) {
+      size_t close = ts.matchParen(t);
+      if (close == kNPos || close >= initEnd)
+        return std::string();
+      size_t typeTok = ts.nextSig(t);
+      if (typeTok < close && ts[typeTok].kind == TokKind::Identifier &&
+          ts.nextSig(typeTok) == close && typeHasDrop(ts[typeTok].text))
+        return ts[typeTok].text;
+      return std::string();
+    }
+    if (ts[t].kind != TokKind::Identifier)
+      return std::string();
+    size_t lp = ts.nextSig(t);
+    if (lp >= initEnd || !ts.isPunct(lp, "("))
+      return std::string();
+    const std::string &first = ts[t].text;
+    if (typeHasDrop(first))
+      return first;
+    auto it = funcReturnTypes_.find(first);
+    if (it != funcReturnTypes_.end() && typeHasDrop(it->second))
+      return it->second;
+    return std::string();
+  }
+
+  /// True when `idx` lies in the parenthesised header of a control statement
+  /// (`for (auto d = ...; ...)`).  RaiiLowering places a marker's drop in the
+  /// enclosing block, which is out of scope after the loop, so an owning
+  /// declaration there must not be armed (issue #899 review).
+  bool inControlHeader(size_t idx) const {
+    int par = 0;
+    for (size_t k = idx; k > 0; --k) {
+      size_t j = k - 1;
+      if (ts.isPunct(j, ")"))
+        ++par;
+      else if (ts.isPunct(j, "(")) {
+        if (par > 0) {
+          --par;
+          continue;
+        }
+        size_t before = ts.prevSig(j);
+        return before != kNPos && (ts.isIdent(before, "for") ||
+                                   ts.isIdent(before, "while") ||
+                                   ts.isIdent(before, "if") ||
+                                   ts.isIdent(before, "switch"));
+      } else if (par == 0 &&
+                 (ts.isPunct(j, "{") || ts.isPunct(j, "}") ||
+                  ts.isPunct(j, ";")))
+        return false;
+    }
+    return false;
+  }
+
+  /// Names of the additional declarators in `auto a = initA, b = initB;`,
+  /// starting at the first top-level comma, so each one gets a marker.
+  void collectAutoCommaNames(size_t from,
+                             std::vector<std::string> &names) const {
+    int paren = 0, bracket = 0, brace = 0;
+    for (size_t k = from; k < ts.size(); ++k) {
+      if (ts.isPunct(k, "(")) ++paren;
+      else if (ts.isPunct(k, ")")) --paren;
+      else if (ts.isPunct(k, "[")) ++bracket;
+      else if (ts.isPunct(k, "]")) --bracket;
+      else if (ts.isPunct(k, "{")) ++brace;
+      else if (ts.isPunct(k, "}")) --brace;
+      else if (paren == 0 && bracket == 0 && brace == 0) {
+        if (ts.isPunct(k, ";"))
+          break;
+        if (ts.isPunct(k, ",")) {
+          size_t n = ts.nextSig(k);
+          if (n < ts.size() && ts[n].kind == TokKind::Identifier)
+            names.push_back(ts[n].text);
+        }
+      }
     }
   }
 
@@ -3824,6 +3984,17 @@ private:
           bitFieldNames_.count(ts[last].text) != 0)
         bitFieldInit = true;
     }
+    const std::string dropType = autoDropType(initBegin, initEnd);
+    if (!dropType.empty() && scopeForDecl(i).open != kNPos &&
+        !inControlHeader(i)) {
+      emit("/*cplus$own:" + ts[name].text + ":" + dropType + "_drop*/ ");
+      if (end < ts.size() && ts.isPunct(end, ",")) {
+        std::vector<std::string> extraNames;
+        collectAutoCommaNames(end, extraNames);
+        for (const auto &extra : extraNames)
+          emit("/*cplus$own:" + extra + ":" + dropType + "_drop*/ ");
+      }
+    }
     if (bitFieldInit) {
       emit("__typeof__((0, ");
       emitRange(eq + 1, end);
@@ -4612,6 +4783,7 @@ private:
   std::set<std::string> bitFieldNames_;
   std::map<std::string, size_t> arrays_;
   std::set<std::string> functionNames_;
+  std::map<std::string, std::string> funcReturnTypes_;
   std::vector<ScopedArrayExtent> scopedArrays_;
   std::set<std::string> dynamicPointers_;
   std::vector<DynamicLength> dynamicLengths_;
