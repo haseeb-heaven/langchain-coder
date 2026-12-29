@@ -4733,6 +4733,146 @@ static void rewritePrintFormatCalls(std::vector<Token> &toks) {
   }
 }
 
+namespace {
+
+bool isTriviaToken(const Token &t) {
+  return t.kind == TokKind::Whitespace || t.kind == TokKind::Comment;
+}
+
+enum class DirectiveCond { False, True, Unknown };
+
+/// Constant-fold a literal preprocessor condition such as `#if 0`, `#if (1)`
+/// or `#if 0u`.  Anything else (macros, expressions) is Unknown and never
+/// treated as taken or disabled.
+DirectiveCond directiveConditionValue(const std::vector<Token> &toks,
+                                      const std::vector<size_t> &sig,
+                                      size_t start) {
+  size_t b = start, e = sig.size();
+  while (e - b >= 2 && toks[sig[b]].kind == TokKind::Punct &&
+         toks[sig[b]].text == "(" && toks[sig[e - 1]].kind == TokKind::Punct &&
+         toks[sig[e - 1]].text == ")") {
+    int depth = 0;
+    bool wraps = true;
+    for (size_t k = b; k < e; ++k) {
+      const Token &tk = toks[sig[k]];
+      if (tk.kind == TokKind::Punct && tk.text == "(")
+        ++depth;
+      else if (tk.kind == TokKind::Punct && tk.text == ")") {
+        --depth;
+        if (depth == 0 && k + 1 < e) {
+          wraps = false;
+          break;
+        }
+      }
+    }
+    if (!wraps)
+      break;
+    ++b;
+    --e;
+  }
+  if (e - b != 1 || toks[sig[b]].kind != TokKind::Number)
+    return DirectiveCond::Unknown;
+  std::string text = toks[sig[b]].text;
+  while (!text.empty() && (text.back() == 'u' || text.back() == 'U' ||
+                           text.back() == 'l' || text.back() == 'L'))
+    text.pop_back();
+  if (text.empty())
+    return DirectiveCond::Unknown;
+  char *end = nullptr;
+  unsigned long long value = std::strtoull(text.c_str(), &end, 0);
+  if (end == nullptr || *end != '\0')
+    return DirectiveCond::Unknown;
+  return value == 0 ? DirectiveCond::False : DirectiveCond::True;
+}
+
+/// Blank out tokens inside definitely-disabled preprocessor branches
+/// (`#if 0`, `#elif 0`, and branches after a definitely-taken branch) while
+/// leaving every directive and newline in place.  The C+ lowering passes then
+/// only see tokens a preprocessor would keep, while Clang still runs the
+/// original conditional structure (issue #875).
+void maskDisabledConditionals(std::vector<Token> &toks) {
+  struct Frame {
+    bool disabled = false;
+    bool taken = false;
+  };
+  std::vector<Frame> stack;
+  auto anyDisabled = [&]() {
+    for (const Frame &f : stack)
+      if (f.disabled)
+        return true;
+    return false;
+  };
+  size_t i = 0;
+  while (i < toks.size()) {
+    if (isTriviaToken(toks[i])) {
+      ++i;
+      continue;
+    }
+    const unsigned line = toks[i].line;
+    std::vector<size_t> sig;
+    size_t j = i;
+    while (j < toks.size()) {
+      if (isTriviaToken(toks[j])) {
+        ++j;
+        continue;
+      }
+      if (toks[j].line != line)
+        break;
+      sig.push_back(j);
+      ++j;
+    }
+    std::string directive;
+    size_t restStart = 0;
+    if (sig.size() >= 2 && toks[sig[0]].kind == TokKind::Punct &&
+        toks[sig[0]].text == "#" &&
+        toks[sig[1]].kind == TokKind::Identifier) {
+      directive = toks[sig[1]].text;
+      restStart = 2;
+    }
+    if (!directive.empty()) {
+      if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
+        DirectiveCond cond =
+            directive == "if"
+                ? directiveConditionValue(toks, sig, restStart)
+                : DirectiveCond::Unknown;
+        stack.push_back(Frame{cond == DirectiveCond::False,
+                              cond == DirectiveCond::True});
+      } else if (directive == "elif") {
+        if (!stack.empty()) {
+          Frame &top = stack.back();
+          if (top.taken) {
+            top.disabled = true;
+          } else {
+            DirectiveCond cond = directiveConditionValue(toks, sig, restStart);
+            top.disabled = cond == DirectiveCond::False;
+            if (cond == DirectiveCond::True)
+              top.taken = true;
+          }
+        }
+      } else if (directive == "else") {
+        if (!stack.empty())
+          stack.back().disabled = stack.back().taken;
+      } else if (directive == "endif") {
+        if (!stack.empty())
+          stack.pop_back();
+      }
+    } else if (anyDisabled()) {
+      for (size_t k : sig) {
+        Token &t = toks[k];
+        std::string preserved;
+        for (char c : t.text)
+          if (c == '\n')
+            preserved += '\n';
+        t.kind = TokKind::Whitespace;
+        t.text = std::move(preserved);
+      }
+    }
+    i = j;
+  }
+}
+
+} // namespace
+
 RewrittenSource rewriteCPlusSource(const std::string &source,
                                    DiagnosticEngine &diags,
                                    const std::string &filename,
@@ -4741,6 +4881,7 @@ RewrittenSource rewriteCPlusSource(const std::string &source,
   // into this one's safety check.
   cplusCakeClearQualifiers();
   std::vector<Token> toks = lexCPlus(source);
+  maskDisabledConditionals(toks);
   lowerStlTemplates(toks, diags, filename,
                     externalClasses().count("string") == 0);
   rewritePrintFormatCalls(toks);
@@ -10454,7 +10595,98 @@ static bool hasAdjacentOperandsC(const std::string &expr) {
   return false;
 }
 
-std::string lowerThrows(const std::string &s, bool &changed) {
+/// True when the word at `pos` starts a statement rather than sitting inside
+/// an expression or declaration.  Only whitespace/comments may precede it, or
+/// a token that closes a preceding statement (`; { } :`) or control header
+/// (`)`, `else`, `do`).  This is what keeps ordinary C identifiers named
+/// `try`/`throw` from being rewritten as C+ exception syntax (issue #874).
+bool isStatementStartC(const std::string &s, size_t pos) {
+  size_t i = pos;
+  while (i > 0) {
+    char c = s[i - 1];
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+      --i;
+      continue;
+    }
+    if (i >= 2 && s[i - 2] == '*' && s[i - 1] == '/') {
+      size_t open = s.rfind("/*", i - 2);
+      if (open == std::string::npos)
+        return false;
+      i = open;
+      continue;
+    }
+    break;
+  }
+  if (i == 0)
+    return true;
+  const char prev = s[i - 1];
+  if (prev == ';' || prev == '{' || prev == '}' || prev == ':' || prev == ')')
+    return true;
+  if (isIdentCharC(prev)) {
+    size_t end = i;
+    size_t begin = end;
+    while (begin > 0 && isIdentCharC(s[begin - 1]))
+      --begin;
+    const std::string word = s.substr(begin, end - begin);
+    return word == "else" || word == "do";
+  }
+  return false;
+}
+
+/// True for a `throw` occurrence used as an ordinary C identifier: inside a
+/// declaration/expression, or at statement start followed by an assignment,
+/// member access, or postfix/compound-assignment operator (`throw++`,
+/// `throw += 2`).  Such uses must never be rewritten as exception syntax.
+bool looksLikeThrowIdentifierAt(const std::string &s, size_t t) {
+  if (!isStatementStartC(s, t))
+    return true;
+  const size_t after = skipSpace(s, t + 5);
+  if (after >= s.size())
+    return true;
+  const char c = s[after];
+  if (c == '=' || c == '.' || c == '[' || c == ')' || c == ',' || c == ']')
+    return true;
+  if (c == '-' && after + 1 < s.size() && s[after + 1] == '>')
+    return true;
+  if (c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '&' ||
+      c == '|' || c == '^') {
+    if (after + 1 < s.size() && s[after + 1] == '=')
+      return true;
+    if ((c == '+' || c == '-') && after + 1 < s.size() &&
+        s[after + 1] == c)
+      return true;
+  }
+  if (c == '<' && after + 2 < s.size() && s[after + 1] == '<' &&
+      s[after + 2] == '=')
+    return true;
+  if (c == '>' && after + 2 < s.size() && s[after + 1] == '>' &&
+      s[after + 2] == '=')
+    return true;
+  return false;
+}
+
+/// True when the translation unit declares a function named `throw`, e.g.
+/// `static int throw(int x)`.  A `throw(...)` at statement start is then a
+/// call rather than a C+ throw of a parenthesised expression.  This only
+/// resolves the ambiguous call form; other occurrences are classified
+/// individually so a member such as `struct Pair { int throw; };` cannot
+/// disable lowering of a real `throw expr;` statement (issue #874).
+bool sourceDeclaresThrowFunction(const std::string &s) {
+  for (size_t pos = 0;;) {
+    size_t t = findWordC(s, pos, "throw");
+    if (t == std::string::npos)
+      return false;
+    if (!isStatementStartC(s, t)) {
+      size_t after = skipSpace(s, t + 5);
+      if (after < s.size() && s[after] == '(')
+        return true;
+    }
+    pos = t + 5;
+  }
+}
+
+std::string lowerThrows(const std::string &s, bool &changed,
+                        bool throwFunctionDeclared = false) {
   std::string out;
   size_t pos = 0;
   while (pos < s.size()) {
@@ -10462,6 +10694,17 @@ std::string lowerThrows(const std::string &s, bool &changed) {
     if (t == std::string::npos) {
       out += s.substr(pos);
       break;
+    }
+    bool identifier = looksLikeThrowIdentifierAt(s, t);
+    if (!identifier && throwFunctionDeclared) {
+      const size_t after = skipSpace(s, t + 5);
+      if (after < s.size() && s[after] == '(')
+        identifier = true;
+    }
+    if (identifier) {
+      out += s.substr(pos, t - pos + 5);
+      pos = t + 5;
+      continue;
     }
     out += s.substr(pos, t - pos);
     size_t semi = findThrowSemicolon(s, t + 5);
@@ -10508,7 +10751,8 @@ std::string lowerThrows(const std::string &s, bool &changed) {
 /// call restarted at 0 and could redeclare the same frame in one scope.
 std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
                                 bool &changed, DiagnosticEngine *diags,
-                                const std::string &filename) {
+                                const std::string &filename,
+                                bool throwFunctionDeclared) {
   std::string out;
   size_t pos = 0;
   while (pos < source.size()) {
@@ -10518,12 +10762,12 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
       break;
     }
     size_t open = skipSpace(source, t + 3);
-    if (open >= source.size() || source[open] != '{') {
-      // Malformed `try` (no compound statement).  Drop the keyword rather than
-      // emitting it verbatim into C, where it is not a valid identifier.
-      out += source.substr(pos, t - pos);
+    if (!isStatementStartC(source, t) || open >= source.size() ||
+        source[open] != '{') {
+      // An ordinary C identifier named `try` (or a malformed construct that
+      // is not a C+ `try { ... }` statement) is copied through unchanged.
+      out += source.substr(pos, t - pos + 3);
       pos = t + 3;
-      changed = true;
       continue;
     }
     size_t close = matchBrace(source, open);
@@ -10535,8 +10779,9 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
     changed = true;
     out += source.substr(pos, t - pos);
     const std::string body = lowerExceptionsImpl(
-        lowerThrows(source.substr(open + 1, close - open - 1), changed),
-        counter, changed, diags, filename);
+        lowerThrows(source.substr(open + 1, close - open - 1), changed,
+                    throwFunctionDeclared),
+        counter, changed, diags, filename, throwFunctionDeclared);
 
     // C+ has a single `Exception` type, so extra catch clauses cannot be
     // type-matched.  Consume them (so no `catch` syntax leaks into the C) but
@@ -10567,8 +10812,9 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
                        filename);
         }
         const std::string handler = lowerExceptionsImpl(
-            lowerThrows(source.substr(ho + 1, hc - ho - 1), changed), counter,
-            changed, diags, filename);
+            lowerThrows(source.substr(ho + 1, hc - ho - 1), changed,
+                        throwFunctionDeclared),
+            counter, changed, diags, filename, throwFunctionDeclared);
         handlerCode = " Exception " + name + " = " + frame + ".base.exc; " +
                       handler;
         firstHandler = false;
@@ -10608,7 +10854,7 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
   }
   // Throws outside a try block are lowered too: they become deterministic
   // "unhandled C+ exception" fatals at runtime rather than compile errors.
-  return lowerThrows(out, changed);
+  return lowerThrows(out, changed, throwFunctionDeclared);
 }
 
 } // namespace
@@ -10618,8 +10864,9 @@ std::string lowerExceptions(const std::string &source,
                             const std::string &filename) {
   unsigned counter = 0;
   bool changed = false;
+  const bool throwFunctionDeclared = sourceDeclaresThrowFunction(source);
   std::string out = lowerExceptionsImpl(source, counter, changed, diags,
-                                        filename);
+                                        filename, throwFunctionDeclared);
   if (!changed)
     return out;
   // Guard declarations so a source that includes "cplus/cplus.h" (which uses
