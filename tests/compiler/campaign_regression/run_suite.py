@@ -48,8 +48,8 @@ RUN = [
 
 TRAP = [
     dict(name="ptr_arith_oob", exit_code=101,
-         diag=("C+ runtime error: out-of-bounds pointer formation",
-               "pointer offset 10 is outside [0, 4] elements")),
+         diag=("C+ runtime error: out-of-bounds access",
+               "index 10 is out of bounds for 4 elements (p+n)")),
 ]
 
 

@@ -68,7 +68,7 @@ Each family has positive controls and negative cases:
 | global bounds | in-range index; `C+ error: index 8 ... 'g'` abort |
 | array decay | in-range `first(int*)`; ASan `stack-buffer-overflow` |
 | interior pointers | `&a[2]` in range; heap interior OOB (ASan) |
-| pointer arithmetic | in-range `p += n`; `out-of-bounds pointer formation` exit 101 |
+| pointer arithmetic | in-range `p += n`; `out-of-bounds access` exit 101 |
 | pointer-to-pointer | in-range `(*pp)[i]`; ASan write overflow |
 | casts | in-range `void*` round-trip; ASan overflow after cast |
 | function params / returns | borrowed return; stack and heap parameter OOB (ASan) |
