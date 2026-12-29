@@ -2894,6 +2894,26 @@ public:
                     .str();
     site.count = std::to_string(count);
     site.negative = (opc == BO_Sub);
+    std::function<bool(const Expr *, int)> isDerefOperand =
+        [&](const Expr *e, int depth) -> bool {
+      if (!e || depth > 6)
+        return false;
+      for (const auto &parent : ctx_.getParents(*e)) {
+        if (const auto *uo = parent.get<UnaryOperator>()) {
+          if (uo->getOpcode() == UO_Deref)
+            return true;
+          if (uo->getOpcode() == UO_AddrOf)
+            return false;
+        }
+        if (const auto *ase = parent.get<ArraySubscriptExpr>())
+          if (ase->getBase()->IgnoreParenImpCasts() == e)
+            return true;
+        if (const auto *p = parent.get<Expr>())
+          return isDerefOperand(p, depth + 1);
+      }
+      return false;
+    };
+    site.deref = isDerefOperand(op, 0);
     if (site.base.empty() || site.index.empty() || site.expr.empty())
       return;
     pointerSites_.push_back(std::move(site));
@@ -3583,7 +3603,12 @@ public:
                   "arithmetic");
       return;
     }
+    const Expr *subx = sub->IgnoreParenImpCasts();
     const HeapAllocState *st = heapStateOf(sub);
+    const auto *ptrArith = dyn_cast<BinaryOperator>(subx);
+    if (!st && ptrArith &&
+        (ptrArith->getOpcode() == BO_Add || ptrArith->getOpcode() == BO_Sub))
+      st = heapStateOf(ptrArith->getLHS());
     if (st) {
       if (st->provenanceLost) {
         warnAt(loc, "pointer provenance lost before this dereference; the "
@@ -3597,7 +3622,7 @@ public:
                         "' (array index out of bounds)");
         return;
       }
-      if (const auto *bo = dyn_cast<BinaryOperator>(sub->IgnoreParenImpCasts())) {
+      if (const auto *bo = ptrArith) {
         if (bo->getOpcode() == BO_Add || bo->getOpcode() == BO_Sub) {
           const HeapAllocState *baseSt = heapStateOf(bo->getLHS());
           if (baseSt && baseSt->bytes >= 0) {

@@ -1,0 +1,1 @@
+out-of-bounds access: index 5 reaches past array 'a'
