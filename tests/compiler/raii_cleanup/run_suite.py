@@ -119,6 +119,14 @@ NEG = [
      "int main(void){ try { R a={1}; ext(); } catch (Exception e) { "
      "printf(\"C\\n\"); } return 0; }\n",
      "external function 'ext' may throw and bypass C+ cleanup"),
+    # Issue #944: an attribute suffix on a file-scope prototype must not hide
+    # the fact that the declaration is bodyless; STRICT fails closed exactly
+    # like the plain prototype spelling.
+    ("neg_attr_bodyless_throw_call",
+     PRE + "void ext(void) __attribute__((unused));\n"
+     "int main(void){ try { R a={1}; ext(); } catch (Exception e) { "
+     "printf(\"C\\n\"); } return 0; }\n",
+     "external function 'ext' may throw and bypass C+ cleanup"),
     ("neg_opaque_fnptr_throw_call",
      PRE + "int main(void){ void (*fp)(void) = 0; "
      "try { R a={1}; fp(); } catch (Exception e) { "
