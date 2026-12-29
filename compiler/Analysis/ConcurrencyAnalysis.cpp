@@ -540,7 +540,10 @@ private:
               else {
                 A.entryArgCandidates_[ref.name].insert(loc);
                 A.entrySpawnSites_[ref.name].insert(call);
-                if (A.distinctPerIterationArg(call, argExpr)) {
+                // The launcher itself must run on a single thread; a spawn
+                // site inside a thread entry can execute concurrently.
+                if (current && current->getNameAsString() == "main" &&
+                    A.distinctPerIterationArg(call, argExpr)) {
                   A.entryArgDistinct_[ref.name].insert(loc);
                   A.entryDistinctSites_[ref.name].insert(call);
                 }
@@ -659,15 +662,25 @@ private:
 
   // Renders a non-constant index so distinct array elements stay distinct;
   // a constant (or absent) index keeps the historical collapsed `base[]` name.
+  // Subscripting an element location (`s[0]` on a per-thread slot) denotes the
+  // element itself for a zero index and a neighbouring element otherwise.
   std::string subscriptLocation(const std::string &base,
                                 const Expr *idx) const {
     if (base.empty())
       return {};
+    const bool baseIsElement = base.back() == ']';
     const Expr *clean = idx ? idx->IgnoreParenCasts() : nullptr;
     if (clean && !clean->isValueDependent()) {
       Expr::EvalResult r;
-      if (clean->EvaluateAsInt(r, ctx_) && r.Val.isInt())
+      if (clean->EvaluateAsInt(r, ctx_) && r.Val.isInt()) {
+        if (baseIsElement) {
+          const llvm::APSInt &v = r.Val.getInt();
+          if (v == 0)
+            return base;
+          return base + "[" + std::to_string(v.getZExtValue()) + "]";
+        }
         return appendSubscript(base);
+      }
     }
     if (!clean)
       return appendSubscript(base);
@@ -790,17 +803,38 @@ private:
     return v;
   }
 
-  // A spawn argument of the form `&arr[i]` where `i` is the induction
-  // variable of a counted enclosing loop hands every spawned thread its own
-  // element; an arbitrary index expression (`i % 2`, `i / 2`, ...) may not be
-  // injective and is never treated as exclusive.
+  // Finds the array subscript behind a spawn argument: `&arr[i]`,
+  // `&arr[i].member`, or a local pointer copy of either.
+  const ArraySubscriptExpr *slotSubscriptIn(const Expr *e,
+                                            int depth = 0) const {
+    if (!e || depth > 4)
+      return nullptr;
+    e = stripParenCasts(e);
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
+      const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
+      if (vd && localPointerUnmodified(vd))
+        return slotSubscriptIn(vd->getInit(), depth + 1);
+      return nullptr;
+    }
+    if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
+      if (uo->getOpcode() == UO_AddrOf || uo->getOpcode() == UO_Deref)
+        return slotSubscriptIn(uo->getSubExpr(), depth + 1);
+      return nullptr;
+    }
+    if (const auto *me = dyn_cast<MemberExpr>(e))
+      return slotSubscriptIn(me->getBase(), depth + 1);
+    if (const auto *ase = dyn_cast<ArraySubscriptExpr>(e))
+      return ase;
+    return nullptr;
+  }
+
+  // A spawn argument of the form `&arr[i]` (possibly through a local pointer
+  // copy or a member of the element) where `i` is the induction variable of a
+  // counted enclosing loop hands every spawned thread its own element; an
+  // arbitrary index expression (`i % 2`, `i / 2`, ...) may not be injective
+  // and is never treated as exclusive.
   bool distinctPerIterationArg(const CallExpr *spawn, const Expr *arg) const {
-    const Expr *e = stripParenCasts(arg);
-    const auto *uo = e ? dyn_cast<UnaryOperator>(e) : nullptr;
-    if (!uo || uo->getOpcode() != UO_AddrOf)
-      return false;
-    const Expr *sub = stripParenCasts(uo->getSubExpr());
-    const auto *ase = sub ? dyn_cast<ArraySubscriptExpr>(sub) : nullptr;
+    const auto *ase = slotSubscriptIn(arg);
     if (!ase)
       return false;
     const VarDecl *idxVar = declRefVar(ase->getIdx());

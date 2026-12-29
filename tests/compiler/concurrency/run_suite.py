@@ -723,6 +723,71 @@ WAVE3_SAFE = [
         "  return sum == 28 ? 0 : 1;\n"
         "}\n",
     ),
+    (
+        # #925 control: s[0] on the slot pointer denotes the same element.
+        "slots_zero_subscript_control",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s[0].value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
+    (
+        # #945: a per-thread slot handed through a local pointer copy.
+        "slots_local_pointer_control",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i) {\n"
+        "    struct slot *sp = &slots[i];\n"
+        "    pthread_create(&t[i], 0, worker, sp);\n"
+        "  }\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
+    (
+        # #945: a per-thread slot member handed as `&slots[i].value`.
+        "slots_member_pointer_control",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  int *p = (int *)arg;\n"
+        "  *p = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i].value);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
 ]
 
 WAVE3_UNSAFE = [
@@ -893,7 +958,38 @@ WAVE3_UNSAFE = [
         "    pthread_join(t[i], 0);\n"
         "  return 0;\n"
         "}\n",
-        "DETECTED unsynchronized write to shared location 'slots[i][].value'",
+        "DETECTED unsynchronized write to shared location 'slots[i][1].value'",
+    ),
+    (
+        # #946: one spawn site running on two launcher threads races its slots.
+        "slots_concurrent_launchers",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "static void *launcher(void *arg) {\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  (void)arg;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t a, b;\n"
+        "  pthread_create(&a, 0, launcher, 0);\n"
+        "  pthread_create(&b, 0, launcher, 0);\n"
+        "  pthread_join(a, 0);\n"
+        "  pthread_join(b, 0);\n"
+        "  return 0;\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'slots[i].value'",
     ),
     (
         # #926: two local pointer copies of one global reach the same storage.
