@@ -10094,6 +10094,26 @@ public:
     return true;
   }
 
+  /// True when the subscript is only the operand of `&` (`&a[N]`), which
+  /// forms the one-past pointer without accessing an element.
+  bool isOnePastAddressOperand(const ArraySubscriptExpr *sub) const {
+    DynTypedNode cur = DynTypedNode::create(*sub);
+    for (int depth = 0; depth < 4; ++depth) {
+      DynTypedNodeList parents = ctx_.getParents(cur);
+      if (parents.empty())
+        return false;
+      const DynTypedNode &parent = *parents.begin();
+      if (const auto *paren = parent.get<ParenExpr>()) {
+        cur = DynTypedNode::create(*paren);
+        continue;
+      }
+      if (const auto *uo = parent.get<UnaryOperator>())
+        return uo->getOpcode() == UO_AddrOf;
+      return false;
+    }
+    return false;
+  }
+
   bool VisitArraySubscriptExpr(ArraySubscriptExpr *subscript) {
     if (!report_)
       return true;
@@ -10302,6 +10322,8 @@ public:
     unsigned long long extent = arrayType->getSize().getZExtValue();
     unsigned long long value = static_cast<unsigned long long>(signedIndex);
     if (value >= extent) {
+      if (value == extent && isOnePastAddressOperand(subscript))
+        return true;
       std::string name = varNameOf(subscript->getBase());
       if (name.empty())
         name = lvalueKey(subscript->getBase());

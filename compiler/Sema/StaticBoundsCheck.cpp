@@ -1164,9 +1164,9 @@ private:
     if (isPunct(from, "(")) {
       size_t close = matchIn(from, to, "(", ")");
       if (close != kNPos) {
-        size_t last = close;
-        while (last > from + 1 && trivia(last - 1)) --last;
-        if (last == to)
+        size_t after = close + 1;
+        while (after < to && trivia(after)) ++after;
+        if (after == to)
           return evalTypedIndex(from + 1, close);
       }
     }
@@ -1392,6 +1392,9 @@ private:
       long index = 0;
       if (indexExprValue(cursor + 1, rb, &index)) {
         long extent = static_cast<long>((*dims)[d]);
+        if (isOnePastAddressFormation(i, rb, index,
+                                      static_cast<size_t>(extent)))
+          continue;
         if (index < 0 &&
             hasNonNegativeGuard(toks_[nextSig(cursor)].text, i))
           continue;
@@ -2712,6 +2715,28 @@ private:
             isPunct(before2, "("));
   }
 
+  /// True when a constant index equal to the array extent is the operand of
+  /// `&`, which only forms the one-past pointer (`&a[N]`) rather than
+  /// accessing an element.  Only the final subscript in the chain qualifies;
+  /// `&m[rows][0]` still dereferences the one-past row.
+  bool isOnePastAddressFormation(size_t baseIdx, size_t rb, long index,
+                                 size_t extent) const {
+    if (index != static_cast<long>(extent))
+      return false;
+    if (isPunct(nextSig(rb), "["))
+      return false;
+    size_t outerL = prevSig(baseIdx);
+    size_t outerR = nextSig(rb);
+    while (outerL != kNPos && isPunct(outerL, "(") &&
+           match(outerL, "(", ")") == outerR) {
+      outerR = nextSig(outerR);
+      outerL = prevSig(outerL);
+    }
+    if (outerR < toks_.size() && isPunct(outerR, "["))
+      return false;
+    return outerL != kNPos && isPunct(outerL, "&");
+  }
+
   void checkFoldedIndexSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
     size_t memberPrev = prevSig(i);
@@ -2729,6 +2754,8 @@ private:
     if (!novelIndexValue(lb + 1, rb, &index)) return;
     if (index < 0 && hasNonNegativeGuard(toks_[nextSig(lb)].text, i)) return;
     long extent = static_cast<long>(dims->front());
+    if (isOnePastAddressFormation(i, rb, index, static_cast<size_t>(extent)))
+      return;
     if (index < 0)
       errorAt(toks_[lb], "negative array index " + std::to_string(index) +
                              " on '" + toks_[i].text + "'");
@@ -2804,7 +2831,8 @@ private:
             size_t n = nextSig(k);
             if (n < end && (isPunct(n, "++") || isPunct(n, "--")))
               mods.push_back({toks_[k].text, k, true});
-            else if (n < end && isAssignOpToken(toks_[n])) {
+            else if (n < end && isAssignOpToken(toks_[n]) &&
+                     !isPunct(p, "*")) {
               // The write happens after the RHS is evaluated, so anchor it at
               // the end of the full expression.  `i = (i++, 5)` then has the
               // comma operator between the increment and the write and stays
@@ -4054,8 +4082,24 @@ private:
     if (rhs >= toks_.size())
       return false;
     size_t end = stmtEnd(rhs);
+    trim(&rhs, &end);
+    // Peel fully enclosing grouping parentheses so `p = (p + 4)` resolves
+    // like the unparenthesized spelling.
+    while (rhs < end && isPunct(rhs, "(")) {
+      size_t close = match(rhs, "(", ")");
+      if (close == kNPos || close >= end)
+        break;
+      size_t after = close + 1;
+      while (after < end && trivia(after))
+        ++after;
+      if (after < end)
+        break;
+      rhs = nextSig(rhs);
+      end = close;
+      trim(&rhs, &end);
+    }
     rhs = stripCast(rhs, end);
-    if (rhs >= toks_.size())
+    if (rhs >= toks_.size() || rhs >= end)
       return false;
     if (isPunct(rhs, "&")) {
       size_t id = nextSig(rhs);
@@ -4118,10 +4162,22 @@ private:
             }
       }
     }
-    if (toks_[rhs].kind != TokKind::Identifier)
+    size_t baseTok = rhs;
+    size_t after = nextSig(baseTok);
+    while (isPunct(baseTok, "(")) {
+      size_t close = match(baseTok, "(", ")");
+      if (close == kNPos)
+        break;
+      size_t inner = nextSig(baseTok);
+      if (inner >= close || toks_[inner].kind != TokKind::Identifier ||
+          nextSig(inner) != close)
+        break;
+      baseTok = inner;
+      after = nextSig(close);
+    }
+    if (toks_[baseTok].kind != TokKind::Identifier)
       return false;
-    const std::string &name = toks_[rhs].text;
-    size_t after = nextSig(rhs);
+    const std::string &name = toks_[baseTok].text;
     if (isPunct(after, "+") || isPunct(after, "-")) {
       long amount = 0;
       if (!constantIndexAt(after + 1, end, &amount))
@@ -4174,24 +4230,18 @@ private:
         continue;
       }
       if (arrayPtrInvalid_.count(var) || arrayPtrs_.count(var)) {
-        // Wave 2 (chained formation): `p = p + 6` moves the same pointer, it
-        // does not reassign a new provenance.  Fold the constant offset into
-        // the existing alias instead of invalidating it, so a one-past
-        // dereference after a chain remains provable.  Any other second write
-        // still invalidates the fact exactly as before.
+        // A reassignment whose new value parses as a constant-offset alias of
+        // the same fixed array (e.g. `p = p + 6`, `p = (p + 4)`) keeps the
+        // alias and updates its offset; any other second write still
+        // invalidates the fact.
         auto existing = arrayPtrs_.find(var);
-        if (existing != arrayPtrs_.end() && !arrayPtrInvalid_.count(var)) {
-          size_t rhs = nextSig(i);
-          if (rhs + 2 < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
-              toks_[rhs].text == var &&
-              (isPunct(rhs + 1, "+") || isPunct(rhs + 1, "-"))) {
-            long amount = 0;
-            if (indexExprValue(rhs + 2, stmtEnd(rhs + 2), &amount)) {
-              existing->second.offset += isPunct(rhs + 1, "+") ? amount : -amount;
-              existing->second.pos = i; // recorded at the `=` token
-              continue;
-            }
-          }
+        if (existing != arrayPtrs_.end() && !arrayPtrInvalid_.count(var) &&
+            tp.array == existing->second.array &&
+            tp.dims == existing->second.dims &&
+            tp.rowPointer == existing->second.rowPointer) {
+          existing->second.offset = tp.offset;
+          existing->second.pos = i; // recorded at the `=` token
+          continue;
         }
         arrayPtrInvalid_.insert(var);
         arrayPtrs_.erase(var);

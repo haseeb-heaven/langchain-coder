@@ -8076,6 +8076,308 @@ static size_t enclosingFunctionEnd(const TokenStream &ts, size_t at) {
   return ts.size();
 }
 
+/// Start token index of the function body enclosing token `at`.
+static size_t enclosingFunctionBegin(const TokenStream &ts, size_t at) {
+  int depth = 0;
+  for (size_t j = at; j > 0; --j) {
+    size_t k = j - 1;
+    if (ts.isPunct(k, "{")) {
+      if (depth == 0)
+        return k;
+      --depth;
+    } else if (ts.isPunct(k, "}")) {
+      ++depth;
+    }
+  }
+  return 0;
+}
+
+static size_t firstSigInRange(const TokenStream &ts, size_t from, size_t to) {
+  for (size_t k = from; k < to; ++k) if (!ts.isTrivia(k)) return k;
+  return to;
+}
+
+static size_t lastSigInRange(const TokenStream &ts, size_t from, size_t to) {
+  for (size_t k = to; k > from; --k) if (!ts.isTrivia(k - 1)) return k - 1;
+  return kNPos;
+}
+
+/// Parse a decimal/hex element count token such as `4` or `0x4`.
+static bool parseElementCountToken(const TokenStream &ts, size_t at, long *out) {
+  if (at >= ts.size() || ts[at].kind != TokKind::Number) return false;
+  const std::string &t = ts[at].text;
+  try {
+    size_t used = 0;
+    unsigned long long v = std::stoull(t, &used, 0);
+    for (size_t k = used; k < t.size(); ++k)
+      if (t[k] != 'u' && t[k] != 'U' && t[k] != 'l' && t[k] != 'L')
+        return false;
+    if (v > static_cast<unsigned long long>(LONG_MAX)) return false;
+    *out = static_cast<long>(v);
+    return true;
+  } catch (...) { return false; }
+}
+
+/// Parse `arr`, `arr + N` or `&arr[N]` into the array name and element offset.
+static bool parseFixedArrayOffsetExpr(const TokenStream &ts, size_t from,
+                                      size_t to, std::string &base,
+                                      long &offset) {
+  size_t a = firstSigInRange(ts, from, to);
+  size_t b = lastSigInRange(ts, from, to);
+  if (a >= to || b == kNPos || a > b) return false;
+  while (a < b && ts.isPunct(a, "(")) {
+    size_t close = ts.matchParen(a);
+    if (close != b) break;
+    a = firstSigInRange(ts, ts.nextSig(a), close);
+    b = lastSigInRange(ts, a, close);
+    if (b == kNPos || a > b) return false;
+  }
+  if (ts.isPunct(a, "&")) {
+    size_t id = ts.nextSig(a), lb = ts.nextSig(id);
+    if (id > b || ts[id].kind != TokKind::Identifier) return false;
+    if (lb > b || !ts.isPunct(lb, "[")) return false;
+    size_t rb = ts.matchBracket(lb);
+    size_t num = ts.nextSig(lb);
+    if (rb != b || num > rb || num != ts.prevSig(rb)) return false;
+    long n = 0;
+    if (!parseElementCountToken(ts, num, &n)) return false;
+    base = ts[id].text;
+    offset = n;
+    return true;
+  }
+  if (ts[a].kind != TokKind::Identifier) return false;
+  base = ts[a].text;
+  offset = 0;
+  if (a == b) return true;
+  size_t op = ts.nextSig(a), num = ts.nextSig(op);
+  if (op > b || !ts.isPunct(op, "+") || num != b) return false;
+  long n = 0;
+  if (!parseElementCountToken(ts, num, &n)) return false;
+  offset = n;
+  return true;
+}
+
+/// Element byte size of a fixed array declaration `T arr[N]`.
+static size_t fixedArrayElementBytes(
+    const TokenStream &ts, const std::string &name,
+    const std::map<std::string, size_t> &structSizes) {
+  for (size_t i = 0; i + 1 < ts.size(); ++i) {
+    if (!ts.isIdent(i, name.c_str()) || !ts.isPunct(ts.nextSig(i), "["))
+      continue;
+    if (ts.matchBracket(ts.nextSig(i)) == kNPos) continue;
+    size_t start = i;
+    for (int steps = 0; steps < 8 && start > 0; ++steps) {
+      size_t p = ts.prevSig(start);
+      if (p == kNPos || ts.isPunct(p, ";") || ts.isPunct(p, "{") ||
+          ts.isPunct(p, "}") || ts.isPunct(p, ",") || ts.isPunct(p, "(") ||
+          ts.isPunct(p, ")"))
+        break;
+      start = p;
+    }
+    size_t sz = typeBytes(ts, start, i, structSizes);
+    if (sz) return sz;
+  }
+  return 0;
+}
+
+/// Every assignment to `name` in [from, to) must resolve to an array offset
+/// expression; otherwise the walk base is not provable.
+static bool collectArrayPointerAssignments(
+    const TokenStream &ts, const std::string &name, size_t from, size_t to,
+    std::vector<std::pair<std::string, long>> &facts) {
+  for (size_t i = from; i < to; ++i) {
+    if (!ts.isPunct(i, "=")) continue;
+    size_t lhs = ts.prevSig(i), before = ts.prevSig(lhs);
+    if (lhs == kNPos || lhs < from || ts[lhs].kind != TokKind::Identifier ||
+        ts[lhs].text != name)
+      continue;
+    if (before != kNPos && (ts.isPunct(before, ".") || ts.isPunct(before, "->")))
+      continue;
+    size_t end = ts.statementEnd(i);
+    if (end == kNPos || end > to) end = to;
+    std::string base;
+    long off = 0;
+    if (!parseFixedArrayOffsetExpr(ts, ts.nextSig(i), end, base, off))
+      return false;
+    facts.push_back({base, off});
+  }
+  return true;
+}
+
+/// True when `name` is the target of an assignment or increment in [from, to].
+static bool identifierWrittenInRange(const TokenStream &ts,
+                                     const std::string &name, size_t from,
+                                     size_t to) {
+  for (size_t k = from; k <= to && k < ts.size(); ++k) {
+    if (ts[k].kind != TokKind::Identifier || ts[k].text != name) continue;
+    size_t next = ts.nextSig(k);
+    size_t prev = ts.prevSig(k);
+    bool throughDeref = prev != kNPos && ts.isPunct(prev, "*");
+    if (next < ts.size() && (ts.isPunct(next, "++") || ts.isPunct(next, "--")))
+      return true;
+    if (!throughDeref && next < ts.size() &&
+        (ts.isPunct(next, "=") || ts.isPunct(next, "+=") ||
+         ts.isPunct(next, "-=") || ts.isPunct(next, "*=") ||
+         ts.isPunct(next, "/=") || ts.isPunct(next, "%=") ||
+         ts.isPunct(next, "&=") || ts.isPunct(next, "|=") ||
+         ts.isPunct(next, "^=") || ts.isPunct(next, "<<=") ||
+         ts.isPunct(next, ">>=")))
+      return true;
+    if (prev != kNPos && (ts.isPunct(prev, "++") || ts.isPunct(prev, "--")))
+      return true;
+    if (prev != kNPos && ts.isPunct(prev, "&") && !ts.isPunct(next, "["))
+      return true;
+  }
+  return false;
+}
+
+/// True when `++p` at `incTok` is the increment clause of a `for` loop whose
+/// condition proves `p` stays at or before a provable one-past pointer for the
+/// fixed array it starts in, e.g. `for (int *p = a; p != end; ++p)` with
+/// `end = a + N` and `N <= element count of a`.
+static bool isBoundedPointerWalkIncrement(
+    const TokenStream &ts, size_t incTok, const std::string &var,
+    const std::map<std::string, size_t> &bytes,
+    const std::map<std::string, size_t> &structSizes) {
+  if (!ts.isPunct(incTok, "++")) return false;
+  size_t forTok = kNPos, lp = kNPos, rp = kNPos;
+  for (size_t k = incTok; k > 0;) {
+    size_t cand = ts.prevSig(k - 1);
+    if (cand == kNPos) break;
+    k = cand;
+    if (!ts.isIdent(cand, "for")) continue;
+    size_t open = ts.nextSig(cand);
+    if (!ts.isPunct(open, "(")) continue;
+    size_t close = ts.matchParen(open);
+    if (close == kNPos || incTok <= open || incTok >= close) continue;
+    forTok = cand; lp = open; rp = close;
+    break;
+  }
+  if (forTok == kNPos) return false;
+  size_t semi1 = kNPos, semi2 = kNPos;
+  int par = 0, brk = 0;
+  for (size_t k = ts.nextSig(lp); k < rp; ++k) {
+    if (ts.isPunct(k, "(")) ++par;
+    else if (ts.isPunct(k, ")")) --par;
+    else if (ts.isPunct(k, "[")) ++brk;
+    else if (ts.isPunct(k, "]")) --brk;
+    else if (par == 0 && brk == 0 && ts.isPunct(k, ";")) {
+      if (semi1 == kNPos) semi1 = k;
+      else if (semi2 == kNPos) { semi2 = k; break; }
+    }
+  }
+  if (semi1 == kNPos || semi2 == kNPos || incTok <= semi2 || incTok >= rp)
+    return false;
+  // The increment clause must only increment `var`; a compound step would
+  // bypass the one-step bound proof.
+  size_t incFrom = firstSigInRange(ts, ts.nextSig(semi2), rp);
+  size_t incTo = lastSigInRange(ts, ts.nextSig(semi2), rp);
+  if (incFrom >= rp || incTo == kNPos || incFrom > incTo) return false;
+  while (incFrom < incTo && ts.isPunct(incFrom, "(")) {
+    size_t close = ts.matchParen(incFrom);
+    if (close != incTo) break;
+    incFrom = firstSigInRange(ts, ts.nextSig(incFrom), close);
+    incTo = lastSigInRange(ts, incFrom, close);
+    if (incTo == kNPos) return false;
+  }
+  bool incShape =
+      (ts.isPunct(incFrom, "++") && ts.nextSig(incFrom) == incTo &&
+       ts[incTo].kind == TokKind::Identifier && ts[incTo].text == var) ||
+      (ts[incFrom].kind == TokKind::Identifier && ts[incFrom].text == var &&
+       ts.isPunct(incTo, "++") && ts.prevSig(incTo) == incFrom);
+  if (!incShape) return false;
+
+  // Condition clause: one `!=` or `<`/`>` comparison of `var` with a one-past
+  // pointer bound.  `<=` stays rejected so the one-past pointer is never read.
+  size_t cf = firstSigInRange(ts, ts.nextSig(semi1), semi2);
+  size_t ct = lastSigInRange(ts, ts.nextSig(semi1), semi2);
+  if (cf >= semi2 || ct == kNPos || cf > ct) return false;
+  while (cf < ct && ts.isPunct(cf, "(")) {
+    size_t close = ts.matchParen(cf);
+    if (close != ct) break;
+    cf = firstSigInRange(ts, ts.nextSig(cf), close);
+    ct = lastSigInRange(ts, cf, close);
+    if (ct == kNPos) return false;
+  }
+  size_t cmp = kNPos;
+  par = 0; brk = 0;
+  for (size_t k = cf; k <= ct; ++k) {
+    if (ts.isPunct(k, "(")) ++par;
+    else if (ts.isPunct(k, ")")) --par;
+    else if (ts.isPunct(k, "[")) ++brk;
+    else if (ts.isPunct(k, "]")) --brk;
+    else if (par == 0 && brk == 0 &&
+             (ts.isPunct(k, "!=") || ts.isPunct(k, "<") ||
+              ts.isPunct(k, ">"))) {
+      if (cmp != kNPos) return false;
+      cmp = k;
+    }
+  }
+  if (cmp == kNPos) return false;
+  size_t lf = firstSigInRange(ts, cf, cmp);
+  size_t lt = lastSigInRange(ts, cf, cmp);
+  size_t rf = firstSigInRange(ts, ts.nextSig(cmp), ct + 1);
+  size_t rt = lastSigInRange(ts, ts.nextSig(cmp), ct + 1);
+  auto isVar = [&](size_t a, size_t b) {
+    return b != kNPos && a == b && ts[a].kind == TokKind::Identifier &&
+           ts[a].text == var;
+  };
+  size_t bf = kNPos, bt = kNPos;
+  if (isVar(lf, lt) && (ts.isPunct(cmp, "!=") || ts.isPunct(cmp, "<"))) {
+    bf = rf; bt = rt;
+  } else if (isVar(rf, rt) && (ts.isPunct(cmp, "!=") || ts.isPunct(cmp, ">"))) {
+    bf = lf; bt = lt;
+  } else {
+    return false;
+  }
+  if (bf == kNPos || bt == kNPos || bf > bt) return false;
+
+  std::string boundBase, boundName;
+  long boundOffset = 0;
+  bool namedBound = false;
+  size_t fStart = enclosingFunctionBegin(ts, forTok);
+  if (bf == bt && ts[bf].kind == TokKind::Identifier) {
+    namedBound = true;
+    boundName = ts[bf].text;
+    std::vector<std::pair<std::string, long>> bfacts;
+    if (!collectArrayPointerAssignments(ts, boundName, fStart, forTok, bfacts) ||
+        bfacts.size() != 1)
+      return false;
+    boundBase = bfacts[0].first;
+    boundOffset = bfacts[0].second;
+  } else if (!parseFixedArrayOffsetExpr(ts, bf, bt + 1, boundBase, boundOffset)) {
+    return false;
+  }
+  std::vector<std::pair<std::string, long>> pfacts;
+  if (!collectArrayPointerAssignments(ts, var, fStart, forTok, pfacts) ||
+      !collectArrayPointerAssignments(ts, var, ts.nextSig(lp), semi1, pfacts) ||
+      pfacts.empty())
+    return false;
+  auto bit = bytes.find(boundBase);
+  if (bit == bytes.end() || bit->second == 0) return false;
+  size_t elem = fixedArrayElementBytes(ts, boundBase, structSizes);
+  if (elem == 0 || bit->second % elem != 0) return false;
+  size_t count = bit->second / elem;
+  if (boundOffset <= 0 || static_cast<size_t>(boundOffset) > count) return false;
+  for (const auto &f : pfacts)
+    if (f.first != boundBase || f.second < 0 || f.second > boundOffset)
+      return false;
+  size_t bs = ts.nextSig(rp);
+  size_t be = bs;
+  if (bs < ts.size()) {
+    be = ts.isPunct(bs, "{") ? ts.matchBrace(bs) : ts.statementEnd(bs);
+    if (be == kNPos) be = bs;
+  }
+  if (identifierWrittenInRange(ts, var, bs, be))
+    return false;
+  if (namedBound) {
+    for (size_t k = bs; k <= be && k < ts.size(); ++k)
+      if (ts[k].kind == TokKind::Identifier && ts[k].text == boundName)
+        return false;
+  }
+  return true;
+}
+
 /// Issue #40: a tracked pointer advanced by an offset that is not a provably
 /// in-range constant is not instrumented (UBSan does not check raw pointer
 /// arithmetic and the native pointer guard is suppressed when a sanitizer is
@@ -8083,7 +8385,8 @@ static size_t enclosingFunctionEnd(const TokenStream &ts, size_t at) {
 /// the same function.
 static void checkUnprovenPointerDerefs(
     const TokenStream &ts, DiagnosticEngine &diags, const std::string &filename,
-    const std::map<std::string, size_t> &bytes) {
+    const std::map<std::string, size_t> &bytes,
+    const std::map<std::string, size_t> &structSizes) {
   for (size_t i = 0; i < ts.size(); ++i) {
     size_t name = kNPos, op = kNPos, idx = kNPos, semi = kNPos;
     if (ts.isPunct(i, "=")) {
@@ -8184,6 +8487,9 @@ static void checkUnprovenPointerDerefs(
     }
     if (!dereferenced)
       continue;
+    if (ts.isPunct(op, "++") &&
+        isBoundedPointerWalkIncrement(ts, op, var, bytes, structSizes))
+      continue;
 
     Diag d;
     d.level = DiagLevel::Error;
@@ -8209,7 +8515,7 @@ void checkLexicalPointerSafety(const std::vector<Token> &toks,
   collectStructSizes(ts, structSizes);
   collectPointerExtents(ts, structSizes, pointerBytes);
   checkStructDowncasts(ts, diags, filename, structSizes, pointerBytes);
-  checkUnprovenPointerDerefs(ts, diags, filename, pointerBytes);
+  checkUnprovenPointerDerefs(ts, diags, filename, pointerBytes, structSizes);
 }
 
 /// Evaluate an integer constant expression between an array's brackets
