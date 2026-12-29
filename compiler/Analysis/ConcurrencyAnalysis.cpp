@@ -234,6 +234,30 @@ public:
     collectThreadEntries();
     resolveThreadEntries();
     buildReachability();
+    for (const auto &r : spawnArgRecords_) {
+      const VarDecl *slotArr = localSlotArrayVar(r.arg);
+      if (!slotArr)
+        continue;
+      auto oit = spawnOwner_.find(r.call);
+      if (oit != spawnOwner_.end() &&
+          isSingleThreadedLauncher(oit->second))
+        sharedHostLocals_.insert(slotArr);
+    }
+    for (const auto &r : spawnArgRecords_) {
+      std::string loc = pointeeValueLocation(r.arg);
+      if (loc.empty()) {
+        entryArgUnknown_.insert(r.entry);
+        continue;
+      }
+      entryArgCandidates_[r.entry].insert(loc);
+      entrySpawnSites_[r.entry].insert(r.call);
+      // The launcher itself must run on a single thread; that is checked in
+      // analyzeEntry once the call graph is known.
+      if (distinctPerIterationArg(r.call, r.arg)) {
+        entryArgDistinct_[r.entry].insert(loc);
+        entryDistinctSites_[r.entry].insert(r.call);
+      }
+    }
     for (const auto &entry : entryCounts_) {
       auto fit = funcs_.find(entry.first);
       if (fit == funcs_.end()) {
@@ -351,6 +375,13 @@ private:
   std::map<const CallExpr *, std::string> spawnOwner_;
   std::set<std::string> mainThreadReachable_;
   std::set<std::string> entryThreadReachable_;
+  struct SpawnArgRecord {
+    std::string entry;
+    const CallExpr *call = nullptr;
+    const Expr *arg = nullptr;
+  };
+  std::vector<SpawnArgRecord> spawnArgRecords_;
+  std::set<const VarDecl *> sharedHostLocals_;
   bool sawSpawn_ = false;
 
   // Per-thread-entry state.
@@ -589,22 +620,9 @@ private:
           EntryRef ref = A.resolveEntryExpr(call->getArg(idx));
           if (!ref.name.empty()) {
             A.entryCounts_[ref.name]++;
-            if (argIdx < call->getNumArgs()) {
-              const Expr *argExpr = call->getArg(argIdx);
-              std::string loc = A.pointeeValueLocation(argExpr);
-              if (loc.empty())
-                A.entryArgUnknown_.insert(ref.name);
-              else {
-                A.entryArgCandidates_[ref.name].insert(loc);
-                A.entrySpawnSites_[ref.name].insert(call);
-                // The launcher itself must run on a single thread; that is
-                // checked in analyzeEntry once the call graph is known.
-                if (A.distinctPerIterationArg(call, argExpr)) {
-                  A.entryArgDistinct_[ref.name].insert(loc);
-                  A.entryDistinctSites_[ref.name].insert(call);
-                }
-              }
-            }
+            if (argIdx < call->getNumArgs())
+              A.spawnArgRecords_.push_back(
+                  {ref.name, call, call->getArg(argIdx)});
           } else if (ref.param) {
             A.pendingEntries_.push_back(
                 {call->getBeginLoc(), name, ref.param,
@@ -697,6 +715,15 @@ private:
   static bool isSharedVarDecl(const VarDecl *vd) {
     return vd && vd->isFileVarDecl() &&
            vd->getTLSKind() == VarDecl::TLS_None;
+  }
+
+  // A host-local array whose element address is handed to spawned threads is
+  // shared storage just like a file-scope array. Its elements still need the
+  // per-thread slot exemption, which only holds for a single spawn site run by
+  // a single-threaded launcher.
+  bool isSharedObject(const VarDecl *vd) const {
+    return isSharedVarDecl(vd) ||
+           (vd && sharedHostLocals_.count(vd) != 0);
   }
 
   bool locationIsAtomic(const std::string &loc) const {
@@ -843,9 +870,77 @@ private:
     return false;
   }
 
+  static int countWritesTo(const Stmt *s, const VarDecl *v) {
+    if (!s || !v)
+      return 0;
+    struct WriteCounter : RecursiveASTVisitor<WriteCounter> {
+      const VarDecl *target;
+      int count = 0;
+      explicit WriteCounter(const VarDecl *v) : target(v) {}
+      bool VisitBinaryOperator(BinaryOperator *bo) {
+        if (bo->isAssignmentOp() &&
+            declRefVar(bo->getLHS()) == target)
+          ++count;
+        return true;
+      }
+      bool VisitUnaryOperator(UnaryOperator *uo) {
+        if (uo->getOpcode() == UO_AddrOf || uo->isIncrementDecrementOp()) {
+          if (declRefVar(uo->getSubExpr()) == target)
+            ++count;
+        }
+        return true;
+      }
+    } finder(v);
+    finder.TraverseStmt(const_cast<Stmt *>(s));
+    return finder.count;
+  }
+
+  // The induction variable of a `while (i < n) { ...; i++; }` loop: a local
+  // integer named in the condition that is stepped positively exactly once in
+  // an unconditional top-level statement of the loop body and nowhere else.
+  const VarDecl *whileLoopVar(const Stmt *loop) const {
+    const auto *ws = dyn_cast_or_null<WhileStmt>(loop);
+    if (!ws || !ws->getCond())
+      return nullptr;
+    std::set<const VarDecl *> candidates;
+    struct CondRefs : RecursiveASTVisitor<CondRefs> {
+      std::set<const VarDecl *> &out;
+      explicit CondRefs(std::set<const VarDecl *> &o) : out(o) {}
+      bool VisitDeclRefExpr(DeclRefExpr *ref) {
+        if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
+          if (vd->hasLocalStorage() && vd->getType()->isIntegerType())
+            out.insert(vd);
+        return true;
+      }
+    } condRefs(candidates);
+    condRefs.TraverseStmt(const_cast<Expr *>(ws->getCond()));
+    const auto *cs = dyn_cast<CompoundStmt>(ws->getBody());
+    if (!cs)
+      return nullptr;
+    const VarDecl *found = nullptr;
+    for (const VarDecl *v : candidates) {
+      int directSteps = 0;
+      for (const Stmt *child : cs->body()) {
+        const auto *ex = dyn_cast<Expr>(child);
+        if (ex && isPositiveStep(ex, v))
+          ++directSteps;
+      }
+      if (directSteps != 1 || countWritesTo(ws->getBody(), v) != 1)
+        continue;
+      if (found)
+        return nullptr;
+      found = v;
+    }
+    return found;
+  }
+
   // The induction variable of a counted `for (i = 0; ...; i++)` loop whose
-  // body does not otherwise modify it: each iteration sees a distinct value.
+  // body does not otherwise modify it: each iteration sees a distinct value,
+  // or of a counted while loop as described in whileLoopVar().
   const VarDecl *simpleLoopVar(const Stmt *loop) const {
+    const auto *ws = dyn_cast_or_null<WhileStmt>(loop);
+    if (ws)
+      return whileLoopVar(ws);
     const auto *fs = dyn_cast_or_null<ForStmt>(loop);
     if (!fs)
       return nullptr;
@@ -892,6 +987,18 @@ private:
     return nullptr;
   }
 
+  const VarDecl *localSlotArrayVar(const Expr *arg) const {
+    const auto *ase = slotSubscriptIn(arg);
+    if (!ase)
+      return nullptr;
+    const Expr *base = stripParenCasts(ase->getBase());
+    const auto *ref = dyn_cast<DeclRefExpr>(base);
+    const auto *vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
+    if (!vd || !vd->hasLocalStorage() || !vd->getType()->isArrayType())
+      return nullptr;
+    return vd;
+  }
+
   // A spawn argument of the form `&arr[i]` (possibly through a local pointer
   // copy or a member of the element) where `i` is the induction variable of a
   // counted enclosing loop hands every spawned thread its own element; an
@@ -901,10 +1008,19 @@ private:
     const auto *ase = slotSubscriptIn(arg);
     if (!ase)
       return false;
+    const Stmt *loop = enclosingLoop(spawn);
+    const Expr *idx = ase->getIdx() ? ase->getIdx()->IgnoreParenCasts()
+                                    : nullptr;
+    if (!loop) {
+      // A spawn site outside any loop runs once; a constant element index
+      // still denotes one private slot for that single worker.
+      Expr::EvalResult r;
+      return idx && idx->EvaluateAsInt(r, ctx_) && r.Val.isInt();
+    }
     const VarDecl *idxVar = declRefVar(ase->getIdx());
     if (!idxVar)
       return false;
-    const VarDecl *loopVar = simpleLoopVar(enclosingLoop(spawn));
+    const VarDecl *loopVar = simpleLoopVar(loop);
     return loopVar != nullptr && loopVar == idxVar;
   }
 
@@ -1007,7 +1123,7 @@ private:
     }
     if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
-      if (isSharedVarDecl(vd)) {
+      if (isSharedObject(vd)) {
         std::string loc = vd->getNameAsString();
         auto at = globalPointerAlias_.find(loc);
         if (at != globalPointerAlias_.end())
@@ -1043,7 +1159,7 @@ private:
       return {};
     if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
       const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
-      if (!isSharedVarDecl(vd))
+      if (!isSharedObject(vd))
         return {};
       return vd->getNameAsString();
     }
@@ -1103,7 +1219,7 @@ private:
       auto at = localAlias_.find(vd);
       if (at != localAlias_.end())
         return at->second;
-      if (isSharedVarDecl(vd))
+      if (isSharedObject(vd))
         return vd->getNameAsString();
       return {};
     }

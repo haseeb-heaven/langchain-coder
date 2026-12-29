@@ -829,6 +829,71 @@ WAVE3_SAFE = [
         "}\n"
         "int main(void) { start_all(); return slots[0].value; }\n",
     ),
+    (
+        # #964/#965 control: a host-local slot array with one launcher site
+        # and no live host access stays accepted.
+        "slots_local_array_control",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s[0].value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  struct slot slots[4] = {{0}};\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
+    (
+        # #964/#965 review control: a single spawn outside any loop handing
+        # out one constant element gets that element privately.
+        "slots_single_spawn_constant",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static void *w(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s[0].value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  struct slot slots[4] = {{0}};\n"
+        "  pthread_t t;\n"
+        "  pthread_create(&t, 0, w, &slots[0]);\n"
+        "  pthread_join(t, 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
+    (
+        # #964/#965 review control: a while loop with a counted induction
+        # variable hands out distinct elements.
+        "slots_while_loop_control",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *w(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i = 0;\n"
+        "  while (i < 4) {\n"
+        "    pthread_create(&t[i], 0, w, &slots[i]);\n"
+        "    i++;\n"
+        "  }\n"
+        "  for (int j = 0; j < 4; ++j)\n"
+        "    pthread_join(t[j], 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+    ),
 ]
 
 WAVE3_UNSAFE = [
@@ -1053,6 +1118,44 @@ WAVE3_UNSAFE = [
         "  return g;\n"
         "}\n",
         "DETECTED unsynchronized write to shared location 'g'",
+    ),
+    (
+        # #964: two worker entries in one loop share the same slot element.
+        "slots_two_worker_entries",
+        "#include <pthread.h>\n"
+        "static void *w1(void *arg) { int *s = arg; s[0]++; return 0; }\n"
+        "static void *w2(void *arg) { int *s = arg; s[0]++; return 0; }\n"
+        "int main(void) {\n"
+        "  int slots[4] = {0};\n"
+        "  pthread_t t1[4], t2[4];\n"
+        "  for (int i = 0; i < 4; i++) {\n"
+        "    pthread_create(&t1[i], 0, w1, &slots[i]);\n"
+        "    pthread_create(&t2[i], 0, w2, &slots[i]);\n"
+        "  }\n"
+        "  for (int i = 0; i < 4; i++) { pthread_join(t1[i], 0); "
+        "pthread_join(t2[i], 0); }\n"
+        "  return slots[0];\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'slots[i]' in "
+        "thread function 'w1'",
+    ),
+    (
+        # #965: a host write through a pointer alias to a slot array races.
+        "slots_host_alias_write",
+        "#include <pthread.h>\n"
+        "static void *w(void *arg) { int *s = arg; s[0]++; return 0; }\n"
+        "int main(void) {\n"
+        "  int slots[4] = {0};\n"
+        "  int *alias = slots;\n"
+        "  pthread_t t[4];\n"
+        "  for (int i = 0; i < 4; i++) "
+        "pthread_create(&t[i], 0, w, &slots[i]);\n"
+        "  alias[0] = 99;\n"
+        "  for (int i = 0; i < 4; i++) pthread_join(t[i], 0);\n"
+        "  return slots[0];\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'slots[i]' in "
+        "thread function 'w'",
     ),
 ]
 
