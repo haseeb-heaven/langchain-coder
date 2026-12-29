@@ -10653,7 +10653,7 @@ bool looksLikeThrowIdentifierAt(const std::string &s, size_t t) {
     if (after + 1 < s.size() && s[after + 1] == '=')
       return true;
     if ((c == '+' || c == '-') && after + 1 < s.size() &&
-        s[after + 1] == c && after == t + 5)
+        s[after + 1] == c)
       return true;
   }
   if (c == '<' && after + 2 < s.size() && s[after + 1] == '<' &&
