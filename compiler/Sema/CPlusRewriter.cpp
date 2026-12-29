@@ -9976,6 +9976,75 @@ static bool evalArrayExtentTokens(const std::vector<Token> &toks,
   *out = static_cast<size_t>(value);
   return true;
 }
+
+/// C99/C11 array length from a brace initializer: one past the largest
+/// designated index, or one past the last element for positional initializers.
+/// Counting commas gave `{ [1] = 5, [4] = 6 }` a length of 2 instead of 5
+/// (issue #942).  `bracePos`/`closePos` index the significant-token vector.
+static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
+                                      const std::vector<size_t> &sig,
+                                      size_t bracePos, size_t closePos) {
+  size_t cursor = 0, extent = 0;
+  bool any = false;
+  size_t i = bracePos + 1;
+  while (i < closePos) {
+    long elemIndex = static_cast<long>(cursor);
+    bool designated = false;
+    size_t j = i;
+    while (j < closePos) {
+      const Token &t = toks[sig[j]];
+      if (t.kind == TokKind::Punct && t.text == "[") {
+        int d = 0;
+        size_t rb = kNPos;
+        for (size_t k = j; k < closePos; ++k) {
+          const Token &u = toks[sig[k]];
+          if (u.kind != TokKind::Punct) continue;
+          if (u.text == "[") ++d;
+          else if (u.text == "]" && --d == 0) { rb = k; break; }
+        }
+        if (rb == kNPos) break;
+        if (!designated) {
+          size_t folded = 0;
+          if (evalArrayExtentTokens(toks, sig, j + 1, rb, &folded)) {
+            elemIndex = static_cast<long>(folded);
+            designated = true;
+          }
+        }
+        j = rb + 1;
+        continue;
+      }
+      if (t.kind == TokKind::Punct && t.text == ".") {
+        j += 1;
+        if (j < closePos && toks[sig[j]].kind == TokKind::Identifier) j += 1;
+        continue;
+      }
+      break;
+    }
+    int paren = 0, bracket = 0, brace = 0;
+    while (j < closePos) {
+      const Token &u = toks[sig[j]];
+      if (u.kind == TokKind::Punct) {
+        if (u.text == "(") ++paren;
+        else if (u.text == ")") { if (paren > 0) --paren; }
+        else if (u.text == "[") ++bracket;
+        else if (u.text == "]") { if (bracket > 0) --bracket; }
+        else if (u.text == "{") ++brace;
+        else if (u.text == "}") { if (brace > 0) --brace; }
+        else if (u.text == "," && paren == 0 && bracket == 0 && brace == 0)
+          break;
+      }
+      ++j;
+    }
+    if (elemIndex < 0) elemIndex = 0;
+    extent = std::max(extent, static_cast<size_t>(elemIndex) + 1);
+    cursor = static_cast<size_t>(elemIndex) + 1;
+    any = true;
+    if (j < closePos) j += 1;
+    i = j;
+  }
+  return any ? extent : 0;
+}
+
 /// Fixed-size arrays in the lowered C with the byte span where each name is
 /// visible.  The rewriter exports a translation-unit-wide name -> extent map;
 /// a later declaration of the same name in an unrelated function overwrites
@@ -10021,18 +10090,15 @@ collectScopedArrayExtents(const std::string &source) {
       if (brace < sig.size() && toks[sig[brace]].kind == TokKind::Punct &&
           toks[sig[brace]].text == "{") {
         int depth = 0;
-        size_t commas = 0;
-        bool any = false;
-        for (size_t k = brace + 1; k < sig.size(); ++k) {
+        size_t close = kNPos;
+        for (size_t k = brace; k < sig.size(); ++k) {
           const Token &u = toks[sig[k]];
-          if (u.kind != TokKind::Punct) { any = true; continue; }
-          if (u.text == "{") { ++depth; any = true; }
-          else if (u.text == "}") {
-            if (depth == 0) break;
-            --depth;
-          } else if (u.text == "," && depth == 0) ++commas;
+          if (u.kind != TokKind::Punct) continue;
+          if (u.text == "{") ++depth;
+          else if (u.text == "}" && --depth == 0) { close = k; break; }
         }
-        extent = any ? commas + 1 : 0;
+        if (close != kNPos)
+          extent = inferBraceInitExtentSig(toks, sig, brace, close);
       }
     }
     if (extent == 0) continue;
