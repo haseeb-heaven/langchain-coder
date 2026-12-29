@@ -8583,6 +8583,159 @@ static bool compoundLiteralArrayExtent(const std::vector<Token> &toks,
   return true;
 }
 
+static void trimSigRange(const TokenStream &ts, size_t &from, size_t &end) {
+  while (from < end && ts.isTrivia(from))
+    ++from;
+  while (end > from && ts.isTrivia(end - 1))
+    --end;
+}
+
+/// Strip parentheses that wrap the whole token range so `((int[]){...})`
+/// resolves to the compound literal inside.
+static void stripOuterParens(const TokenStream &ts, size_t &from, size_t &end) {
+  for (;;) {
+    trimSigRange(ts, from, end);
+    if (from + 1 >= end || !ts.isPunct(from, "("))
+      return;
+    size_t rp = ts.matchParen(from);
+    if (rp == kNPos)
+      return;
+    size_t last = ts.prevSig(end);
+    if (last == kNPos || rp != last)
+      return;
+    from = ts.nextSig(from);
+    end = rp;
+  }
+}
+
+/// One additive term of a pointer expression derived from a compound literal:
+/// the literal itself (possibly parenthesized) or `&literal[K]`.
+static bool compoundLiteralTermExtent(const std::vector<Token> &toks,
+                                      const TokenStream &ts, size_t from,
+                                      size_t end, size_t *extent,
+                                      long long *extraOffset) {
+  stripOuterParens(ts, from, end);
+  if (from >= end)
+    return false;
+  *extraOffset = 0;
+  size_t close = kNPos;
+  if (ts.isPunct(from, "&")) {
+    size_t litFrom = ts.nextSig(from);
+    if (litFrom >= end ||
+        !compoundLiteralArrayExtent(toks, ts, litFrom, end, extent, &close))
+      return false;
+    size_t after = ts.nextSig(close);
+    if (after < end) {
+      if (!ts.isPunct(after, "["))
+        return false;
+      size_t rb = ts.matchBracket(after);
+      if (rb == kNPos || rb >= end)
+        return false;
+      size_t v = ts.nextSig(after);
+      if (v >= rb || toks[v].kind != TokKind::Number)
+        return false;
+      char *ep = nullptr;
+      long long idx = strtoll(toks[v].text.c_str(), &ep, 0);
+      if (!ep || *ep != '\0')
+        return false;
+      *extraOffset = idx;
+    }
+    return true;
+  }
+  if (!compoundLiteralArrayExtent(toks, ts, from, end, extent, &close))
+    return false;
+  if (ts.nextSig(close) < end)
+    return false;
+  return true;
+}
+
+/// Extent remaining from a pointer expression initialised from a compound
+/// literal array (issue #939): sums additive constant offsets on either side
+/// (`lit + 1 + 1`, `1 + lit`, `lit - 2`) and handles `&lit[K]` plus
+/// parenthesized literals.
+static bool compoundLiteralPointerExtent(const std::vector<Token> &toks,
+                                         const TokenStream &ts, size_t from,
+                                         size_t end, long long *remaining) {
+  size_t f = from, e = end;
+  trimSigRange(ts, f, e);
+  if (f >= e)
+    return false;
+  stripOuterParens(ts, f, e);
+  if (f >= e)
+    return false;
+  std::vector<std::pair<int, std::pair<size_t, size_t>>> terms;
+  int paren = 0, bracket = 0, brace = 0;
+  int sign = 1;
+  size_t termStart = kNPos;
+  auto flush = [&](size_t stop) {
+    if (termStart != kNPos && termStart < stop)
+      terms.push_back({sign, {termStart, stop}});
+    termStart = kNPos;
+    sign = 1;
+  };
+  for (size_t k = f; k < e; ++k) {
+    if (ts.isTrivia(k))
+      continue;
+    if (ts.isPunct(k, "(")) ++paren;
+    else if (ts.isPunct(k, ")")) { if (paren > 0) --paren; }
+    else if (ts.isPunct(k, "[")) ++bracket;
+    else if (ts.isPunct(k, "]")) { if (bracket > 0) --bracket; }
+    else if (ts.isPunct(k, "{")) ++brace;
+    else if (ts.isPunct(k, "}")) { if (brace > 0) --brace; }
+    if (paren == 0 && bracket == 0 && brace == 0 &&
+        (ts.isPunct(k, "+") || ts.isPunct(k, "-"))) {
+      if (termStart == kNPos) {
+        sign *= ts.isPunct(k, "-") ? -1 : 1;
+        continue;
+      }
+      flush(k);
+      sign = ts.isPunct(k, "-") ? -1 : 1;
+      continue;
+    }
+    if (termStart == kNPos)
+      termStart = k;
+  }
+  flush(e);
+  if (terms.empty())
+    return false;
+  long long totalOffset = 0;
+  size_t extent = 0;
+  bool found = false;
+  for (const auto &term : terms) {
+    size_t tf = term.second.first, te = term.second.second;
+    trimSigRange(ts, tf, te);
+    if (tf >= te)
+      continue;
+    size_t sf = tf, se = te;
+    stripOuterParens(ts, sf, se);
+    if (sf < se && toks[sf].kind == TokKind::Number &&
+        ts.nextSig(sf) >= se) {
+      char *ep = nullptr;
+      long long v = strtoll(toks[sf].text.c_str(), &ep, 0);
+      if (!ep || *ep != '\0')
+        return false;
+      totalOffset += term.first * v;
+      continue;
+    }
+    size_t ext = 0;
+    long long extra = 0;
+    if (!compoundLiteralTermExtent(toks, ts, tf, te, &ext, &extra))
+      return false;
+    if (found)
+      return false;
+    extent = ext;
+    found = true;
+    totalOffset += term.first * extra;
+  }
+  if (!found)
+    return false;
+  long long rem = static_cast<long long>(extent) - totalOffset;
+  if (rem < 0)
+    rem = 0;
+  *remaining = rem;
+  return true;
+}
+
 static bool resolveAliasExtent(
     const std::string &src, const std::vector<Token> &toks,
     const TokenStream &ts, size_t from, size_t end, size_t sitePos,
@@ -8773,24 +8926,11 @@ static void collectAliasBoundsSites(
 
     AliasExtent ext;
     // Pointer initialised from a compound literal array (issue #939):
-    // `int *p = (int[]){ 10, 20, 30 };` and `int *q = (int[]){...} + 1;`.
-    size_t clExtent = 0, clClose = kNPos;
-    if (compoundLiteralArrayExtent(toks, ts, rhs, rend, &clExtent, &clClose)) {
-      long long offset = 0;
-      size_t after = ts.nextSig(clClose);
-      if (after < rend && (ts.isPunct(after, "+") || ts.isPunct(after, "-"))) {
-        size_t num = ts.nextSig(after);
-        if (num < rend && toks[num].kind == TokKind::Number) {
-          char *ep = nullptr;
-          long long amount = strtoll(toks[num].text.c_str(), &ep, 0);
-          if (ep && *ep == '\0')
-            offset = ts.isPunct(after, "-") ? -amount : amount;
-        }
-      }
-      long long remaining = static_cast<long long>(clExtent) - offset;
-      if (remaining < 0)
-        remaining = 0;
-      AliasExtent cl{std::to_string(remaining), name};
+    // `int *p = (int[]){ 10, 20, 30 };`, parenthesized/already-offset forms,
+    // `&(int[]){...}[K]` and leading `1 + (int[]){...}`.
+    long long clRemaining = 0;
+    if (compoundLiteralPointerExtent(toks, ts, rhs, rend, &clRemaining)) {
+      AliasExtent cl{std::to_string(clRemaining), name};
       scopeExtent(ts, lhs, cl);
       facts[name] = cl;
       continue;

@@ -6710,20 +6710,42 @@ public:
                 stackAliasOwner_[declKey(vd)] =
                     declKey(ovd);
       // Pointer decay of a compound literal array: carry the literal's
-      // extent (minus a constant pointer offset) so constant subscripts
-      // through the named pointer stay bounded too (issue #939).
+      // extent (minus any constant pointer offset) so constant subscripts
+      // through the named pointer stay bounded too (issue #939).  Handles
+      // chained offsets on either side, parenthesized literals and
+      // `&(int[]){...}[K]`.
       const Expr *clInit = init->IgnoreParenCasts();
       long long clOffset = 0;
       while (const auto *bo = dyn_cast<BinaryOperator>(clInit)) {
         if (bo->getOpcode() != BO_Add && bo->getOpcode() != BO_Sub)
           break;
-        Expr::EvalResult r;
-        if (!bo->getRHS()->EvaluateAsInt(r, ctx_) || !r.Val.isInt())
-          break;
-        long long delta = r.Val.getInt().getSExtValue();
-        clOffset += (bo->getOpcode() == BO_Sub ? -delta : delta);
-        clInit = bo->getLHS()->IgnoreParenCasts();
+        llvm::APSInt rhsConst;
+        if (knownConst(bo->getRHS(), rhsConst) && fits64(rhsConst)) {
+          long long delta = rhsConst.getSExtValue();
+          clOffset += (bo->getOpcode() == BO_Sub ? -delta : delta);
+          clInit = bo->getLHS()->IgnoreParenCasts();
+          continue;
+        }
+        llvm::APSInt lhsConst;
+        if (bo->getOpcode() == BO_Add && knownConst(bo->getLHS(), lhsConst) &&
+            fits64(lhsConst)) {
+          clOffset += lhsConst.getSExtValue();
+          clInit = bo->getRHS()->IgnoreParenCasts();
+          continue;
+        }
+        break;
       }
+      if (const auto *uo = dyn_cast<UnaryOperator>(clInit))
+        if (uo->getOpcode() == UO_AddrOf) {
+          const Expr *sub = uo->getSubExpr()->IgnoreParenImpCasts();
+          if (const auto *ase = dyn_cast<ArraySubscriptExpr>(sub)) {
+            Expr::EvalResult r;
+            if (ase->getIdx()->EvaluateAsInt(r, ctx_) && r.Val.isInt()) {
+              clOffset += r.Val.getInt().getSExtValue();
+              clInit = ase->getBase()->IgnoreParenCasts();
+            }
+          }
+        }
       if (const auto *cle = dyn_cast<CompoundLiteralExpr>(clInit))
         if (const auto *cat = ctx_.getAsConstantArrayType(cle->getType())) {
           long long ext =
