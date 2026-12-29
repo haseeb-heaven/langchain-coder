@@ -12714,6 +12714,112 @@ std::string lowerThrows(const std::string &s, bool &changed,
   return out;
 }
 
+/// Lines carrying a preprocessor directive (`#line`, `#include`, ...).
+/// Directive tokens are not adjacent syntactic tokens of the surrounding C;
+/// class method lowering inserts a `#line` between the parameter list and the
+/// method body brace.
+static std::set<unsigned> directiveLinesC(const TokenStream &ts) {
+  std::set<unsigned> lines;
+  for (size_t i = 0; i < ts.size(); ++i) {
+    if (!ts.isPunct(i, "#")) continue;
+    size_t p = ts.prevSig(i);
+    if (p == kNPos || ts[p].line != ts[i].line) lines.insert(ts[i].line);
+  }
+  return lines;
+}
+
+/// Previous significant token that is not part of a preprocessor directive.
+static size_t prevCodeSigC(const TokenStream &ts, size_t i,
+                           const std::set<unsigned> &directives) {
+  size_t p = ts.prevSig(i);
+  while (p != kNPos && directives.count(ts[p].line) != 0)
+    p = ts.prevSig(p);
+  return p;
+}
+
+/// True when `open` begins the body of a function definition, not a control
+/// block or an initialiser.
+static bool isFunctionBodyBraceC(const TokenStream &ts, size_t open,
+                                 const std::set<unsigned> &directives) {
+  size_t p = prevCodeSigC(ts, open, directives);
+  if (p == kNPos || !ts.isPunct(p, ")")) return false;
+  int depth = 0;
+  size_t lp = kNPos;
+  for (size_t j = p + 1; j > 0; --j) {
+    size_t k = j - 1;
+    if (ts.isPunct(k, ")")) ++depth;
+    else if (ts.isPunct(k, "(")) {
+      if (--depth == 0) { lp = k; break; }
+    }
+  }
+  if (lp == kNPos) return false;
+  size_t name = ts.prevSig(lp);
+  if (name == kNPos || ts[name].kind != TokKind::Identifier) return false;
+  static const std::set<std::string> kNonFunctions = {
+      "if", "while", "for", "switch", "catch", "sizeof", "typeof",
+      "__typeof__", "__attribute__", "return"};
+  return kNonFunctions.count(ts[name].text) == 0;
+}
+
+/// C11 7.13.2.1: a non-volatile automatic object local to a function that
+/// called setjmp has an indeterminate value after longjmp when it changed
+/// between the two calls.  Clang at -O2/-O3 therefore keeps the pre-setjmp
+/// register value for a local updated in a try body and read in the catch
+/// handler (issue #972).  Mark every function that contains a C+ try statement
+/// no-opt so its locals live in memory across the jump; this is equivalent to
+/// the volatile rule for the whole frame, keeps the C ABI and -O0 behaviour
+/// unchanged, and avoids changing the type of user locals (taking `&x` must
+/// still produce a plain `T *`).
+static std::string markTryFunctionsNoOpt(const std::string &s) {
+  if (findWordC(s, 0, "try") == std::string::npos) return s;
+  std::vector<Token> toks = lexCPlus(s);
+  TokenStream ts(toks);
+  std::vector<size_t> braceParent(toks.size(), kNPos);
+  std::vector<size_t> openStack;
+  for (size_t i = 0; i < toks.size(); ++i) {
+    if (ts.isPunct(i, "{")) {
+      braceParent[i] = openStack.empty() ? kNPos : openStack.back();
+      openStack.push_back(i);
+    } else if (ts.isPunct(i, "}")) {
+      if (!openStack.empty()) openStack.pop_back();
+    }
+  }
+  const std::set<unsigned> directives = directiveLinesC(ts);
+  std::set<size_t> braceOffsets;
+  for (size_t t = 0; t < toks.size(); ++t) {
+    if (!ts.isIdent(t, "try")) continue;
+    size_t open = ts.nextSig(t);
+    if (open >= toks.size() || !ts.isPunct(open, "{")) continue;
+    size_t prev = prevCodeSigC(ts, t, directives);
+    if (prev != kNPos && !(ts.isPunct(prev, "{") || ts.isPunct(prev, "}") ||
+                           ts.isPunct(prev, ";") || ts.isPunct(prev, ":") ||
+                           ts.isIdent(prev, "else")))
+      continue;
+    if (ts.matchBrace(open) == kNPos) continue;
+    size_t enclosing = kNPos;
+    int depth = 0;
+    for (size_t j = t; j > 0; --j) {
+      size_t k = j - 1;
+      if (ts.isPunct(k, "}")) ++depth;
+      else if (ts.isPunct(k, "{")) {
+        if (depth == 0) { enclosing = k; break; }
+        --depth;
+      }
+    }
+    for (size_t b = enclosing; b != kNPos; b = braceParent[b]) {
+      if (isFunctionBodyBraceC(ts, b, directives)) {
+        braceOffsets.insert(toks[b].offset);
+        break;
+      }
+    }
+  }
+  if (braceOffsets.empty()) return s;
+  std::string out = s;
+  for (auto it = braceOffsets.rbegin(); it != braceOffsets.rend(); ++it)
+    out.insert(*it, " CPLUS_EXC_NOOPT ");
+  return out;
+}
+
 /// Recursive worker.  `counter` is shared across nesting so frame names are
 /// unique even for `try { try {...} ... try {...} }`; previously each recursive
 /// call restarted at 0 and could redeclare the same frame in one scope.
@@ -12832,7 +12938,8 @@ std::string lowerExceptions(const std::string &source,
                             const std::string &filename) {
   unsigned counter = 0;
   bool changed = false;
-  const std::string prepared = rewriteThrowVariableStatements(source);
+  const std::string prepared =
+      markTryFunctionsNoOpt(rewriteThrowVariableStatements(source));
   const bool throwFunctionDeclared = sourceDeclaresThrowFunction(prepared);
   std::string out = lowerExceptionsImpl(prepared, counter, changed, diags,
                                         filename, throwFunctionDeclared);
@@ -12859,6 +12966,16 @@ std::string lowerExceptions(const std::string &source,
          // A bare `throw;` rethrows the most recently caught exception.  The
          // runtime pops the active frame before longjmp, so handlers copy the
          // exception into this slot on entry; a rethrow then raises it again.
+         "#ifndef CPLUS_EXC_NOOPT\n"
+         "#  define CPLUS_EXC_NOOPT\n"
+         "#  if defined(__clang__)\n"
+         "#    undef CPLUS_EXC_NOOPT\n"
+         "#    define CPLUS_EXC_NOOPT __attribute__((optnone))\n"
+         "#  elif defined(__GNUC__)\n"
+         "#    undef CPLUS_EXC_NOOPT\n"
+         "#    define CPLUS_EXC_NOOPT __attribute__((optimize(\"O0\")))\n"
+         "#  endif\n"
+         "#endif\n"
          "#if defined(__GNUC__) || defined(__clang__)\n"
          "#  define CPLUS_EXC_TLS __thread\n"
          "#else\n"

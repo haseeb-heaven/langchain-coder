@@ -670,6 +670,19 @@ if matches "issue_970"; then
   fi
 fi
 
+# --- defect #972: try locals survive longjmp at -O2 ------------------------
+
+if matches "issue_972"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_972.sh" \
+      >"$OUT/issue_972.suite.log" 2>&1; then
+    pass "issue_972"
+  else
+    cat "$OUT/issue_972.suite.log" >&2
+    fail "issue_972" "see tests/out/issue_972.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
