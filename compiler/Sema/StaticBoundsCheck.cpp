@@ -52,6 +52,15 @@ struct TypedefVla {
   size_t elemBytes;
 };
 
+/// A pointer declared through a folded VLA typedef (`Vec *pv = &v;`).  The
+/// first subscript is pointer indexing; its row shape starts at the alias's
+/// own dimensions, so `pv[0][9]` is checked like `v[9]` (issue #961).
+struct TypedefVlaPointer {
+  std::vector<size_t> dims;
+  size_t pos;
+  size_t scopeEnd;
+};
+
 /// A pointer whose value is a provable constant offset (in elements) from a
 /// fixed array.  This is what lets the checker see `p[-1]` in
 /// `int *p = a; p[-1];` or a one-past dereference in
@@ -241,6 +250,7 @@ public:
         checkNanCompare(i);
         checkVlaSizeof(i);
         checkConstantVlaSubscript(i);
+        checkConstantVlaPointerSubscript(i);
         checkZeroAlloc(i);
         checkFflushStdin(i);
         checkVla(i); // no-op: Safe mode lowers VLAs instead of rejecting them
@@ -1428,19 +1438,108 @@ private:
               toks_[decl].text == "volatile" ||
               toks_[decl].text == "restrict"))
         decl = nextSig(decl);
+      if (decl != kNPos && isPunct(decl, "*")) {
+        // Pointer to the alias: `Vec *pv = &v;`.  The first subscript is a
+        // pointer step; the alias shape begins at the next subscript.
+        while (isPunct(decl, "*") ||
+               (toks_[decl].kind == TokKind::Identifier &&
+                (toks_[decl].text == "const" ||
+                 toks_[decl].text == "volatile" ||
+                 toks_[decl].text == "restrict")))
+          decl = nextSig(decl);
+        if (decl != kNPos && toks_[decl].kind == TokKind::Identifier) {
+          typedefVlaPtrs_[toks_[decl].text] = {
+              alias.dims, decl, enclosingScopeEnd(decl)};
+        }
+        continue;
+      }
       if (decl == kNPos || toks_[decl].kind != TokKind::Identifier)
-        continue; // pointer or expression use of the alias, not an object
+        continue; // expression use of the alias, not an object
       size_t scopeEnd = enclosingScopeEnd(decl);
       while (decl != kNPos && toks_[decl].kind == TokKind::Identifier) {
+        std::vector<size_t> dims;
+        size_t cursor = nextSig(decl);
+        bool objectDimsOk = true;
+        while (isPunct(cursor, "[")) {
+          size_t rb = match(cursor, "[", "]");
+          if (rb == kNPos || rb == nextSig(cursor)) {
+            objectDimsOk = false;
+            break;
+          }
+          long value = 0;
+          if (!foldExtentExpr(cursor + 1, rb, &value) || value <= 0) {
+            objectDimsOk = false;
+            break;
+          }
+          dims.push_back(static_cast<size_t>(value));
+          cursor = nextSig(rb);
+        }
+        if (!objectDimsOk)
+          break;
+        dims.insert(dims.end(), alias.dims.begin(), alias.dims.end());
         localArrays_.push_back(
-            {decl, toks_[decl].text, alias.dims, scopeEnd, alias.elemBytes});
+            {decl, toks_[decl].text, dims, scopeEnd, alias.elemBytes});
         constantVlaNames_.insert(toks_[decl].text);
         constantVlaDeclPos_.insert(decl);
-        size_t sep = nextSig(decl);
-        if (!isPunct(sep, ","))
+        if (!isPunct(cursor, ","))
           break;
-        decl = nextSig(sep);
+        decl = nextSig(cursor);
       }
+    }
+  }
+
+  /// Constant subscript through a pointer to a VLA typedef (`Vec *pv`):
+  /// `pv[0][9]` is checked against the alias extent, and `(*pv)[9]` too.
+  void checkConstantVlaPointerSubscript(size_t i) {
+    if (toks_[i].kind != TokKind::Identifier)
+      return;
+    auto it = typedefVlaPtrs_.find(toks_[i].text);
+    if (it == typedefVlaPtrs_.end())
+      return;
+    const TypedefVlaPointer &ptr = it->second;
+    if (i <= ptr.pos)
+      return;
+    if (ptr.scopeEnd != kNPos && i > ptr.scopeEnd)
+      return;
+    if (inUnevaluatedContext(i))
+      return;
+    size_t nx = nextSig(i);
+    bool derefForm = false;
+    size_t cursor = kNPos;
+    if (isPunct(nx, "[")) {
+      cursor = nx;
+    } else if (isPunct(nx, ")") && isPunct(prevSig(i), "*") &&
+               isPunct(prevSig(prevSig(i)), "(")) {
+      derefForm = true;
+      cursor = nextSig(nx);
+    } else {
+      return;
+    }
+    if (!isPunct(cursor, "["))
+      return;
+    if (!derefForm) {
+      size_t rb0 = match(cursor, "[", "]");
+      if (rb0 == kNPos)
+        return;
+      cursor = nextSig(rb0);
+    }
+    for (size_t d = 0; d < ptr.dims.size() && isPunct(cursor, "[");
+         ++d) {
+      size_t rb = match(cursor, "[", "]");
+      if (rb == kNPos)
+        break;
+      long index = 0;
+      if (indexExprValue(cursor + 1, rb, &index)) {
+        long extent = static_cast<long>(ptr.dims[d]);
+        if (index < 0)
+          errorAt(toks_[cursor], "negative array index " +
+                                     std::to_string(index) + " on '" +
+                                     toks_[i].text + "'");
+        else if (index >= extent)
+          reportConstantIndex(toks_[cursor], index, toks_[i].text,
+                              static_cast<size_t>(extent));
+      }
+      cursor = nextSig(rb);
     }
   }
 
@@ -9713,6 +9812,7 @@ private:
   std::map<std::string, std::set<size_t>> paramConstSeen_;
   std::set<size_t> constantVlaDeclPos_;
   std::map<std::string, TypedefVla> typedefVlas_;
+  std::map<std::string, TypedefVlaPointer> typedefVlaPtrs_;
   // A realloc/cplus_realloc whose new size cannot be folded replaces a known
   // extent with an unknown one; positions here invalidate older shapes.
   std::map<std::string, std::vector<size_t>> reallocInvalidAt_;
