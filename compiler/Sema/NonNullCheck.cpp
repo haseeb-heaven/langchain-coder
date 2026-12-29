@@ -1031,25 +1031,36 @@ private:
     if (target.pointer) checkPointerValue(target, c.s, c.e);
     return 1;
   }
-  bool zeroInitNeedsNonNull(const InitTarget &t, int depth = 0) const {
-    if (depth > 16 || t.nullable) return false;
+  bool zeroInitNeedsNonNull(const InitTarget &t) const {
+    if (t.nullable) return false;
     if (t.arrayDims > 0) {
       InitTarget elem = t;
       --elem.arrayDims;
       if (!elem.arrayLens.empty()) elem.arrayLens.erase(elem.arrayLens.begin());
-      return zeroInitNeedsNonNull(elem, depth + 1);
+      return zeroInitNeedsNonNull(elem);
     }
     if (t.pointer) return t.nonNullContract;
     if (!t.aggregate) return false;
+    auto memo = zeroInitMemo_.find(t.aggregateName);
+    if (memo != zeroInitMemo_.end()) return memo->second;
+    if (!zeroInitVisiting_.insert(t.aggregateName).second) return false;
+    bool result = false;
     auto it = aggregates_.find(t.aggregateName);
-    if (it == aggregates_.end()) return false;
-    const std::vector<MemberInfo> &members = it->second.members;
-    if (members.empty()) return false;
-    if (it->second.isUnion)
-      return zeroInitNeedsNonNull(memberTarget(members.front()), depth + 1);
-    for (const MemberInfo &m : members)
-      if (zeroInitNeedsNonNull(memberTarget(m), depth + 1)) return true;
-    return false;
+    if (it != aggregates_.end() && !it->second.members.empty()) {
+      if (it->second.isUnion) {
+        result =
+            zeroInitNeedsNonNull(memberTarget(it->second.members.front()));
+      } else {
+        for (const MemberInfo &m : it->second.members)
+          if (zeroInitNeedsNonNull(memberTarget(m))) {
+            result = true;
+            break;
+          }
+      }
+    }
+    zeroInitVisiting_.erase(t.aggregateName);
+    zeroInitMemo_[t.aggregateName] = result;
+    return result;
   }
   void reportImplicitZero(const InitTarget &t, size_t at,
                           const std::string &memberName) {
@@ -1307,6 +1318,8 @@ private:
   std::set<std::string> typedefs_;
   std::map<std::string, bool> typedefIsPointer_;
   std::map<std::string, AggregateInfo> aggregates_;
+  mutable std::map<std::string, bool> zeroInitMemo_;
+  mutable std::set<std::string> zeroInitVisiting_;
   std::map<std::string, std::string> typedefAggregate_;
   std::map<std::string, FuncInfo> funcs_;
   DiagnosticEngine &diags_;
