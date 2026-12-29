@@ -638,6 +638,194 @@ GAP_MODE_CASES = [
 ]
 
 
+# Scan wave 3 defects (#922-#926): valid atomic RMW memory orders, balanced
+# try-lock, the stdlib RAII guard, per-thread array slots, and two local
+# pointer copies of one global. The first four were false rejections and must
+# be accepted in DEFAULT and STRICT; the pointer-copy race was a soundness
+# hole and must be rejected.
+WAVE3_SAFE = [
+    (
+        # #922: acquire/acq_rel are valid on atomic RMW operations.
+        "atomic_rmw_valid_orders",
+        "#include <pthread.h>\n"
+        "#include <stdatomic.h>\n"
+        "static atomic_int n;\n"
+        "static void *w(void *arg) {\n"
+        "  int expected = 1;\n"
+        "  (void)arg;\n"
+        "  atomic_fetch_add_explicit(&n, 1, memory_order_acquire);\n"
+        "  atomic_compare_exchange_strong_explicit(&n, &expected, 2,\n"
+        "                                          memory_order_acq_rel,\n"
+        "                                          memory_order_acquire);\n"
+        "  atomic_exchange_explicit(&n, 3, memory_order_acq_rel);\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) { pthread_t t = 0; pthread_create(&t, 0, w, 0); "
+        "pthread_join(t, 0); return 0; }\n",
+    ),
+    (
+        # #923: a try-lock that succeeds is balanced by its unlock.
+        "trylock_balanced_unlock",
+        "#include <pthread.h>\n"
+        "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+        "int main(void) {\n"
+        "  if (pthread_mutex_trylock(&m) == 0) { pthread_mutex_unlock(&m); }\n"
+        "  return 0;\n"
+        "}\n",
+    ),
+    (
+        # #924: the stdlib guard is a real mutex scope.
+        "stdlib_guard_mutex_control",
+        "#include \"stdlib/thread.hp\"\n"
+        "static mutex g_m;\n"
+        "static long g_counter;\n"
+        "static void *worker(void *arg) {\n"
+        "  int i;\n"
+        "  (void)arg;\n"
+        "  for (i = 0; i < 100; ++i) {\n"
+        "    guard g = guard(&g_m);\n"
+        "    g_counter++;\n"
+        "  }\n"
+        "  return &g_counter;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t a;\n"
+        "  pthread_t b;\n"
+        "  g_m = mutex();\n"
+        "  g_counter = 0;\n"
+        "  pthread_create(&a, NULL, worker, NULL);\n"
+        "  pthread_create(&b, NULL, worker, NULL);\n"
+        "  pthread_join(a, NULL);\n"
+        "  pthread_join(b, NULL);\n"
+        "  return g_counter == 200 ? 0 : 1;\n"
+        "}\n",
+    ),
+    (
+        # #925: each spawned thread receives its own array slot.
+        "slots_per_thread_array",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i, sum = 0;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[i]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    sum += slots[i].value;\n"
+        "  return sum == 28 ? 0 : 1;\n"
+        "}\n",
+    ),
+]
+
+WAVE3_UNSAFE = [
+    (
+        # #922 guard: an RMW may not use consume ordering.
+        "atomic_rmw_consume_rejected",
+        "#include <pthread.h>\n"
+        "#include <stdatomic.h>\n"
+        "static atomic_int n;\n"
+        "static void *w(void *arg) {\n"
+        "  (void)arg;\n"
+        "  atomic_fetch_add_explicit(&n, 1, memory_order_consume);\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) { pthread_t t = 0; pthread_create(&t, 0, w, 0); "
+        "pthread_join(t, 0); return 0; }\n",
+        "cannot have consume semantics",
+    ),
+    (
+        # #923 guard: an unlock with no lock at all is still rejected.
+        "trylock_unmatched_unlock",
+        "#include <pthread.h>\n"
+        "static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n"
+        "int main(void) { pthread_mutex_unlock(&m); return 0; }\n",
+        "unlocked without a matching lock",
+    ),
+    (
+        # #924 guard: a write outside the guard scope is still a race.
+        "guard_unprotected_write",
+        "#include \"stdlib/thread.hp\"\n"
+        "static mutex g_m;\n"
+        "static long g_counter;\n"
+        "static long g_bad;\n"
+        "static void *worker(void *arg) {\n"
+        "  int i;\n"
+        "  (void)arg;\n"
+        "  for (i = 0; i < 10; ++i) {\n"
+        "    {\n"
+        "      guard g = guard(&g_m);\n"
+        "      g_counter++;\n"
+        "    }\n"
+        "    g_bad++;\n"
+        "  }\n"
+        "  return &g_counter;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t a;\n"
+        "  g_m = mutex();\n"
+        "  g_counter = 0;\n"
+        "  g_bad = 0;\n"
+        "  pthread_create(&a, NULL, worker, NULL);\n"
+        "  pthread_join(a, NULL);\n"
+        "  return (int)(g_counter + g_bad);\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'g_bad'",
+    ),
+    (
+        # #925 guard: every thread handed the same element is still a race.
+        "slots_shared_same_element",
+        "#include <pthread.h>\n"
+        "struct slot { int value; };\n"
+        "static struct slot slots[4];\n"
+        "static void *worker(void *arg) {\n"
+        "  struct slot *s = (struct slot *)arg;\n"
+        "  s->value = 7;\n"
+        "  return 0;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t t[4];\n"
+        "  int i;\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_create(&t[i], 0, worker, &slots[0]);\n"
+        "  for (i = 0; i < 4; ++i)\n"
+        "    pthread_join(t[i], 0);\n"
+        "  return slots[0].value;\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'slots[].value'",
+    ),
+    (
+        # #926: two local pointer copies of one global reach the same storage.
+        "race_local_ptr_arg_copies",
+        "#include <pthread.h>\n"
+        "static int g;\n"
+        "static void *worker(void *arg) {\n"
+        "  int *p = (int *)arg;\n"
+        "  *p = 1;\n"
+        "  return &g;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  pthread_t a, b;\n"
+        "  int *q1 = &g;\n"
+        "  int *q2 = &g;\n"
+        "  pthread_create(&a, 0, worker, q1);\n"
+        "  pthread_create(&b, 0, worker, q2);\n"
+        "  pthread_join(a, 0);\n"
+        "  pthread_join(b, 0);\n"
+        "  return g;\n"
+        "}\n",
+        "DETECTED unsynchronized write to shared location 'g'",
+    ),
+]
+
+
 def run(cmd, timeout=90, env=None):
     p = subprocess.run(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -852,6 +1040,38 @@ def main():
             and "[CPLUS-RACE] DETECTED" not in strict_combined,
             f"rc={strict_rc} want={strict_want!r} "
             f"found={strict_want in strict_combined}",
+        )
+
+    # Scan wave 3 (#922-#926): valid shapes accepted in both modes, real
+    # races still rejected in STRICT.
+    for name, src in WAVE3_SAFE:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        for mode, extra in (("default", []), ("strict", ["--strict"])):
+            rc, out, err = run(
+                [BIN, "-fsyntax-only"] + extra + ["--sanitize=none", path]
+            )
+            combined = (out + err).strip()
+            record(
+                name + "_" + mode,
+                rc == 0 and "[CPLUS-RACE] DETECTED" not in combined,
+                f"rc={rc} output={combined[:200]}",
+            )
+
+    for name, src, want in WAVE3_UNSAFE:
+        path = os.path.join(CASE_DIR, name + ".c")
+        with open(path, "w") as f:
+            f.write(src)
+        rc, out, err = run(
+            [BIN, "-fsyntax-only", "--strict", "--sanitize=none", path]
+        )
+        combined = (out + err).strip()
+        record(
+            name,
+            rc != 0 and want in combined,
+            f"rc={rc} want={want!r} found={want in combined} "
+            f"diag={combined.splitlines()[:1]}",
         )
 
     # Issue #886: one pthread_create call is one thread entry, so the
