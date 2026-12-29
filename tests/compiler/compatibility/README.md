@@ -11,19 +11,17 @@ CPLUS_BIN=$PWD/build/c+ python3 tests/compiler/compatibility/run_compat.py
 `CPLUS_BIN` may be absolute or relative to the repository root; when unset it
 defaults to `build/c+`. The runner exits 0 when every case passes, 1 otherwise.
 
-## Why only gnu89
+## Backend standard
 
-`Driver.cpp::backendArgs` selects the backend standard from the compiler mode:
+`Driver.cpp::backendArgs` uses `-std=gnu17` in both compiler modes:
 
-- `Mode::LegacyC` → `-std=gnu89` with `-DCPLUS_LEGACY_C=1`
+- `Mode::LegacyC` → `-std=gnu17` with `-DCPLUS_LEGACY_C=1`
 - `Mode::Safe` → `-std=gnu17` (out of scope for this suite)
 
-Only gnu89 is therefore tested here; no C99/C11/C17-only standard features are
-assumed. A few fixtures use GNU extensions that clang's gnu89 mode supports:
-designated initializers, compound literals, flexible array members and the
-`__restrict` spelling of `restrict` (the bare `restrict` keyword is not a
-keyword in gnu89). Every fixture carries a `#error` guard so it must be built
-with `--legacy-c`.
+The compatibility fixtures are written in C89/gnu89 style so they still cover
+plain-C behaviour, but the backend now accepts C99/C11 constructs as well
+(issue #940). Every fixture carries a `#error` guard so it must be built with
+`--legacy-c`.
 
 ## Coverage
 

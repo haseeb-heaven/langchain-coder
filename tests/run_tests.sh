@@ -605,6 +605,19 @@ if matches "driver_issue_927_928"; then
   fi
 fi
 
+# --- defect #940: --legacy-c standard compatibility ------------------------
+
+if matches "issue_940"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_940.sh" \
+      >"$OUT/issue_940.suite.log" 2>&1; then
+    pass "issue_940"
+  else
+    cat "$OUT/issue_940.suite.log" >&2
+    fail "issue_940" "see tests/out/issue_940.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
