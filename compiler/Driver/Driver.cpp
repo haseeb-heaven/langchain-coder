@@ -1591,6 +1591,11 @@ static bool strictSafePassthroughAllowed(const std::vector<std::string> &extra) 
     // Never allow the @ spelling in STRICT.
     if (raw.starts_with("@"))
       return false;
+    // Objects and archives reach the STRICT link through the manifest check
+    // below; rejecting them as pass-through tokens made every separate
+    // compilation link fail in STRICT while --default accepted it.
+    if (!raw.starts_with("-") && isLinkInputPath(raw))
+      continue;
     // A double-dash token is NOT merely a spelling variant of its single-dash
     // form: Clang reserves `--foo` for its own options, several of which change
     // behaviour (--ld-path=, --language=, --include=, --target=). Deciding on
@@ -3299,14 +3304,14 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       return json.finish(rc, os);
     }
     if (opts.mode == Mode::Safe && opts.compileOnly && !opts.assemblyOnly &&
-        !output.empty() && outputCanHostSidecar(output)) {
-      // Emit the out-of-band ownership summary beside the object so a
+        !fileOutput.empty() && outputCanHostSidecar(fileOutput)) {
+      // Emit the out-of-band ownership summary beside this TU's object so a
       // separately compiled dependent TU can consume its effects.
       std::string serr;
       std::map<std::string, OwnershipSummary> ownSummaries =
           extractOwnershipSummaries(source, astArgs, input);
       if (!writeOwnershipSummarySidecar(
-              ownershipSummarySidecarPath(output), input, ownSummaries,
+              ownershipSummarySidecarPath(fileOutput), input, ownSummaries,
               &serr)) {
         errs << "error: cannot write ownership summary: " << serr << "\n";
         return json.finish(1, os);
@@ -3314,7 +3319,8 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       if (haveLocalManifest) {
         std::string ierr;
         if (!writeInterfaceManifestFile(
-                interfaceManifestPathForObject(output), localManifest, &ierr)) {
+                interfaceManifestPathForObject(fileOutput), localManifest,
+                &ierr)) {
           errs << "error: cannot write interface manifest: " << ierr << "\n";
           return json.finish(1, os);
         }

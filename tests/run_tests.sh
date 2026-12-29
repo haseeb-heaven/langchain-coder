@@ -555,6 +555,17 @@ if matches "driver_issue_918_921"; then
   fi
 fi
 
+if matches "driver_issue_927_928"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/driver_issue_927_928.sh" \
+      >"$OUT/driver_issue_927_928.suite.log" 2>&1; then
+    pass "driver_issue_927_928"
+  else
+    cat "$OUT/driver_issue_927_928.suite.log" >&2
+    fail "driver_issue_927_928" "see tests/out/driver_issue_927_928.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
