@@ -15,13 +15,16 @@
 
 #include "Analysis/ConcurrencyAnalysis.h"
 
+#include <clang/AST/ASTTypeTraits.h>
 #include <clang/AST/Expr.h>
+#include <clang/AST/ParentMapContext.h>
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/AST/Stmt.h>
 #include <clang/Basic/SourceManager.h>
 
 #include "llvm/Support/JSON.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <initializer_list>
@@ -59,16 +62,29 @@ struct ThreadSafetyAnnotations {
 
 bool isLockCall(const std::string &n) {
   return n == "pthread_mutex_lock" || n == "mtx_lock" ||
-         n == "cplus_mutex_lock";
+         n == "cplus_mutex_lock" || n == "mutex_lock";
 }
 
 bool isTryLockCall(const std::string &n) {
-  return n == "pthread_mutex_trylock" || n == "mtx_trylock";
+  return n == "pthread_mutex_trylock" || n == "mtx_trylock" ||
+         n == "mutex_trylock";
 }
 
 bool isUnlockCall(const std::string &n) {
   return n == "pthread_mutex_unlock" || n == "mtx_unlock" ||
-         n == "cplus_mutex_unlock";
+         n == "cplus_mutex_unlock" || n == "mutex_unlock";
+}
+
+// Lowered stdlib RAII lock guard (stdlib/thread.hp): `guard g = guard(&m)`
+// becomes `guard_ctor(&m)` (locks) and the scope exit becomes `guard_drop(&g)`
+// (unlocks); an explicit `g.unlock()` lowers to `guard_unlock(&g)`.
+bool isGuardAcquireCall(const std::string &n) {
+  return n == "guard_ctor" || n == "lock_guard_ctor";
+}
+
+bool isGuardReleaseCall(const std::string &n) {
+  return n == "guard_drop" || n == "guard_unlock" ||
+         n == "lock_guard_drop";
 }
 
 enum class ExternalThreadSafety {
@@ -234,6 +250,8 @@ public:
       auto fit = funcs_.find(host);
       if (fit == funcs_.end() || entryCounts_.count(host))
         continue;
+      if (!hostReachable(host))
+        continue;
       analyzeHost(host, fit->second);
     }
     finalize();
@@ -257,19 +275,33 @@ private:
     std::string spawnName;
     const ParmVarDecl *param = nullptr;
     std::string desc;
+    std::string owner;
   };
   std::vector<PendingEntry> pendingEntries_;
   std::map<std::string, std::vector<const CallExpr *>> callSites_;
   std::set<std::string> hostFuncs_;
+  std::set<std::string> calledNames_;
+
+  // A function that is never called (and is not main) is dead code: its
+  // spawns and external calls cannot execute, so they neither create races
+  // nor justify a STRICT rejection.
+  bool hostReachable(const std::string &name) const {
+    return name == "main" || calledNames_.count(name) != 0;
+  }
   std::map<std::string, std::string> globalPointerAlias_;
   std::map<std::string, std::set<std::string>> entryArgCandidates_;
   std::set<std::string> entryArgUnknown_;
+  std::map<std::string, std::set<std::string>> entryArgDistinct_;
+  std::map<std::string, std::set<const CallExpr *>> entrySpawnSites_;
+  std::map<std::string, std::set<const CallExpr *>> entryDistinctSites_;
   bool sawSpawn_ = false;
 
   // Per-thread-entry state.
   std::string entryName_;
   std::set<std::string> locks_;
   std::map<const VarDecl *, std::string> localAlias_;
+  std::map<const VarDecl *, std::string> guardMutex_;
+  std::string privateArgBase_;
   std::set<const FunctionDecl *> active_;
   bool hostMode_ = false;
   bool hostSpawnSeen_ = false;
@@ -467,11 +499,19 @@ private:
         current = prev;
         return ok;
       }
+      bool VisitDeclRefExpr(DeclRefExpr *ref) {
+        // A function whose address is taken or that is named outside a direct
+        // call can still run through a function pointer: treat it as reached.
+        if (const auto *fd = dyn_cast<FunctionDecl>(ref->getDecl()))
+          A.calledNames_.insert(fd->getNameAsString());
+        return true;
+      }
       bool VisitCallExpr(CallExpr *call) {
         const FunctionDecl *fd = call->getDirectCallee();
         if (!fd)
           return true;
         const std::string name = fd->getNameAsString();
+        A.calledNames_.insert(name);
         if (fd->getBody())
           A.callSites_[name].push_back(call);
         unsigned idx = 99;
@@ -491,22 +531,30 @@ private:
           if (!ref.name.empty()) {
             A.entryCounts_[ref.name]++;
             if (argIdx < call->getNumArgs()) {
-              std::string loc =
-                  A.pointeeValueLocation(call->getArg(argIdx));
+              const Expr *argExpr = call->getArg(argIdx);
+              std::string loc = A.pointeeValueLocation(argExpr);
               if (loc.empty())
                 A.entryArgUnknown_.insert(ref.name);
-              else
+              else {
                 A.entryArgCandidates_[ref.name].insert(loc);
+                A.entrySpawnSites_[ref.name].insert(call);
+                if (A.distinctPerIterationArg(call, argExpr)) {
+                  A.entryArgDistinct_[ref.name].insert(loc);
+                  A.entryDistinctSites_[ref.name].insert(call);
+                }
+              }
             }
           } else if (ref.param) {
             A.pendingEntries_.push_back(
                 {call->getBeginLoc(), name, ref.param,
                  "function pointer parameter '" + ref.param->getNameAsString() +
-                     "'"});
+                     "'",
+                 current ? current->getNameAsString() : std::string()});
           } else {
             A.pendingEntries_.push_back(
                 {call->getBeginLoc(), name, nullptr,
-                 "thread entry expression could not be resolved"});
+                 "thread entry expression could not be resolved",
+                 current ? current->getNameAsString() : std::string()});
           }
         }
         return true;
@@ -554,6 +602,8 @@ private:
 
   void resolveThreadEntries() {
     for (const auto &pe : pendingEntries_) {
+      if (!pe.owner.empty() && !hostReachable(pe.owner))
+        continue;
       std::set<std::string> targets;
       bool unresolved = !pe.param;
       if (pe.param)
@@ -603,6 +653,169 @@ private:
     if (base.size() >= 2 && base.compare(base.size() - 2, 2, "[]") == 0)
       return base;
     return base + "[]";
+  }
+
+  // Renders a non-constant index so distinct array elements stay distinct;
+  // a constant (or absent) index keeps the historical collapsed `base[]` name.
+  std::string subscriptLocation(const std::string &base,
+                                const Expr *idx) const {
+    if (base.empty())
+      return {};
+    const Expr *clean = idx ? idx->IgnoreParenCasts() : nullptr;
+    if (clean && !clean->isValueDependent()) {
+      Expr::EvalResult r;
+      if (clean->EvaluateAsInt(r, ctx_) && r.Val.isInt())
+        return appendSubscript(base);
+    }
+    if (!clean)
+      return appendSubscript(base);
+    std::string text;
+    llvm::raw_string_ostream os(text);
+    clean->printPretty(os, nullptr, PrintingPolicy(ctx_.getLangOpts()));
+    os.flush();
+    text.erase(std::remove_if(text.begin(), text.end(),
+                              [](char c) { return c == ' ' || c == '\t'; }),
+               text.end());
+    if (text.empty())
+      return appendSubscript(base);
+    return base + "[" + text + "]";
+  }
+
+  static void addLoopVarFromExpr(const Expr *e,
+                                 std::set<const VarDecl *> &vars) {
+    if (!e)
+      return;
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e->IgnoreParenCasts()))
+      if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
+        vars.insert(vd);
+    for (const Stmt *child : e->children())
+      if (const auto *ce = dyn_cast<Expr>(child))
+        addLoopVarFromExpr(ce, vars);
+  }
+
+  static void addLoopVarsFromInit(const Stmt *s,
+                                  std::set<const VarDecl *> &vars) {
+    if (!s)
+      return;
+    if (const auto *ds = dyn_cast<DeclStmt>(s)) {
+      for (const Decl *d : ds->decls())
+        if (const auto *vd = dyn_cast<VarDecl>(d))
+          vars.insert(vd);
+      return;
+    }
+    if (const auto *ex = dyn_cast<Expr>(s)) {
+      if (const auto *bo = dyn_cast<BinaryOperator>(ex)) {
+        if (bo->isAssignmentOp()) {
+          addLoopVarFromExpr(bo->getLHS(), vars);
+          return;
+        }
+      }
+      addLoopVarFromExpr(ex, vars);
+    }
+  }
+
+  std::set<const VarDecl *> enclosingLoopVars(const Stmt *s) const {
+    std::set<const VarDecl *> vars;
+    if (!s)
+      return vars;
+    DynTypedNode cur = DynTypedNode::create(*s);
+    for (int depth = 0; depth < 16; ++depth) {
+      DynTypedNodeList parents = ctx_.getParents(cur);
+      if (parents.empty())
+        break;
+      const DynTypedNode &parent = *parents.begin();
+      if (const auto *fs = parent.get<ForStmt>()) {
+        addLoopVarsFromInit(fs->getInit(), vars);
+        addLoopVarFromExpr(fs->getCond(), vars);
+        addLoopVarFromExpr(fs->getInc(), vars);
+        break;
+      }
+      if (const auto *ws = parent.get<WhileStmt>()) {
+        addLoopVarFromExpr(ws->getCond(), vars);
+        break;
+      }
+      if (const auto *ds = parent.get<DoStmt>()) {
+        addLoopVarFromExpr(ds->getCond(), vars);
+        break;
+      }
+      cur = parent;
+    }
+    return vars;
+  }
+
+  static bool exprRefsAnyVar(const Expr *e,
+                             const std::set<const VarDecl *> &vars) {
+    if (!e)
+      return false;
+    if (const auto *ref = dyn_cast<DeclRefExpr>(e))
+      if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl()))
+        if (vars.count(vd))
+          return true;
+    for (const Stmt *child : e->children())
+      if (const auto *ce = dyn_cast<Expr>(child))
+        if (exprRefsAnyVar(ce, vars))
+          return true;
+    return false;
+  }
+
+  // A spawn argument of the form `&arr[i]` where `i` is a non-constant
+  // index driven by an enclosing loop hands every spawned thread its own
+  // element; such an element is not shared with the other iterations.
+  bool distinctPerIterationArg(const CallExpr *spawn, const Expr *arg) const {
+    const Expr *e = stripParenCasts(arg);
+    const auto *uo = e ? dyn_cast<UnaryOperator>(e) : nullptr;
+    if (!uo || uo->getOpcode() != UO_AddrOf)
+      return false;
+    const Expr *sub = stripParenCasts(uo->getSubExpr());
+    const auto *ase = sub ? dyn_cast<ArraySubscriptExpr>(sub) : nullptr;
+    if (!ase)
+      return false;
+    const Expr *idx = stripParenCasts(ase->getIdx());
+    if (!idx || idx->isValueDependent())
+      return false;
+    Expr::EvalResult r;
+    if (idx->EvaluateAsInt(r, ctx_) && r.Val.isInt())
+      return false;
+    std::set<const VarDecl *> loopVars = enclosingLoopVars(spawn);
+    if (loopVars.empty())
+      return false;
+    return exprRefsAnyVar(idx, loopVars);
+  }
+
+  // True when a local pointer variable is assigned only at its declaration,
+  // so its initializer is the value it carries at every use.
+  bool localPointerUnmodified(const VarDecl *vd) const {
+    if (!vd || !vd->hasLocalStorage() || isa<ParmVarDecl>(vd) ||
+        !vd->getInit())
+      return false;
+    const auto *fd = dyn_cast_or_null<FunctionDecl>(vd->getDeclContext());
+    if (!fd || !fd->getBody())
+      return false;
+    struct WriteFinder : RecursiveASTVisitor<WriteFinder> {
+      const VarDecl *target;
+      bool written = false;
+      explicit WriteFinder(const VarDecl *v) : target(v) {}
+      bool VisitBinaryOperator(BinaryOperator *bo) {
+        if (bo->isAssignmentOp()) {
+          if (const auto *ref =
+                  dyn_cast<DeclRefExpr>(bo->getLHS()->IgnoreParenCasts()))
+            if (ref->getDecl() == target)
+              written = true;
+        }
+        return true;
+      }
+      bool VisitUnaryOperator(UnaryOperator *uo) {
+        if (uo->getOpcode() == UO_AddrOf || uo->isIncrementDecrementOp()) {
+          if (const auto *ref =
+                  dyn_cast<DeclRefExpr>(uo->getSubExpr()->IgnoreParenCasts()))
+            if (ref->getDecl() == target)
+              written = true;
+        }
+        return true;
+      }
+    } finder(vd);
+    finder.TraverseStmt(const_cast<Stmt *>(fd->getBody()));
+    return !finder.written;
   }
 
   std::string resolvePointerAlias(const std::string &loc) const {
@@ -658,9 +871,9 @@ private:
 
   // Resolves the value passed to a thread entry into the shared storage it
   // points at, when that can be established from syntax alone.
-  std::string pointeeValueLocation(const Expr *e) const {
+  std::string pointeeValueLocation(const Expr *e, int depth = 0) const {
     e = stripParenCasts(e);
-    if (!e)
+    if (!e || depth > 6)
       return {};
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() == UO_AddrOf)
@@ -677,10 +890,14 @@ private:
           return appendSubscript(loc);
         return loc;
       }
+      // A local pointer copy (`int *q = &g`) denotes the same shared storage
+      // as its initializer when it is never reassigned.
+      if (vd && localPointerUnmodified(vd))
+        return pointeeValueLocation(vd->getInit(), depth + 1);
       return {};
     }
     if (const auto *me = dyn_cast<MemberExpr>(e)) {
-      std::string base = pointeeValueLocation(me->getBase());
+      std::string base = pointeeValueLocation(me->getBase(), depth + 1);
       if (base.empty())
         return {};
       if (const auto *fld = dyn_cast<FieldDecl>(me->getMemberDecl()))
@@ -716,7 +933,7 @@ private:
       std::string base = resolvePointerAlias(sharedLocation(ase->getBase()));
       if (base.empty())
         base = addressableLocation(ase->getBase());
-      return appendSubscript(base);
+      return subscriptLocation(base, ase->getIdx());
     }
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() == UO_Deref)
@@ -775,8 +992,8 @@ private:
       return base;
     }
     if (const auto *ase = dyn_cast<ArraySubscriptExpr>(e)) {
-      return appendSubscript(
-          resolvePointerAlias(sharedLocation(ase->getBase())));
+      return subscriptLocation(
+          resolvePointerAlias(sharedLocation(ase->getBase())), ase->getIdx());
     }
     if (const auto *uo = dyn_cast<UnaryOperator>(e)) {
       if (uo->getOpcode() == UO_Deref)
@@ -799,9 +1016,45 @@ private:
     return vd ? vd->getNameAsString() : std::string("mutex");
   }
 
+  // The lowered guard constructor call, if `e` is one.
+  const CallExpr *asGuardCtor(const Expr *e) const {
+    e = stripParenCasts(e);
+    const auto *call = e ? dyn_cast<CallExpr>(e) : nullptr;
+    if (!call || !call->getDirectCallee() || call->getNumArgs() < 1)
+      return nullptr;
+    if (!isGuardAcquireCall(call->getDirectCallee()->getNameAsString()))
+      return nullptr;
+    return call;
+  }
+
+  // Resolves a lowered guard drop/unlock argument (`&g`) back to the mutex
+  // name its constructor locked.
+  std::string guardMutexName(const Expr *arg) const {
+    const Expr *e = stripParenCasts(arg);
+    if (const auto *uo = e ? dyn_cast<UnaryOperator>(e) : nullptr)
+      if (uo->getOpcode() == UO_AddrOf)
+        e = stripParenCasts(uo->getSubExpr());
+    if (const auto *ref = e ? dyn_cast<DeclRefExpr>(e) : nullptr)
+      if (const auto *vd = dyn_cast<VarDecl>(ref->getDecl())) {
+        auto it = guardMutex_.find(vd);
+        if (it != guardMutex_.end())
+          return it->second;
+      }
+    return mutexNameOf(arg);
+  }
+
   void recordAccess(const std::string &loc, bool write, bool atomic,
                     SourceLocation srcLoc) {
     if (loc.empty())
+      return;
+    // A per-iteration array element handed uniquely to this thread is not
+    // shared with the other spawned threads.
+    if (!privateArgBase_.empty() &&
+        (loc == privateArgBase_ ||
+         (loc.size() > privateArgBase_.size() &&
+          loc.compare(0, privateArgBase_.size(), privateArgBase_) == 0 &&
+          (loc[privateArgBase_.size()] == '.' ||
+           loc[privateArgBase_.size()] == '['))))
       return;
     AccessEvent ev;
     ev.entry = entryName_;
@@ -853,9 +1106,13 @@ private:
           target = uo->getSubExpr();
       std::string loc = sharedLocation(target);
       auto op = ae->getOp();
-      bool isLoad = op == AtomicExpr::AO__atomic_load ||
-                    op == AtomicExpr::AO__atomic_load_n ||
-                    op == AtomicExpr::AO__c11_atomic_load;
+      const llvm::StringRef opName = ae->getOpAsString();
+      // Read-modify-write builtins (exchange / compare-exchange / fetch-*)
+      // are both a load and a store; acquire and acq_rel are valid for them.
+      const bool isRmw =
+          opName.contains("exchange") || opName.contains("fetch_");
+      const bool isLoad = !isRmw && opName.contains("load");
+      const bool isStore = !isRmw && opName.contains("store");
       if (!loc.empty())
         recordAccess(loc, !isLoad, true, ae->getBeginLoc());
       if (!hostMode_ && ae->getNumSubExprs() > 1 &&
@@ -875,11 +1132,16 @@ private:
                        "memory order diagnostic: atomic load uses " +
                            std::string(memoryOrderName(value)) +
                            "; a load cannot have release semantics");
-          else if (!isLoad && (value == 1 || value == 2 || value == 4))
+          else if (isStore && (value == 1 || value == 2 || value == 4))
             atomicDiag(ae->getBeginLoc(),
                        "memory order diagnostic: atomic store/RMW uses " +
                            std::string(memoryOrderName(value)) +
                            "; a store cannot have acquire semantics");
+          else if (isRmw && value == 1)
+            atomicDiag(ae->getBeginLoc(),
+                       "memory order diagnostic: atomic read-modify-write "
+                       "uses memory_order_consume; an RMW cannot have "
+                       "consume semantics");
         }
       }
       return;
@@ -976,7 +1238,7 @@ private:
   }
 
   void checkMemoryOrder(const CallExpr *call, const std::string &name,
-                        bool isLoad, bool isStore) {
+                        bool isLoad, bool isStore, bool isRmw) {
     if (name.find("_explicit") == std::string::npos)
       return;
     int orderIdx = -1;
@@ -1018,6 +1280,12 @@ private:
                  "memory order diagnostic: '" + name +
                      "' is a store but uses " + memoryOrderName(value) +
                      "; a store cannot have acquire semantics");
+    } else if (isRmw && value == 1) {
+      atomicDiag(call->getBeginLoc(),
+                 "memory order diagnostic: '" + name +
+                     "' is a read-modify-write but uses " +
+                     memoryOrderName(value) +
+                     "; an RMW cannot have consume semantics");
     }
   }
 
@@ -1130,6 +1398,16 @@ private:
       locks_.erase(mutexNameOf(call->getArg(0)));
       return;
     }
+    if (isGuardAcquireCall(name) && call->getNumArgs() >= 1) {
+      locks_.insert(mutexNameOf(call->getArg(0)));
+      return;
+    }
+    if (isGuardReleaseCall(name) && call->getNumArgs() >= 1) {
+      const std::string m = guardMutexName(call->getArg(0));
+      if (!m.empty())
+        locks_.erase(m);
+      return;
+    }
     if (isTryLockCall(name)) {
       // A try-lock only holds on success; the surrounding if-statement
       // decides which branch runs with the lock held.
@@ -1138,12 +1416,13 @@ private:
       return;
     }
     if (isAtomicCallName(name)) {
-      bool isLoad = name.find("load") != std::string::npos;
-      bool isStore = name.find("store") != std::string::npos ||
-                     name.find("exchange") != std::string::npos ||
-                     name.find("fetch_") != std::string::npos ||
-                     name.find("compare_exchange") != std::string::npos ||
-                     name.find("init") != std::string::npos;
+      const bool isRmw = name.find("exchange") != std::string::npos ||
+                         name.find("fetch_") != std::string::npos;
+      const bool isLoad =
+          !isRmw && name.find("load") != std::string::npos;
+      const bool isStore =
+          !isRmw && (name.find("store") != std::string::npos ||
+                     name.find("init") != std::string::npos);
       if (call->getNumArgs() >= 1) {
         const Expr *arg0 = call->getArg(0);
         const Expr *target = arg0;
@@ -1156,7 +1435,7 @@ private:
           recordAccess(loc, !isLoad, true, call->getBeginLoc());
       }
       if (!hostMode_)
-        checkMemoryOrder(call, name, isLoad && !isStore, isStore && !isLoad);
+        checkMemoryOrder(call, name, isLoad, isStore, isRmw);
       for (unsigned i = 1; i < call->getNumArgs(); ++i)
         walkExpr(call->getArg(i));
       return;
@@ -1273,6 +1552,8 @@ private:
             if (!root.empty())
               localAlias_[vd] = root;
           }
+          if (const CallExpr *gc = asGuardCtor(vd->getInit()))
+            guardMutex_[vd] = mutexNameOf(gc->getArg(0));
           walkExpr(vd->getInit());
         }
       }
@@ -1367,6 +1648,8 @@ private:
     entryName_ = name;
     locks_.clear();
     localAlias_.clear();
+    guardMutex_.clear();
+    privateArgBase_.clear();
     active_.clear();
     hostMode_ = false;
     depth_ = 0;
@@ -1374,8 +1657,17 @@ private:
     if (ait != entryArgCandidates_.end() && ait->second.size() == 1 &&
         !entryArgUnknown_.count(name) && fd->param_size() >= 1) {
       const ParmVarDecl *p0 = fd->getParamDecl(0);
-      if (p0 && p0->getType()->isPointerType())
-        localAlias_[p0] = *ait->second.begin();
+      if (p0 && p0->getType()->isPointerType()) {
+        const std::string &argLoc = *ait->second.begin();
+        localAlias_[p0] = argLoc;
+        auto dit = entryArgDistinct_.find(name);
+        auto sit = entrySpawnSites_.find(name);
+        auto dsit = entryDistinctSites_.find(name);
+        if (dit != entryArgDistinct_.end() && dit->second.count(argLoc) &&
+            sit != entrySpawnSites_.end() && sit->second.size() == 1 &&
+            dsit != entryDistinctSites_.end() && dsit->second.size() == 1)
+          privateArgBase_ = argLoc;
+      }
     }
     active_.insert(fd);
     walkStmt(fd->getBody());
@@ -1388,6 +1680,8 @@ private:
     entryName_ = name;
     locks_.clear();
     localAlias_.clear();
+    guardMutex_.clear();
+    privateArgBase_.clear();
     active_.clear();
     hostMode_ = true;
     hostSpawnSeen_ = false;

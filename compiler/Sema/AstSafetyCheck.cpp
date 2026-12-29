@@ -727,6 +727,12 @@ public:
     return n.contains("mutex_lock") && !n.contains("unlock") &&
            !n.contains("trylock") && !n.contains("timedlock");
   }
+  // Try-locks and timed locks acquire the mutex only when they report
+  // success, so they are balanced against a matching unlock rather than
+  // tracked as an unconditional hold.
+  static bool isMutexTryLockCall(llvm::StringRef n) {
+    return n.contains("mutex_trylock") || n.contains("mutex_timedlock");
+  }
   static bool isMutexUnlockCall(llvm::StringRef n) {
     return n.contains("mutex_unlock");
   }
@@ -4879,6 +4885,7 @@ public:
     // an unlock or return inside one arm must not be applied to code after
     // the if. A return inside an arm is still diagnosed while it holds a lock.
     std::map<std::string, unsigned> savedLocks = heldLocks_;
+    std::set<std::string> savedTryLocks = conditionalLocks_;
     // Issue #240: traverse each arm with release updates enabled, then join
     // the arm states at the merge point. A free in one arm is a guaranteed
     // release inside that arm (so a later deref/second free is diagnosed)
@@ -4900,6 +4907,7 @@ public:
     releaseArms.push_back(s->getElse() ? elseRelease : beforeRelease);
     joinRelease(beforeRelease, releaseArms);
     heldLocks_ = savedLocks;
+    conditionalLocks_ = savedTryLocks;
     // A bare `if (x)` proves x non-zero only inside the then arm.  If that
     // arm returns, the fall-through is the false arm where x may be zero;
     // the proof may survive only when the false arm is the one that exits.
@@ -5196,7 +5204,9 @@ public:
     std::string previousFunction = currentFunction_;
     std::set<std::string> previousNulls = nullVars_;
     std::map<std::string, unsigned> previousLocks = heldLocks_;
+    std::set<std::string> previousTryLocks = conditionalLocks_;
     heldLocks_.clear(); // lock state is per function, never inherited
+    conditionalLocks_.clear();
     currentFunction_ = fd->getNameAsString();
     currentFnDecl_ = fd;
     buildDeclKeys(fd);
@@ -5600,6 +5610,7 @@ public:
     currentFunction_ = previousFunction;
     nullVars_ = previousNulls;
     heldLocks_ = previousLocks;
+    conditionalLocks_ = previousTryLocks;
     return result;
   }
 
@@ -8444,6 +8455,8 @@ public:
               lockOrders_[order] = currentFunction_;
           }
           ++heldLocks_[mutex];
+        } else if (isMutexTryLockCall(rawName)) {
+          conditionalLocks_.insert(mutex);
         } else if (isMutexUnlockCall(rawName)) {
           auto it = heldLocks_.find(mutex);
           auto endsWith = [](const std::string &s, const char *suffix) {
@@ -8453,12 +8466,19 @@ public:
           };
           bool isRaiiUnlockMethod = endsWith(currentFunction_, "_drop") ||
                                     endsWith(currentFunction_, "_unlock");
-          if (it == heldLocks_.end() && !isRaiiUnlockMethod)
-            warnAt(call->getBeginLoc(),
-                   "mutex '" + mutex + "' is unlocked without a matching "
-                                        "lock in this function");
-          else if (it != heldLocks_.end() && --it->second == 0)
+          if (it == heldLocks_.end()) {
+            if (isRaiiUnlockMethod) {
+              // Scope-bound RAII unlock method.
+            } else if (conditionalLocks_.count(mutex)) {
+              conditionalLocks_.erase(mutex);
+            } else {
+              warnAt(call->getBeginLoc(),
+                     "mutex '" + mutex + "' is unlocked without a matching "
+                                          "lock in this function");
+            }
+          } else if (--it->second == 0) {
             heldLocks_.erase(it);
+          }
         }
       }
     }
@@ -10625,6 +10645,9 @@ private:
   // the nesting orders observed across functions (outer -> inner). The latter
   // catches opposite acquisition orders, a classic lock-order deadlock.
   std::map<std::string, unsigned> heldLocks_;
+  // Mutexes acquired through a try-lock / timed-lock: held only on the
+  // success path, so they balance an unlock without being reported as leaks.
+  std::set<std::string> conditionalLocks_;
   std::map<std::pair<std::string, std::string>, std::string> lockOrders_;
   std::set<std::string> provenanceInts_;
   // Interprocedural allocation extents: callee name -> param index -> bytes,
