@@ -11384,8 +11384,72 @@ bool sourceDeclaresThrowFunction(const std::string &s) {
   }
 }
 
+/// True when the translation unit declares a variable, parameter or field
+/// named `throw`, e.g. `int throw = 1;`.  A bare `throw;` is then an ordinary
+/// expression statement reading that variable, not a C+ rethrow (issue #947).
+/// Other throw forms are still classified individually so a declaration such
+/// as `struct Pair { int throw; };` cannot disable lowering of `throw expr;`.
+bool sourceDeclaresThrowVariable(const std::string &s) {
+  for (size_t pos = 0;;) {
+    size_t t = findWordC(s, pos, "throw");
+    if (t == std::string::npos)
+      return false;
+    pos = t + 5;
+    if (isStatementStartC(s, t))
+      continue;
+    size_t after = skipSpace(s, t + 5);
+    if (after >= s.size())
+      continue;
+    const char n = s[after];
+    if (n != '=' && n != ';' && n != ',' && n != '[' && n != ')')
+      continue;
+    size_t before = t;
+    while (before > 0 && std::isspace(static_cast<unsigned char>(s[before - 1])))
+      --before;
+    if (before == 0)
+      continue;
+    const char p = s[before - 1];
+    if (!(isIdentCharC(p) || p == '*' || p == '&'))
+      continue;
+    // Require a declaration specifier between the previous statement
+    // boundary and the declarator, and reject an initializer expression such
+    // as `x = a * throw;` where the preceding `*` is multiplication.
+    bool typeSeen = false;
+    bool initialized = false;
+    size_t scan = before;
+    while (scan > 0) {
+      char c = s[scan - 1];
+      if (c == ';' || c == '{' || c == '}' || c == '(')
+        break;
+      if (c == '=')
+        initialized = true;
+      if (isIdentCharC(c)) {
+        size_t end = scan;
+        size_t begin = end;
+        while (begin > 0 && isIdentCharC(s[begin - 1]))
+          --begin;
+        const std::string word = s.substr(begin, end - begin);
+        if (word == "int" || word == "char" || word == "short" ||
+            word == "long" || word == "float" || word == "double" ||
+            word == "void" || word == "unsigned" || word == "signed" ||
+            word == "struct" || word == "union" || word == "enum" ||
+            word == "_Bool" || word == "bool" || word == "const" ||
+            word == "volatile" || word == "static" || word == "register" ||
+            word == "extern")
+          typeSeen = true;
+        scan = begin;
+        continue;
+      }
+      --scan;
+    }
+    if (typeSeen && !initialized)
+      return true;
+  }
+}
+
 std::string lowerThrows(const std::string &s, bool &changed,
-                        bool throwFunctionDeclared = false) {
+                        bool throwFunctionDeclared = false,
+                        bool throwVariableDeclared = false) {
   std::string out;
   size_t pos = 0;
   while (pos < s.size()) {
@@ -11398,6 +11462,11 @@ std::string lowerThrows(const std::string &s, bool &changed,
     if (!identifier && throwFunctionDeclared) {
       const size_t after = skipSpace(s, t + 5);
       if (after < s.size() && s[after] == '(')
+        identifier = true;
+    }
+    if (!identifier && throwVariableDeclared) {
+      const size_t after = skipSpace(s, t + 5);
+      if (after < s.size() && s[after] == ';')
         identifier = true;
     }
     if (identifier) {
@@ -11451,7 +11520,8 @@ std::string lowerThrows(const std::string &s, bool &changed,
 std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
                                 bool &changed, DiagnosticEngine *diags,
                                 const std::string &filename,
-                                bool throwFunctionDeclared) {
+                                bool throwFunctionDeclared,
+                                bool throwVariableDeclared) {
   std::string out;
   size_t pos = 0;
   while (pos < source.size()) {
@@ -11479,8 +11549,9 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
     out += source.substr(pos, t - pos);
     const std::string body = lowerExceptionsImpl(
         lowerThrows(source.substr(open + 1, close - open - 1), changed,
-                    throwFunctionDeclared),
-        counter, changed, diags, filename, throwFunctionDeclared);
+                    throwFunctionDeclared, throwVariableDeclared),
+        counter, changed, diags, filename, throwFunctionDeclared,
+        throwVariableDeclared);
 
     // C+ has a single `Exception` type, so extra catch clauses cannot be
     // type-matched.  Consume them (so no `catch` syntax leaks into the C) but
@@ -11512,8 +11583,9 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
         }
         const std::string handler = lowerExceptionsImpl(
             lowerThrows(source.substr(ho + 1, hc - ho - 1), changed,
-                        throwFunctionDeclared),
-            counter, changed, diags, filename, throwFunctionDeclared);
+                        throwFunctionDeclared, throwVariableDeclared),
+            counter, changed, diags, filename, throwFunctionDeclared,
+            throwVariableDeclared);
         handlerCode = " Exception " + name + " = " + frame + ".base.exc; " +
                       handler;
         firstHandler = false;
@@ -11553,7 +11625,8 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
   }
   // Throws outside a try block are lowered too: they become deterministic
   // "unhandled C+ exception" fatals at runtime rather than compile errors.
-  return lowerThrows(out, changed, throwFunctionDeclared);
+  return lowerThrows(out, changed, throwFunctionDeclared,
+                     throwVariableDeclared);
 }
 
 } // namespace
@@ -11564,8 +11637,10 @@ std::string lowerExceptions(const std::string &source,
   unsigned counter = 0;
   bool changed = false;
   const bool throwFunctionDeclared = sourceDeclaresThrowFunction(source);
+  const bool throwVariableDeclared = sourceDeclaresThrowVariable(source);
   std::string out = lowerExceptionsImpl(source, counter, changed, diags,
-                                        filename, throwFunctionDeclared);
+                                        filename, throwFunctionDeclared,
+                                        throwVariableDeclared);
   if (!changed)
     return out;
   // Guard declarations so a source that includes "cplus/cplus.h" (which uses
