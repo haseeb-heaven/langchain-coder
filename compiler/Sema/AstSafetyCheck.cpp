@@ -460,6 +460,9 @@ public:
   std::vector<CheckedPointerSite> takePointerSites() {
     return std::move(pointerSites_);
   }
+  std::vector<CheckedBoundsSite> takeBoundsSites() {
+    return std::move(boundsSites_);
+  }
   std::vector<CheckedAllocSite> takeAllocSites() {
     return std::move(allocSites_);
   }
@@ -10507,12 +10510,36 @@ public:
       }
     if (compExtent) {
       long long ci = 0;
-      if (evalIndexValue(subscript->getIdx(), ci) && ci >= 0 &&
-          (unsigned long long)ci >= compExtent)
-        report(subscript->getBeginLoc(),
-               "array index " + std::to_string(ci) +
-                   " exceeds compound literal of length " +
-                   std::to_string(compExtent));
+      if (evalIndexValue(subscript->getIdx(), ci)) {
+        if (ci >= 0 && (unsigned long long)ci >= compExtent)
+          report(subscript->getBeginLoc(),
+                 "array index " + std::to_string(ci) +
+                     " exceeds compound literal of length " +
+                     std::to_string(compExtent));
+      } else if (const auto *bref = dyn_cast<DeclRefExpr>(base)) {
+        if (const auto *bvd = dyn_cast<VarDecl>(bref->getDecl())) {
+          if (compoundLiteralVars_.count(bvd)) {
+            // The AST knows the exact extent after any constant-expression
+            // offsets/casts; hand it to the rewriter for the runtime guard
+            // instead of relying on the token matcher's pattern list.
+            SourceManager &sm = ctx_.getSourceManager();
+            SourceLocation ib = subscript->getIdx()->getBeginLoc();
+            SourceLocation rb = subscript->getRBracketLoc();
+            if (ib.isValid() && rb.isValid() && !ib.isMacroID() &&
+                !rb.isMacroID() &&
+                sm.getFileID(ib) == sm.getMainFileID() &&
+                sm.getFileID(rb) == sm.getMainFileID()) {
+              CheckedBoundsSite site;
+              site.indexBegin = sm.getFileOffset(ib);
+              site.indexEnd = sm.getFileOffset(rb);
+              site.close = sm.getFileOffset(rb);
+              site.count = std::to_string(compExtent);
+              site.name = bvd->getNameAsString();
+              boundsSites_.push_back(std::move(site));
+            }
+          }
+        }
+      }
     }
     QualType baseType = base->getType();
     const auto *arrayType = ctx_.getAsConstantArrayType(baseType);
@@ -10709,6 +10736,7 @@ private:
   // a duplicate Op::Mul guard on the same `n * sizeof(T)` expression.
   std::set<unsigned> allocExtentExprLocs_;
   std::vector<CheckedPointerSite> pointerSites_;
+  std::vector<CheckedBoundsSite> boundsSites_;
   std::vector<CheckedAllocSite> allocSites_;
   std::vector<CheckedAllocSite> freeSites_;
   std::set<unsigned> handledReallocs_;
@@ -11752,6 +11780,7 @@ void checkAstSafety(
   // A prior TU must not leak its sites into this one.
   setCheckedArithmeticSites({});
   setCheckedPointerSites({});
+  setCheckedBoundsSites({});
   bool needNativeArithmetic =
       !backendSanitizesSignedOverflow(backendArgs);
 
@@ -11982,6 +12011,7 @@ void checkAstSafety(
   if (needNativeArithmetic)
     setCheckedArithmeticSites(check.takeArithmeticSites());
     setCheckedPointerSites(check.takePointerSites());
+  setCheckedBoundsSites(check.takeBoundsSites());
   setCheckedAllocSites(check.takeAllocSites());
   setCheckedFreeSites(check.takeFreeSites());
 
