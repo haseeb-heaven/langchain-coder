@@ -202,6 +202,7 @@ export class Sandbox {
           return;
         }
         if (message.type === 'fatal') {
+          self.killWorker();
           finish(limitFailure('worker', 'worker',
             '[playground] Compiler worker failed: ' + message.message + '\n'));
         }

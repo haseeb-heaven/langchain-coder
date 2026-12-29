@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 import { createCPlusCompiler } from '../playground/cplus-wasm/compiler.js';
+import { Sandbox } from '../playground/cplus-wasm/sandbox.js';
 
 const COMPILER_URL = new URL('../playground/cplus-wasm/compiler.js', import.meta.url).href;
 
@@ -148,6 +149,55 @@ test('run options still reach the worker unchanged', async () => {
   assert.equal(exitCode.success, false);
   assert.equal(exitCode.exitCode, 7);
   assert.equal(exitCode.stdout, 'x\n');
+});
+
+test('a fatal compiler reply terminates the worker so later runs start fresh', async () => {
+  const sandbox = new Sandbox();
+  const handlers = {};
+  let terminated = false;
+  const fake = {
+    on(name, handler) { handlers[name] = handler; },
+    off() {},
+    ref() {},
+    unref() {},
+    terminate() { terminated = true; },
+    postMessage() {
+      setImmediate(() => handlers.message({ type: 'fatal', message: 'table index is out of bounds' }));
+    }
+  };
+  sandbox.ensureWorker = async function () {
+    sandbox.worker = fake;
+    return fake;
+  };
+  const result = await sandbox.run({ source: HELLO });
+  assert.equal(result.success, false);
+  assert.equal(result.stage, 'worker');
+  assert.match(result.stderr, /table index is out of bounds/);
+  assert.equal(terminated, true, 'the worker survived a fatal reply');
+  assert.equal(sandbox.worker, null);
+});
+
+test('deeply nested source fails cleanly and the next compile still runs', async () => {
+  const compiler = await createCPlusCompiler({ limits: { runMs: 15000 } });
+  const deep = 'int main(void){int x=' + '('.repeat(3000) + '1' + ')'.repeat(3000) + ';return x;}\n';
+  const rejected = await compiler.run(deep, { action: 'compile' });
+  const recovered = await compiler.run(HELLO);
+  compiler.dispose();
+
+  assert.equal(rejected.success, false);
+  assert.match(rejected.stderr, /bracket nesting level exceeded maximum of 256/);
+  assert.equal(recovered.success, true, recovered.stderr);
+  assert.equal(recovered.stdout, 'ok\n');
+});
+
+test('a source containing a NUL byte is rejected rather than silently truncated', async () => {
+  const compiler = await createCPlusCompiler();
+  const source = 'int main(void){return 7;}\n\0\nint main(void){return 0;}\n';
+  const result = await compiler.run(source, { action: 'compile' });
+  compiler.dispose();
+
+  assert.equal(result.success, false);
+  assert.match(result.stderr, /null character/i);
 });
 
 test('the main thread runs the pipeline in a worker', async () => {
