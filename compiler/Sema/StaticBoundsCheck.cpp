@@ -4520,6 +4520,121 @@ private:
     return k;
   }
 
+  static bool isSizeKeywordText(const std::string &s) {
+    return s == "sizeof" || s == "_Alignof" || s == "alignof" ||
+           s == "__alignof__" || s == "__alignof";
+  }
+
+  static void stripOuterParens(std::vector<std::string> &v) {
+    while (v.size() >= 2 && v.front() == "(" && v.back() == ")") {
+      int depth = 0;
+      bool wrapsAll = true;
+      for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i] == "(")
+          ++depth;
+        else if (v[i] == ")") {
+          --depth;
+          if (depth == 0 && i + 1 < v.size()) {
+            wrapsAll = false;
+            break;
+          }
+        }
+      }
+      if (!wrapsAll || depth != 0)
+        break;
+      v.erase(v.begin());
+      v.pop_back();
+    }
+  }
+
+  /// Record macros that expand to `sizeof`/`_Alignof` applied to their
+  /// argument (`#define SZ(x) sizeof(x)`, `#define SZ sizeof`, aliases).
+  /// The token stream is the raw source, so a macro-wrapped sizeof would
+  /// otherwise leave its operand unmarked and checked as evaluated.
+  void collectSizeofMacros() {
+    struct Def {
+      std::string name;
+      bool functionLike = false;
+      std::vector<std::string> params;
+      std::vector<std::string> body;
+    };
+    std::vector<Def> defs;
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (!isPunct(i, "#"))
+        continue;
+      size_t before = prevSig(i);
+      if (before != kNPos && toks_[before].line == toks_[i].line)
+        continue;
+      size_t d = nextSig(i);
+      if (d >= toks_.size() || !isIdent(d, "define"))
+        continue;
+      size_t name = nextSig(d);
+      if (name >= toks_.size() ||
+          toks_[name].kind != TokKind::Identifier)
+        continue;
+      Def def;
+      def.name = toks_[name].text;
+      size_t k = nextSig(name);
+      if (isPunct(k, "(") &&
+          toks_[k].offset == toks_[name].offset + toks_[name].text.size()) {
+        def.functionLike = true;
+        size_t rp = match(k, "(", ")");
+        if (rp == kNPos)
+          continue;
+        for (size_t p = nextSig(k); p < rp;) {
+          if (toks_[p].kind == TokKind::Identifier)
+            def.params.push_back(toks_[p].text);
+          size_t q = p;
+          while (q < rp && !isPunct(q, ","))
+            q = nextSig(q);
+          if (q >= rp)
+            break;
+          p = nextSig(q);
+        }
+        k = nextSig(rp);
+      }
+      unsigned bodyLine = toks_[name].line;
+      for (; k < toks_.size() && toks_[k].line == bodyLine; k = nextSig(k)) {
+        if (k >= toks_.size() || trivia(k))
+          break;
+        def.body.push_back(toks_[k].text);
+      }
+      defs.push_back(std::move(def));
+    }
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (const Def &d : defs) {
+        if (sizeofMacros_.count(d.name))
+          continue;
+        std::vector<std::string> body = d.body;
+        stripOuterParens(body);
+        bool like = false;
+        if (!body.empty() && isSizeKeywordText(body[0])) {
+          if (!d.functionLike)
+            like = body.size() == 1;
+          else if (d.params.size() == 1) {
+            std::vector<std::string> rest(body.begin() + 1, body.end());
+            stripOuterParens(rest);
+            like = rest.size() == 1 && rest[0] == d.params[0];
+          }
+        } else if (!body.empty() && sizeofMacros_.count(body[0])) {
+          if (!d.functionLike)
+            like = body.size() == 1;
+          else if (d.params.size() == 1) {
+            std::vector<std::string> rest(body.begin() + 1, body.end());
+            stripOuterParens(rest);
+            like = rest.size() == 1 && rest[0] == d.params[0];
+          }
+        }
+        if (like) {
+          sizeofMacros_[d.name] = d.functionLike;
+          changed = true;
+        }
+      }
+    }
+  }
+
   /// Precompute every token that sits in an unevaluated operand: the operand
   /// of `sizeof`/`_Alignof`, an unselected `_Generic` association, or the dead
   /// short-circuit/conditional arm decidable from a constant condition
@@ -4527,6 +4642,7 @@ private:
   /// TUs.
   void collectUnevaluatedTokens() {
     unevaluated_.assign(toks_.size(), false);
+    collectSizeofMacros();
     auto markRange = [&](size_t a, size_t b) {
       for (size_t k = a; k < b && k < toks_.size(); ++k)
         unevaluated_[k] = true;
@@ -4550,6 +4666,24 @@ private:
       return end;
     };
     for (size_t i = 0; i < toks_.size(); ++i) {
+      if (toks_[i].kind == TokKind::Identifier) {
+        auto mit = sizeofMacros_.find(toks_[i].text);
+        if (mit != sizeofMacros_.end()) {
+          if (mit->second) {
+            size_t lp = nextSig(i);
+            if (isPunct(lp, "(")) {
+              size_t rp = match(lp, "(", ")");
+              if (rp != kNPos)
+                markRange(lp, rp + 1);
+            }
+          } else {
+            size_t start = nextSig(i);
+            if (start < toks_.size())
+              markRange(i + 1, unaryExprEnd(start));
+          }
+          continue;
+        }
+      }
       if (isIdent(i, "sizeof") || isIdent(i, "_Alignof") ||
           isIdent(i, "alignof") || isIdent(i, "__alignof__") ||
           isIdent(i, "__alignof")) {
@@ -4663,6 +4797,7 @@ private:
   /// alias are recorded, so an unknown inner pointer stays silent.
   std::map<std::string, TrackedArrayPointer> ptr2Params_;
   std::vector<bool> unevaluated_;
+  std::map<std::string, bool> sizeofMacros_; // name -> function-like
 
   void collectPointerToPointerParams() {
     for (size_t i = 0; i < toks_.size(); ++i) {

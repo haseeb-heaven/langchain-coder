@@ -7721,7 +7721,7 @@ public:
             arrayVar = vd;
             indexExpr = rhs;
           }
-      if (arrayVar && indexExpr) {
+      if (arrayVar && indexExpr && !isUnevaluatedSizeofOperand(op)) {
         Expr::EvalResult r;
         if (indexExpr->EvaluateAsInt(r, ctx_) && r.Val.isInt()) {
           long long offset = r.Val.getInt().getSExtValue();
