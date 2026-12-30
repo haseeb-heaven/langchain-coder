@@ -261,17 +261,17 @@ class thread {
  * the handle, so two owners would release one cell (the same rule as mutex).
  * ------------------------------------------------------------------------- */
 
-static inline int cplus_sync_lock_ptr(void *p) {
+static inline int stdlib_sync_lock_ptr(void *p) {
     if (p == NULL) return EINVAL;
     return pthread_mutex_lock((pthread_mutex_t *)p);
 }
 
-static inline int cplus_sync_trylock_ptr(void *p) {
+static inline int stdlib_sync_trylock_ptr(void *p) {
     if (p == NULL) return EINVAL;
     return pthread_mutex_trylock((pthread_mutex_t *)p);
 }
 
-static inline int cplus_sync_unlock_ptr(void *p) {
+static inline int stdlib_sync_unlock_ptr(void *p) {
     if (p == NULL) return EINVAL;
     return pthread_mutex_unlock((pthread_mutex_t *)p);
 }
@@ -279,7 +279,7 @@ static inline int cplus_sync_unlock_ptr(void *p) {
 /* Timed lock with a CLOCK_REALTIME millisecond budget.  Darwin has no
  * pthread_mutex_timedlock, so this retries with a 1 ms sleep ceiling; it
  * returns 1 on acquisition and 0 on timeout or error. */
-static inline int cplus_sync_timed_lock_ms(void *p, long ms) {
+static inline int stdlib_sync_timed_lock_ms(void *p, long ms) {
     struct timespec deadline;
     if (p == NULL) return 0;
     if (ms < 0) ms = 0;
@@ -339,18 +339,18 @@ class recursive_mutex {
 
     void lock(void) {
         if (this->handle != NULL)
-            (void)cplus_sync_lock_ptr(this->handle);
+            (void)stdlib_sync_lock_ptr(this->handle);
     }
 
     int try_lock(void) {
         if (this->handle == NULL)
             return 0;
-        return cplus_sync_trylock_ptr(this->handle) == 0 ? 1 : 0;
+        return stdlib_sync_trylock_ptr(this->handle) == 0 ? 1 : 0;
     }
 
     void unlock(void) {
         if (this->handle != NULL)
-            (void)cplus_sync_unlock_ptr(this->handle);
+            (void)stdlib_sync_unlock_ptr(this->handle);
     }
 
     void *native_mutex(void) {
@@ -389,24 +389,24 @@ class timed_mutex {
 
     void lock(void) {
         if (this->handle != NULL)
-            (void)cplus_sync_lock_ptr(this->handle);
+            (void)stdlib_sync_lock_ptr(this->handle);
     }
 
     int try_lock(void) {
         if (this->handle == NULL)
             return 0;
-        return cplus_sync_trylock_ptr(this->handle) == 0 ? 1 : 0;
+        return stdlib_sync_trylock_ptr(this->handle) == 0 ? 1 : 0;
     }
 
     int try_lock_for_ms(long ms) {
         if (this->handle == NULL)
             return 0;
-        return cplus_sync_timed_lock_ms(this->handle, ms);
+        return stdlib_sync_timed_lock_ms(this->handle, ms);
     }
 
     void unlock(void) {
         if (this->handle != NULL)
-            (void)cplus_sync_unlock_ptr(this->handle);
+            (void)stdlib_sync_unlock_ptr(this->handle);
     }
 
     void *native_mutex(void) {
@@ -536,14 +536,14 @@ class unique_lock {
     void lock(void) {
         if (this->handle == NULL || this->owns)
             return;
-        if (cplus_sync_lock_ptr(this->handle) == 0)
+        if (stdlib_sync_lock_ptr(this->handle) == 0)
             this->owns = 1;
     }
 
     int try_lock(void) {
         if (this->handle == NULL || this->owns)
             return 0;
-        if (cplus_sync_trylock_ptr(this->handle) == 0) {
+        if (stdlib_sync_trylock_ptr(this->handle) == 0) {
             this->owns = 1;
             return 1;
         }
@@ -552,7 +552,7 @@ class unique_lock {
 
     void unlock(void) {
         if (this->handle != NULL && this->owns) {
-            (void)cplus_sync_unlock_ptr(this->handle);
+            (void)stdlib_sync_unlock_ptr(this->handle);
             this->owns = 0;
         }
     }
@@ -574,19 +574,19 @@ class unique_lock {
 /* Counting semaphore state: a pthread mutex + condvar pair and a bounded
  * counter.  release() returns 0 when the counter is already at its maximum
  * (the release is refused and the count is left unchanged). */
-typedef struct cplus_sem_state_s {
+typedef struct stdlib_sem_state_s {
     pthread_mutex_t lock;
     pthread_cond_t cv;
     int count;
     int max_count;
-} cplus_sem_state;
+} stdlib_sem_state;
 
-static inline cplus_sem_state *cplus_sem_state_new(int initial,
+static inline stdlib_sem_state *stdlib_sem_state_new(int initial,
                                                    int max_count) {
-    cplus_sem_state *s;
+    stdlib_sem_state *s;
     if (initial < 0 || max_count <= 0 || initial > max_count)
         return NULL;
-    s = (cplus_sem_state *)stdlib_alloc(sizeof(cplus_sem_state));
+    s = (stdlib_sem_state *)stdlib_alloc(sizeof(stdlib_sem_state));
     if (s == NULL)
         return NULL;
     if (pthread_mutex_init(&s->lock, NULL) != 0) {
@@ -603,7 +603,7 @@ static inline cplus_sem_state *cplus_sem_state_new(int initial,
     return s;
 }
 
-static inline void cplus_sem_state_free(cplus_sem_state *s) {
+static inline void stdlib_sem_state_free(stdlib_sem_state *s) {
     if (s == NULL)
         return;
     pthread_cond_destroy(&s->cv);
@@ -611,7 +611,7 @@ static inline void cplus_sem_state_free(cplus_sem_state *s) {
     stdlib_release(s);
 }
 
-static inline void cplus_sem_acquire(cplus_sem_state *s) {
+static inline void stdlib_sem_acquire(stdlib_sem_state *s) {
     if (s == NULL)
         return;
     pthread_mutex_lock(&s->lock);
@@ -621,7 +621,7 @@ static inline void cplus_sem_acquire(cplus_sem_state *s) {
     pthread_mutex_unlock(&s->lock);
 }
 
-static inline int cplus_sem_try_acquire(cplus_sem_state *s) {
+static inline int stdlib_sem_try_acquire(stdlib_sem_state *s) {
     int ok = 0;
     if (s == NULL)
         return 0;
@@ -634,7 +634,7 @@ static inline int cplus_sem_try_acquire(cplus_sem_state *s) {
     return ok;
 }
 
-static inline int cplus_sem_try_acquire_for_ms(cplus_sem_state *s, long ms) {
+static inline int stdlib_sem_try_acquire_for_ms(stdlib_sem_state *s, long ms) {
     struct timespec deadline;
     int ok = 0;
     if (s == NULL)
@@ -663,7 +663,7 @@ static inline int cplus_sem_try_acquire_for_ms(cplus_sem_state *s, long ms) {
     return ok;
 }
 
-static inline int cplus_sem_release(cplus_sem_state *s) {
+static inline int stdlib_sem_release(stdlib_sem_state *s) {
     int ok = 0;
     if (s == NULL)
         return 0;
@@ -681,7 +681,7 @@ class semaphore {
     void *state;
 
     semaphore(int initial, int max_count) {
-        this->state = cplus_sem_state_new(initial, max_count);
+        this->state = stdlib_sem_state_new(initial, max_count);
     }
 
     int is_valid(void) {
@@ -689,49 +689,49 @@ class semaphore {
     }
 
     void acquire(void) {
-        cplus_sem_acquire((cplus_sem_state *)this->state);
+        stdlib_sem_acquire((stdlib_sem_state *)this->state);
     }
 
     int try_acquire(void) {
-        return cplus_sem_try_acquire((cplus_sem_state *)this->state);
+        return stdlib_sem_try_acquire((stdlib_sem_state *)this->state);
     }
 
     int try_acquire_for_ms(long ms) {
-        return cplus_sem_try_acquire_for_ms((cplus_sem_state *)this->state, ms);
+        return stdlib_sem_try_acquire_for_ms((stdlib_sem_state *)this->state, ms);
     }
 
     int release(void) {
-        return cplus_sem_release((cplus_sem_state *)this->state);
+        return stdlib_sem_release((stdlib_sem_state *)this->state);
     }
 
     int release_n(int n) {
         int i;
         for (i = 0; i < n; ++i) {
-            if (!cplus_sem_release((cplus_sem_state *)this->state))
+            if (!stdlib_sem_release((stdlib_sem_state *)this->state))
                 return i;
         }
         return n;
     }
 
     void drop(void) {
-        cplus_sem_state_free((cplus_sem_state *)this->state);
+        stdlib_sem_state_free((stdlib_sem_state *)this->state);
         this->state = NULL;
     }
 };
 
 /* One-shot latch: count_down() decrements; wait() blocks until zero.  Once
  * zero, the count never changes again so later wait() calls return at once. */
-typedef struct cplus_latch_state_s {
+typedef struct stdlib_latch_state_s {
     pthread_mutex_t lock;
     pthread_cond_t cv;
     int count;
-} cplus_latch_state;
+} stdlib_latch_state;
 
-static inline cplus_latch_state *cplus_latch_state_new(int count) {
-    cplus_latch_state *s;
+static inline stdlib_latch_state *stdlib_latch_state_new(int count) {
+    stdlib_latch_state *s;
     if (count < 0)
         return NULL;
-    s = (cplus_latch_state *)stdlib_alloc(sizeof(cplus_latch_state));
+    s = (stdlib_latch_state *)stdlib_alloc(sizeof(stdlib_latch_state));
     if (s == NULL)
         return NULL;
     if (pthread_mutex_init(&s->lock, NULL) != 0) {
@@ -747,7 +747,7 @@ static inline cplus_latch_state *cplus_latch_state_new(int count) {
     return s;
 }
 
-static inline void cplus_latch_state_free(cplus_latch_state *s) {
+static inline void stdlib_latch_state_free(stdlib_latch_state *s) {
     if (s == NULL)
         return;
     pthread_cond_destroy(&s->cv);
@@ -755,7 +755,7 @@ static inline void cplus_latch_state_free(cplus_latch_state *s) {
     stdlib_release(s);
 }
 
-static inline void cplus_latch_count_down(cplus_latch_state *s) {
+static inline void stdlib_latch_count_down(stdlib_latch_state *s) {
     if (s == NULL)
         return;
     pthread_mutex_lock(&s->lock);
@@ -767,7 +767,7 @@ static inline void cplus_latch_count_down(cplus_latch_state *s) {
     pthread_mutex_unlock(&s->lock);
 }
 
-static inline void cplus_latch_wait(cplus_latch_state *s) {
+static inline void stdlib_latch_wait(stdlib_latch_state *s) {
     if (s == NULL)
         return;
     pthread_mutex_lock(&s->lock);
@@ -776,7 +776,7 @@ static inline void cplus_latch_wait(cplus_latch_state *s) {
     pthread_mutex_unlock(&s->lock);
 }
 
-static inline int cplus_latch_try_wait(cplus_latch_state *s) {
+static inline int stdlib_latch_try_wait(stdlib_latch_state *s) {
     int done;
     if (s == NULL)
         return 0;
@@ -790,7 +790,7 @@ class latch {
     void *state;
 
     latch(int count) {
-        this->state = cplus_latch_state_new(count);
+        this->state = stdlib_latch_state_new(count);
     }
 
     int is_valid(void) {
@@ -798,43 +798,43 @@ class latch {
     }
 
     void count_down(void) {
-        cplus_latch_count_down((cplus_latch_state *)this->state);
+        stdlib_latch_count_down((stdlib_latch_state *)this->state);
     }
 
     void arrive_and_wait(void) {
-        cplus_latch_count_down((cplus_latch_state *)this->state);
-        cplus_latch_wait((cplus_latch_state *)this->state);
+        stdlib_latch_count_down((stdlib_latch_state *)this->state);
+        stdlib_latch_wait((stdlib_latch_state *)this->state);
     }
 
     void wait(void) {
-        cplus_latch_wait((cplus_latch_state *)this->state);
+        stdlib_latch_wait((stdlib_latch_state *)this->state);
     }
 
     int try_wait(void) {
-        return cplus_latch_try_wait((cplus_latch_state *)this->state);
+        return stdlib_latch_try_wait((stdlib_latch_state *)this->state);
     }
 
     void drop(void) {
-        cplus_latch_state_free((cplus_latch_state *)this->state);
+        stdlib_latch_state_free((stdlib_latch_state *)this->state);
         this->state = NULL;
     }
 };
 
 /* Cyclic barrier: every one of `count` arrivals completes a generation, all
  * waiters are released, and the barrier is immediately reusable. */
-typedef struct cplus_barrier_state_s {
+typedef struct stdlib_barrier_state_s {
     pthread_mutex_t lock;
     pthread_cond_t cv;
     int threshold;
     int arrived;
     int generation;
-} cplus_barrier_state;
+} stdlib_barrier_state;
 
-static inline cplus_barrier_state *cplus_barrier_state_new(int count) {
-    cplus_barrier_state *s;
+static inline stdlib_barrier_state *stdlib_barrier_state_new(int count) {
+    stdlib_barrier_state *s;
     if (count <= 0)
         return NULL;
-    s = (cplus_barrier_state *)stdlib_alloc(sizeof(cplus_barrier_state));
+    s = (stdlib_barrier_state *)stdlib_alloc(sizeof(stdlib_barrier_state));
     if (s == NULL)
         return NULL;
     if (pthread_mutex_init(&s->lock, NULL) != 0) {
@@ -852,7 +852,7 @@ static inline cplus_barrier_state *cplus_barrier_state_new(int count) {
     return s;
 }
 
-static inline void cplus_barrier_state_free(cplus_barrier_state *s) {
+static inline void stdlib_barrier_state_free(stdlib_barrier_state *s) {
     if (s == NULL)
         return;
     pthread_cond_destroy(&s->cv);
@@ -860,7 +860,7 @@ static inline void cplus_barrier_state_free(cplus_barrier_state *s) {
     stdlib_release(s);
 }
 
-static inline int cplus_barrier_arrive_and_wait(cplus_barrier_state *s) {
+static inline int stdlib_barrier_arrive_and_wait(stdlib_barrier_state *s) {
     int generation;
     if (s == NULL)
         return -1;
@@ -884,7 +884,7 @@ class barrier {
     void *state;
 
     barrier(int count) {
-        this->state = cplus_barrier_state_new(count);
+        this->state = stdlib_barrier_state_new(count);
     }
 
     int is_valid(void) {
@@ -892,26 +892,26 @@ class barrier {
     }
 
     int arrive_and_wait(void) {
-        return cplus_barrier_arrive_and_wait((cplus_barrier_state *)this->state);
+        return stdlib_barrier_arrive_and_wait((stdlib_barrier_state *)this->state);
     }
 
     void drop(void) {
-        cplus_barrier_state_free((cplus_barrier_state *)this->state);
+        stdlib_barrier_state_free((stdlib_barrier_state *)this->state);
         this->state = NULL;
     }
 };
 
 /* One-shot thread-safe initialisation: call_once runs the callback exactly
  * once even when several threads race into it. */
-typedef struct cplus_once_state_s {
+typedef struct stdlib_once_state_s {
     pthread_mutex_t lock;
     pthread_cond_t cv;
     int state; /* 0 = fresh, 1 = running, 2 = done */
-} cplus_once_state;
+} stdlib_once_state;
 
-static inline cplus_once_state *cplus_once_state_new(void) {
-    cplus_once_state *s =
-        (cplus_once_state *)stdlib_alloc(sizeof(cplus_once_state));
+static inline stdlib_once_state *stdlib_once_state_new(void) {
+    stdlib_once_state *s =
+        (stdlib_once_state *)stdlib_alloc(sizeof(stdlib_once_state));
     if (s == NULL)
         return NULL;
     if (pthread_mutex_init(&s->lock, NULL) != 0) {
@@ -927,7 +927,7 @@ static inline cplus_once_state *cplus_once_state_new(void) {
     return s;
 }
 
-static inline void cplus_once_state_free(cplus_once_state *s) {
+static inline void stdlib_once_state_free(stdlib_once_state *s) {
     if (s == NULL)
         return;
     pthread_cond_destroy(&s->cv);
@@ -935,7 +935,7 @@ static inline void cplus_once_state_free(cplus_once_state *s) {
     stdlib_release(s);
 }
 
-static inline void cplus_once_invoke(cplus_once_state *s, void (*fn)(void)) {
+static inline void stdlib_once_invoke(stdlib_once_state *s, void (*fn)(void)) {
     if (s == NULL || fn == NULL)
         return;
     pthread_mutex_lock(&s->lock);
@@ -958,7 +958,7 @@ class once_flag {
     void *state;
 
     once_flag(void) {
-        this->state = cplus_once_state_new();
+        this->state = stdlib_once_state_new();
     }
 
     int is_valid(void) {
@@ -966,11 +966,11 @@ class once_flag {
     }
 
     void call_once(void (*fn)(void)) {
-        cplus_once_invoke((cplus_once_state *)this->state, fn);
+        stdlib_once_invoke((stdlib_once_state *)this->state, fn);
     }
 
     void drop(void) {
-        cplus_once_state_free((cplus_once_state *)this->state);
+        stdlib_once_state_free((stdlib_once_state *)this->state);
         this->state = NULL;
     }
 };
@@ -979,16 +979,16 @@ class once_flag {
  * future returned by get_future() is a non-owning view, so the promise must
  * outlive it (the C++ ordering).  set_value() returns 0 if the result was
  * already published and the stored value is left unchanged. */
-typedef struct cplus_future_state_s {
+typedef struct stdlib_future_state_s {
     pthread_mutex_t lock;
     pthread_cond_t cv;
     int ready;
     int value;
-} cplus_future_state;
+} stdlib_future_state;
 
-static inline cplus_future_state *cplus_future_state_new(void) {
-    cplus_future_state *s =
-        (cplus_future_state *)stdlib_alloc(sizeof(cplus_future_state));
+static inline stdlib_future_state *stdlib_future_state_new(void) {
+    stdlib_future_state *s =
+        (stdlib_future_state *)stdlib_alloc(sizeof(stdlib_future_state));
     if (s == NULL)
         return NULL;
     if (pthread_mutex_init(&s->lock, NULL) != 0) {
@@ -1005,7 +1005,7 @@ static inline cplus_future_state *cplus_future_state_new(void) {
     return s;
 }
 
-static inline void cplus_future_state_free(cplus_future_state *s) {
+static inline void stdlib_future_state_free(stdlib_future_state *s) {
     if (s == NULL)
         return;
     pthread_cond_destroy(&s->cv);
@@ -1013,7 +1013,7 @@ static inline void cplus_future_state_free(cplus_future_state *s) {
     stdlib_release(s);
 }
 
-static inline int cplus_future_set_value(cplus_future_state *s, int value) {
+static inline int stdlib_future_set_value(stdlib_future_state *s, int value) {
     if (s == NULL)
         return 0;
     pthread_mutex_lock(&s->lock);
@@ -1028,7 +1028,7 @@ static inline int cplus_future_set_value(cplus_future_state *s, int value) {
     return 1;
 }
 
-static inline int cplus_future_get(cplus_future_state *s, int *out) {
+static inline int stdlib_future_get(stdlib_future_state *s, int *out) {
     if (s == NULL)
         return 0;
     pthread_mutex_lock(&s->lock);
@@ -1040,7 +1040,7 @@ static inline int cplus_future_get(cplus_future_state *s, int *out) {
     return 1;
 }
 
-static inline int cplus_future_is_ready(cplus_future_state *s) {
+static inline int stdlib_future_is_ready(stdlib_future_state *s) {
     int ready;
     if (s == NULL)
         return 0;
@@ -1058,16 +1058,16 @@ class future_int {
     }
 
     int is_ready(void) {
-        return cplus_future_is_ready((cplus_future_state *)this->state);
+        return stdlib_future_is_ready((stdlib_future_state *)this->state);
     }
 
     int get(int *out) {
-        return cplus_future_get((cplus_future_state *)this->state, out);
+        return stdlib_future_get((stdlib_future_state *)this->state, out);
     }
 
     int wait_value(void) {
         int v = 0;
-        if (!cplus_future_get((cplus_future_state *)this->state, &v))
+        if (!stdlib_future_get((stdlib_future_state *)this->state, &v))
             return 0;
         return v;
     }
@@ -1077,7 +1077,7 @@ class promise_int {
     void *state;
 
     promise_int(void) {
-        this->state = cplus_future_state_new();
+        this->state = stdlib_future_state_new();
     }
 
     int is_valid(void) {
@@ -1085,7 +1085,7 @@ class promise_int {
     }
 
     int set_value(int value) {
-        return cplus_future_set_value((cplus_future_state *)this->state, value);
+        return stdlib_future_set_value((stdlib_future_state *)this->state, value);
     }
 
     future_int get_future(void) {
@@ -1093,7 +1093,7 @@ class promise_int {
     }
 
     void drop(void) {
-        cplus_future_state_free((cplus_future_state *)this->state);
+        stdlib_future_state_free((stdlib_future_state *)this->state);
         this->state = NULL;
     }
 };
@@ -1101,7 +1101,7 @@ class promise_int {
 /* Asynchronous task: starts `fn(arg)` on a fresh thread and exposes its int
  * result through get(), which blocks until the task finishes.  drop() joins
  * a still-running task. */
-typedef struct cplus_async_state_s {
+typedef struct stdlib_async_state_s {
     pthread_mutex_t lock;
     pthread_cond_t cv;
     int (*fn)(void *);
@@ -1110,10 +1110,10 @@ typedef struct cplus_async_state_s {
     int value;
     pthread_t thread;
     int started;
-} cplus_async_state;
+} stdlib_async_state;
 
-static inline void *cplus_async_entry(void *p) {
-    cplus_async_state *s = (cplus_async_state *)p;
+static inline void *stdlib_async_entry(void *p) {
+    stdlib_async_state *s = (stdlib_async_state *)p;
     int value = s->fn(s->arg);
     pthread_mutex_lock(&s->lock);
     s->value = value;
@@ -1123,12 +1123,12 @@ static inline void *cplus_async_entry(void *p) {
     return NULL;
 }
 
-static inline cplus_async_state *cplus_async_state_new(int (*fn)(void *),
+static inline stdlib_async_state *stdlib_async_state_new(int (*fn)(void *),
                                                        void *arg) {
-    cplus_async_state *s;
+    stdlib_async_state *s;
     if (fn == NULL)
         return NULL;
-    s = (cplus_async_state *)stdlib_alloc(sizeof(cplus_async_state));
+    s = (stdlib_async_state *)stdlib_alloc(sizeof(stdlib_async_state));
     if (s == NULL)
         return NULL;
     if (pthread_mutex_init(&s->lock, NULL) != 0) {
@@ -1152,7 +1152,7 @@ static inline cplus_async_state *cplus_async_state_new(int (*fn)(void *),
          * inside this header (the same contract as thread::start). */
         int (*spawn)(pthread_t *, const pthread_attr_t *, void *(*)(void *),
                      void *) = pthread_create;
-        if (spawn(&s->thread, NULL, cplus_async_entry, s) != 0) {
+        if (spawn(&s->thread, NULL, stdlib_async_entry, s) != 0) {
             pthread_cond_destroy(&s->cv);
             pthread_mutex_destroy(&s->lock);
             stdlib_release(s);
@@ -1163,7 +1163,7 @@ static inline cplus_async_state *cplus_async_state_new(int (*fn)(void *),
     return s;
 }
 
-static inline int cplus_async_get(cplus_async_state *s, int *out) {
+static inline int stdlib_async_get(stdlib_async_state *s, int *out) {
     if (s == NULL)
         return 0;
     pthread_mutex_lock(&s->lock);
@@ -1175,7 +1175,7 @@ static inline int cplus_async_get(cplus_async_state *s, int *out) {
     return 1;
 }
 
-static inline void cplus_async_state_free(cplus_async_state *s) {
+static inline void stdlib_async_state_free(stdlib_async_state *s) {
     if (s == NULL)
         return;
     if (s->started) {
@@ -1191,7 +1191,7 @@ class async_task {
     void *state;
 
     async_task(int (*fn)(void *), void *arg) {
-        this->state = cplus_async_state_new(fn, arg);
+        this->state = stdlib_async_state_new(fn, arg);
     }
 
     int is_valid(void) {
@@ -1199,11 +1199,11 @@ class async_task {
     }
 
     int get(int *out) {
-        return cplus_async_get((cplus_async_state *)this->state, out);
+        return stdlib_async_get((stdlib_async_state *)this->state, out);
     }
 
     void drop(void) {
-        cplus_async_state_free((cplus_async_state *)this->state);
+        stdlib_async_state_free((stdlib_async_state *)this->state);
         this->state = NULL;
     }
 };
@@ -1214,25 +1214,25 @@ class async_task {
  * once; workers poll token::stop_requested() at safe points.  A token never
  * frees the state: the source must outlive the tokens (a token copy is a
  * plain pointer copy and is always safe). */
-typedef struct cplus_stop_state_s {
+typedef struct stdlib_stop_state_s {
     int requested;
-} cplus_stop_state;
+} stdlib_stop_state;
 
-static inline cplus_stop_state *cplus_stop_state_new(void) {
-    cplus_stop_state *s =
-        (cplus_stop_state *)stdlib_alloc(sizeof(cplus_stop_state));
+static inline stdlib_stop_state *stdlib_stop_state_new(void) {
+    stdlib_stop_state *s =
+        (stdlib_stop_state *)stdlib_alloc(sizeof(stdlib_stop_state));
     if (s != NULL)
         s->requested = 0;
     return s;
 }
 
-static inline int cplus_stop_request(cplus_stop_state *s) {
+static inline int stdlib_stop_request(stdlib_stop_state *s) {
     if (s == NULL)
         return 0;
     return __atomic_exchange_n(&s->requested, 1, __ATOMIC_ACQ_REL) == 0 ? 1 : 0;
 }
 
-static inline int cplus_stop_requested(const cplus_stop_state *s) {
+static inline int stdlib_stop_requested(const stdlib_stop_state *s) {
     if (s == NULL)
         return 0;
     return __atomic_load_n(&s->requested, __ATOMIC_ACQUIRE) != 0 ? 1 : 0;
@@ -1246,7 +1246,7 @@ class stop_token {
     }
 
     int stop_requested(void) {
-        return cplus_stop_requested((const cplus_stop_state *)this->state);
+        return stdlib_stop_requested((const stdlib_stop_state *)this->state);
     }
 
     int stop_possible(void) {
@@ -1258,7 +1258,7 @@ class stop_source {
     void *state;
 
     stop_source(void) {
-        this->state = cplus_stop_state_new();
+        this->state = stdlib_stop_state_new();
     }
 
     int is_valid(void) {
@@ -1266,11 +1266,11 @@ class stop_source {
     }
 
     int request_stop(void) {
-        return cplus_stop_request((cplus_stop_state *)this->state);
+        return stdlib_stop_request((stdlib_stop_state *)this->state);
     }
 
     int stop_requested(void) {
-        return cplus_stop_requested((const cplus_stop_state *)this->state);
+        return stdlib_stop_requested((const stdlib_stop_state *)this->state);
     }
 
     stop_token get_token(void) {
