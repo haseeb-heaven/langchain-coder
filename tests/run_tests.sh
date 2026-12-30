@@ -735,6 +735,19 @@ if matches "issue_987"; then
   fi
 fi
 
+# --- defect #989: decayed member-array bounds check ------------------------
+
+if matches "issue_989"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_989.sh" \
+      >"$OUT/issue_989.suite.log" 2>&1; then
+    pass "issue_989"
+  else
+    cat "$OUT/issue_989.suite.log" >&2
+    fail "issue_989" "see tests/out/issue_989.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
