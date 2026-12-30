@@ -258,6 +258,149 @@ static inline void cplus_stl_string_clear(cplus_stl_string_state *state) {
     cplus_stl_string_current = (cplus_stl_string_region*)0;
 }
 
+/* Checked append: returns 0 only when the whole text landed. */
+static inline int cplus_stl_string_append_checked(cplus_stl_string_state *state,
+                                                  const char *text) {
+    size_t before;
+    if (state == (cplus_stl_string_state*)0 || state->released ||
+        text == (const char*)0)
+        return -1;
+    before = state->value.size;
+    cplus_stl_string_current = &state->region;
+    str_append(&state->value, text);
+    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    return state->value.size == before + strlen(text) ? 0 : -1;
+}
+
+static inline size_t cplus_stl_string_capacity(cplus_stl_string_state *state) {
+    return (state == (cplus_stl_string_state*)0 || state->released)
+               ? 0u : state->value.capacity;
+}
+
+static inline char *cplus_stl_string_data(cplus_stl_string_state *state) {
+    return (state == (cplus_stl_string_state*)0 || state->released)
+               ? (char*)0 : state->value.vector;
+}
+
+static inline int cplus_stl_string_reserve(cplus_stl_string_state *state,
+                                           size_t want) {
+    if (state == (cplus_stl_string_state*)0 || state->released) return -1;
+    if (want <= state->value.capacity) return 0;
+    cplus_stl_string_current = &state->region;
+    str_reserve(&state->value, want);
+    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    return state->value.capacity >= want ? 0 : -1;
+}
+
+static inline int cplus_stl_string_shrink_to_fit(cplus_stl_string_state *state) {
+    if (state == (cplus_stl_string_state*)0 || state->released) return -1;
+    cplus_stl_string_current = &state->region;
+    str_shrink_to_fit(&state->value);
+    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    return 0;
+}
+
+static inline int cplus_stl_string_resize(cplus_stl_string_state *state,
+                                          size_t n, char fill) {
+    if (state == (cplus_stl_string_state*)0 || state->released) return -1;
+    cplus_stl_string_current = &state->region;
+    str_resize(&state->value, n, fill);
+    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    return state->value.size == n ? 0 : -1;
+}
+
+static inline int cplus_stl_string_assign(cplus_stl_string_state *state,
+                                          const char *text) {
+    if (state == (cplus_stl_string_state*)0 || state->released ||
+        text == (const char*)0)
+        return -1;
+    cplus_stl_string_clear(state);
+    return cplus_stl_string_append_checked(state, text);
+}
+
+static inline int cplus_stl_string_insert(cplus_stl_string_state *state,
+                                          size_t index, const char *text) {
+    size_t before;
+    if (state == (cplus_stl_string_state*)0 || state->released ||
+        text == (const char*)0 || index > state->value.size)
+        return -1;
+    if (*text == '\0') return 0;
+    before = state->value.size;
+    cplus_stl_string_current = &state->region;
+    str_insert_str(&state->value, index, text);
+    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    return state->value.size == before + strlen(text) ? 0 : -1;
+}
+
+/* Replace `out` with the source window [index, index + count), clamped to
+ * the source size. */
+static inline int cplus_stl_string_substr_clone(cplus_stl_string_state *out,
+                                                cplus_stl_string_state *src,
+                                                size_t index, size_t count) {
+    size_t i;
+    if (out == (cplus_stl_string_state*)0 || out->released ||
+        src == (cplus_stl_string_state*)0 || src->released)
+        return -1;
+    if (index > src->value.size) index = src->value.size;
+    if (count > src->value.size - index) count = src->value.size - index;
+    cplus_stl_string_clear(out);
+    cplus_stl_string_current = &out->region;
+    for (i = 0u; i < count; i++) {
+        str_push_back(&out->value, src->value.vector[index + i]);
+        if (out->value.size != i + 1u) break;
+    }
+    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    return out->value.size == count ? 0 : -1;
+}
+
+static inline long cplus_stl_string_rfind(cplus_stl_string_state *state,
+                                          const char *text) {
+    size_t hit;
+    if (state == (cplus_stl_string_state*)0 || state->released ||
+        text == (const char*)0)
+        return -1;
+    cplus_stl_string_current = &state->region;
+    hit = str_rfind(&state->value, text);
+    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    return hit == (size_t)-1 ? -1L : (long)hit;
+}
+
+static inline long cplus_stl_string_find_from(cplus_stl_string_state *state,
+                                              const char *text, size_t pos) {
+    size_t n;
+    size_t i;
+    if (state == (cplus_stl_string_state*)0 || state->released ||
+        text == (const char*)0 || pos > state->value.size)
+        return -1;
+    n = strlen(text);
+    if (n == 0u) return (long)pos;
+    if (n > state->value.size - pos) return -1;
+    for (i = pos; i + n <= state->value.size; i++)
+        if (memcmp(state->value.vector + i, text, n) == 0) return (long)i;
+    return -1;
+}
+
+/* One line from stdin into a managed string, grown as it arrives (no fixed
+ * scratch cap).  Returns STDLIB_OK, STDLIB_EOF (no byte before end of input)
+ * or -1; a refused growth stops the read and reports -1. */
+static inline int cplus_stl_string_read_line(cplus_stl_string_state *state) {
+    int ch;
+    size_t stored = 0u;
+    if (state == (cplus_stl_string_state*)0 || state->released) return -1;
+    ch = fgetc(stdin);
+    if (ch == EOF) return feof(stdin) ? STDLIB_EOF : -1;
+    cplus_stl_string_clear(state);
+    while (ch != EOF && ch != '\n') {
+        cplus_stl_string_push(state, (char)ch);
+        if (state->value.size != stored + 1u) return -1;
+        ++stored;
+        ch = fgetc(stdin);
+    }
+    if (stored > 0u && state->value.vector[stored - 1u] == '\r')
+        (void)cplus_stl_string_pop(state);
+    return STDLIB_OK;
+}
+
 /* scan()/getline() destination reader.  `slot` is the address of a
  * string<policy> lvalue, whose only field is the state pointer.  Storage is
  * replaced, never truncated: each character is appended through the policy
