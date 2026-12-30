@@ -10332,8 +10332,14 @@ public:
         threadEntryLocs_[entry] = call->getBeginLoc();
       }
     }
-    if (name == "pthread_create" && call->getNumArgs() >= 4) {
-      const Expr *arg = call->getArg(3)->IgnoreParenImpCasts();
+    const int spawnArg = name == "pthread_create"
+                             ? 3
+                             : (name == "thread_start" ||
+                                name == "thrd_create")
+                                   ? 2
+                                   : -1;
+    if (spawnArg >= 0 && call->getNumArgs() > (unsigned)spawnArg) {
+      const Expr *arg = call->getArg(spawnArg)->IgnoreParenImpCasts();
       const Expr *borrowed = arg;
       if (const auto *uo = dyn_cast<UnaryOperator>(arg))
         if (uo->getOpcode() == UO_AddrOf)
