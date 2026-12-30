@@ -3940,34 +3940,32 @@ private:
                 }
               }
               if (hasAnySeq) {
-                std::string out = "do { ";
+                emit("do { ");
                 for (size_t sIdx = 1; sIdx < spans.size(); ++sIdx) {
                   if (!chunks[sIdx - 1].empty())
-                    out += "print_fmt(\"" + chunks[sIdx - 1] + "\"); ";
+                    emit("print_fmt(\"" + chunks[sIdx - 1] + "\"); ");
                   size_t firstSig = ts.nextSig(spans[sIdx].first - 1);
                   if (isPrintable[sIdx] && infos[sIdx].hasSeq) {
-                    out += emitSeqLoop(infos[sIdx], ts[firstSig].text, false) +
-                           " ";
+                    emit(emitSeqLoop(infos[sIdx], ts[firstSig].text, false) +
+                         " ");
                   } else if (isPrintable[sIdx] && infos[sIdx].hasCStr) {
                     std::string recv = infos[sIdx].byRef
                                            ? ts[firstSig].text
                                            : ("&" + ts[firstSig].text);
-                    out += "print_fmt(\"{}\", " + infos[sIdx].cls + "_c_str(" +
-                           recv + ")); ";
+                    emit("print_fmt(\"{}\", " + infos[sIdx].cls + "_c_str(" +
+                         recv + ")); ");
                   } else {
-                    out += "print_fmt(\"{}\", " +
-                           joinTokens(ts, spans[sIdx].first,
-                                      spans[sIdx].second) +
-                           "); ";
+                    emit("print_fmt(\"{}\", ");
+                    emitRange(spans[sIdx].first, spans[sIdx].second);
+                    emit("); ");
                   }
                 }
                 const std::string &tail = chunks.back();
                 if (withNewline)
-                  out += "println_fmt(\"" + tail + "\"); ";
+                  emit("println_fmt(\"" + tail + "\"); ");
                 else if (!tail.empty())
-                  out += "print_fmt(\"" + tail + "\"); ";
-                out += "} while (0)";
-                emit(out);
+                  emit("print_fmt(\"" + tail + "\"); ");
+                emit("} while (0)");
                 skipTo_ = rp;
                 changed_ = true;
                 return true;
@@ -3978,9 +3976,22 @@ private:
       }
 
       bool rewroteAny = false;
-      std::string joinedArgs;
       for (size_t sIdx = 0; sIdx < spans.size(); ++sIdx) {
-        if (sIdx > 0) joinedArgs += ", ";
+        size_t s0 = spans[sIdx].first;
+        size_t s1 = spans[sIdx].second;
+        size_t firstSig = ts.nextSig(s0 - 1);
+        PrintableInfo info;
+        if (firstSig < s1 && ts[firstSig].kind == TokKind::Identifier &&
+            ts.nextSig(firstSig) >= s1 &&
+            classifyPrintable(ts[firstSig].text, info) && info.hasCStr) {
+          rewroteAny = true;
+        }
+      }
+      if (!rewroteAny)
+        return false;
+      emit(ts[i].text + "(");
+      for (size_t sIdx = 0; sIdx < spans.size(); ++sIdx) {
+        if (sIdx > 0) emit(", ");
         size_t s0 = spans[sIdx].first;
         size_t s1 = spans[sIdx].second;
         size_t firstSig = ts.nextSig(s0 - 1);
@@ -3990,15 +4001,12 @@ private:
             classifyPrintable(ts[firstSig].text, info) && info.hasCStr) {
           std::string recv =
               info.byRef ? ts[firstSig].text : ("&" + ts[firstSig].text);
-          joinedArgs += info.cls + "_c_str(" + recv + ")";
-          rewroteAny = true;
+          emit(info.cls + "_c_str(" + recv + ")");
         } else {
-          joinedArgs += joinTokens(ts, s0, s1);
+          emitRange(s0, s1);
         }
       }
-      if (!rewroteAny)
-        return false;
-      emit(ts[i].text + "(" + joinedArgs + ")");
+      emit(")");
       skipTo_ = rp;
       changed_ = true;
       return true;
@@ -8462,6 +8470,31 @@ static void scopeExtent(const TokenStream &ts, size_t pos, AliasExtent &extent) 
   enclosingBlock(ts, pos, &extent.scopeBegin, &extent.scopeEnd);
 }
 
+using AliasFactMap = std::map<std::string, std::vector<AliasExtent>>;
+
+/// Latest extent for `name` visible at token `pos`.  An assignment rebinding
+/// a pointer (`p = realloc_result;`) is stored with its scope starting at the
+/// statement end, so it never drives a bounds check on an earlier subscript
+/// whose extent comes from the earlier declaration (issue #970).
+static const AliasExtent *latestAliasExtent(const AliasFactMap &facts,
+                                            const std::string &name,
+                                            size_t pos) {
+  auto it = facts.find(name);
+  if (it == facts.end())
+    return nullptr;
+  auto rank = [](const AliasExtent &e) -> size_t {
+    return e.scopeBegin == kNPos ? 0 : e.scopeBegin + 1;
+  };
+  const AliasExtent *best = nullptr;
+  for (const AliasExtent &e : it->second) {
+    if (!extentInScope(e, pos))
+      continue;
+    if (best == nullptr || rank(e) >= rank(*best))
+      best = &e;
+  }
+  return best;
+}
+
 /// Innermost row extent for `name` visible at `pos`.  Rows are keyed by name
 /// but a name can be declared many times, so every declaration is kept with
 /// its scope and the lookup picks the latest one that contains `pos`
@@ -8841,7 +8874,7 @@ static bool compoundLiteralPointerExtent(const std::vector<Token> &toks,
 static bool resolveAliasExtent(
     const std::string &src, const std::vector<Token> &toks,
     const TokenStream &ts, size_t from, size_t end, size_t sitePos,
-    const std::map<std::string, AliasExtent> &facts,
+    const AliasFactMap &facts,
     const std::map<std::string, AliasExtent> &members,
     const std::map<std::string, std::vector<AliasExtent>> &rows,
     const std::map<std::string, std::string> &ptrAlias, AliasExtent &out) {
@@ -8872,18 +8905,17 @@ static bool resolveAliasExtent(
         ts.nextSig(nm) >= end) {
       auto a = ptrAlias.find(toks[nm].text);
       if (a != ptrAlias.end()) {
-        auto f = facts.find(a->second);
-        if (f != facts.end() && extentInScope(f->second, sitePos)) {
-          out = f->second; found = true;
+        if (const AliasExtent *f =
+                latestAliasExtent(facts, a->second, sitePos)) {
+          out = *f; found = true;
         }
       }
     }
   } else if (toks[from].kind == TokKind::Identifier) {
     const std::string name = toks[from].text;
     if (ts.prevSig(end) == from) { // exactly one significant token
-      auto f = facts.find(name);
-      if (f != facts.end() && extentInScope(f->second, sitePos)) {
-        out = f->second; found = true;
+      if (const AliasExtent *f = latestAliasExtent(facts, name, sitePos)) {
+        out = *f; found = true;
       }
     }
     if (!found) {
@@ -8934,7 +8966,8 @@ static void collectAliasBoundsSites(
     if (!isTriviaTok(toks[i]) && toks[i].kind != TokKind::EndOfFile)
       sig.push_back(i);
 
-  std::map<std::string, AliasExtent> facts, members;
+  AliasFactMap facts;
+  std::map<std::string, AliasExtent> members;
   std::map<std::string, std::vector<AliasExtent>> rows;
   std::map<std::string, std::string> ptrAlias;
   std::map<std::string, std::string> typedefCounts;
@@ -8959,7 +8992,7 @@ static void collectAliasBoundsSites(
     const std::string name = toks[prev].text;
     AliasExtent e{count, name};
     scopeExtent(ts, sig[si], e);
-    facts[name] = e;
+    facts[name].push_back(e);
     members[name] = e;
     // `int m[2][3]` : m[i] is a row of 3 elements.
     size_t rb2 = ts.nextSig(rb);
@@ -8995,7 +9028,7 @@ static void collectAliasBoundsSites(
 
   // VLAs are lowered to cplus_alloc_array with a bound count temporary.
   for (const auto &v : vlaCounts)
-    facts[v.first] = AliasExtent{v.second, v.first};
+    facts[v.first].push_back(AliasExtent{v.second, v.first});
 
   // Assignments and allocation calls.
   for (size_t si = 0; si < sig.size(); ++si) {
@@ -9026,21 +9059,32 @@ static void collectAliasBoundsSites(
     if (rhs >= rend)
       continue;
 
+    // A rebind (`p = r;`) takes effect only after its statement.  Recording
+    // it with block-start scope let it drive subscripts on `p` that appear
+    // earlier in the block, emitting a check that names `r` before `r` is
+    // declared (issue #970).
+    auto recordFact = [&](AliasExtent e) {
+      if (inDeclarationContext(ts, lhs)) {
+        scopeExtent(ts, lhs, e);
+      } else {
+        enclosingBlock(ts, lhs, &e.scopeBegin, &e.scopeEnd);
+        e.scopeBegin = semi;
+      }
+      facts[name].push_back(std::move(e));
+    };
+
     AliasExtent ext;
     // Pointer initialised from a compound literal array (issue #939):
     // `int *p = (int[]){ 10, 20, 30 };`, parenthesized/already-offset forms,
     // `&(int[]){...}[K]` and leading `1 + (int[]){...}`.
     long long clRemaining = 0;
     if (compoundLiteralPointerExtent(toks, ts, rhs, rend, &clRemaining)) {
-      AliasExtent cl{std::to_string(clRemaining), name};
-      scopeExtent(ts, lhs, cl);
-      facts[name] = cl;
+      recordFact(AliasExtent{std::to_string(clRemaining), name});
       continue;
     }
     if (resolveAliasExtent(src, toks, ts, rhs, rend, rhs, facts, members, rows,
                            ptrAlias, ext)) {
-      scopeExtent(ts, lhs, ext);
-      facts[name] = ext;
+      recordFact(ext);
       continue;
     }
     // `&p` pointer alias.
@@ -9055,9 +9099,7 @@ static void collectAliasBoundsSites(
     if (before != kNPos && toks[before].kind == TokKind::Identifier) {
       auto td = typedefCounts.find(toks[before].text);
       if (td != typedefCounts.end()) {
-        AliasExtent e{td->second, name};
-        scopeExtent(ts, lhs, e);
-        facts[name] = e;
+        recordFact(AliasExtent{td->second, name});
       }
     }
     // Allocation helpers.
@@ -9089,9 +9131,7 @@ static void collectAliasBoundsSites(
             a1.empty() ? a0 : ("((size_t)(" + a0 + ") * (size_t)(" + a1 + "))");
         const std::string c = allocCount(bytesExpr, name, false);
         if (!c.empty()) {
-          AliasExtent e{c, name};
-          scopeExtent(ts, lhs, e);
-          facts[name] = e;
+          recordFact(AliasExtent{c, name});
         }
         break;
       }
@@ -9113,9 +9153,7 @@ static void collectAliasBoundsSites(
       const std::string c = allocCount(sliceAlias(src, toks, ar.first, ar.second),
                                        name, hasSizeof);
       if (!c.empty()) {
-        AliasExtent e{c, name};
-        scopeExtent(ts, lhs, e);
-        facts[name] = e;
+        recordFact(AliasExtent{c, name});
       }
       break;
     }
@@ -9146,10 +9184,14 @@ static void collectAliasBoundsSites(
     if (name.empty())
       continue;
     auto f = facts.find(name);
-    if (f != facts.end())
-      f->second.count = "((" + f->second.count + ")" +
-                        (k >= 0 ? " - " : " + ") +
-                        std::to_string(k >= 0 ? k : -k) + ")";
+    if (f != facts.end()) {
+      const AliasExtent *cur = latestAliasExtent(facts, name, i);
+      if (cur != nullptr) {
+        AliasExtent &e = f->second[static_cast<size_t>(cur - f->second.data())];
+        e.count = "((" + e.count + ")" + (k >= 0 ? " - " : " + ") +
+                  std::to_string(k >= 0 ? k : -k) + ")";
+      }
+    }
   }
 
   // Call-site argument propagation: `sum(a, n)` gives parameter `p` the
@@ -9202,7 +9244,7 @@ static void collectAliasBoundsSites(
           // same-named pointers elsewhere in the TU.
           e.scopeBegin = after;
           e.scopeEnd = ts.matchBrace(after);
-          facts[pn] = e;
+          facts[pn].push_back(e);
           break;
         }
     }
@@ -9231,7 +9273,7 @@ static void collectAliasBoundsSites(
         if (resolveAliasExtent(src, toks, ts, ar.first, ar.second, ar.first,
                                facts, members, rows, ptrAlias, ext)) {
           scopeExtent(ts, ar.first, ext);
-          facts[p.second[a]] = ext;
+          facts[p.second[a]].push_back(ext);
         } else if (guessed.count(p.second[a]) != 0) {
           facts.erase(p.second[a]);
           guessed.erase(p.second[a]);
@@ -9311,16 +9353,14 @@ static void collectAliasBoundsSites(
               toks[id].kind == TokKind::Identifier && ts.nextSig(id) >= prev) {
             auto a = ptrAlias.find(toks[id].text);
             if (a != ptrAlias.end()) {
-              auto f = facts.find(a->second);
-              if (f != facts.end() && extentInScope(f->second, i))
-                ext = f->second;
+              if (const AliasExtent *f = latestAliasExtent(facts, a->second, i))
+                ext = *f;
             }
           }
         }
       } else if (toks[prev].kind == TokKind::Identifier) {
-        auto f = facts.find(toks[prev].text);
-        if (f != facts.end() && extentInScope(f->second, i))
-          ext = f->second;
+        if (const AliasExtent *f = latestAliasExtent(facts, toks[prev].text, i))
+          ext = *f;
       }
       if (!ext.count.empty())
         addSite(toks[first].offset, toks[close].offset, ext);
@@ -9335,8 +9375,8 @@ static void collectAliasBoundsSites(
     size_t id = ts.nextSig(lp);
     if (id >= toks.size() || toks[id].kind != TokKind::Identifier)
       continue;
-    auto f = facts.find(toks[id].text);
-    if (f == facts.end() || !extentInScope(f->second, i))
+    const AliasExtent *fact = latestAliasExtent(facts, toks[id].text, i);
+    if (fact == nullptr)
       continue;
     size_t op = ts.nextSig(id);
     if (op >= toks.size() || (!ts.isPunct(op, "+") && !ts.isPunct(op, "-")))
@@ -9344,7 +9384,7 @@ static void collectAliasBoundsSites(
     size_t idx = ts.nextSig(op), rp = ts.nextSig(idx);
     if (rp >= toks.size() || !ts.isPunct(rp, ")"))
       continue;
-    AliasExtent ext = f->second;
+    AliasExtent ext = *fact;
     if (ts.isPunct(op, "-"))
       ext.name += " (negative)";
     addSite(toks[idx].offset, toks[rp].offset, ext);
