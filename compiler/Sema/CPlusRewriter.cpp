@@ -252,6 +252,11 @@ struct ClassInfo {
   std::vector<MethodInfo> methods;
   std::set<std::string> methodNames;
   std::set<std::string> deletedMethods;
+  /// Arity of each `T(...) = delete;` constructor that is not a copy
+  /// constructor.  Deletion is keyed by signature rather than the class name
+  /// so a deleted copy constructor does not reject every constructor call.
+  std::set<size_t> deletedCtorArities;
+  bool deletedCopyCtor = false;
   /// STL-policy fields: field name -> lowered container type.
   std::map<std::string, std::string> fieldClasses;
   /// Field default initializers: field name -> initializer expression.
@@ -261,6 +266,9 @@ struct ClassInfo {
   /// `static` data members, kept out of the lowered struct layout.
   std::vector<StaticField> staticFields;
   std::set<std::string> staticFieldNames;
+  /// In-class `static_assert` / `_Static_assert` declarations, emitted inside
+  /// the lowered struct body instead of being mistaken for a method.
+  std::vector<std::pair<size_t, size_t>> staticAsserts;
   bool hasCtor = false;
   bool hasDrop = false;
   bool syntheticCtor = false;
@@ -993,6 +1001,9 @@ private:
         }
       }
       const bool memberStatic = ts.isIdent(p, "static");
+      const bool memberExplicit = ts.isIdent(p, "explicit");
+      const size_t memberDeclStart =
+          memberExplicit ? ts.nextSig(p) : p;
 
       if (brace == kNPos && semi == kNPos) {
         diags_.error("malformed class member in class '" + c->name + "'",
@@ -1001,6 +1012,14 @@ private:
       }
 
       if (semi != kNPos && (brace == kNPos || semi < brace)) {
+        // In-class static assertion: keep it in the struct body.
+        if ((ts.isIdent(p, "static_assert") ||
+             ts.isIdent(p, "_Static_assert")) &&
+            ts.isPunct(ts.nextSig(p), "(")) {
+          c->staticAsserts.emplace_back(p, semi);
+          p = semi + 1;
+          continue;
+        }
         // A member declaration without a body.  It is either a field or an
         // in-class method declaration that may be defined out-of-line later.
         size_t nameIdx = lparen == kNPos ? kNPos : ts.prevSig(lparen);
@@ -1020,7 +1039,7 @@ private:
             return true;
           }
           MethodInfo m;
-          m.itemStart = p;
+          m.itemStart = memberDeclStart;
           m.nameIdx = nameIdx;
           m.lparen = lparen;
           m.rparen = rparen;
@@ -1061,8 +1080,25 @@ private:
               (dropParams.empty() || dropParams == "void") &&
               (dropRet.empty() || dropRet == "void"))
             c->hasDrop = true;
-          if (m.deleted)
-            c->deletedMethods.insert(m.name);
+          if (m.deleted) {
+            if (m.name == c->name) {
+              const size_t arity = paramArity(m.lparen, m.rparen);
+              bool copyCtor = arity == 1;
+              if (copyCtor) {
+                bool namesClass = false;
+                for (size_t k = m.lparen + 1; k < m.rparen; ++k)
+                  if (ts.isIdent(k, c->name.c_str()))
+                    namesClass = true;
+                copyCtor = namesClass;
+              }
+              if (copyCtor)
+                c->deletedCopyCtor = true;
+              else
+                c->deletedCtorArities.insert(arity);
+            } else {
+              c->deletedMethods.insert(m.name);
+            }
+          }
           c->methodNames.insert(m.name);
           c->methods.push_back(m);
           p = semi + 1;
@@ -1184,7 +1220,7 @@ private:
         return true;
       }
       MethodInfo m;
-      m.itemStart = p;
+      m.itemStart = memberDeclStart;
       m.nameIdx = nameIdx;
       m.lparen = lparen;
       m.rparen = rparen;
@@ -1288,7 +1324,7 @@ private:
     for (const auto &c : classes_) {
       std::set<size_t> arities;
       for (const auto &m : c.methods)
-        if (m.name == c.name)
+        if (m.name == c.name && !m.deleted)
           arities.insert(paramArity(m.lparen, m.rparen));
       if (arities.empty() && c.syntheticCtor)
         arities.insert(0);
@@ -2969,6 +3005,26 @@ private:
     return true;
   }
 
+  /// `return p;` where `p` is a class parameter lowered to a borrowed pointer
+  /// must copy the pointee, not return the pointer.
+  bool tryEmitByRefReturn(size_t i) {
+    if (!ts.isIdent(i, "return"))
+      return false;
+    size_t name = ts.nextSig(i);
+    if (name >= ts.size() || ts[name].kind != TokKind::Identifier ||
+        !isByRefVar(ts[name].text, name))
+      return false;
+    size_t semi = ts.nextSig(name);
+    if (!ts.isPunct(semi, ";"))
+      return false;
+    emit("return *");
+    emitToken(name);
+    emit(";");
+    skipTo_ = semi;
+    changed_ = true;
+    return true;
+  }
+
   bool tryEmitDefaultCall(size_t i) {
     auto it = defaultsByName_.find(ts[i].text);
     if (it == defaultsByName_.end())
@@ -3341,7 +3397,8 @@ private:
       }
       if (tryEmitRangeFor(i) || tryEmitContainerPrint(i) ||
           tryEmitContainerIndex(i) || tryEmitDefaultDefinition(i) ||
-          tryEmitDefaultCall(i) || tryEmitByRefCall(i)) {
+          tryEmitDefaultCall(i) || tryEmitByRefCall(i) ||
+          tryEmitByRefReturn(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3611,6 +3668,35 @@ private:
         emit(";");
       emit("\n");
     }
+    for (const auto &sa : c.staticAsserts) {
+      if (ts.isIdent(sa.first, "static_assert")) {
+        size_t lp = ts.nextSig(sa.first);
+        size_t rp = ts.matchParen(lp);
+        int depth = 0;
+        bool comma = false;
+        for (size_t k = lp + 1; k < rp; ++k) {
+          if (ts.isTrivia(k))
+            continue;
+          if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{"))
+            ++depth;
+          else if (ts.isPunct(k, ")") || ts.isPunct(k, "]") ||
+                   ts.isPunct(k, "}"))
+            --depth;
+          else if (depth == 0 && ts.isPunct(k, ","))
+            comma = true;
+        }
+        emit("_Static_assert");
+        for (size_t k = lp; k < rp; ++k)
+          emitToken(k);
+        if (!comma)
+          emit(", \"\"");
+        emit(");\n");
+      } else {
+        for (size_t i = sa.first; i <= sa.second; ++i)
+          emitToken(i);
+        emit("\n");
+      }
+    }
     emit("};\n");
     emit("typedef struct " + c.name + " " + c.name + ";\n");
     for (const auto &sf : c.staticFields) {
@@ -3630,6 +3716,8 @@ private:
     // Forward-declare methods so constructors and methods can call members
     // declared later in the class body without implicit-declaration errors.
     for (const auto &m : c.methods) {
+      if (m.deleted)
+        continue;
       if (c.hasDrop && m.name == "drop")
         continue;
       if (m.name != c.name && methodReturnType(m).empty())
@@ -3762,7 +3850,7 @@ private:
     for (size_t i = open; i <= close; ++i) {
       if (tryEmitRangeFor(i) || tryEmitContainerPrint(i) ||
           tryEmitContainerIndex(i) || tryEmitDefaultCall(i) ||
-          tryEmitByRefCall(i)) {
+          tryEmitByRefCall(i) || tryEmitByRefReturn(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -4033,7 +4121,7 @@ private:
     for (size_t k = from; k < to; ++k) {
       if (tryEmitRangeFor(k) || tryEmitContainerPrint(k) ||
           tryEmitContainerIndex(k) || tryEmitDefaultCall(k) ||
-          tryEmitByRefCall(k)) {
+          tryEmitByRefCall(k) || tryEmitByRefReturn(k)) {
         k = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -5100,13 +5188,36 @@ private:
     if (rp == kNPos)
       return false;
     size_t ci = classNamed(ts[i].text);
-    if (ci != kNPos && classes_[ci].deletedMethods.count(ts[i].text)) {
-      diags_.error("constructor '" + ts[i].text + "()' is deleted",
-                   filename_, ts[i].line, ts[i].column);
-      emit("(" + ts[i].text + "){0}");
-      skipTo_ = rp;
-      changed_ = true;
-      return true;
+    if (ci != kNPos) {
+      const size_t arity = callArity(lp, rp);
+      if (classes_[ci].deletedCtorArities.count(arity)) {
+        diags_.error("constructor '" + ts[i].text + "()' is deleted",
+                     filename_, ts[i].line, ts[i].column);
+        emit("(" + ts[i].text + "){0}");
+        skipTo_ = rp;
+        changed_ = true;
+        return true;
+      }
+      if (classes_[ci].deletedCopyCtor && arity == 1) {
+        size_t argStart = ts.nextSig(lp);
+        if (argStart < rp && ts[argStart].kind == TokKind::Identifier) {
+          bool isClassValue =
+              classOfVar(ts[argStart].text, i) == ts[i].text;
+          size_t after = ts.nextSig(argStart);
+          if (!isClassValue && after < rp && ts.isPunct(after, "(") &&
+              ts[argStart].text == ts[i].text)
+            isClassValue = true;
+          if (isClassValue) {
+            diags_.error("copy constructor of '" + ts[i].text +
+                             "' is deleted",
+                         filename_, ts[i].line, ts[i].column);
+            emit("(" + ts[i].text + "){0}");
+            skipTo_ = rp;
+            changed_ = true;
+            return true;
+          }
+        }
+      }
     }
     if (classNamesWithCtor_.count(ts[i].text)) {
       size_t arity = callArity(lp, rp);
@@ -5185,6 +5296,9 @@ private:
     if (ci == kNPos)
       return false;
     const ClassInfo &c = classes_[ci];
+    if (c.deletedCtorArities.count(0))
+      diags_.error("constructor '" + c.name + "()' is deleted", filename_,
+                   ts[i].line, ts[i].column);
     auto ctor = ctorSymbols_.find(c.name);
     bool zeroArity = ctor != ctorSymbols_.end() && ctor->second.count(0);
     std::string zeroSymbol;
