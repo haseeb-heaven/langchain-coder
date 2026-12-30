@@ -510,6 +510,63 @@ class string {
         return this->append(one);
     }
 
+    /* Append exactly `count` bytes from `data`.  Binary-safe: embedded NUL
+     * bytes are ordinary data, not terminators.  0 on success (including an
+     * empty append), -1 for NULL data with a non-zero count, overflow or
+     * allocation failure; the string is unchanged on failure.  `data` may
+     * alias this string's storage. */
+    int append_bytes(const char *data, size_t count) {
+        size_t need;
+        size_t want;
+        char *fresh;
+
+        if (data == NULL) {
+            if (count == 0u)
+                return 0;
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "string::append_bytes: null argument");
+            return -1;
+        }
+        if (count == 0u)
+            return 0;
+        if (count > STDLIB_ALLOC_LIMIT - 1u ||
+            this->count > STDLIB_ALLOC_LIMIT - 1u - count) {
+            stdlib_note(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                        "string::append_bytes: result too large");
+            return -1;
+        }
+        need = this->count + count + 1u;
+        if (need <= this->space) {
+            __builtin_memmove(this->chars + this->count, data, count);
+            this->count += count;
+            this->chars[this->count] = '\0';
+            return 0;
+        }
+        want = stdlib_string_calculate_growth(need, this->space);
+        if (want == 0u || want < need) {
+            stdlib_note(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                        "string::append_bytes: result too large");
+            return -1;
+        }
+        fresh = this->salloc(want);
+        if (fresh == NULL)
+            return -1;
+        if (this->count > 0 && this->chars != NULL)
+            __builtin_memcpy(fresh, this->chars, this->count);
+        __builtin_memmove(fresh + this->count, data, count);
+        fresh[need - 1u] = '\0';
+        if (this->chars != NULL) {
+            stdlib_view_retire(this->chars);
+            this->sfree(this->chars);
+        }
+        this->chars = fresh;
+        this->count += count;
+        this->space = want;
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        stdlib_tm_add(STDLIB_TM_GROWTH, 1);
+        return 0;
+    }
+
     /* Modern owned-string vocabulary.  len()/is_empty() are aliases of the
      * C++ size()/empty() spelling; the content queries read the (ptr, len)
      * window directly, so embedded NUL bytes are data, not terminators.
