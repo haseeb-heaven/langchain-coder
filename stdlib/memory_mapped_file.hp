@@ -1,0 +1,268 @@
+/* C+ standard library: read-only and read/write memory-mapped files.
+ *
+ * A memory_mapped_file maps a whole regular file into the process address
+ * space with the operating system's mmap.  The view is borrowed: it lives
+ * until `drop` (or the destructor) unmaps it, and no copy of the file is
+ * made.
+ *
+ *   memory_mapped_file view = memory_mapped_file();
+ *   view.open_readonly("data.bin", &err);
+ *   const unsigned char *bytes = view.data();
+ *   size_t length = view.size();
+ *   view.drop();
+ *
+ * Contract:
+ *   - Only regular files are mapped; a directory or other object reports
+ *     CPLUS_EXIT_UNSUPPORTED.  A missing or unreadable file reports
+ *     CPLUS_EXIT_IO.
+ *   - A zero-length file opens successfully with size() == 0 and data() ==
+ *     NULL; there are no bytes to read.
+ *   - `open_readonly` maps PROT_READ / MAP_PRIVATE (writes through the
+ *     returned pointer are impossible and mutable_data() returns NULL).
+ *     `open_readwrite` maps PROT_READ | PROT_WRITE / MAP_SHARED: changes made
+ *     through mutable_data() belong to the file and are flushed by `sync`.
+ *   - The mapping is a snapshot of the file's extent.  Shrinking or
+ *     truncating the file while it is mapped can deliver SIGBUS to a later
+ *     access; the caller must not modify the file's length through another
+ *     handle while the mapping is live.  `sync` never changes the size.
+ *   - Calling open_* while another file is already mapped fails with
+ *     CPLUS_EXIT_OWNERSHIP; call `drop` first.  A failed open leaves the
+ *     object unchanged.
+ *
+ * Portability: POSIX (Linux, macOS, BSD).  WASI has no mmap and Windows is
+ * not implemented; on those platforms MEMORY_MAPPED_FILE_SUPPORTED is 0 and
+ * every open reports CPLUS_EXIT_UNSUPPORTED without claiming success.
+ *
+ * Every helper is `static inline`; no public symbol uses the `cplus_` prefix
+ * and the C ABI is unchanged.
+ */
+#ifndef CPLUS_STD_MEMORY_MAPPED_FILE_HP
+#define CPLUS_STD_MEMORY_MAPPED_FILE_HP
+
+#include <stddef.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+
+#if defined(_WIN32) || defined(__wasi__) || defined(__EMSCRIPTEN__)
+
+#define MEMORY_MAPPED_FILE_SUPPORTED 0
+
+class memory_mapped_file {
+    int open_flag;
+
+    memory_mapped_file(void) {
+        this->open_flag = 0;
+    }
+
+    int open_readonly(const char *path, error *err) {
+        error_reset(err);
+        if (path == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "memory_mapped_file: null path");
+            return STDLIB_FAIL;
+        }
+        error_fail(err, CPLUS_EXIT_UNSUPPORTED,
+                   "memory_mapped_file: not supported on this platform");
+        return STDLIB_FAIL;
+    }
+
+    int open_readwrite(const char *path, error *err) {
+        error_reset(err);
+        if (path == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "memory_mapped_file: null path");
+            return STDLIB_FAIL;
+        }
+        error_fail(err, CPLUS_EXIT_UNSUPPORTED,
+                   "memory_mapped_file: not supported on this platform");
+        return STDLIB_FAIL;
+    }
+
+    const unsigned char *data(void) {
+        return (const unsigned char *)0;
+    }
+
+    unsigned char *mutable_data(void) {
+        return (unsigned char *)0;
+    }
+
+    size_t size(void) {
+        return 0;
+    }
+
+    int is_open(void) {
+        return 0;
+    }
+
+    int is_writable(void) {
+        return 0;
+    }
+
+    int sync(error *err) {
+        error_reset(err);
+        error_fail(err, CPLUS_EXIT_UNSUPPORTED,
+                   "memory_mapped_file: not supported on this platform");
+        return STDLIB_FAIL;
+    }
+
+    void drop(void) {
+    }
+};
+
+#else /* POSIX */
+
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#define MEMORY_MAPPED_FILE_SUPPORTED 1
+
+class memory_mapped_file {
+    unsigned char *mapped;
+    size_t mapped_size;
+    int writable;
+    int open_flag;
+
+    memory_mapped_file(void) {
+        this->mapped = (unsigned char *)0;
+        this->mapped_size = 0;
+        this->writable = 0;
+        this->open_flag = 0;
+    }
+
+    int open_common(const char *path, int writable_mode, error *err) {
+        int descriptor;
+        struct stat info;
+        size_t length;
+        void *view;
+        error_reset(err);
+        if (path == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "memory_mapped_file: null path");
+            return STDLIB_FAIL;
+        }
+        if (this->open_flag) {
+            error_fail(err, CPLUS_EXIT_OWNERSHIP,
+                       "memory_mapped_file: a file is already mapped; drop it first");
+            return STDLIB_FAIL;
+        }
+        descriptor = open(path, writable_mode ? O_RDWR : O_RDONLY);
+        if (descriptor < 0) {
+            error_fail(err, CPLUS_EXIT_IO,
+                       "memory_mapped_file: cannot open file");
+            return STDLIB_FAIL;
+        }
+        if (fstat(descriptor, &info) != 0) {
+            close(descriptor);
+            error_fail(err, CPLUS_EXIT_IO,
+                       "memory_mapped_file: cannot stat file");
+            return STDLIB_FAIL;
+        }
+        if (!S_ISREG(info.st_mode)) {
+            close(descriptor);
+            error_fail(err, CPLUS_EXIT_UNSUPPORTED,
+                       "memory_mapped_file: only regular files can be mapped");
+            return STDLIB_FAIL;
+        }
+        if (info.st_size < 0) {
+            close(descriptor);
+            error_fail(err, CPLUS_EXIT_IO,
+                       "memory_mapped_file: negative file size");
+            return STDLIB_FAIL;
+        }
+        length = (size_t)info.st_size;
+        if (length == 0) {
+            close(descriptor);
+            this->mapped = (unsigned char *)0;
+            this->mapped_size = 0;
+            this->writable = writable_mode ? 1 : 0;
+            this->open_flag = 1;
+            return STDLIB_OK;
+        }
+        view = mmap((void *)0, length,
+                    writable_mode ? (PROT_READ | PROT_WRITE) : PROT_READ,
+                    writable_mode ? MAP_SHARED : MAP_PRIVATE, descriptor, 0);
+        close(descriptor);
+        if (view == MAP_FAILED) {
+            error_fail(err, CPLUS_EXIT_IO, "memory_mapped_file: mmap failed");
+            return STDLIB_FAIL;
+        }
+        this->mapped = (unsigned char *)view;
+        this->mapped_size = length;
+        this->writable = writable_mode ? 1 : 0;
+        this->open_flag = 1;
+        return STDLIB_OK;
+    }
+
+    /* Map an existing file read-only. */
+    int open_readonly(const char *path, error *err) {
+        return this->open_common(path, 0, err);
+    }
+
+    /* Map an existing file read/write (MAP_SHARED); the file is not created
+     * and is never truncated or resized. */
+    int open_readwrite(const char *path, error *err) {
+        return this->open_common(path, 1, err);
+    }
+
+    /* Borrowed read-only view, or NULL when not mapped or the file is empty. */
+    const unsigned char *data(void) {
+        return this->mapped;
+    }
+
+    /* Borrowed writable view, or NULL for a read-only or empty mapping. */
+    unsigned char *mutable_data(void) {
+        if (!this->writable)
+            return (unsigned char *)0;
+        return this->mapped;
+    }
+
+    /* Number of mapped bytes (0 for an empty file or a closed object). */
+    size_t size(void) {
+        return this->mapped_size;
+    }
+
+    int is_open(void) {
+        return this->open_flag;
+    }
+
+    int is_writable(void) {
+        return this->open_flag && this->writable ? 1 : 0;
+    }
+
+    /* Flush a read/write mapping to the file with msync(MS_SYNC).  A
+     * read-only or empty mapping has nothing to flush and succeeds. */
+    int sync(error *err) {
+        error_reset(err);
+        if (!this->open_flag) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_UNSUPPORTED,
+                           "memory_mapped_file::sync: no file is mapped");
+            return STDLIB_FAIL;
+        }
+        if (!this->writable || this->mapped == NULL)
+            return STDLIB_OK;
+        if (msync((void *)this->mapped, this->mapped_size, MS_SYNC) != 0) {
+            error_fail(err, CPLUS_EXIT_IO, "memory_mapped_file::sync: msync failed");
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+    }
+
+    /* Unmap the view.  Calling drop twice, or on an object that never opened
+     * a file, is inert. */
+    void drop(void) {
+        if (this->open_flag && this->mapped != NULL)
+            munmap((void *)this->mapped, this->mapped_size);
+        this->mapped = (unsigned char *)0;
+        this->mapped_size = 0;
+        this->writable = 0;
+        this->open_flag = 0;
+    }
+};
+
+#endif /* platform */
+
+#endif /* CPLUS_STD_MEMORY_MAPPED_FILE_HP */
