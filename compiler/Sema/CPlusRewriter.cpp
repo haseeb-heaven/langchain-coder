@@ -9183,7 +9183,7 @@ static bool resolveAliasExtent(
     }
     if (!found) {
       // Member access `s.a` / `s->a` / `o.in.x`.
-      size_t id = ts.prevSig(end - 1);
+      size_t id = ts.prevSig(end);
       if (id != kNPos && toks[id].kind == TokKind::Identifier) {
         size_t dot = ts.prevSig(id);
         if (dot != kNPos && (ts.isPunct(dot, ".") || ts.isPunct(dot, "->"))) {
