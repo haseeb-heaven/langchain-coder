@@ -709,6 +709,19 @@ if matches "issue_961"; then
   fi
 fi
 
+# --- defect #979: try body after if/while/for/do marked no-opt -----------
+
+if matches "issue_979"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_979.sh" \
+      >"$OUT/issue_979.suite.log" 2>&1; then
+    pass "issue_979"
+  else
+    cat "$OUT/issue_979.suite.log" >&2
+    fail "issue_979" "see tests/out/issue_979.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
