@@ -2035,13 +2035,16 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
 }
 
 static void replaceFunctionNameInTokens(std::vector<Token> &fnToks, const std::string &oldName, const std::string &newName) {
-  size_t body = fnToks.size();
-  for (size_t i=0;i<fnToks.size();i++) if (punct(fnToks,i,"{")) { body=i; break; }
-  for (size_t i=0;i<body;i++) {
-    if (fnToks[i].kind==TokKind::Identifier && fnToks[i].text==oldName) {
-      size_t n = next(fnToks,i+1);
-      if (punct(fnToks,n,"(")) { fnToks[i].text = newName; return; }
-    }
+  for (size_t i=0;i<fnToks.size();i++) {
+    if (fnToks[i].kind!=TokKind::Identifier || fnToks[i].text!=oldName) continue;
+    size_t n = next(fnToks,i+1);
+    if (!punct(fnToks,n,"(")) continue;
+    // A call through `.`, `->` or `::` names a different function.
+    size_t prev = i;
+    while (prev > 0) { --prev; if (!trivia(fnToks[prev])) break; }
+    if (prev < i && (punct(fnToks,prev,".") || punct(fnToks,prev,"->") || punct(fnToks,prev,"::")))
+      continue;
+    fnToks[i].text = newName;
   }
 }
 
