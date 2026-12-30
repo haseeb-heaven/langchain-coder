@@ -2202,6 +2202,79 @@ private:
     return false;
   }
 
+  /// True when the initializer or assignment source in [begin, end) can
+  /// evaluate to a live resource owner by value (RES-4). Looks through
+  /// parentheses, conditional arms and the right operand of a comma operator.
+  /// A `cplus_move(...)` transfer, an address-of borrow and a member or
+  /// subscript read are not copies.
+  bool implicitCopySource(size_t begin, size_t end,
+                          std::string &source) const {
+    while (begin < end && isTrivia(begin))
+      ++begin;
+    while (begin < end && isPunct(begin, "(")) {
+      size_t close = matchingParen(begin);
+      if (close == kNPos || close >= end)
+        break;
+      if (nextSig(close) < end)
+        break;
+      begin = nextSig(begin);
+      while (begin < end && isTrivia(begin))
+        ++begin;
+      end = close;
+    }
+    if (begin == kNPos || begin >= end)
+      return false;
+    if (isPunct(begin, "{"))
+      return false; // GNU statement expression: not a plain copy
+    int paren = 0, brack = 0, brace = 0;
+    size_t qmark = kNPos, colon = kNPos, comma = kNPos;
+    for (size_t k = begin; k < end; ++k) {
+      const std::string &t = toks_[k].text;
+      if (t == "(")
+        ++paren;
+      else if (t == ")" && paren > 0)
+        --paren;
+      else if (t == "[")
+        ++brack;
+      else if (t == "]" && brack > 0)
+        --brack;
+      else if (t == "{")
+        ++brace;
+      else if (t == "}" && brace > 0)
+        --brace;
+      if (paren || brack || brace)
+        continue;
+      if (t == "?" && qmark == kNPos)
+        qmark = k;
+      else if (t == ":" && qmark != kNPos && colon == kNPos)
+        colon = k;
+      else if (t == ",")
+        comma = k;
+    }
+    if (comma != kNPos)
+      return implicitCopySource(comma + 1, end, source);
+    if (qmark != kNPos && colon != kNPos) {
+      std::string first;
+      if (implicitCopySource(qmark + 1, colon, first)) {
+        source = first;
+        return true;
+      }
+      return implicitCopySource(colon + 1, end, source);
+    }
+    const Token &t = toks_[begin];
+    if (t.kind != TokKind::Identifier || t.text == "cplus_move")
+      return false;
+    size_t nxt = nextSig(begin);
+    if (nxt != kNPos && nxt < end &&
+        (isPunct(nxt, ".") || isPunct(nxt, "->") || isPunct(nxt, "[") ||
+         isPunct(nxt, "(")))
+      return false;
+    if (!hasLiveOwner(t.text))
+      return false;
+    source = t.text;
+    return true;
+  }
+
   void checkAssignment(size_t i) {
     // Track function-pointer aliases of process terminators / longjmp helpers.
     // A call through such an alias never returns, so any cleanup injected after
@@ -2284,6 +2357,17 @@ private:
                 toks_[lhs],
                 "transfer ownership with cplus_move(" + rhsOwner->name +
                     ")");
+        return;
+      }
+    }
+    if (toks_[i].text == "=" && rhs != kNPos) {
+      size_t semi = statementEnd(i);
+      std::string src;
+      if (semi != kNPos && implicitCopySource(rhs, semi, src)) {
+        errorAt("resource '" + lhsOwner->name + "' cannot be copied from '" +
+                    src + "'",
+                toks_[lhs],
+                "transfer ownership with cplus_move(" + src + ")");
         return;
       }
     }
