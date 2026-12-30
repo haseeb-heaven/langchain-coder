@@ -598,8 +598,27 @@ typedef enum {
   CPLUS_PRINT_CHAR,
   CPLUS_PRINT_BOOL,
   CPLUS_PRINT_STR,
+  /* A length-delimited string slice: the runtime appends exactly `length`
+   * bytes from `data`, so embedded NUL bytes survive and a read never runs
+   * past the stored length.  C+ string types format through this kind. */
+  CPLUS_PRINT_SLICE,
   CPLUS_PRINT_UNKNOWN
 } cplus_print_kind;
+
+/* Length-delimited string payload used by CPLUS_PRINT_SLICE.  This is an
+ * explicit C+ helper type; it does not change the layout of any C struct. */
+typedef struct cplus_print_slice {
+    const char *data;
+    size_t length;
+} cplus_print_slice;
+
+static inline cplus_print_slice cplus_print_slice_make(const char *data,
+                                                       size_t length) {
+    cplus_print_slice slice;
+    slice.data = data;
+    slice.length = data != NULL ? length : 0u;
+    return slice;
+}
 
 /* Tagged values for exact-placement print_fmt().  This is an explicit C+
  * helper type; it does not change the layout of any existing C struct.
@@ -615,6 +634,7 @@ typedef union cplus_fmt_payload {
     double double_value;
     long double ldouble_value;
     const char *str_value;
+    cplus_print_slice slice_value;
 } cplus_fmt_payload;
 
 typedef struct cplus_fmt_value {
@@ -690,6 +710,33 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
                 default: (const char *)0),                                    \
        0))
 
+/* Managed-string hook.  A string header opts its own value types into the
+ * formatter by redefining these two macros after including this header (the
+ * same pattern as CPLUS_SCAN_MANAGED_*).  A redefinition must chain to the
+ * previous definition for its `default:` branch so several headers can
+ * register independently.  `CPLUS_PRINT_EXT_KIND` maps a value to
+ * CPLUS_PRINT_SLICE, and `CPLUS_PRINT_EXT_VALUE` yields the cplus_print_slice
+ * payload; an unregistered type keeps the old CPLUS_PRINT_UNKNOWN reporting.
+ * Every association expression must stay valid for a bit-field operand, so
+ * registrations take the value through a variadic helper instead of taking
+ * its address or spelling __typeof__. */
+#ifndef CPLUS_PRINT_EXT_AVAILABLE
+#define CPLUS_PRINT_EXT_AVAILABLE 0
+/* Layered so a header registers its types by redefining the next layer while
+ * the earlier layers stay intact for its `default:` branch. */
+#define CPLUS_PRINT_EXT_KIND_0(x) CPLUS_PRINT_UNKNOWN
+#define CPLUS_PRINT_EXT_VALUE_0(x) (x)
+#define CPLUS_PRINT_EXT_KIND_1(x) CPLUS_PRINT_EXT_KIND_0(x)
+#define CPLUS_PRINT_EXT_VALUE_1(x) CPLUS_PRINT_EXT_VALUE_0(x)
+#define CPLUS_PRINT_EXT_KIND(x) CPLUS_PRINT_EXT_KIND_1(x)
+#define CPLUS_PRINT_EXT_VALUE(x) CPLUS_PRINT_EXT_VALUE_1(x)
+#endif
+
+#define CPLUS_PRINT_VALUE(x)                                                  \
+  _Generic((x),                                                               \
+           cplus_print_slice: (x),                                            \
+           default: CPLUS_PRINT_EXT_VALUE(x))
+
 #define cplus_print_arg(x)                                                    \
   cplus_print_value_bounded(                                                  \
       _Generic((x),                                                           \
@@ -710,8 +757,9 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
                double: CPLUS_PRINT_DOUBLE,                                    \
                long double: CPLUS_PRINT_LDOUBLE,                              \
                _Bool: CPLUS_PRINT_BOOL,                                       \
-               default: CPLUS_PRINT_UNKNOWN),                                 \
-      CPLUS_PRINT_STR_BOUND(x), (x))
+               cplus_print_slice: CPLUS_PRINT_SLICE,                          \
+               default: CPLUS_PRINT_EXT_KIND(x)),                             \
+      CPLUS_PRINT_STR_BOUND(x), CPLUS_PRINT_VALUE(x))
 
 /* #233/#248: a `char *` scan destination names a caller-owned buffer; it is
  * NOT a pointer slot to be filled with input characters.  Its capacity is not
@@ -870,7 +918,8 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
              double: CPLUS_PRINT_DOUBLE,                                       \
              long double: CPLUS_PRINT_LDOUBLE,                                 \
              _Bool: CPLUS_PRINT_BOOL,                                          \
-             default: CPLUS_PRINT_UNKNOWN)
+             cplus_print_slice: CPLUS_PRINT_SLICE,                             \
+             default: CPLUS_PRINT_EXT_KIND(x))
 
 #define CPLUS_K1(a) CPLUS_FMT_KIND(a)
 #define CPLUS_K2(a, ...) CPLUS_FMT_KIND(a), CPLUS_K1(__VA_ARGS__)
@@ -905,6 +954,25 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
 #define CPLUS_B14(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B13(__VA_ARGS__)
 #define CPLUS_B15(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B14(__VA_ARGS__)
 #define CPLUS_B16(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B15(__VA_ARGS__)
+
+/* Value payloads for print_fmt()/println_fmt(): scalars pass through, while a
+ * registered string type becomes a cplus_print_slice carrying its length. */
+#define CPLUS_V1(a) CPLUS_PRINT_VALUE(a)
+#define CPLUS_V2(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V1(__VA_ARGS__)
+#define CPLUS_V3(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V2(__VA_ARGS__)
+#define CPLUS_V4(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V3(__VA_ARGS__)
+#define CPLUS_V5(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V4(__VA_ARGS__)
+#define CPLUS_V6(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V5(__VA_ARGS__)
+#define CPLUS_V7(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V6(__VA_ARGS__)
+#define CPLUS_V8(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V7(__VA_ARGS__)
+#define CPLUS_V9(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V8(__VA_ARGS__)
+#define CPLUS_V10(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V9(__VA_ARGS__)
+#define CPLUS_V11(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V10(__VA_ARGS__)
+#define CPLUS_V12(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V11(__VA_ARGS__)
+#define CPLUS_V13(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V12(__VA_ARGS__)
+#define CPLUS_V14(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V13(__VA_ARGS__)
+#define CPLUS_V15(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V14(__VA_ARGS__)
+#define CPLUS_V16(a, ...) CPLUS_PRINT_VALUE(a), CPLUS_V15(__VA_ARGS__)
 
 #define CPLUS_S1(a) (cplus_scan_one(a))
 #define CPLUS_S2(a, ...) (cplus_scan_one(a), CPLUS_S1(__VA_ARGS__))
@@ -965,7 +1033,13 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
         cplus_print_fmt_varargs_bounded(                                      \
             (FORMAT), cplus_fmt_kinds, cplus_fmt_bounds,                      \
             ((sizeof(cplus_fmt_kinds) / sizeof(cplus_fmt_kinds[0])) - 1u),     \
-            (NEWLINE) __VA_OPT__(,) __VA_ARGS__);                              \
+            (NEWLINE) __VA_OPT__(,)                                           \
+                __VA_OPT__(CPLUS_PICK16(__VA_ARGS__, CPLUS_V16, CPLUS_V15,    \
+                                        CPLUS_V14, CPLUS_V13, CPLUS_V12,      \
+                                        CPLUS_V11, CPLUS_V10, CPLUS_V9,       \
+                                        CPLUS_V8, CPLUS_V7, CPLUS_V6,         \
+                                        CPLUS_V5, CPLUS_V4, CPLUS_V3,         \
+                                        CPLUS_V2, CPLUS_V1)(__VA_ARGS__)));   \
     } while (0)
 
 #define print_fmt(...)   CPLUS_FMT_BODY(0, __VA_ARGS__)

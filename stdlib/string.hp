@@ -21,6 +21,7 @@
 #ifndef CPLUS_STD_STRING_HP
 #define CPLUS_STD_STRING_HP
 
+#include <stdarg.h>
 #include <stdint.h>
 #include <string.h>
 #include "cplus/cplus.h"
@@ -1043,5 +1044,62 @@ static inline string string_in(const stdlib_allocator *a, const char *text) {
     }
     return s;
 }
+
+/* Native print/println/print_fmt integration for the C+ string types.
+ *
+ * `string` prints its stored byte count, so embedded NUL bytes survive and
+ * the formatter never scans for a terminator.  `string_view` prints the same
+ * way but keeps its lifetime check: a stale owner-bound view formats as empty
+ * instead of dereferencing retired storage.  Both values travel through a
+ * variadic helper so the dispatch expressions stay valid for every operand
+ * kind, including bit-fields. */
+static inline cplus_print_slice cplus_print_string_slice(string value) {
+    cplus_print_slice out;
+    out.data = value.chars;
+    out.length = value.chars == NULL ? 0u : value.count;
+    return out;
+}
+
+static inline cplus_print_slice cplus_print_string_slice_take(int tag, ...) {
+    va_list ap;
+    cplus_print_slice out;
+    va_start(ap, tag);
+    out = cplus_print_string_slice(va_arg(ap, string));
+    va_end(ap);
+    return out;
+}
+
+static inline cplus_print_slice cplus_print_string_view_slice_take(int tag, ...) {
+    va_list ap;
+    cplus_print_slice out;
+    string_view value;
+    int live = 1;
+    va_start(ap, tag);
+    value = va_arg(ap, string_view);
+    va_end(ap);
+    if (value.owner_bound != 0 && !(value.chars == NULL && value.count == 0)) {
+        if (value.owner_token == 0 ||
+            !stdlib_view_validate(value.chars, value.owner_token))
+            live = 0;
+    }
+    out.data = live ? value.chars : NULL;
+    out.length = (live && value.chars != NULL) ? value.count : 0u;
+    return out;
+}
+
+#undef CPLUS_PRINT_EXT_AVAILABLE
+#define CPLUS_PRINT_EXT_AVAILABLE 1
+#undef CPLUS_PRINT_EXT_KIND_1
+#undef CPLUS_PRINT_EXT_VALUE_1
+#define CPLUS_PRINT_EXT_KIND_1(x)                                             \
+    _Generic((x),                                                             \
+             string: CPLUS_PRINT_SLICE,                                       \
+             string_view: CPLUS_PRINT_SLICE,                                  \
+             default: CPLUS_PRINT_EXT_KIND_0(x))
+#define CPLUS_PRINT_EXT_VALUE_1(x)                                            \
+    _Generic((x),                                                             \
+             string: cplus_print_string_slice_take(0, (x)),                         \
+             string_view: cplus_print_string_view_slice_take(0, (x)),         \
+             default: CPLUS_PRINT_EXT_VALUE_0(x))
 
 #endif

@@ -2119,6 +2119,15 @@ static void cplus_print_append_value(int d, const cplus_fmt_value *entry) {
                                 : 7u);
         return;
     }
+    case CPLUS_PRINT_SLICE: {
+        const cplus_print_slice slice = entry->payload.slice_value;
+        /* Print exactly the stored byte count: embedded NUL bytes are part of
+         * the value, and a NULL payload (invalid or stale string) is empty. */
+        if (slice.data == NULL)
+            return;
+        cplus_print_append(d, slice.data, slice.length);
+        return;
+    }
     default:
         snprintf(numbuf, sizeof(numbuf), "%s", "<unprintable>");
         break;
@@ -2162,6 +2171,9 @@ static void cplus_fmt_value_from_vararg(cplus_print_kind kind, size_t str_bound,
         break;
     case CPLUS_PRINT_STR:
         entry->payload.str_value = va_arg(*ap, const char *);
+        break;
+    case CPLUS_PRINT_SLICE:
+        entry->payload.slice_value = va_arg(*ap, cplus_print_slice);
         break;
     default:
         break;
@@ -2238,13 +2250,20 @@ void cplus_print_fmt_varargs_bounded(const char *format,
     va_end(ap);
 }
 
-/* Count exact `{}` pairs.  A lone `{` or `}` is literal text, not a
- * placeholder; malformed pairs therefore cannot consume a value. */
+/* Count exact `{}` pairs.  `{{` and `}}` are escaped literal braces and are
+ * skipped as a pair; a lone `{` or `}` is literal text, not a placeholder, so
+ * malformed pairs therefore cannot consume a value. */
 static size_t cplus_fmt_placeholder_count(const char *format) {
     size_t count = 0u;
     for (const char *cursor = format; *cursor != '\0'; ++cursor) {
-        if (*cursor == '{' && cursor[1] == '}') {
-            ++count;
+        if (*cursor == '{') {
+            if (cursor[1] == '}') {
+                ++count;
+                ++cursor;
+            } else if (cursor[1] == '{') {
+                ++cursor;
+            }
+        } else if (*cursor == '}' && cursor[1] == '}') {
             ++cursor;
         }
     }
@@ -2281,7 +2300,19 @@ void cplus_print_fmt_run(const char *format, const cplus_fmt_value *values,
     size_t value_index = 0u;
     size_t format_length = strlen(format);
     for (size_t index = 0u; index < format_length; ++index) {
-        if (format[index] == '{' && format[index + 1u] == '}') {
+        if (format[index] == '{' && format[index + 1u] == '{') {
+            cplus_print_append(d, format + segment_start,
+                               index - segment_start);
+            cplus_print_append(d, "{", 1u);
+            ++index;
+            segment_start = index + 1u;
+        } else if (format[index] == '}' && format[index + 1u] == '}') {
+            cplus_print_append(d, format + segment_start,
+                               index - segment_start);
+            cplus_print_append(d, "}", 1u);
+            ++index;
+            segment_start = index + 1u;
+        } else if (format[index] == '{' && format[index + 1u] == '}') {
             cplus_print_append(d, format + segment_start,
                                index - segment_start);
             cplus_print_append_value(d, &values[value_index]);
