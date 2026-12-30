@@ -54,6 +54,10 @@ struct ExternalClassSummary {
   /// Constructor arity -> lowered constructor symbol (`T_ctor`).
   std::vector<std::pair<size_t, std::string>> ctorSymbols;
   std::vector<std::string> methods;
+  /// Method name -> declared parameter count, so a range-for over a header
+  /// class can tell a one-argument at(i) from the out-parameter
+  /// at(i, out) form.
+  std::vector<std::pair<std::string, size_t>> methodArities;
 };
 
 /// The result of preprocessing + C+ source rewriting: the modified source

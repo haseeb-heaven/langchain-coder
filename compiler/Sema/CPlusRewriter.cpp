@@ -251,6 +251,8 @@ struct ClassInfo {
   std::vector<std::pair<size_t, size_t>> fields; // inclusive ranges
   std::vector<MethodInfo> methods;
   std::set<std::string> methodNames;
+  /// External-class method name -> declared parameter count.
+  std::map<std::string, size_t> methodArity;
   std::set<std::string> deletedMethods;
   /// Arity of each `T(...) = delete;` constructor that is not a copy
   /// constructor.  Deletion is keyed by signature rather than the class name
@@ -578,8 +580,10 @@ public:
       ExternalClassSummary summary;
       summary.name = c.name;
       summary.hasCtor = c.hasCtor;
-      for (const MethodInfo &m : c.methods)
+      for (const MethodInfo &m : c.methods) {
         summary.methods.push_back(m.name);
+        summary.methodArities.emplace_back(m.name, m.params.count);
+      }
       auto ctor = ctorSymbols_.find(c.name);
       if (ctor != ctorSymbols_.end())
         for (const auto &entry : ctor->second)
@@ -648,6 +652,8 @@ private:
       info.hasCtor = summary.hasCtor;
       for (const std::string &method : summary.methods)
         info.methodNames.insert(method);
+      for (const auto &arity : summary.methodArities)
+        info.methodArity[arity.first] = arity.second;
       for (const auto &ctor : summary.ctorSymbols) {
         ctorSymbols_[summary.name][ctor.first] = ctor.second;
         classNamesWithCtor_.insert(summary.name);
@@ -4282,14 +4288,29 @@ private:
           break;
         }
       }
+      if (ci == nullptr) {
+        auto ext = externalClassInfos_.find(cls);
+        if (ext != externalClassInfos_.end())
+          ci = &ext->second;
+      }
       if (ci != nullptr) {
         bool hasLen = false;
         bool hasSize = false;
         bool hasAt = false;
-        for (const MethodInfo &m : ci->methods) {
-          if (m.name == "len") hasLen = true;
-          else if (m.name == "size") hasSize = true;
-          else if (m.name == "at") hasAt = true;
+        if (!ci->methodArity.empty()) {
+          auto arityOf = [&](const std::string &name) -> long {
+            auto it = ci->methodArity.find(name);
+            return it == ci->methodArity.end() ? -1L : (long)it->second;
+          };
+          hasLen = arityOf("len") == 0;
+          hasSize = arityOf("size") == 0;
+          hasAt = arityOf("at") == 1;
+        } else {
+          for (const MethodInfo &m : ci->methods) {
+            if (m.name == "len") hasLen = true;
+            else if (m.name == "size") hasSize = true;
+            else if (m.name == "at") hasAt = true;
+          }
         }
         if ((hasLen || hasSize) && hasAt) {
           std::string recv = isByRefVar(range, i) ? range : ("&" + range);
