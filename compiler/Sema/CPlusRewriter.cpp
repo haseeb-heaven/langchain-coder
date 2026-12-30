@@ -5325,6 +5325,7 @@ private:
         continue;
       }
       std::vector<MacroToken> expanded;
+      std::vector<MacroToken> bodyTokens;
       size_t nextIdx = i + 1;
       if (def.functionLike) {
         if (i + 1 >= seq.size() || seq[i + 1].ident ||
@@ -5386,7 +5387,6 @@ private:
             return &it2->second;
           return nullptr;
         };
-        std::vector<MacroToken> bodyTokens;
         for (size_t b = 0; b < def.body.size(); ++b) {
           const MacroToken &bt = def.body[b];
           if (!bt.ident && bt.text == "#" && b + 1 < def.body.size() &&
@@ -5418,21 +5418,21 @@ private:
           }
           bodyTokens.push_back(bt);
         }
-        for (size_t b = 0; b < bodyTokens.size(); ++b) {
-          if (!bodyTokens[b].ident && bodyTokens[b].text == "##") {
-            if (!expanded.empty() && b + 1 < bodyTokens.size()) {
-              expanded.back().text += bodyTokens[b + 1].text;
-              expanded.back().ident =
-                  isMacroIdentifierSpelling(expanded.back().text);
-              ++b;
-            }
-            continue;
-          }
-          expanded.push_back(bodyTokens[b]);
-        }
         nextIdx = after;
       } else {
-        expanded = def.body;
+        bodyTokens = def.body;
+      }
+      for (size_t b = 0; b < bodyTokens.size(); ++b) {
+        if (!bodyTokens[b].ident && bodyTokens[b].text == "##") {
+          if (!expanded.empty() && b + 1 < bodyTokens.size()) {
+            expanded.back().text += bodyTokens[b + 1].text;
+            expanded.back().ident =
+                isMacroIdentifierSpelling(expanded.back().text);
+            ++b;
+          }
+          continue;
+        }
+        expanded.push_back(bodyTokens[b]);
       }
       std::set<std::string> subActive = active;
       subActive.insert(t.text);
