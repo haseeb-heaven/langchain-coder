@@ -117,64 +117,64 @@
     {
       "slug": "neon-breakout",
       "folder": "games/neon-breakout",
-      "summary": "Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3)",
+      "summary": "Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "games",
         "Games"
       ],
       "screenshot": "neon-breakout-gameplay.png",
-      "screenshotAlt": "neon-breakout: Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3)",
+      "screenshotAlt": "neon-breakout: Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 800,
       "screenshotHeight": 600,
-      "browserApp": null,
+      "browserApp": "neon-breakout",
       "releaseAsset": null,
       "run": "cd games/neon-breakout && ./build.sh && ./bin/neon-breakout"
     },
     {
       "slug": "sky-dash",
       "folder": "games/sky-dash",
-      "summary": "Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3)",
+      "summary": "Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "games",
         "Games"
       ],
       "screenshot": "sky-dash-gameplay.png",
-      "screenshotAlt": "sky-dash: Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3)",
+      "screenshotAlt": "sky-dash: Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 960,
       "screenshotHeight": 540,
-      "browserApp": null,
+      "browserApp": "sky-dash",
       "releaseAsset": null,
       "run": "cd games/sky-dash && ./build.sh && ./bin/sky-dash"
     },
     {
       "slug": "super-goose",
       "folder": "games/super-goose",
-      "summary": "Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3)",
+      "summary": "Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "games",
         "Games"
       ],
       "screenshot": "super-goose-gameplay.png",
-      "screenshotAlt": "super-goose: Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3)",
+      "screenshotAlt": "super-goose: Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 960,
       "screenshotHeight": 540,
-      "browserApp": null,
+      "browserApp": "super-goose",
       "releaseAsset": null,
       "run": "cd games/super-goose && ./build.sh && ./bin/super-goose"
     },
     {
       "slug": "voxel-runner",
       "folder": "games/voxel-runner",
-      "summary": "3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX",
+      "summary": "3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX. Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "games",
         "Games 3D"
       ],
       "screenshot": "voxel-runner-gameplay.png",
-      "screenshotAlt": "voxel-runner: 3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX",
+      "screenshotAlt": "voxel-runner: 3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX. Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 1920,
       "screenshotHeight": 1200,
-      "browserApp": null,
+      "browserApp": "voxel-runner",
       "releaseAsset": null,
       "run": "cd games/voxel-runner && ./build.sh && ./bin/voxel-runner"
     },
@@ -821,48 +821,48 @@
     {
       "slug": "devbox",
       "folder": "apps/devbox",
-      "summary": "Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary",
+      "summary": "Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary. Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "apps",
         "CLI & devtools"
       ],
       "screenshot": "devbox-demo.png",
-      "screenshotAlt": "devbox: Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary",
+      "screenshotAlt": "devbox: Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary. Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 1292,
       "screenshotHeight": 764,
-      "browserApp": null,
+      "browserApp": "devbox",
       "releaseAsset": null,
       "run": "cd apps/devbox && ./build.sh && ./bin/devbox --help"
     },
     {
       "slug": "sysbench",
       "folder": "apps/sysbench",
-      "summary": "CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output",
+      "summary": "CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output. Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "apps",
         "CLI & devtools"
       ],
       "screenshot": "sysbench-quick.png",
-      "screenshotAlt": "sysbench: CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output",
+      "screenshotAlt": "sysbench: CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output. Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 1306,
       "screenshotHeight": 824,
-      "browserApp": null,
+      "browserApp": "sysbench",
       "releaseAsset": null,
       "run": "cd apps/sysbench && ./build.sh && ./bin/sysbench --quick"
     },
     {
       "slug": "sysmon",
       "folder": "apps/sysmon",
-      "summary": "Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes",
+      "summary": "Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes. Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "apps",
         "CLI & devtools"
       ],
       "screenshot": "sysmon-live.png",
-      "screenshotAlt": "sysmon: Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes",
+      "screenshotAlt": "sysmon: Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes. Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 1438,
       "screenshotHeight": 988,
-      "browserApp": null,
+      "browserApp": "sysmon",
       "releaseAsset": null,
       "run": "cd apps/sysmon && ./build.sh && ./bin/sysmon"
     },
@@ -1109,64 +1109,64 @@
     {
       "slug": "calculator",
       "folder": "apps/calculator",
-      "summary": "Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery",
+      "summary": "Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery. Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "apps",
         "Editors, IDEs & desktop apps"
       ],
       "screenshot": "calculator.png",
-      "screenshotAlt": "calculator: Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery",
+      "screenshotAlt": "calculator: Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery. Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 360,
       "screenshotHeight": 480,
-      "browserApp": null,
+      "browserApp": "calculator",
       "releaseAsset": null,
       "run": "cd apps/calculator && ./build.sh && ./bin/calculator"
     },
     {
       "slug": "pomodoro",
       "folder": "apps/pomodoro",
-      "summary": "Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3)",
+      "summary": "Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "apps",
         "Editors, IDEs & desktop apps"
       ],
       "screenshot": "pomodoro.png",
-      "screenshotAlt": "pomodoro: Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3)",
+      "screenshotAlt": "pomodoro: Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 420,
       "screenshotHeight": 520,
-      "browserApp": null,
+      "browserApp": "pomodoro",
       "releaseAsset": null,
       "run": "cd apps/pomodoro && ./build.sh && ./bin/pomodoro"
     },
     {
       "slug": "e-journal",
       "folder": "apps/e-journal",
-      "summary": "Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3)",
+      "summary": "Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "apps",
         "Editors, IDEs & desktop apps"
       ],
       "screenshot": "e-journal.png",
-      "screenshotAlt": "e-journal: Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3)",
+      "screenshotAlt": "e-journal: Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 1020,
       "screenshotHeight": 660,
-      "browserApp": null,
+      "browserApp": "e-journal",
       "releaseAsset": null,
       "run": "cd apps/e-journal && ./build.sh && ./bin/e-journal"
     },
     {
       "slug": "pixel-studio",
       "folder": "apps/pixel-studio",
-      "summary": "Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3)",
+      "summary": "Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "tags": [
         "apps",
         "Editors, IDEs & desktop apps"
       ],
       "screenshot": "pixel-studio.png",
-      "screenshotAlt": "pixel-studio: Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3)",
+      "screenshotAlt": "pixel-studio: Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "screenshotWidth": 980,
       "screenshotHeight": 640,
-      "browserApp": null,
+      "browserApp": "pixel-studio",
       "releaseAsset": null,
       "run": "cd apps/pixel-studio && ./build.sh && ./bin/pixel-studio"
     }

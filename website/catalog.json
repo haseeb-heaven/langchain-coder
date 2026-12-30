@@ -4,7 +4,7 @@
   "source": {
     "manifest": "showcase.projects.json",
     "awesomeRepo": "haseeb-heaven/awesome-c-plus",
-    "awesomeCommit": "7adf87716c2073755f5e3062f236a3f222fb9ef8",
+    "awesomeCommit": "69165f42bbc3f41f5333abe7d65d2f50a592a16a",
     "releaseTag": "v2.0.0"
   },
   "counts": {
@@ -679,17 +679,18 @@
         "games",
         "Games"
       ],
-      "summary": "Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3)",
+      "summary": "Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/neon-breakout.html",
       "description": [
         "2D arcade breakout in Modern C+: a faithful port of haseeb-heaven/awesome-goose src/games2d/neon_breakout/neon_breakout.goose (Goose, MIT).",
-        "Not an \"inspired by\": the 800x600 world, the 6x10 neon brick grid (with two armored 2-hit top rows), the ball radius/paddle size, the 330 + 35/level ball speed, the angle-based paddle bounce (rel * 1.05), the 50-point combo chain, the 10-frame ball trail, the gravity spark bursts, the 3 lives, the +500 level-clear bonus and the demo AI are the original's, software-rendered into the same 800x600 framebuffer and playable in an SDL3 window."
+        "Not an \"inspired by\": the 800x600 world, the 6x10 neon brick grid (with two armored 2-hit top rows), the ball radius/paddle size, the 330 + 35/level ball speed, the angle-based paddle bounce (rel * 1.05), the 50-point combo chain, the 10-frame ball trail, the gravity spark bursts, the 3 lives, the +500 level-clear bonus and the demo AI are the original's, software-rendered into the same 800x600 framebuffer and playable in an SDL3 window.",
+        "▶ Play neon-breakout in the browser"
       ],
       "screenshots": {
         "primary": {
           "file": "neon-breakout-gameplay.png",
           "path": "assets/showcase/neon-breakout-gameplay.png",
-          "alt": "neon-breakout: Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3)",
+          "alt": "neon-breakout: Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
           "width": 800,
           "height": 600
         },
@@ -713,6 +714,12 @@
             "primary": false
           },
           {
+            "name": "neon-breakout-wasm.png",
+            "repoPath": "docs/screenshots/neon-breakout/neon-breakout-wasm.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/neon-breakout/neon-breakout-wasm.png",
+            "primary": false
+          },
+          {
             "name": "paused.png",
             "repoPath": "docs/screenshots/neon-breakout/paused.png",
             "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/neon-breakout/paused.png",
@@ -732,7 +739,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "neon-breakout",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -755,7 +762,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/neon-breakout",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/neon-breakout/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=neon-breakout",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -768,17 +775,18 @@
         "games",
         "Games"
       ],
-      "summary": "Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3)",
+      "summary": "Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/sky-dash.html",
       "description": [
         "2D side-scrolling endless rooftop runner in Modern C+: a faithful port of haseeb-heaven/awesome-goose src/games2d/sky_dash/sky_dash.goose (Goose, MIT).",
-        "The 960x540 world, the twilight sky bands, twinkling stars, segmented synthwave sun, far/mid parallax skyline, the rooftop generator (520-wide start roof, 82 px first gap, random 280-490 px roofs recycled off-screen), variable jump + double jump, fast-fall slide, hovering drones, laser barriers, coin arcs, cyan energy shield, the 340 -> 620 px/s speed ramp, the distance 5 + coins 25 score, the flowing scarf trail and the demo autopilot are the original's, software-rendered into the same 960x540 framebuffer and playable in an SDL3 window."
+        "The 960x540 world, the twilight sky bands, twinkling stars, segmented synthwave sun, far/mid parallax skyline, the rooftop generator (520-wide start roof, 82 px first gap, random 280-490 px roofs recycled off-screen), variable jump + double jump, fast-fall slide, hovering drones, laser barriers, coin arcs, cyan energy shield, the 340 -> 620 px/s speed ramp, the distance 5 + coins 25 score, the flowing scarf trail and the demo autopilot are the original's, software-rendered into the same 960x540 framebuffer and playable in an SDL3 window.",
+        "▶ Play sky-dash in the browser"
       ],
       "screenshots": {
         "primary": {
           "file": "sky-dash-gameplay.png",
           "path": "assets/showcase/sky-dash-gameplay.png",
-          "alt": "sky-dash: Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3)",
+          "alt": "sky-dash: Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
           "width": 960,
           "height": 540
         },
@@ -793,6 +801,12 @@
             "name": "rooftops.png",
             "repoPath": "docs/screenshots/sky-dash/rooftops.png",
             "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/sky-dash/rooftops.png",
+            "primary": false
+          },
+          {
+            "name": "sky-dash-wasm.png",
+            "repoPath": "docs/screenshots/sky-dash/sky-dash-wasm.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/sky-dash/sky-dash-wasm.png",
             "primary": false
           },
           {
@@ -815,7 +829,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "sky-dash",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -838,7 +852,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/sky-dash",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/sky-dash/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=sky-dash",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -851,17 +865,18 @@
         "games",
         "Games"
       ],
-      "summary": "Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3)",
+      "summary": "Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/super-goose.html",
       "description": [
         "Super Goose Bros: a 2D Mario-style side-scrolling platformer in Modern C+, a faithful port of haseeb-heaven/awesome-goose src/games2d/super_goose/super_goose.goose (Goose, MIT).",
-        "Four complete worlds (1-1 Sunny Meadow, 1-2 Twilight Highlands, 1-3 Sunset Sky Bridges, 1-4 Crimson Fortress with animated lava moats and the Victory Castle), mid-stage checkpoint flags, persistent JSON save/resume, per-world retry, Mario-style inertia with coyote time and jump buffer, ?/M head-bonks, the Golden Feather power-up, cliff-aware patrolling foes, stomp bounce, warp pipes, stage select (1-4) and the 180-second stage timer — the map data (112x15 tiles of 36 px), physics constants and scoring are the original's, software-rendered into the same 960x540 framebuffer and playable in an SDL3 window."
+        "Four complete worlds (1-1 Sunny Meadow, 1-2 Twilight Highlands, 1-3 Sunset Sky Bridges, 1-4 Crimson Fortress with animated lava moats and the Victory Castle), mid-stage checkpoint flags, persistent JSON save/resume, per-world retry, Mario-style inertia with coyote time and jump buffer, ?/M head-bonks, the Golden Feather power-up, cliff-aware patrolling foes, stomp bounce, warp pipes, stage select (1-4) and the 180-second stage timer — the map data (112x15 tiles of 36 px), physics constants and scoring are the original's, software-rendered into the same 960x540 framebuffer and playable in an SDL3 window.",
+        "▶ Play super-goose in the browser"
       ],
       "screenshots": {
         "primary": {
           "file": "super-goose-gameplay.png",
           "path": "assets/showcase/super-goose-gameplay.png",
-          "alt": "super-goose: Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3)",
+          "alt": "super-goose: Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
           "width": 960,
           "height": 540
         },
@@ -876,6 +891,12 @@
             "name": "start.png",
             "repoPath": "docs/screenshots/super-goose/start.png",
             "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/super-goose/start.png",
+            "primary": false
+          },
+          {
+            "name": "super-goose-wasm.png",
+            "repoPath": "docs/screenshots/super-goose/super-goose-wasm.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/super-goose/super-goose-wasm.png",
             "primary": false
           },
           {
@@ -910,7 +931,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "super-goose",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -933,7 +954,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/super-goose",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/super-goose/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=super-goose",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -946,18 +967,18 @@
         "games",
         "Games 3D"
       ],
-      "summary": "3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX",
+      "summary": "3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX. Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/voxel-runner.html",
       "description": [
         "3D endless cyber-highway runner in Modern C+: steer a hovering craft across three lanes on a neon synthwave highway, dodge tall crimson monoliths, jump low amber barriers, and grab bobbing golden energy cubes for +100 while speed ramps from 19 to 42 m/s. Rendered on the GPU with OpenGL 3.3 core shaders (directional + hemisphere lighting, distance fog) from one batched indexed draw per frame.",
         "Faithful port of Goose's voxel_runner (MIT): lane interpolation, jump gravity, collision thresholds, pickup scoring, speed ramp, splitmix64 spawn timing, box-mesh geometry and the shader lighting / fog constants are taken directly from the Goose source. The deterministic demo reproduces Goose's own screenshot state (SCORE 138, DIST 38m at frame 120).",
-        "Requires SDL3 (brew install sdl3; Linux: apt-get install libsdl3-dev libgl1-mesa-dev) and an OpenGL 3.3-capable driver (macOS uses the OpenGL framework, deprecated by Apple but present on every Mac)."
+        "▶ Play voxel-runner in the browser"
       ],
       "screenshots": {
         "primary": {
           "file": "voxel-runner-gameplay.png",
           "path": "assets/showcase/voxel-runner-gameplay.png",
-          "alt": "voxel-runner: 3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX",
+          "alt": "voxel-runner: 3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX. Also compiled to WebAssembly so it runs in the browser.",
           "width": 1920,
           "height": 1200
         },
@@ -967,6 +988,12 @@
             "repoPath": "docs/screenshots/voxel-runner/gameplay.png",
             "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/voxel-runner/gameplay.png",
             "primary": true
+          },
+          {
+            "name": "voxel-runner-wasm.png",
+            "repoPath": "docs/screenshots/voxel-runner/voxel-runner-wasm.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/voxel-runner/voxel-runner-wasm.png",
+            "primary": false
           }
         ]
       },
@@ -982,7 +1009,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "voxel-runner",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -1005,7 +1032,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/voxel-runner",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/voxel-runner/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=voxel-runner",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -4076,7 +4103,7 @@
         "apps",
         "CLI & devtools"
       ],
-      "summary": "Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary",
+      "summary": "Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary. Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/devbox.html",
       "description": [
         "devbox is a Modern C+ port of awesome-goose devbox (Goose, MIT): UUIDv4/UUIDv7 generation, secure password generation, base64 encode/decode, a deterministic 64-bit hash, and file statistics in one small zero-dependency binary."
@@ -4085,7 +4112,7 @@
         "primary": {
           "file": "devbox-demo.png",
           "path": "assets/showcase/devbox-demo.png",
-          "alt": "devbox: Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary",
+          "alt": "devbox: Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary. Also compiled to WebAssembly so it runs in the browser.",
           "width": 1292,
           "height": 764
         },
@@ -4110,7 +4137,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "devbox",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -4133,7 +4160,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/devbox",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/devbox/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=devbox",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -4146,7 +4173,7 @@
         "apps",
         "CLI & devtools"
       ],
-      "summary": "CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output",
+      "summary": "CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output. Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/sysbench.html",
       "description": [
         "sysbench is a Modern C+ port of awesome-goose sysbench (Goose, MIT): a self-verifying suite of four micro-benchmarks that prints a colorized ANSI report with proportional Unicode bars or structured JSON."
@@ -4155,7 +4182,7 @@
         "primary": {
           "file": "sysbench-quick.png",
           "path": "assets/showcase/sysbench-quick.png",
-          "alt": "sysbench: CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output",
+          "alt": "sysbench: CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output. Also compiled to WebAssembly so it runs in the browser.",
           "width": 1306,
           "height": 824
         },
@@ -4180,7 +4207,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "sysbench",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -4203,7 +4230,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/sysbench",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/sysbench/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=sysbench",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -4216,7 +4243,7 @@
         "apps",
         "CLI & devtools"
       ],
-      "summary": "Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes",
+      "summary": "Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes. Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/sysmon.html",
       "description": [
         "sysmon is a Modern C+ port of awesome-goose sysmon (Goose, MIT): a full-screen TrueColor terminal system monitor with live CPU, memory, disk and process telemetry."
@@ -4225,7 +4252,7 @@
         "primary": {
           "file": "sysmon-live.png",
           "path": "assets/showcase/sysmon-live.png",
-          "alt": "sysmon: Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes",
+          "alt": "sysmon: Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes. Also compiled to WebAssembly so it runs in the browser.",
           "width": 1438,
           "height": 988
         },
@@ -4250,7 +4277,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "sysmon",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -4273,7 +4300,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/sysmon",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/sysmon/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=sysmon",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -5761,7 +5788,7 @@
         "apps",
         "Editors, IDEs & desktop apps"
       ],
-      "summary": "Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery",
+      "summary": "Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery. Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/calculator.html",
       "description": [
         "Modern C+ desktop port of the Goose GUI calculator (awesome-goose/src/gui/calculator/calculator.goose). A responsive grid calculator rendered into an SDL3 window with a HiDPI canvas, colour-coded buttons, full mouse + keyboard input, chained arithmetic, %, +/-, backspace, and division-by-zero error recovery."
@@ -5770,7 +5797,7 @@
         "primary": {
           "file": "calculator.png",
           "path": "assets/showcase/calculator.png",
-          "alt": "calculator: Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery",
+          "alt": "calculator: Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery. Also compiled to WebAssembly so it runs in the browser.",
           "width": 360,
           "height": 480
         },
@@ -5795,7 +5822,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "calculator",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -5818,7 +5845,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/calculator",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/calculator/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=calculator",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -5831,7 +5858,7 @@
         "apps",
         "Editors, IDEs & desktop apps"
       ],
-      "summary": "Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3)",
+      "summary": "Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/pomodoro.html",
       "description": [
         "Modern C+ desktop port of the Goose focus timer & stopwatch (awesome-goose/src/gui/pomodoro/pomodoro.goose). Four modes, an anti-aliased canvas progress ring, a session tracker and a synthesized completion chime, all rendered into an SDL3 window with HiDPI scaling."
@@ -5840,7 +5867,7 @@
         "primary": {
           "file": "pomodoro.png",
           "path": "assets/showcase/pomodoro.png",
-          "alt": "pomodoro: Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3)",
+          "alt": "pomodoro: Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
           "width": 420,
           "height": 520
         },
@@ -5865,7 +5892,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "pomodoro",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -5888,7 +5915,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/pomodoro",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/pomodoro/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=pomodoro",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -5901,7 +5928,7 @@
         "apps",
         "Editors, IDEs & desktop apps"
       ],
-      "summary": "Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3)",
+      "summary": "Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/e-journal.html",
       "description": [
         "Modern C+ desktop port of the Goose journal app (awesome-goose/src/gui/e_journal/e_journal.goose, inspired by haseeb-heaven/e-journal). A quiet, local-first notebook: search + tag pills + entry list on the left, multi-line writing surface on the right, four calm themes, atomic JSON storage and backup export/import."
@@ -5910,7 +5937,7 @@
         "primary": {
           "file": "e-journal.png",
           "path": "assets/showcase/e-journal.png",
-          "alt": "e-journal: Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3)",
+          "alt": "e-journal: Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
           "width": 1020,
           "height": 660
         },
@@ -5935,7 +5962,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "e-journal",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -5958,7 +5985,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/e-journal",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/e-journal/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=e-journal",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -5971,7 +5998,7 @@
         "apps",
         "Editors, IDEs & desktop apps"
       ],
-      "summary": "Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3)",
+      "summary": "Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
       "page": "projects/pixel-studio.html",
       "description": [
         "Modern C+ desktop port of the Goose pixel-art & sprite studio (awesome-goose/src/gui/pixel_studio/pixel_studio.goose). A three-pane creative workstation — tool rail, interactive pixel canvas, and a live 1:1 preview with palette and RGB sliders — rendered into an SDL3 window with HiDPI scaling."
@@ -5980,7 +6007,7 @@
         "primary": {
           "file": "pixel-studio.png",
           "path": "assets/showcase/pixel-studio.png",
-          "alt": "pixel-studio: Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3)",
+          "alt": "pixel-studio: Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3). Also compiled to WebAssembly so it runs in the browser.",
           "width": 980,
           "height": 640
         },
@@ -6005,7 +6032,7 @@
         "linux": null,
         "windows": null,
         "wasm": null,
-        "browserApp": null,
+        "browserApp": "pixel-studio",
         "runtimeDeps": null,
         "downloads": []
       },
@@ -6028,7 +6055,7 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/pixel-studio",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/pixel-studio/README.md",
-        "browser": null,
+        "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=pixel-studio",
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     }
