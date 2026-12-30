@@ -1825,8 +1825,22 @@ static std::map<std::string, std::string> collectSimpleVarTypes(const std::vecto
     bool isPrim = scalarTypeWord(base);
     bool isTypeLike = isPrim || std::isupper((unsigned char)base[0]) || base.find("_t")!=std::string::npos;
     if (!isTypeLike) continue;
+    // A struct/union/enum tag is part of the type name in C: remember the
+    // keyword so a deduced `T` substitutes the whole `struct Point`, not the
+    // bare tag that the backend rejects.
+    std::string tag;
+    for (size_t prev = i; prev > 0;) {
+      --prev;
+      if (trivia(toks[prev])) continue;
+      if (toks[prev].kind == TokKind::Identifier) {
+        if (toks[prev].text == "struct") tag = "struct ";
+        else if (toks[prev].text == "union") tag = "union ";
+        else if (toks[prev].text == "enum") tag = "enum ";
+      }
+      break;
+    }
     size_t j = next(toks, i+1);
-    std::string type = base;
+    std::string type = tag + base;
     if (isPrim) {
       while (j < toks.size() && toks[j].kind==TokKind::Identifier && scalarTypeWord(toks[j].text)) { type += " " + toks[j].text; j = next(toks,j+1); }
     }
