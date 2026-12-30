@@ -12761,35 +12761,18 @@ static bool isFunctionBodyBraceC(const TokenStream &ts, size_t open,
   return kNonFunctions.count(ts[name].text) == 0;
 }
 
-/// True when a `try` at `t` starts a statement.  The previous significant
-/// token must end a statement or block (`{`, `}`, `;`, `:`), introduce an
-/// `else` or `do` body, or close the parenthesised header of an `if`,
-/// `while`, `for` or `switch`.  When a try is the single statement body of
-/// one of those (`if (c) try { ... } catch ...`) the preceding token is
-/// `)` or `do` (issue #979).
-static bool isTryStatementStartC(const TokenStream &ts, size_t t,
-                                 const std::set<unsigned> &directives) {
-  size_t prev = prevCodeSigC(ts, t, directives);
-  if (prev == kNPos) return true;
-  if (ts.isPunct(prev, "{") || ts.isPunct(prev, "}") ||
-      ts.isPunct(prev, ";") || ts.isPunct(prev, ":") ||
-      ts.isIdent(prev, "else") || ts.isIdent(prev, "do"))
-    return true;
-  if (!ts.isPunct(prev, ")")) return false;
-  int depth = 0;
-  size_t lp = kNPos;
-  for (size_t j = prev + 1; j > 0; --j) {
-    size_t k = j - 1;
-    if (ts.isPunct(k, ")")) ++depth;
-    else if (ts.isPunct(k, "(")) {
-      if (--depth == 0) { lp = k; break; }
-    }
-  }
-  if (lp == kNPos) return false;
-  size_t kw = ts.prevSig(lp);
-  if (kw == kNPos || ts[kw].kind != TokKind::Identifier) return false;
-  return ts[kw].text == "if" || ts[kw].text == "while" ||
-         ts[kw].text == "for" || ts[kw].text == "switch";
+/// True when a `try` at `t` starts a C+ try statement.  The try body is a
+/// block immediately followed by `catch`; validating the catch instead of the
+/// preceding token also covers a control header produced by a macro
+/// (`#define CHECK(c) if (c)` then `CHECK(x) try { ... } catch ...`), where
+/// the token before `(` is the macro name and not the `if` keyword
+/// (issue #979).
+static bool isTryStatementStartC(const TokenStream &ts, size_t t, size_t open) {
+  if (!ts.isPunct(open, "{")) return false;
+  size_t close = ts.matchBrace(open);
+  if (close == kNPos) return false;
+  size_t kw = ts.nextSig(close);
+  return kw < ts.size() && ts.isIdent(kw, "catch");
 }
 
 /// C11 7.13.2.1: a non-volatile automatic object local to a function that
@@ -12821,8 +12804,7 @@ static std::string markTryFunctionsNoOpt(const std::string &s) {
     if (!ts.isIdent(t, "try")) continue;
     size_t open = ts.nextSig(t);
     if (open >= toks.size() || !ts.isPunct(open, "{")) continue;
-    if (!isTryStatementStartC(ts, t, directives)) continue;
-    if (ts.matchBrace(open) == kNPos) continue;
+    if (!isTryStatementStartC(ts, t, open)) continue;
     size_t enclosing = kNPos;
     int depth = 0;
     for (size_t j = t; j > 0; --j) {

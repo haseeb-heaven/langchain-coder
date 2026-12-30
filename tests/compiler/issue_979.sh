@@ -86,4 +86,38 @@ for form in if while for do; do
   done
 done
 
+# A control header produced by a macro hides the if/while/for keyword from the
+# token scan; the try statement itself must still mark the enclosing function.
+cat > try_macro.cp <<'EOF2'
+#include <stdio.h>
+#define CHECK(c) if (c)
+#define ELSE_CHECK(c) else if (c)
+static void boom(void) { throw 7; }
+int main(int argc, char **argv) {
+    (void)argv;
+    int x = 0;
+    CHECK(argc > 0)
+        try { x = 1; boom(); } catch (Exception e) { printf("macro-if x=%d code=%d\n", x, e.code); }
+    int y = 0;
+    if (0)
+        ;
+    ELSE_CHECK(argc > 0)
+        try { y = 1; boom(); } catch (Exception e) { printf("macro-else x=%d code=%d\n", y, e.code); }
+    return 0;
+}
+EOF2
+
+for opt in -O0 -O2 -O3; do
+  tag=$(echo "$opt" | tr -d '-')
+  if ! run_timeout 60 "$CPLUS" "$opt" --sanitize=none try_macro.cp \
+      -o "run_macro_$tag" >"log_macro_$tag" 2>&1; then
+    fail "compilation failed for macro control header at $opt" "log_macro_$tag"
+  fi
+  out=$(./"run_macro_$tag")
+  expected="macro-if x=1 code=7
+macro-else x=1 code=7"
+  [ "$out" = "$expected" ] ||
+    fail "stale try local after macro control header at $opt: got '$out'" "log_macro_$tag"
+done
+
 echo "issue_979: PASS"
