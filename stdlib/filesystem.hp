@@ -1,0 +1,1314 @@
+/* C+ standard library: modern filesystem API (Path, Directory, iterator,
+ * metadata and the owning File class from stdlib/file.hp).
+ *
+ * The legacy C-style helpers in stdlib/fs.hp and the lowercase `file` class
+ * in stdlib/file.hp are unchanged; this header adds the ordinary C+ names
+ * requested by the owner:
+ *   Path             lexical path operations on an owning C+ string
+ *   PathList         owning list of Path results (list / list_files / ...)
+ *   FileMetadata     one-shot stat/access snapshot for a path
+ *   DirectoryIterator safe directory iteration (valid/next/path/...)
+ *   Directory        create / create_all / list / copy_to / remove_all / ...
+ *   File             create / write / read_all / copy_to / rename_to / ...
+ *
+ * Symlink behaviour
+ * -----------------
+ * Traversal, copy_to and remove_all never follow symbolic links: they use
+ * lstat(), unlink a symlink itself, and copy a symlink as a symlink on
+ * native POSIX hosts.  On WASI symlink creation is reported as unsupported.
+ * Path::exists / is_file / is_directory and File metadata use stat(), so they
+ * describe the target of a symlink, matching the legacy fs.hp helpers.
+ *
+ * Error handling
+ * --------------
+ * Every fallible operation returns STDLIB_OK / STDLIB_FAIL (or -1 / byte or
+ * item count where documented) and fills the caller's `error` with a stable
+ * category, exit code and message.  Allocation failures are reported through
+ * the same error type (STDLIB_CATEGORY_MEMORY) instead of aborting.
+ *
+ * WASI
+ * ----
+ * All operations use only WASI preview1 capabilities (path_open through
+ * fopen/stat/mkdir/opendir/rename/unlink).  Under the browser sandbox there
+ * are no preopened directories, so every operation fails cleanly with an IO
+ * error; with a preopened directory, relative paths resolve inside it and
+ * operations outside the capability fail with the underlying errno text.
+ */
+#ifndef CPLUS_STD_FILESYSTEM_HP
+#define CPLUS_STD_FILESYSTEM_HP
+
+#include <dirent.h>
+#include <errno.h>
+#include <limits.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+#include "stdlib/string.hp"
+#include "stdlib/file.hp"
+
+#ifndef CPLUS_FILESYSTEM_PATH_MAX
+#define CPLUS_FILESYSTEM_PATH_MAX 4096
+#endif
+
+/* ---- internal lexical helpers ------------------------------------------- */
+
+/* Join two raw path texts without normalization: an absolute `other`
+ * replaces `base` (same rule as Path::join). */
+static inline string filesystem_join_string(const char *base,
+                                            const char *other) {
+    string result = string("");
+    if (other == NULL)
+        other = "";
+    if (base == NULL)
+        base = "";
+    if (filesystem_byte_at(other, 0) == '/') {
+        if (result.append_bytes(other, strlen(other)) != 0)
+            return string("");
+        return result;
+    }
+    if (filesystem_byte_at(base, 0) == '\0') {
+        if (result.append_bytes(other, strlen(other)) != 0)
+            return string("");
+        return result;
+    }
+    if (result.append_bytes(base, strlen(base)) != 0)
+        return string("");
+    if (result.len() > 0u && filesystem_byte_at(result.c_str(), result.len() - 1u) != '/') {
+        if (result.push_back('/') != 0)
+            return string("");
+    }
+    if (result.append_bytes(other, strlen(other)) != 0)
+        return string("");
+    return result;
+}
+
+/* Lexical path normalization: collapses repeated separators, removes ".",
+ * resolves ".." against the preceding component (never above root), and
+ * keeps a leading ".." for relative paths.  Purely textual: no filesystem
+ * access and no symlink resolution.  Returns "" on an empty input or an
+ * allocation failure. */
+static inline string filesystem_normalize_string(const char *input) {
+    char *buffer;
+    size_t length;
+    size_t used = 0u;
+    size_t index = 0u;
+    int absolute = 0;
+    string result = string("");
+
+    if (input == NULL)
+        return result;
+    length = strlen(input);
+    if (length == 0u)
+        return result;
+    buffer = (char *)stdlib_alloc(length + 2u);
+    if (buffer == NULL)
+        return result;
+    absolute = filesystem_byte_at(input, 0) == '/' ? 1 : 0;
+    if (absolute)
+        buffer[used++] = '/';
+    while (index < length) {
+        size_t start;
+        size_t component_length;
+        while (index < length && filesystem_byte_at(input, index) == '/')
+            index++;
+        if (index >= length)
+            break;
+        start = index;
+        while (index < length && filesystem_byte_at(input, index) != '/')
+            index++;
+        component_length = index - start;
+        if (component_length == 1u && filesystem_byte_at(input, start) == '.')
+            continue;
+        if (component_length == 2u && filesystem_byte_at(input, start) == '.' &&
+            filesystem_byte_at(input, start + 1u) == '.') {
+            int at_root = (used == 0u) || (absolute && used == 1u);
+            if (!at_root) {
+                size_t scan = used;
+                int previous_is_parent = 0;
+                while (scan > 0u && buffer[scan - 1u] != '/')
+                    scan--;
+                previous_is_parent =
+                    (used - scan == 2u && buffer[scan] == '.' &&
+                     buffer[scan + 1u] == '.');
+                if (!previous_is_parent) {
+                    if (scan > 0u)
+                        used = scan - 1u;
+                    else
+                        used = 0u;
+                    if (absolute && used == 0u)
+                        used = 1u;
+                    continue;
+                }
+            }
+            if (absolute)
+                continue;
+        }
+        if (used > 0u && buffer[used - 1u] != '/')
+            buffer[used++] = '/';
+        __builtin_memcpy(buffer + used, input + start, component_length);
+        used += component_length;
+    }
+    if (used > 0u) {
+        if (result.append_bytes(buffer, used) != 0) {
+            stdlib_release(buffer);
+            return string("");
+        }
+    }
+    stdlib_release(buffer);
+    return result;
+}
+
+/* Lexical filename component of a raw path (trailing separators ignored;
+ * root and empty paths yield ""). */
+static inline string filesystem_filename_string(const char *path) {
+    size_t length;
+    size_t start;
+    string result = string("");
+    if (path == NULL)
+        return result;
+    length = strlen(path);
+    while (length > 1u && filesystem_byte_at(path, length - 1u) == '/')
+        length--;
+    if (length == 0u || (length == 1u && filesystem_byte_at(path, 0) == '/'))
+        return result;
+    start = length;
+    while (start > 0u && filesystem_byte_at(path, start - 1u) != '/')
+        start--;
+    if (result.append_bytes(path + start, length - start) != 0)
+        return string("");
+    return result;
+}
+
+static inline int filesystem_is_directory_path(const char *path) {
+    struct stat info;
+    if (path == NULL || filesystem_byte_at(path, 0) == '\0')
+        return 0;
+    if (stat(path, &info) != 0)
+        return 0;
+    return S_ISDIR(info.st_mode) ? 1 : 0;
+}
+
+static inline int filesystem_is_file_path(const char *path) {
+    struct stat info;
+    if (path == NULL || filesystem_byte_at(path, 0) == '\0')
+        return 0;
+    if (stat(path, &info) != 0)
+        return 0;
+    return S_ISREG(info.st_mode) ? 1 : 0;
+}
+
+static inline string filesystem_stem_string(const char *path) {
+    string name = filesystem_filename_string(path);
+    const char *raw = name.c_str();
+    size_t length = name.len();
+    size_t dot = length;
+    size_t index;
+    string result = string("");
+    for (index = length; index > 0u; index--) {
+        if (filesystem_byte_at(raw, index - 1u) == '.') {
+            dot = index - 1u;
+            break;
+        }
+    }
+    if (dot < length && dot == 0u)
+        dot = length;
+    if (result.append_bytes(raw, dot) != 0)
+        return string("");
+    return result;
+}
+
+static inline string filesystem_extension_string(const char *path) {
+    string name = filesystem_filename_string(path);
+    const char *raw = name.c_str();
+    size_t length = name.len();
+    size_t dot = length;
+    size_t index;
+    string result = string("");
+    for (index = length; index > 0u; index--) {
+        if (filesystem_byte_at(raw, index - 1u) == '.') {
+            dot = index - 1u;
+            break;
+        }
+    }
+    if (dot > 0u && dot < length) {
+        if (result.append_bytes(raw + dot, length - dot) != 0)
+            return string("");
+    }
+    return result;
+}
+
+/* Parent directory text: "" for a single relative component, "/" for
+ * "/name", "/" for "/". */
+static inline string filesystem_parent_string(const char *path) {
+    size_t length;
+    size_t end;
+    string result = string("");
+    if (path == NULL)
+        return result;
+    length = strlen(path);
+    while (length > 1u && filesystem_byte_at(path, length - 1u) == '/')
+        length--;
+    if (length == 0u)
+        return result;
+    if (length == 1u && filesystem_byte_at(path, 0) == '/') {
+        if (result.append_bytes("/", 1u) != 0)
+            return string("");
+        return result;
+    }
+    end = length;
+    while (end > 0u && filesystem_byte_at(path, end - 1u) != '/')
+        end--;
+    if (end == 0u)
+        return result;
+    while (end > 1u && filesystem_byte_at(path, end - 1u) == '/')
+        end--;
+    if (result.append_bytes(path, end) != 0)
+        return string("");
+    return result;
+}
+
+/* Absolute, normalized form of `path`: relative paths are joined to
+ * getcwd().  Returns "" on error with `err` set (allocation failure
+ * included). */
+static inline string filesystem_absolute_string(const char *path,
+                                                error *err) {
+    char directory[CPLUS_FILESYSTEM_PATH_MAX];
+    string joined;
+    error_reset(err);
+    if (path == NULL || filesystem_byte_at(path, 0) == '\0') {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Path::absolute: empty path");
+        return string("");
+    }
+    if (filesystem_byte_at(path, 0) == '/') {
+        joined = filesystem_normalize_string(path);
+        if (!joined.valid()) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Path::absolute: allocation failed");
+            return string("");
+        }
+        return joined;
+    }
+    if (getcwd(directory, sizeof(directory)) == NULL) {
+        filesystem_error_from_errno(err, "Path::absolute: cannot get cwd", path);
+        return string("");
+    }
+    joined = filesystem_join_string(directory, path);
+    if (!joined.valid()) {
+        error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                       "Path::absolute: allocation failed");
+        return string("");
+    }
+    {
+        string normalized = filesystem_normalize_string(joined.c_str());
+        if (!normalized.valid()) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Path::absolute: allocation failed");
+            return string("");
+        }
+        return normalized;
+    }
+}
+
+/* Lexically relative path from `base` to `path`.  Both sides are normalized;
+ * the result never contains components outside `base`.  Fails when `base` is
+ * not an ancestor of `path`. */
+static inline string filesystem_relative_string(const char *path,
+                                                const char *base,
+                                                error *err) {
+    string base_normalized;
+    string self_normalized;
+    string result_text = string("");
+    size_t prefix_length;
+    error_reset(err);
+    if (base == NULL || filesystem_byte_at(base, 0) == '\0') {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Path::relative_to: empty base");
+        return result_text;
+    }
+    if (path == NULL || filesystem_byte_at(path, 0) == '\0') {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Path::relative_to: empty path");
+        return result_text;
+    }
+    base_normalized = filesystem_normalize_string(base);
+    self_normalized = filesystem_normalize_string(path);
+    if (!base_normalized.valid() || !self_normalized.valid()) {
+        error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                       "Path::relative_to: allocation failed");
+        return result_text;
+    }
+    if (strcmp(base_normalized.c_str(), self_normalized.c_str()) == 0) {
+        result_text.append(".");
+        return result_text;
+    }
+    prefix_length = strlen(base_normalized.c_str());
+    if (prefix_length == 1u && filesystem_byte_at(base_normalized.c_str(), 0) == '/') {
+        if (filesystem_byte_at(self_normalized.c_str(), 0) == '/' &&
+            strlen(self_normalized.c_str()) > 1u) {
+            if (result_text.append_bytes(self_normalized.c_str() + 1u,
+                                         strlen(self_normalized.c_str()) - 1u) !=
+                0) {
+                error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                               CPLUS_EXIT_RESOURCE,
+                               "Path::relative_to: allocation failed");
+                return string("");
+            }
+        } else {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "Path::relative_to: path is not under base");
+        }
+        return result_text;
+    }
+    if (strlen(self_normalized.c_str()) > prefix_length &&
+        strncmp(self_normalized.c_str(), base_normalized.c_str(),
+                prefix_length) == 0 &&
+        filesystem_byte_at(self_normalized.c_str(), prefix_length) == '/') {
+        if (result_text.append_bytes(
+                self_normalized.c_str() + prefix_length + 1u,
+                strlen(self_normalized.c_str()) - prefix_length - 1u) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Path::relative_to: allocation failed");
+            return string("");
+        }
+    } else {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Path::relative_to: path is not under base");
+    }
+    return result_text;
+}
+
+/* ---- Path --------------------------------------------------------------- */
+
+class Path {
+    string text;
+
+    Path(const char *value) {
+        this->text = string(value == NULL ? "" : value);
+    }
+
+    const char *c_str(void) {
+        return this->text.c_str();
+    }
+
+    size_t length(void) {
+        return strlen(this->text.c_str());
+    }
+
+    int valid(void) {
+        return this->text.valid();
+    }
+
+    /* Copy of the owned path text. */
+    string to_string(void) {
+        return string(this->text.c_str());
+    }
+
+    int exists(void) {
+        struct stat info;
+        if (this->text.len() == 0u)
+            return 0;
+        return stat(this->text.c_str(), &info) == 0 ? 1 : 0;
+    }
+
+    int is_file(void) {
+        return filesystem_is_file_path(this->text.c_str());
+    }
+
+    int is_directory(void) {
+        return filesystem_is_directory_path(this->text.c_str());
+    }
+
+    int is_absolute(void) {
+        return (this->text.len() > 0u && filesystem_byte_at(this->text.c_str(), 0) == '/') ? 1 : 0;
+    }
+
+    int is_relative(void) {
+        return this->is_absolute() ? 0 : 1;
+    }
+
+    string filename(void) {
+        return filesystem_filename_string(this->text.c_str());
+    }
+
+    string stem(void) {
+        return filesystem_stem_string(this->text.c_str());
+    }
+
+    string extension(void) {
+        return filesystem_extension_string(this->text.c_str());
+    }
+
+    Path parent(void) {
+        string parent_text = filesystem_parent_string(this->text.c_str());
+        Path result = Path("");
+        result.text = parent_text;
+        return result;
+    }
+
+    /* Join `other`: an absolute `other` replaces this path (documented rule,
+     * so a caller-supplied absolute path is never silently attached). */
+    Path join(const char *other) {
+        string joined = filesystem_join_string(this->text.c_str(), other);
+        Path result = Path("");
+        result.text = joined;
+        return result;
+    }
+
+    /* Lexical normalization; no filesystem access and no symlink resolution. */
+    Path normalize(void) {
+        string normalized = filesystem_normalize_string(this->text.c_str());
+        Path result = Path("");
+        result.text = normalized;
+        return result;
+    }
+
+    Path absolute(error *err) {
+        string absolute_text =
+            filesystem_absolute_string(this->text.c_str(), err);
+        Path result = Path("");
+        result.text = absolute_text;
+        return result;
+    }
+
+    Path relative_to(const char *base, error *err) {
+        string relative_text =
+            filesystem_relative_string(this->text.c_str(), base, err);
+        Path result = Path("");
+        result.text = relative_text;
+        return result;
+    }
+
+    void drop(void) {
+        this->text.drop();
+    }
+};
+
+/* ---- PathList ----------------------------------------------------------- */
+
+/* Owning, growable list of paths.  Allocates through the checked allocator;
+ * `drop()` releases every entry and the array exactly once. */
+class PathList {
+    char **items;
+    size_t count;
+    size_t capacity;
+
+    PathList(void) {
+        this->items = NULL;
+        this->count = 0u;
+        this->capacity = 0u;
+    }
+
+    int push_back(const char *text) {
+        size_t length;
+        char *copy;
+        if (text == NULL)
+            return -1;
+        if (this->count == this->capacity) {
+            size_t next_capacity =
+                this->capacity == 0u ? 8u : this->capacity * 2u;
+            char **grown;
+            if (next_capacity < this->capacity ||
+                next_capacity > STDLIB_ALLOC_LIMIT / sizeof(char *) - 1u)
+                return -1;
+            grown = (char **)stdlib_alloc(next_capacity * sizeof(char *));
+            if (grown == NULL)
+                return -1;
+            if (this->items != NULL) {
+                __builtin_memcpy(grown, this->items,
+                                 this->count * sizeof(char *));
+                stdlib_release(this->items);
+            }
+            this->items = grown;
+            this->capacity = next_capacity;
+        }
+        length = strlen(text);
+        copy = (char *)stdlib_alloc(length + 1u);
+        if (copy == NULL)
+            return -1;
+        __builtin_memcpy(copy, text, length + 1u);
+        this->items[this->count] = copy;
+        this->count++;
+        return 0;
+    }
+
+    size_t size(void) {
+        return this->count;
+    }
+
+    int is_empty(void) {
+        return this->count == 0u ? 1 : 0;
+    }
+
+    /* New owning Path for entry `index`; out of range returns Path(""). */
+    Path at(size_t index) {
+        if (index >= this->count)
+            return Path("");
+        return Path(this->items[index]);
+    }
+
+    /* Ascending byte order for deterministic directory listings. */
+    void sort(void) {
+        size_t i;
+        for (i = 1u; i < this->count; i++) {
+            char *current = this->items[i];
+            size_t hole = i;
+            while (hole > 0u &&
+                   strcmp(this->items[hole - 1u], current) > 0) {
+                this->items[hole] = this->items[hole - 1u];
+                hole--;
+            }
+            this->items[hole] = current;
+        }
+    }
+
+    void clear(void) {
+        size_t index;
+        for (index = 0u; index < this->count; index++) {
+            if (this->items[index] != NULL)
+                stdlib_release(this->items[index]);
+            this->items[index] = NULL;
+        }
+        this->count = 0u;
+        if (this->items != NULL) {
+            stdlib_release(this->items);
+            this->items = NULL;
+        }
+        this->capacity = 0u;
+    }
+
+    void drop(void) {
+        this->clear();
+    }
+};
+
+/* ---- directory listing helpers ------------------------------------------ */
+
+static inline PathList filesystem_list_directory(const char *path, error *err) {
+    PathList result = PathList();
+    DIR *handle;
+    error_reset(err);
+    if (path == NULL || filesystem_byte_at(path, 0) == '\0') {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Directory::list: empty path");
+        return result;
+    }
+    handle = opendir(path);
+    if (handle == NULL) {
+        filesystem_error_from_errno(err, "Directory::list: cannot open directory",
+                                    path);
+        return result;
+    }
+    for (;;) {
+        struct dirent *entry;
+        string joined;
+        errno = 0;
+        entry = readdir(handle);
+        if (entry == NULL) {
+            if (errno != 0)
+                filesystem_error_from_errno(
+                    err, "Directory::list: cannot read directory", path);
+            break;
+        }
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0)
+            continue;
+        joined = filesystem_join_string(path, entry->d_name);
+        if (!joined.valid() || result.push_back(joined.c_str()) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Directory::list: allocation failed");
+            break;
+        }
+    }
+    closedir(handle);
+    result.sort();
+    return result;
+}
+
+/* want_directories: 1 lists directories, 0 lists regular files. */
+static inline PathList filesystem_list_filtered(const char *path,
+                                                int want_directories,
+                                                error *err) {
+    PathList all = filesystem_list_directory(path, err);
+    PathList result = PathList();
+    size_t index;
+    if (!err->ok())
+        return result;
+    for (index = 0u; index < all.size(); index++) {
+        Path entry = all.at(index);
+        int match = want_directories ? entry.is_directory() : entry.is_file();
+        if (match) {
+            if (result.push_back(entry.c_str()) != 0) {
+                error_fail_cat(
+                    err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                    want_directories
+                        ? "Directory::list_directories: allocation failed"
+                        : "Directory::list_files: allocation failed");
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+/* ---- FileMetadata -------------------------------------------------------- */
+
+/* One-shot metadata snapshot.  Type and size follow the symlink target
+ * (stat), while is_symbolic_link() uses lstat.  Constructing from a missing
+ * path yields exists() == 0 with zeroed answers instead of an error. */
+class FileMetadata {
+    int present;
+    int regular;
+    int directory;
+    int symbolic_link;
+    long long byte_size;
+    int readable;
+    int writable;
+
+    FileMetadata(const char *path) {
+        struct stat info;
+        this->present = 0;
+        this->regular = 0;
+        this->directory = 0;
+        this->symbolic_link = 0;
+        this->byte_size = 0;
+        this->readable = 0;
+        this->writable = 0;
+        if (path != NULL && filesystem_byte_at(path, 0) != '\0') {
+            if (lstat(path, &info) == 0 && S_ISLNK(info.st_mode))
+                this->symbolic_link = 1;
+            if (stat(path, &info) == 0) {
+                this->present = 1;
+                this->regular = S_ISREG(info.st_mode) ? 1 : 0;
+                this->directory = S_ISDIR(info.st_mode) ? 1 : 0;
+                this->byte_size = (long long)info.st_size;
+            }
+            this->readable = access(path, R_OK) == 0 ? 1 : 0;
+            this->writable = access(path, W_OK) == 0 ? 1 : 0;
+        }
+    }
+
+    int exists(void) { return this->present; }
+    int is_file(void) { return this->regular; }
+    int is_directory(void) { return this->directory; }
+    int is_symbolic_link(void) { return this->symbolic_link; }
+    long long size(void) { return this->byte_size; }
+    int is_readable(void) { return this->readable; }
+    int is_writable(void) { return this->writable; }
+};
+
+static inline int filesystem_copy_entry_name(char *destination,
+                                              size_t capacity,
+                                              const char *name) {
+    size_t length;
+    if (destination == NULL || name == NULL || capacity == 0u)
+        return -1;
+    length = strlen(name);
+    if (length + 1u > capacity)
+        return -1;
+    __builtin_memcpy(destination, name, length + 1u);
+    return 0;
+}
+
+/* ---- recursive helpers --------------------------------------------------- */
+
+/* Create every missing directory component of `path`.  Existing components
+ * must be real directories (lstat, so a symlink is refused rather than
+ * followed). */
+static inline int filesystem_create_all(const char *path, error *err) {
+    char *buffer;
+    size_t length;
+    size_t end;
+    size_t index;
+    error_reset(err);
+    if (path == NULL || filesystem_byte_at(path, 0) == '\0') {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Directory::create_all: empty path");
+        return STDLIB_FAIL;
+    }
+    length = strlen(path);
+    buffer = (char *)stdlib_alloc(length + 1u);
+    if (buffer == NULL) {
+        error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                       "Directory::create_all: allocation failed");
+        return STDLIB_FAIL;
+    }
+    __builtin_memcpy(buffer, path, length + 1u);
+    end = length;
+    while (end > 1u && buffer[end - 1u] == '/')
+        buffer[--end] = '\0';
+    if (end == 1u && buffer[0] == '/') {
+        stdlib_release(buffer);
+        return STDLIB_OK;
+    }
+    for (index = 1u; index <= end; index++) {
+        if (index == end || buffer[index] == '/') {
+            char saved;
+            if (index > 0u && buffer[index - 1u] == '/')
+                continue;
+            saved = buffer[index];
+            buffer[index] = '\0';
+            if (buffer[0] != '\0') {
+                if (mkdir(buffer, 0777) != 0) {
+                    if (errno != EEXIST) {
+                        filesystem_error_from_errno(
+                            err, "Directory::create_all: cannot create", buffer);
+                        stdlib_release(buffer);
+                        return STDLIB_FAIL;
+                    }
+                    {
+                        struct stat info;
+                        if (stat(buffer, &info) != 0 ||
+                            !S_ISDIR(info.st_mode)) {
+                            char message[STDLIB_ERROR_SIZE];
+                            snprintf(message, sizeof(message),
+                                     "Directory::create_all: '%s' exists and is not a directory",
+                                     buffer);
+                            error_fail_cat(err, STDLIB_CATEGORY_IO,
+                                           CPLUS_EXIT_IO, message);
+                            stdlib_release(buffer);
+                            return STDLIB_FAIL;
+                        }
+                    }
+                }
+            }
+            buffer[index] = saved;
+        }
+    }
+    stdlib_release(buffer);
+    return STDLIB_OK;
+}
+
+/* Recursively copy a directory tree without following symlinks. */
+static inline int filesystem_copy_tree(const char *source,
+                                       const char *destination, error *err) {
+    DIR *handle;
+    int failed = 0;
+    struct stat info;
+    error_reset(err);
+    if (source == NULL || destination == NULL || filesystem_byte_at(source, 0) == '\0' ||
+        filesystem_byte_at(destination, 0) == '\0') {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Directory::copy_to: empty source or destination");
+        return STDLIB_FAIL;
+    }
+    if (stat(source, &info) != 0 || !S_ISDIR(info.st_mode)) {
+        filesystem_error_from_errno(err, "Directory::copy_to: not a directory",
+                                    source);
+        return STDLIB_FAIL;
+    }
+    if (mkdir(destination, 0777) != 0) {
+        if (errno != EEXIST) {
+            filesystem_error_from_errno(
+                err, "Directory::copy_to: cannot create destination",
+                destination);
+            return STDLIB_FAIL;
+        }
+        if (!filesystem_is_directory_path(destination)) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           "Directory::copy_to: destination exists and is not a directory");
+            return STDLIB_FAIL;
+        }
+    }
+    handle = opendir(source);
+    if (handle == NULL) {
+        filesystem_error_from_errno(err,
+                                    "Directory::copy_to: cannot open source",
+                                    source);
+        return STDLIB_FAIL;
+    }
+    for (;;) {
+        struct dirent *entry;
+        char entry_name[256];
+        string source_child;
+        string destination_child;
+        errno = 0;
+        entry = readdir(handle);
+        if (entry == NULL) {
+            if (errno != 0) {
+                filesystem_error_from_errno(
+                    err, "Directory::copy_to: cannot read directory", source);
+                failed = 1;
+            }
+            break;
+        }
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0)
+            continue;
+        if (filesystem_copy_entry_name(entry_name, sizeof(entry_name),
+                                       entry->d_name) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                           "Directory::copy_to: entry name too long");
+            failed = 1;
+            break;
+        }
+        source_child = filesystem_join_string(source, entry_name);
+        destination_child = filesystem_join_string(destination, entry_name);
+        if (!source_child.valid() || !destination_child.valid()) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Directory::copy_to: allocation failed");
+            failed = 1;
+            break;
+        }
+        if (lstat(source_child.c_str(), &info) != 0) {
+            filesystem_error_from_errno(err,
+                                        "Directory::copy_to: cannot stat entry",
+                                        source_child.c_str());
+            failed = 1;
+            break;
+        }
+        if (S_ISDIR(info.st_mode)) {
+            if (filesystem_copy_tree(source_child.c_str(),
+                                     destination_child.c_str(), err) !=
+                STDLIB_OK) {
+                failed = 1;
+                break;
+            }
+        } else if (S_ISREG(info.st_mode)) {
+            if (filesystem_copy_file(source_child.c_str(),
+                                     destination_child.c_str(), err) !=
+                STDLIB_OK) {
+                failed = 1;
+                break;
+            }
+        } else if (S_ISLNK(info.st_mode)) {
+#if defined(__wasi__)
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_UNSUPPORTED,
+                           "Directory::copy_to: symbolic links are unsupported on WASI");
+            failed = 1;
+            break;
+#else
+            {
+                char target[CPLUS_FILESYSTEM_PATH_MAX];
+                ssize_t count = readlink(source_child.c_str(), target,
+                                         sizeof(target) - 1u);
+                if (count < 0) {
+                    filesystem_error_from_errno(
+                        err, "Directory::copy_to: cannot read symbolic link",
+                        source_child.c_str());
+                    failed = 1;
+                    break;
+                }
+                target[count] = '\0';
+                if (symlink(target, destination_child.c_str()) != 0) {
+                    filesystem_error_from_errno(
+                        err, "Directory::copy_to: cannot create symbolic link",
+                        destination_child.c_str());
+                    failed = 1;
+                    break;
+                }
+            }
+#endif
+        } else {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_UNSUPPORTED,
+                           "Directory::copy_to: unsupported entry type");
+            failed = 1;
+            break;
+        }
+    }
+    closedir(handle);
+    return failed ? STDLIB_FAIL : STDLIB_OK;
+}
+
+/* Remove a file or directory tree.  lstat() decides the entry type, so a
+ * symlink is unlinked itself and never followed. */
+static inline int filesystem_remove_tree(const char *path, error *err) {
+    struct stat info;
+    if (lstat(path, &info) != 0) {
+        filesystem_error_from_errno(err, "Directory::remove_all: cannot stat",
+                                    path);
+        return STDLIB_FAIL;
+    }
+    if (S_ISDIR(info.st_mode)) {
+        DIR *handle = opendir(path);
+        int failed = 0;
+        if (handle == NULL) {
+            filesystem_error_from_errno(
+                err, "Directory::remove_all: cannot open directory", path);
+            return STDLIB_FAIL;
+        }
+        for (;;) {
+            struct dirent *entry;
+            char entry_name[256];
+            string child;
+            errno = 0;
+            entry = readdir(handle);
+            if (entry == NULL) {
+                if (errno != 0) {
+                    filesystem_error_from_errno(
+                        err, "Directory::remove_all: cannot read directory",
+                        path);
+                    failed = 1;
+                }
+                break;
+            }
+            if (strcmp(entry->d_name, ".") == 0 ||
+                strcmp(entry->d_name, "..") == 0)
+                continue;
+            if (filesystem_copy_entry_name(entry_name, sizeof(entry_name),
+                                           entry->d_name) != 0) {
+                error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                               "Directory::remove_all: entry name too long");
+                failed = 1;
+                break;
+            }
+            child = filesystem_join_string(path, entry_name);
+            if (!child.valid()) {
+                error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                               CPLUS_EXIT_RESOURCE,
+                               "Directory::remove_all: allocation failed");
+                failed = 1;
+                break;
+            }
+            if (filesystem_remove_tree(child.c_str(), err) != STDLIB_OK) {
+                failed = 1;
+                break;
+            }
+        }
+        closedir(handle);
+        if (failed)
+            return STDLIB_FAIL;
+        if (rmdir(path) != 0) {
+            filesystem_error_from_errno(
+                err, "Directory::remove_all: cannot remove directory", path);
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+    }
+    if (unlink(path) != 0) {
+        filesystem_error_from_errno(err,
+                                    "Directory::remove_all: cannot unlink",
+                                    path);
+        return STDLIB_FAIL;
+    }
+    return STDLIB_OK;
+}
+
+static inline int filesystem_remove_tree_checked(const char *path,
+                                                 error *err) {
+    string normalized;
+    error_reset(err);
+    if (path == NULL || filesystem_byte_at(path, 0) == '\0') {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Directory::remove_all: empty path");
+        return STDLIB_FAIL;
+    }
+    normalized = filesystem_normalize_string(path);
+    if (strcmp(normalized.c_str(), "/") == 0) {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Directory::remove_all: refusing to remove root");
+        return STDLIB_FAIL;
+    }
+    return filesystem_remove_tree(path, err);
+}
+
+/* Iterator entry helpers as free functions (class methods cannot call
+ * methods on local temporaries). */
+static inline int filesystem_iterator_is_file(const char *base,
+                                              const char *current) {
+    const char *safe_base = base == NULL ? "" : base;
+    const char *safe_current = current == NULL ? "" : current;
+    string entry = filesystem_join_string(safe_base, safe_current);
+    if (!entry.valid())
+        return 0;
+    return filesystem_is_file_path(entry.c_str());
+}
+
+static inline int filesystem_iterator_is_directory(const char *base,
+                                                   const char *current) {
+    const char *safe_base = base == NULL ? "" : base;
+    const char *safe_current = current == NULL ? "" : current;
+    string entry = filesystem_join_string(safe_base, safe_current);
+    if (!entry.valid())
+        return 0;
+    return filesystem_is_directory_path(entry.c_str());
+}
+
+/* ---- DirectoryIterator --------------------------------------------------- */
+
+/* Safe iterator over a directory.  `valid()` is true when an entry is
+ * current; `next()` advances and returns 1 (valid), 0 (end) or -1 (error).
+ * Entries "." and ".." are skipped and names are copied into an owning
+ * string, so the iterator never hands out a dangling readdir buffer. */
+class DirectoryIterator {
+    DIR *handle;
+    string base;
+    string current;
+    int has_current;
+
+    DirectoryIterator(const char *path, error *err) {
+        this->handle = NULL;
+        this->base = string(path == NULL ? "" : path);
+        this->current = string("");
+        this->has_current = 0;
+        error_reset(err);
+        if (path == NULL || filesystem_byte_at(path, 0) == '\0') {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "DirectoryIterator: empty directory path");
+        } else {
+            this->handle = opendir(path);
+            if (this->handle == NULL) {
+                filesystem_error_from_errno(
+                    err, "DirectoryIterator: cannot open directory", path);
+            } else {
+                (void)this->advance(err);
+            }
+        }
+    }
+
+    int advance(error *err) {
+        this->has_current = 0;
+        if (this->handle == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_IO,
+                           "DirectoryIterator: directory is not open");
+            return -1;
+        }
+        for (;;) {
+            struct dirent *entry;
+            errno = 0;
+            entry = readdir(this->handle);
+            if (entry == NULL) {
+                if (errno != 0) {
+                    filesystem_error_from_errno(
+                        err, "DirectoryIterator: cannot read directory",
+                        this->base.c_str());
+                    return -1;
+                }
+                return 0;
+            }
+            if (strcmp(entry->d_name, ".") == 0 ||
+                strcmp(entry->d_name, "..") == 0)
+                continue;
+            this->current.drop();
+            this->current = string(entry->d_name);
+            if (this->current.valid() == 0) {
+                error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                               CPLUS_EXIT_RESOURCE,
+                               "DirectoryIterator: allocation failed");
+                return -1;
+            }
+            this->has_current = 1;
+            return 1;
+        }
+    }
+
+    int valid(void) {
+        return this->has_current;
+    }
+
+    /* Advance to the next entry: 1 valid, 0 end of directory, -1 error. */
+    int next(error *err) {
+        error_reset(err);
+        return this->advance(err);
+    }
+
+    /* Entry name only (the final component). */
+    string name(void) {
+        return string(this->current.c_str());
+    }
+
+    /* Full entry path (directory joined with the entry name). */
+    string path(void) {
+        if (!this->has_current)
+            return string("");
+        return filesystem_join_string(this->base.c_str(),
+                                      this->current.c_str());
+    }
+
+    /* One-shot status of the current entry. */
+    int is_file(void) {
+        if (!this->has_current)
+            return 0;
+        return filesystem_iterator_is_file(this->base.c_str(),
+                                           this->current.c_str());
+    }
+
+    int is_directory(void) {
+        if (!this->has_current)
+            return 0;
+        return filesystem_iterator_is_directory(this->base.c_str(),
+                                                this->current.c_str());
+    }
+
+    void drop(void) {
+        if (this->handle != NULL)
+            (void)closedir(this->handle);
+        this->handle = NULL;
+        this->has_current = 0;
+        this->base.drop();
+        this->current.drop();
+    }
+};
+
+static inline FileMetadata filesystem_metadata(const char *path) {
+    FileMetadata metadata = FileMetadata(path);
+    return metadata;
+}
+
+/* ---- Directory ----------------------------------------------------------- */
+
+class Directory {
+    string path_text;
+
+    Directory(const char *path) {
+        this->path_text = string(path == NULL ? "" : path);
+    }
+
+    string path(void) {
+        return string(this->path_text.c_str());
+    }
+
+    const char *c_str(void) {
+        return this->path_text.c_str();
+    }
+
+    int exists(void) {
+        return filesystem_is_directory_path(this->path_text.c_str());
+    }
+
+    int create(error *err) {
+        error_reset(err);
+        if (this->path_text.len() == 0u) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Directory::create: empty path");
+            return STDLIB_FAIL;
+        }
+        if (mkdir(this->path_text.c_str(), 0777) != 0) {
+            filesystem_error_from_errno(err,
+                                        "Directory::create: cannot create",
+                                        this->path_text.c_str());
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+    }
+
+    int create_all(error *err) {
+        return filesystem_create_all(this->path_text.c_str(), err);
+    }
+
+    /* 1 when the directory has no entries besides "." and "..", 0 when it
+     * has entries, -1 on error with `err` set. */
+    int is_empty(error *err) {
+        DIR *handle;
+        int result = 1;
+        error_reset(err);
+        if (this->path_text.len() == 0u) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Directory::is_empty: empty path");
+            return -1;
+        }
+        handle = opendir(this->path_text.c_str());
+        if (handle == NULL) {
+            filesystem_error_from_errno(
+                err, "Directory::is_empty: cannot open directory",
+                this->path_text.c_str());
+            return -1;
+        }
+        for (;;) {
+            struct dirent *entry;
+            errno = 0;
+            entry = readdir(handle);
+            if (entry == NULL) {
+                if (errno != 0) {
+                    filesystem_error_from_errno(
+                        err, "Directory::is_empty: cannot read directory",
+                        this->path_text.c_str());
+                    result = -1;
+                }
+                break;
+            }
+            if (strcmp(entry->d_name, ".") == 0 ||
+                strcmp(entry->d_name, "..") == 0)
+                continue;
+            result = 0;
+            break;
+        }
+        closedir(handle);
+        return result;
+    }
+
+    /* Sorted full paths of every entry (excluding "." and ".."). */
+    PathList list(error *err) {
+        return filesystem_list_directory(this->path_text.c_str(), err);
+    }
+
+    PathList list_files(error *err) {
+        return filesystem_list_filtered(this->path_text.c_str(), 0, err);
+    }
+
+    PathList list_directories(error *err) {
+        return filesystem_list_filtered(this->path_text.c_str(), 1, err);
+    }
+
+    Path parent(void) {
+        string parent_text = filesystem_parent_string(this->path_text.c_str());
+        Path result = Path("");
+        result.text = parent_text;
+        return result;
+    }
+
+    DirectoryIterator iterator(error *err) {
+        return DirectoryIterator(this->path_text.c_str(), err);
+    }
+
+    int rename_to(const char *destination, error *err) {
+        error_reset(err);
+        if (destination == NULL || filesystem_byte_at(destination, 0) == '\0') {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Directory::rename_to: empty destination");
+            return STDLIB_FAIL;
+        }
+        if (this->path_text.len() == 0u) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Directory::rename_to: empty path");
+            return STDLIB_FAIL;
+        }
+        if (rename(this->path_text.c_str(), destination) != 0) {
+            filesystem_error_from_errno(
+                err, "Directory::rename_to: cannot rename",
+                this->path_text.c_str());
+            return STDLIB_FAIL;
+        }
+        this->path_text.drop();
+        this->path_text = string(destination);
+        return STDLIB_OK;
+    }
+
+    int copy_to(const char *destination, error *err) {
+        return filesystem_copy_tree(this->path_text.c_str(), destination, err);
+    }
+
+    /* Remove an empty directory. */
+    int remove(error *err) {
+        error_reset(err);
+        if (this->path_text.len() == 0u) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Directory::remove: empty path");
+            return STDLIB_FAIL;
+        }
+        if (rmdir(this->path_text.c_str()) != 0) {
+            filesystem_error_from_errno(err,
+                                        "Directory::remove: cannot remove",
+                                        this->path_text.c_str());
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+    }
+
+    /* Recursively remove the directory.  Symlinks are unlinked, never
+     * followed.  The root directory "/" is refused. */
+    int remove_all(error *err) {
+        return filesystem_remove_tree_checked(this->path_text.c_str(), err);
+    }
+
+    void drop(void) {
+        this->path_text.drop();
+    }
+};
+
+#endif
