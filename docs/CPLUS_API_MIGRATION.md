@@ -8,14 +8,14 @@ all in-repository callers have been updated in the same change.
 
 The error class is now `Error` (was `error`) and its vocabulary is:
 
-| Purpose | Modern API | Legacy spelling (still works) |
+| Purpose | API | Legacy method (still works) |
 |---|---|---|
-| Construct a successful error | `Error error = Error();` | `error err = error();` |
-| No failure recorded? | `error.success()` | `err.ok()` |
-| Failure recorded? | `error.has_error()` | `err.failed_now()` |
+| Construct a successful error | `Error error = Error();` | - (type name changed) |
+| No failure recorded? | `error.success()` | `error.ok()` |
+| Failure recorded? | `error.has_error()` | `error.failed_now()` |
 | Exit code | `error.code()` | unchanged |
 | Stable category | `error.category()` | unchanged |
-| Message text | `error.message()` | `err.what()` |
+| Message text | `error.message()` | `error.what()` |
 | Clear back to success | `error.clear()` | unchanged |
 | Record a failure | `error.set(code, message)` / `error_fail(&error, code, message)` | unchanged |
 | Record a categorized failure | `error.set_category(category, code, message)` / `error_fail_cat(...)` | unchanged |
@@ -37,6 +37,9 @@ if (error.has_error()) {
     return;
 }
 ```
+
+The type/constructor name itself is not retained as a C+ alias: the old
+spelling must be migrated (the `ok`/`failed_now`/`what` methods still work).
 
 ### `Error::success()` and `Error::failure()`
 

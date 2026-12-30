@@ -44,9 +44,10 @@ so there is nothing to audit in that area (UNSUPPORTED in this tree).
 - Canonical method vocabulary: `success()`, `has_error()`, `code()`,
   `category()`, `message()`, `clear()`, `set()`, `set_category()`.
 - Legacy methods `ok()`, `failed_now()`, `what()` remain as forwarding methods.
-- Legacy class spelling remains valid through `#define error Error`
-  (opt-out: `CPLUS_NO_LEGACY_ERROR_ALIAS`). This keeps all existing
-  `error e = error();` callers compiling.
+- `typedef Error error;` remains for C callers that spell the type in
+  declarations. C+ callers use `Error` (constructor/method lowering resolves
+  only the exact class identifier, so the typedef does not support `error()`
+  or method calls in C+); all in-repository C+ callers were migrated.
 - `Error()` constructs a successful error; `error_fail(&error, code, message)`
   and `error.set(...)` construct a failure (C+ has no static member functions,
   so `Error::success()` / `Error::failure()` are documented equivalents).
