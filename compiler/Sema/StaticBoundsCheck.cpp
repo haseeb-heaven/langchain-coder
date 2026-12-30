@@ -6117,8 +6117,13 @@ private:
       return;
     if (inUnevaluatedContext(i))
       return;
-    size_t arrayExtent = 0;
-    if (!findExtent(toks_[i].text, i, &arrayExtent))
+    const std::vector<size_t> *dims = nullptr;
+    if (!findShape(toks_[i].text, i, &dims) || dims->empty())
+      return;
+    long long arrayExtent = 1;
+    for (size_t d : *dims)
+      arrayExtent *= static_cast<long long>(d);
+    if (arrayExtent <= 0)
       return;
     size_t op = nextSig(i);
     if (!isPunct(op, "+") && !isPunct(op, "-"))
@@ -6169,11 +6174,12 @@ private:
     }
     size_t elemBytes = arrayElemBytes(toks_[i].text, i);
     if (pointee != 0 && elemBytes != 0) {
-      size_t scaled = arrayExtent * elemBytes / pointee;
+      long long scaled = arrayExtent * static_cast<long long>(elemBytes) /
+                         static_cast<long long>(pointee);
       if (scaled != 0)
         arrayExtent = scaled;
     }
-    if (isPunct(op, "+") && amount > static_cast<long>(arrayExtent))
+    if (isPunct(op, "+") && amount > arrayExtent)
       errorAt(toks_[op], "pointer arithmetic more than one past the end of '" +
                              toks_[i].text + "'");
     if (isPunct(op, "-") && amount < 0)

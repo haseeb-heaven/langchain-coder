@@ -12231,6 +12231,23 @@ static void collectVlaTypedefBounds(
                     guardDisplacement(activeDim));
           }
         }
+        size_t outer = ts.nextSig(innerB);
+        while (outer != kNPos && ts.isPunct(outer, ")"))
+          outer = ts.nextSig(outer);
+        size_t outerDim = rowPtr ? var->pointerStart + 1 : 1;
+        while (ts.isPunct(outer, "[")) {
+          size_t rb = ts.matchBracket(outer);
+          if (rb == kNPos || rb == ts.nextSig(outer))
+            break;
+          if (outerDim < var->dims.size()) {
+            std::string expr = effectiveDim(var, outerDim, i);
+            if (!expr.empty())
+              addSite(ts.nextSig(outer), rb, countFor(expr), var->name,
+                      guardDisplacement(outerDim));
+          }
+          outer = ts.nextSig(rb);
+          ++outerDim;
+        }
       }
       continue;
     }
