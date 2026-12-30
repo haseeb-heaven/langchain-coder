@@ -1,0 +1,265 @@
+/* C+ standard library: RAII wrapper over the POSIX signal API.
+ *
+ * C++-flavoured:
+ *   Signal termination = Signal(SIGTERM);
+ *   termination.install(on_terminate, &err);  // restored by drop()
+ *
+ * Installation always goes through sigaction(2), never signal(2), and drop()
+ * restores the handler that was installed before it.  The wrapper is about
+ * installing/blocking/raising signals safely, not about making arbitrary C+
+ * code callable from a handler: inside a signal handler only async-signal-safe
+ * operations are permitted (writing a `volatile sig_atomic_t`, _exit, write to
+ * a raw descriptor, ...).  Ordinary C+ operations - allocating memory,
+ * building strings, touching `error`, calling stdlib/println/Pipe/Process -
+ * are NOT async-signal-safe and must never be called from a handler.
+ *
+ * See docs/stdlib/PROCESS_ENVIRONMENT_SIGNAL.md for the full contract.
+ */
+#ifndef CPLUS_STD_SIGNAL_HP
+#define CPLUS_STD_SIGNAL_HP
+
+#include <errno.h>
+#include <signal.h>
+#include <string.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+
+#if !defined(_WIN32) && !defined(__wasi__)
+#define CPLUS_STDLIB_POSIX_SIGNAL 1
+#else
+#define CPLUS_STDLIB_POSIX_SIGNAL 0
+#endif
+
+static inline const char *stdlib_signal_error_text(int code) {
+    switch (code) {
+    case EINVAL: return "invalid argument";
+    case EPERM: return "operation not permitted";
+    case EACCES: return "permission denied";
+    case EINTR: return "interrupted system call";
+    case EAGAIN: return "resource temporarily unavailable";
+    case ENOMEM: return "out of memory";
+    default: return "system call failed";
+    }
+}
+
+/* Handler shape for install().  A handler runs in signal context and may only
+ * use async-signal-safe operations. */
+typedef void (*signal_handler)(int);
+
+class Signal {
+    int number;
+#if CPLUS_STDLIB_POSIX_SIGNAL
+    struct sigaction previous_action;
+#endif
+    int handler_installed;
+
+public:
+    /* `signal_number` is a constant such as SIGINT or SIGTERM.  The value is
+     * checked when a system call is made, so an invalid number is reported as
+     * an error by install/block/raise rather than at construction. */
+    Signal(int signal_number) {
+        this->number = signal_number;
+        this->handler_installed = 0;
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        memset(&this->previous_action, 0, sizeof(this->previous_action));
+#endif
+    }
+
+    int signal_number(void) {
+        return this->number;
+    }
+
+    int is_installed(void) {
+        return this->handler_installed != 0;
+    }
+
+    /* Install `handler` with sigaction.  sa_flags stays 0 (no SA_RESTART), so
+     * blocked system calls may return EINTR and must be retried by callers;
+     * the stdlib Process/Pipe wrappers do retry. */
+    int install(signal_handler handler, error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        struct sigaction action;
+        struct sigaction *previous_slot;
+        if (handler == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Signal::install: null handler");
+            return STDLIB_FAIL;
+        }
+        if (this->number <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Signal::install: invalid signal number");
+            return STDLIB_FAIL;
+        }
+        memset(&action, 0, sizeof(action));
+        action.sa_handler = handler;
+        sigemptyset(&action.sa_mask);
+        action.sa_flags = 0;
+        previous_slot = this->handler_installed ? (struct sigaction *)0
+                                                : &this->previous_action;
+        if (sigaction(this->number, &action, previous_slot) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_signal_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        this->handler_installed = 1;
+        return STDLIB_OK;
+#else
+        (void)handler;
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Signal::install: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Ignore the signal (SIG_IGN).  Restored by restore()/drop(). */
+    int ignore(error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        struct sigaction action;
+        struct sigaction *previous_slot;
+        if (this->number <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Signal::ignore: invalid signal number");
+            return STDLIB_FAIL;
+        }
+        memset(&action, 0, sizeof(action));
+        action.sa_handler = SIG_IGN;
+        sigemptyset(&action.sa_mask);
+        action.sa_flags = 0;
+        previous_slot = this->handler_installed ? (struct sigaction *)0
+                                                : &this->previous_action;
+        if (sigaction(this->number, &action, previous_slot) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_signal_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        this->handler_installed = 1;
+        return STDLIB_OK;
+#else
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Signal::ignore: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Restore the disposition that was in place before install/ignore.
+     * Idempotent: a signal that was never installed reports success. */
+    int restore(error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        if (!this->handler_installed)
+            return STDLIB_OK;
+        if (sigaction(this->number, &this->previous_action, NULL) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_signal_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        this->handler_installed = 0;
+        return STDLIB_OK;
+#else
+        this->handler_installed = 0;
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Signal::restore: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Add the signal to the calling thread's blocked mask. */
+    int block(error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        sigset_t set = {0};
+        if (this->number <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Signal::block: invalid signal number");
+            return STDLIB_FAIL;
+        }
+        sigemptyset(&set);
+        if (sigaddset(&set, this->number) != 0 ||
+            sigprocmask(SIG_BLOCK, &set, NULL) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_signal_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+#else
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Signal::block: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Remove the signal from the calling thread's blocked mask. */
+    int unblock(error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        sigset_t set = {0};
+        if (this->number <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Signal::unblock: invalid signal number");
+            return STDLIB_FAIL;
+        }
+        sigemptyset(&set);
+        if (sigaddset(&set, this->number) != 0 ||
+            sigprocmask(SIG_UNBLOCK, &set, NULL) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_signal_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+#else
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Signal::unblock: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* 1 when the calling thread currently blocks this signal. */
+    int is_blocked(void) {
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        sigset_t current = {0};
+        if (this->number <= 0)
+            return 0;
+        if (sigprocmask(SIG_BLOCK, NULL, &current) != 0)
+            return 0;
+        return sigismember(&current, this->number) == 1 ? 1 : 0;
+#else
+        return 0;
+#endif
+    }
+
+    /* Deliver the signal to the calling thread. */
+    int raise(error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        if (this->number <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Signal::raise: invalid signal number");
+            return STDLIB_FAIL;
+        }
+        if (raise(this->number) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_signal_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+#else
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Signal::raise: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Restore the previous handler if one was installed.  Never throws. */
+    void drop(void) {
+#if CPLUS_STDLIB_POSIX_SIGNAL
+        if (this->handler_installed) {
+            (void)sigaction(this->number, &this->previous_action, NULL);
+            this->handler_installed = 0;
+        }
+#endif
+    }
+};
+
+#endif
