@@ -284,6 +284,30 @@ int main(void) {
     string normalizedSlashText = normalizedSlash.to_string();
     check(strcmp(normalizedSlashText.c_str(), "a/b") == 0, "normalize-double-slash");
 
+    Directory dotDirectory = Directory(".");
+    check(dotDirectory.remove_all(&err) == STDLIB_FAIL, "remove-dot-refused");
+    err.clear();
+    Path dotPath = Path(".");
+    Path dotNormalized = dotPath.normalize();
+    string dotNormalizedText = dotNormalized.to_string();
+    check(strcmp(dotNormalizedText.c_str(), ".") == 0, "normalize-dot");
+    Path cancelledPath = Path("a/..");
+    Path cancelledNormalized = cancelledPath.normalize();
+    string cancelledText = cancelledNormalized.to_string();
+    check(strcmp(cancelledText.c_str(), ".") == 0, "normalize-cancel");
+    Path relativeBase = Path("a/b");
+    Path relativeSelf = relativeBase.relative_to(".", &err);
+    check(err.ok(), "relative-dot-ok");
+    string relativeSelfText = relativeSelf.to_string();
+    check(strcmp(relativeSelfText.c_str(), "a/b") == 0, "relative-dot");
+    File freshFile = File("/tmp/cplus_fs_full_test/a/new_unique.txt");
+    check(freshFile.create_new(&err) == STDLIB_OK, "create-new-fresh");
+    freshFile.close(&err);
+    freshFile.remove(&err);
+    check(sourceDir.copy_to("/tmp/cplus_fs_full_test/a/inside", &err) == STDLIB_FAIL,
+          "copy-inside-refused");
+    err.clear();
+
     check(base.remove_all(&err) == STDLIB_OK, "final-remove-all");
     check(!base.exists(), "final-gone");
     println("FILESYSTEM_API checks={} failures={}", checks, failures);

@@ -157,6 +157,11 @@ static inline string filesystem_normalize_string(const char *input) {
             stdlib_release(buffer);
             return string("");
         }
+    } else if (!absolute) {
+        if (result.append_bytes(".", 1u) != 0) {
+            stdlib_release(buffer);
+            return string("");
+        }
     }
     stdlib_release(buffer);
     return result;
@@ -344,6 +349,15 @@ static inline string filesystem_relative_string(const char *path,
     }
     if (strcmp(base_normalized.c_str(), self_normalized.c_str()) == 0) {
         result_text.append(".");
+        return result_text;
+    }
+    if (strcmp(base_normalized.c_str(), ".") == 0) {
+        if (result_text.append_bytes(self_normalized.c_str(),
+                                     strlen(self_normalized.c_str())) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Path::relative_to: allocation failed");
+            return string("");
+        }
         return result_text;
     }
     prefix_length = strlen(base_normalized.c_str());
@@ -915,6 +929,46 @@ static inline int filesystem_copy_tree(const char *source,
     return failed ? STDLIB_FAIL : STDLIB_OK;
 }
 
+/* Refuse copying a directory into itself or one of its descendants: that
+ * would otherwise recurse into the newly created copy forever. */
+static inline int filesystem_copy_tree_checked(const char *source,
+                                               const char *destination,
+                                               error *err) {
+    string source_absolute;
+    string destination_absolute;
+    size_t prefix_length;
+    error *check_error = err;
+    source_absolute = filesystem_absolute_string(source, check_error);
+    if (!source_absolute.valid()) {
+        error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                       "Directory::copy_to: cannot resolve source path");
+        return STDLIB_FAIL;
+    }
+    if (!check_error->ok()) {
+        return STDLIB_FAIL;
+    }
+    destination_absolute = filesystem_absolute_string(destination, check_error);
+    if (!destination_absolute.valid()) {
+        error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                       "Directory::copy_to: cannot resolve destination path");
+        return STDLIB_FAIL;
+    }
+    if (!check_error->ok())
+        return STDLIB_FAIL;
+    prefix_length = strlen(source_absolute.c_str());
+    if (strcmp(source_absolute.c_str(), destination_absolute.c_str()) == 0 ||
+        (strlen(destination_absolute.c_str()) > prefix_length &&
+         strncmp(destination_absolute.c_str(), source_absolute.c_str(),
+                 prefix_length) == 0 &&
+         filesystem_byte_at(destination_absolute.c_str(),
+                            prefix_length) == '/')) {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Directory::copy_to: destination is inside the source directory");
+        return STDLIB_FAIL;
+    }
+    return filesystem_copy_tree(source, destination, err);
+}
+
 /* Remove a file or directory tree.  lstat() decides the entry type, so a
  * symlink is unlinked itself and never followed. */
 static inline int filesystem_remove_tree(const char *path, error *err) {
@@ -999,9 +1053,11 @@ static inline int filesystem_remove_tree_checked(const char *path,
         return STDLIB_FAIL;
     }
     normalized = filesystem_normalize_string(path);
-    if (strcmp(normalized.c_str(), "/") == 0) {
+    if (strcmp(normalized.c_str(), "/") == 0 ||
+        strcmp(normalized.c_str(), ".") == 0 ||
+        strcmp(normalized.c_str(), "..") == 0) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                       "Directory::remove_all: refusing to remove root");
+                       "Directory::remove_all: refusing to remove root or current directory");
         return STDLIB_FAIL;
     }
     return filesystem_remove_tree(path, err);
@@ -1280,7 +1336,8 @@ class Directory {
     }
 
     int copy_to(const char *destination, error *err) {
-        return filesystem_copy_tree(this->path_text.c_str(), destination, err);
+        return filesystem_copy_tree_checked(this->path_text.c_str(),
+                                            destination, err);
     }
 
     /* Remove an empty directory. */
