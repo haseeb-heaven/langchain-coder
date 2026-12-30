@@ -776,6 +776,253 @@ class string {
         return this->append(text);
     }
 
+    /* std::string::assign: replace the whole contents with text[0..n).  The
+     * window may contain NUL bytes.  Failure-atomic: -1 leaves the string
+     * exactly as it was. */
+    int assign_n(const char *text, size_t n) {
+        char *fresh;
+        if (text == NULL) {
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "string::assign: null argument");
+            return -1;
+        }
+        if (n >= STDLIB_ALLOC_LIMIT) {
+            stdlib_note(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                        "string::assign: result too large");
+            return -1;
+        }
+        if (this->chars != NULL && n + 1u <= this->space) {
+            if (n > 0u)
+                __builtin_memmove(this->chars, text, n);
+            stdlib_view_retire(this->chars);
+            this->chars[n] = '\0';
+            this->count = n;
+            this->view_token = stdlib_view_register(this->chars, this->space);
+            return 0;
+        }
+        fresh = this->salloc(n + 1u);
+        if (fresh == NULL)
+            return -1;
+        if (n > 0u)
+            memcpy(fresh, text, n);
+        fresh[n] = '\0';
+        if (this->chars != NULL) {
+            stdlib_view_retire(this->chars);
+            this->sfree(this->chars);
+        }
+        this->chars = fresh;
+        this->count = n;
+        this->space = n + 1u;
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        return 0;
+    }
+
+    int assign(const char *text) {
+        if (text == NULL) {
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "string::assign: null argument");
+            return -1;
+        }
+        return this->assign_n(text, strlen(text));
+    }
+
+    /* std::string::append(ptr, count): append exactly n bytes.  Appending a
+     * window of this string's own buffer is supported. */
+    int append_n(const char *text, size_t n) {
+        size_t need;
+        size_t want;
+        char *fresh;
+        if (text == NULL) {
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "string::append_n: null argument");
+            return -1;
+        }
+        if (n == 0u)
+            return 0;
+        if (n > STDLIB_ALLOC_LIMIT - 1u ||
+            this->count > STDLIB_ALLOC_LIMIT - 1u - n) {
+            stdlib_note(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                        "string::append_n: result too large");
+            return -1;
+        }
+        need = this->count + n + 1u;
+        if (this->chars != NULL && need <= this->space) {
+            __builtin_memmove(this->chars + this->count, text, n);
+            this->count += n;
+            this->chars[this->count] = '\0';
+            return 0;
+        }
+        want = stdlib_string_calculate_growth(need, this->space);
+        if (want == 0u || want < need)
+            return -1;
+        fresh = this->salloc(want);
+        if (fresh == NULL)
+            return -1;
+        if (this->count > 0u && this->chars != NULL)
+            memcpy(fresh, this->chars, this->count);
+        __builtin_memmove(fresh + this->count, text, n);
+        fresh[need - 1u] = '\0';
+        if (this->chars != NULL) {
+            stdlib_view_retire(this->chars);
+            this->sfree(this->chars);
+        }
+        this->chars = fresh;
+        this->count += n;
+        this->space = want;
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        stdlib_tm_add(STDLIB_TM_GROWTH, 1);
+        return 0;
+    }
+
+    /* Append another owning string (std::string::operator+=). */
+    int append_str(string *other) {
+        if (other == NULL) {
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "string::append_str: null argument");
+            return -1;
+        }
+        if (other->chars == NULL || other->count == 0u)
+            return 0;
+        return this->append_n(other->chars, other->count);
+    }
+
+    /* std::string::insert(pos, text): insert before pos.  pos > size() and a
+     * `text` that aliases this string's buffer are refused (-1). */
+    int insert(size_t pos, const char *text) {
+        size_t n;
+        size_t need;
+        size_t want;
+        char *fresh;
+        uintptr_t base;
+        uintptr_t at;
+        if (text == NULL || pos > this->count) {
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "string::insert: null argument or offset past the end");
+            return -1;
+        }
+        n = strlen(text);
+        if (n == 0u)
+            return 0;
+        base = (uintptr_t)this->chars;
+        at = (uintptr_t)text;
+        if (this->chars != NULL && at >= base && at <= base + this->count) {
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "string::insert: text aliases this string");
+            return -1;
+        }
+        if (n > STDLIB_ALLOC_LIMIT - 1u ||
+            this->count > STDLIB_ALLOC_LIMIT - 1u - n) {
+            stdlib_note(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                        "string::insert: result too large");
+            return -1;
+        }
+        need = this->count + n + 1u;
+        if (this->chars != NULL && need <= this->space) {
+            __builtin_memmove(this->chars + pos + n, this->chars + pos,
+                              this->count - pos);
+            __builtin_memcpy(this->chars + pos, text, n);
+            this->count += n;
+            this->chars[this->count] = '\0';
+            return 0;
+        }
+        want = stdlib_string_calculate_growth(need, this->space);
+        if (want == 0u || want < need)
+            return -1;
+        fresh = this->salloc(want);
+        if (fresh == NULL)
+            return -1;
+        if (pos > 0u)
+            memcpy(fresh, this->chars, pos);
+        memcpy(fresh + pos, text, n);
+        if (this->count > pos)
+            memcpy(fresh + pos + n, this->chars + pos, this->count - pos);
+        fresh[this->count + n] = '\0';
+        if (this->chars != NULL) {
+            stdlib_view_retire(this->chars);
+            this->sfree(this->chars);
+        }
+        this->chars = fresh;
+        this->count += n;
+        this->space = want;
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        stdlib_tm_add(STDLIB_TM_GROWTH, 1);
+        return 0;
+    }
+
+    /* std::string::erase(pos, count): remove up to count bytes at pos (the
+     * count is clamped to size() - pos; pos > size() is -1). */
+    int erase(size_t pos, size_t n) {
+        size_t tail;
+        if (pos > this->count)
+            return -1;
+        if (n > this->count - pos)
+            n = this->count - pos;
+        if (n == 0u)
+            return 0;
+        if (this->chars == NULL)
+            return -1;
+        tail = this->count - pos - n;
+        if (tail > 0u)
+            __builtin_memmove(this->chars + pos, this->chars + pos + n, tail);
+        stdlib_view_retire(this->chars);
+        this->count -= n;
+        this->chars[this->count] = '\0';
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        return 0;
+    }
+
+    /* std::string::replace(pos, count, text): replace count bytes at pos with
+     * text (count clamped to size() - pos; pos > size() is -1).  `text` may
+     * alias this string's buffer; the fresh buffer is filled before release. */
+    int replace_at(size_t pos, size_t count, const char *text) {
+        size_t tlen;
+        size_t keep;
+        size_t tail;
+        size_t need;
+        size_t want;
+        char *fresh;
+        if (text == NULL || pos > this->count) {
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "string::replace_at: null argument or offset past the end");
+            return -1;
+        }
+        if (count > this->count - pos)
+            count = this->count - pos;
+        tlen = strlen(text);
+        keep = this->count - count;
+        tail = this->count - pos - count;
+        if (tlen > STDLIB_ALLOC_LIMIT - 1u ||
+            keep > STDLIB_ALLOC_LIMIT - 1u - tlen) {
+            stdlib_note(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                        "string::replace_at: result too large");
+            return -1;
+        }
+        need = keep + tlen + 1u;
+        want = stdlib_string_calculate_growth(need, this->space);
+        if (want == 0u || want < need)
+            return -1;
+        fresh = this->salloc(want);
+        if (fresh == NULL)
+            return -1;
+        if (pos > 0u)
+            memcpy(fresh, this->chars, pos);
+        if (tlen > 0u)
+            memcpy(fresh + pos, text, tlen);
+        if (tail > 0u)
+            memcpy(fresh + pos + tlen, this->chars + pos + count, tail);
+        fresh[keep + tlen] = '\0';
+        if (this->chars != NULL) {
+            stdlib_view_retire(this->chars);
+            this->sfree(this->chars);
+        }
+        this->chars = fresh;
+        this->count = keep + tlen;
+        this->space = want;
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        stdlib_tm_add(STDLIB_TM_GROWTH, 1);
+        return 0;
+    }
+
     int contains(const char *needle) {
         size_t n;
         if (this->chars == NULL || needle == NULL)
