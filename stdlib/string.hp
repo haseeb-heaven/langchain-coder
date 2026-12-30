@@ -1023,6 +1023,169 @@ class string {
         return 0;
     }
 
+    /* std::string::resize(n, fill): truncate or extend with `fill`. */
+    int resize(size_t n, char fill) {
+        size_t want;
+        char *fresh;
+        if (n >= STDLIB_ALLOC_LIMIT) {
+            stdlib_note(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                        "string::resize: result too large");
+            return -1;
+        }
+        if (n == this->count)
+            return 0;
+        if (n < this->count) {
+            if (this->chars != NULL) {
+                stdlib_view_retire(this->chars);
+                this->chars[n] = '\0';
+                this->view_token =
+                    stdlib_view_register(this->chars, this->space);
+            }
+            this->count = n;
+            return 0;
+        }
+        if (this->chars != NULL && n + 1u <= this->space) {
+            memset(this->chars + this->count, (int)(unsigned char)fill,
+                   n - this->count);
+            this->count = n;
+            this->chars[n] = '\0';
+            return 0;
+        }
+        want = stdlib_string_calculate_growth(n + 1u, this->space);
+        if (want == 0u || want < n + 1u)
+            return -1;
+        fresh = this->salloc(want);
+        if (fresh == NULL)
+            return -1;
+        if (this->count > 0u && this->chars != NULL)
+            memcpy(fresh, this->chars, this->count);
+        memset(fresh + this->count, (int)(unsigned char)fill, n - this->count);
+        fresh[n] = '\0';
+        if (this->chars != NULL) {
+            stdlib_view_retire(this->chars);
+            this->sfree(this->chars);
+        }
+        this->chars = fresh;
+        this->count = n;
+        this->space = want;
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        stdlib_tm_add(STDLIB_TM_GROWTH, 1);
+        return 0;
+    }
+
+    /* Drop spare capacity (std::string::shrink_to_fit).  Failure-atomic. */
+    int shrink_to_fit(void) {
+        char *fresh;
+        if (this->chars == NULL || this->space <= this->count + 1u)
+            return 0;
+        fresh = this->salloc(this->count + 1u);
+        if (fresh == NULL)
+            return -1;
+        if (this->count > 0u)
+            memcpy(fresh, this->chars, this->count);
+        fresh[this->count] = '\0';
+        stdlib_view_retire(this->chars);
+        this->sfree(this->chars);
+        this->chars = fresh;
+        this->space = this->count + 1u;
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        return 0;
+    }
+
+    /* std::string::swap: exchange contents, capacity and allocator binding. */
+    int swap(string *other) {
+        char *tc;
+        size_t tn;
+        size_t ts;
+        const stdlib_allocator *ta;
+        unsigned long long tt;
+        if (other == NULL)
+            return -1;
+        tc = this->chars;
+        this->chars = other->chars;
+        other->chars = tc;
+        tn = this->count;
+        this->count = other->count;
+        other->count = tn;
+        ts = this->space;
+        this->space = other->space;
+        other->space = ts;
+        ta = this->alloc;
+        this->alloc = other->alloc;
+        other->alloc = ta;
+        tt = this->view_token;
+        this->view_token = other->view_token;
+        other->view_token = tt;
+        return 0;
+    }
+
+    /* Mutable buffer access (std::string::data). */
+    char *data(void) {
+        return this->chars;
+    }
+
+    /* std::string::front / back; '\0' when empty. */
+    char front(void) {
+        return this->first();
+    }
+
+    char back(void) {
+        return this->last();
+    }
+
+    /* std::string::pop_back: remove and return the last byte ('\0' when
+     * empty). */
+    char pop_back(void) {
+        char value;
+        if (this->chars == NULL || this->count == 0u)
+            return '\0';
+        value = this->chars[this->count - 1u];
+        stdlib_view_retire(this->chars);
+        this->count -= 1u;
+        this->chars[this->count] = '\0';
+        this->view_token = stdlib_view_register(this->chars, this->space);
+        return value;
+    }
+
+    /* Checked element access: returns 0 and stores the byte in *out when the
+     * index is in range, -1 otherwise.  at() keeps the C+ compat result. */
+    int at_checked(size_t index, char *out) {
+        if (out == NULL || this->chars == NULL || index >= this->count)
+            return -1;
+        *out = this->chars[index];
+        return 0;
+    }
+
+    /* Owning substring (std::string::substr): an empty string when pos is at
+     * or past the end; the count is clamped. */
+    string substr_new(size_t pos, size_t n) {
+        string out = string("");
+        char *fresh;
+        if (this->chars == NULL || pos >= this->count)
+            return out;
+        if (n > this->count - pos)
+            n = this->count - pos;
+        if (n == 0u || n >= STDLIB_ALLOC_LIMIT)
+            return out;
+        {
+            Error e = Error();
+            fresh = (char *)stdlib_allocate(out.alloc, n + 1u, 1u, &e);
+        }
+        if (fresh == NULL)
+            return out;
+        __builtin_memcpy(fresh, this->chars + pos, n);
+        fresh[n] = '\0';
+        if (out.chars != NULL) {
+            stdlib_view_retire(out.chars);
+            stdlib_deallocate(out.alloc, (void *)out.chars, out.space);
+        }
+        out.chars = fresh;
+        out.count = n;
+        out.space = n + 1u;
+        out.view_token = stdlib_view_register(fresh, n + 1u);
+        return out;
+    }
+
     int contains(const char *needle) {
         size_t n;
         if (this->chars == NULL || needle == NULL)
