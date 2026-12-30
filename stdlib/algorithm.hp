@@ -1,0 +1,870 @@
+/* C+ standard library: algorithms over contiguous [first, last) ranges.
+ *
+ * This is the native C+ algorithm layer: every function is a template over
+ * the element type T and takes a half-open borrowed range (`T *first`,
+ * `T *last`, where `last` is one-past-the-end).  C+ has no operator
+ * overloading, so the ordering algorithms compare with `T`'s built-in `<`,
+ * equality with `==`, and the predicate/transform forms take an explicit
+ * function pointer.  `T` is therefore expected to be a scalar (or pointer)
+ * type; struct element types need their own comparison helper.
+ *
+ * Sorted-range precondition (binary_search, lower_bound, upper_bound, the
+ * heap and set algorithms): the input range MUST already be ordered by the
+ * same `<` the algorithm compares with.  The unsafe precondition is
+ * documented here and not pretended to be checked.
+ *
+ * Failure reporting: the algorithms that allocate (`alg_stable_sort`) return
+ * STDLIB_OK / STDLIB_FAIL and record the failure through stdlib_note; the
+ * others cannot fail and return an iterator/pointer/value directly.
+ *
+ * Note: templates in this header are self-contained (no template calls
+ * another template), because monomorphisation only rewrites the original
+ * translation unit, not an instantiated template body.
+ */
+#ifndef CPLUS_STD_ALGORITHM_HP
+#define CPLUS_STD_ALGORITHM_HP
+
+#include <stddef.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+#include "stdlib/iterator.hp"
+
+/* Element count of [first, last) without subtracting two pointer variables
+ * (the C+ safety pass treats a subtraction between two pointer parameters of
+ * distinct provenance as undefined, and the distance is simple to compute by
+ * walking the range). */
+#define ALG_SPAN_(first_, last_)                                               \
+    ({                                                                         \
+        __typeof__(first_) alg_walk_ = (first_);                               \
+        size_t alg_count_ = 0;                                                 \
+        while (alg_walk_ != (last_)) {                                         \
+            alg_walk_++;                                                       \
+            alg_count_++;                                                      \
+        }                                                                      \
+        alg_count_;                                                            \
+    })
+
+/* ---- element level ------------------------------------------------------- */
+
+template <typename T>
+void alg_swap(T *a, T *b) {
+    T tmp = *a;
+    *a = *b;
+    *b = tmp;
+}
+
+template <typename T>
+T alg_min(T a, T b) { return b < a ? b : a; }
+
+template <typename T>
+T alg_max(T a, T b) { return a < b ? b : a; }
+
+template <typename T>
+T *alg_min_element(T *first, T *last) {
+    T *best;
+    if (first == last) return last;
+    best = first;
+    first++;
+    while (first != last) {
+        if (*first < *best) best = first;
+        first++;
+    }
+    return best;
+}
+
+template <typename T>
+T *alg_max_element(T *first, T *last) {
+    T *best;
+    if (first == last) return last;
+    best = first;
+    first++;
+    while (first != last) {
+        if (*best < *first) best = first;
+        first++;
+    }
+    return best;
+}
+
+/* ---- non-modifying queries ---------------------------------------------- */
+
+template <typename T>
+T *alg_find(T *first, T *last, T value) {
+    while (first != last) {
+        if (*first == value) return first;
+        first++;
+    }
+    return last;
+}
+
+template <typename T>
+T *alg_find_if(T *first, T *last, int (*pred)(T)) {
+    while (first != last) {
+        if (pred(*first)) return first;
+        first++;
+    }
+    return last;
+}
+
+template <typename T>
+size_t alg_count(T *first, T *last, T value) {
+    size_t n = 0;
+    while (first != last) {
+        if (*first == value) n++;
+        first++;
+    }
+    return n;
+}
+
+template <typename T>
+size_t alg_count_if(T *first, T *last, int (*pred)(T)) {
+    size_t n = 0;
+    while (first != last) {
+        if (pred(*first)) n++;
+        first++;
+    }
+    return n;
+}
+
+template <typename T>
+int alg_all_of(T *first, T *last, int (*pred)(T)) {
+    while (first != last) {
+        if (!pred(*first)) return 0;
+        first++;
+    }
+    return 1;
+}
+
+template <typename T>
+int alg_any_of(T *first, T *last, int (*pred)(T)) {
+    while (first != last) {
+        if (pred(*first)) return 1;
+        first++;
+    }
+    return 0;
+}
+
+template <typename T>
+int alg_none_of(T *first, T *last, int (*pred)(T)) {
+    while (first != last) {
+        if (pred(*first)) return 0;
+        first++;
+    }
+    return 1;
+}
+
+template <typename T>
+size_t alg_for_each(T *first, T *last, void (*fn)(T *)) {
+    size_t n = 0;
+    while (first != last) {
+        fn(first);
+        first++;
+        n++;
+    }
+    return n;
+}
+
+template <typename T>
+int alg_equal(T *first1, T *last1, T *first2, T *last2) {
+    size_t n1 = ALG_SPAN_(first1, last1);
+    size_t n2 = ALG_SPAN_(first2, last2);
+    size_t i = 0;
+    if (n1 != n2) return 0;
+    while (i < n1) {
+        if (!(first1[i] == first2[i])) return 0;
+        i++;
+    }
+    return 1;
+}
+
+/* First element where the two ranges differ, or its end when the common
+ * prefix agrees. */
+template <typename T>
+T *alg_mismatch(T *first1, T *last1, T *first2, T *last2) {
+    while (first1 != last1 && first2 != last2) {
+        if (!(*first1 == *first2)) return first1;
+        first1++;
+        first2++;
+    }
+    return first1;
+}
+
+/* ---- binary search on a sorted range ------------------------------------ */
+
+template <typename T>
+T *alg_lower_bound(T *first, T *last, T value) {
+    size_t n = ALG_SPAN_(first, last);
+    while (n > 0) {
+        size_t half = n / 2;
+        T *mid = first + half;
+        if (*mid < value) {
+            first = mid + 1;
+            n = n - half - 1;
+        } else {
+            n = half;
+        }
+    }
+    return first;
+}
+
+template <typename T>
+T *alg_upper_bound(T *first, T *last, T value) {
+    size_t n = ALG_SPAN_(first, last);
+    while (n > 0) {
+        size_t half = n / 2;
+        T *mid = first + half;
+        if (!(value < *mid)) {
+            first = mid + 1;
+            n = n - half - 1;
+        } else {
+            n = half;
+        }
+    }
+    return first;
+}
+
+template <typename T>
+int alg_binary_search(T *first, T *last, T value) {
+    size_t n = ALG_SPAN_(first, last);
+    T *at;
+    while (n > 0) {
+        size_t half = n / 2;
+        T *mid = first + half;
+        if (*mid < value) {
+            first = mid + 1;
+            n = n - half - 1;
+        } else {
+            n = half;
+        }
+    }
+    at = first;
+    if (at == last) return 0;
+    if (*at < value) return 0;
+    if (value < *at) return 0;
+    return 1;
+}
+
+/* ---- copy / move / transform -------------------------------------------- */
+
+template <typename T>
+T *alg_copy(T *first, T *last, T *dst) {
+    while (first != last) {
+        *dst = *first;
+        dst++;
+        first++;
+    }
+    return dst;
+}
+
+/* Overlap-safe copy.  memmove has exactly the required semantics: the bytes
+ * are copied as if through a temporary buffer, so an overlapping destination
+ * never reads an element after it has been overwritten. */
+template <typename T>
+T *alg_move(T *first, T *last, T *dst) {
+    size_t n = ALG_SPAN_(first, last);
+    if (n == 0) return dst;
+    memmove((void *)dst, (const void *)first, n * sizeof(T));
+    return dst + n;
+}
+
+template <typename T>
+T *alg_transform(T *first, T *last, T *dst, T (*op)(T)) {
+    while (first != last) {
+        *dst = op(*first);
+        dst++;
+        first++;
+    }
+    return dst;
+}
+
+/* ---- replace / remove ---------------------------------------------------- */
+
+template <typename T>
+void alg_replace(T *first, T *last, T old_value, T new_value) {
+    while (first != last) {
+        if (*first == old_value) *first = new_value;
+        first++;
+    }
+}
+
+template <typename T>
+void alg_replace_if(T *first, T *last, int (*pred)(T), T new_value) {
+    while (first != last) {
+        if (pred(*first)) *first = new_value;
+        first++;
+    }
+}
+
+/* Moves every non-matching element to the front; returns the new logical end
+ * (the tail beyond it is left with moved-from values, as std::remove does). */
+template <typename T>
+T *alg_remove(T *first, T *last, T value) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t write_at = 0;
+    size_t i = 0;
+    while (i < n) {
+        if (!(first[i] == value)) {
+            first[write_at] = first[i];
+            write_at++;
+        }
+        i++;
+    }
+    return first + write_at;
+}
+
+template <typename T>
+T *alg_remove_if(T *first, T *last, int (*pred)(T)) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t write_at = 0;
+    size_t i = 0;
+    while (i < n) {
+        if (!pred(first[i])) {
+            first[write_at] = first[i];
+            write_at++;
+        }
+        i++;
+    }
+    return first + write_at;
+}
+
+/* ---- reverse / rotate / unique ------------------------------------------ */
+
+template <typename T>
+void alg_reverse(T *first, T *last) {
+    if (first == last) return;
+    last--;
+    while (first < last) {
+        T tmp = *first;
+        *first = *last;
+        *last = tmp;
+        first++;
+        last--;
+    }
+}
+
+template <typename T>
+T *alg_rotate(T *first, T *middle, T *last) {
+    T *result;
+    T *next;
+    if (first == middle) return last;
+    if (middle == last) return first;
+    result = first + (last - middle);
+    next = middle;
+    while (first != next) {
+        T tmp = *first;
+        *first = *next;
+        *next = tmp;
+        first++;
+        next++;
+        if (first == middle) {
+            if (next == last) break;
+            middle = next;
+        } else if (next == last) {
+            next = middle;
+        }
+    }
+    return result;
+}
+
+/* Drops consecutive duplicates; returns the new logical end. */
+template <typename T>
+T *alg_unique(T *first, T *last) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t write_at = 0;
+    size_t i;
+    if (n == 0) return last;
+    i = 1;
+    while (i < n) {
+        if (!(first[write_at] == first[i])) {
+            write_at++;
+            first[write_at] = first[i];
+        }
+        i++;
+    }
+    return first + write_at + 1;
+}
+
+/* ---- ordering: heap operations ------------------------------------------ */
+
+template <typename T>
+void alg_make_heap(T *first, T *last) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t start;
+    if (n < 2) return;
+    start = n / 2;
+    while (start > 0) {
+        size_t root;
+        start--;
+        root = start;
+        while (root * 2 + 1 < n) {
+            size_t child = root * 2 + 1;
+            if (child + 1 < n && first[child] < first[child + 1]) child++;
+            if (first[root] < first[child]) {
+                T tmp = first[root];
+                first[root] = first[child];
+                first[child] = tmp;
+                root = child;
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+template <typename T>
+void alg_push_heap(T *first, T *last) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t i;
+    if (n < 2) return;
+    i = n - 1;
+    while (i > 0) {
+        size_t parent = (i - 1) / 2;
+        if (first[parent] < first[i]) {
+            T tmp = first[parent];
+            first[parent] = first[i];
+            first[i] = tmp;
+            i = parent;
+        } else {
+            break;
+        }
+    }
+}
+
+template <typename T>
+void alg_pop_heap(T *first, T *last) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t root;
+    if (n < 2) return;
+    {
+        T tmp = first[0];
+        first[0] = first[n - 1];
+        first[n - 1] = tmp;
+    }
+    n--;
+    root = 0;
+    while (root * 2 + 1 < n) {
+        size_t child = root * 2 + 1;
+        if (child + 1 < n && first[child] < first[child + 1]) child++;
+        if (first[root] < first[child]) {
+            T tmp = first[root];
+            first[root] = first[child];
+            first[child] = tmp;
+            root = child;
+        } else {
+            break;
+        }
+    }
+}
+
+template <typename T>
+void alg_sort_heap(T *first, T *last) {
+    size_t n = ALG_SPAN_(first, last);
+    while (n > 1) {
+        size_t root;
+        {
+            T tmp = first[0];
+            first[0] = first[n - 1];
+            first[n - 1] = tmp;
+        }
+        n--;
+        root = 0;
+        while (root * 2 + 1 < n) {
+            size_t child = root * 2 + 1;
+            if (child + 1 < n && first[child] < first[child + 1]) child++;
+            if (first[root] < first[child]) {
+                T tmp = first[root];
+                first[root] = first[child];
+                first[child] = tmp;
+                root = child;
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+template <typename T>
+int alg_is_heap(T *first, T *last) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t i;
+    if (n < 2) return 1;
+    i = 1;
+    while (i < n) {
+        size_t parent = (i - 1) / 2;
+        if (first[parent] < first[i]) return 0;
+        i++;
+    }
+    return 1;
+}
+
+/* ---- ordering: sort, stable_sort, partial_sort -------------------------- */
+
+/* In-place heapsort: O(n log n) worst case, no allocation, not stable. */
+template <typename T>
+void alg_sort(T *first, T *last) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t start;
+    size_t end;
+    if (n < 2) return;
+    start = n / 2;
+    while (start > 0) {
+        size_t root;
+        start--;
+        root = start;
+        while (root * 2 + 1 < n) {
+            size_t child = root * 2 + 1;
+            if (child + 1 < n && first[child] < first[child + 1]) child++;
+            if (first[root] < first[child]) {
+                T tmp = first[root];
+                first[root] = first[child];
+                first[child] = tmp;
+                root = child;
+            } else {
+                break;
+            }
+        }
+    }
+    end = n;
+    while (end > 1) {
+        size_t root;
+        end--;
+        {
+            T tmp = first[0];
+            first[0] = first[end];
+            first[end] = tmp;
+        }
+        root = 0;
+        while (root * 2 + 1 < end) {
+            size_t child = root * 2 + 1;
+            if (child + 1 < end && first[child] < first[child + 1]) child++;
+            if (first[root] < first[child]) {
+                T tmp = first[root];
+                first[root] = first[child];
+                first[child] = tmp;
+                root = child;
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+/* Stable bottom-up merge sort.  Allocates one scratch buffer of n elements
+ * through stdlib_alloc; returns STDLIB_OK or STDLIB_FAIL (allocation or size
+ * overflow) after recording the failure through stdlib_note. */
+template <typename T>
+int alg_stable_sort(T *first, T *last) {
+    size_t n = ALG_SPAN_(first, last);
+    size_t width;
+    T *buffer;
+    int from_first;
+    if (n < 2) return STDLIB_OK;
+    if (n > ((size_t)-1) / sizeof(T)) {
+        stdlib_note(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                    "alg_stable_sort: size overflow");
+        return STDLIB_FAIL;
+    }
+    buffer = (T *)stdlib_alloc(n * sizeof(T));
+    if (buffer == (T *)0) {
+        stdlib_note(STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                    "alg_stable_sort: allocation failed");
+        return STDLIB_FAIL;
+    }
+    width = 1;
+    from_first = 1;
+    while (width < n) {
+        T *src = from_first ? first : buffer;
+        T *dst = from_first ? buffer : first;
+        size_t i = 0;
+        while (i < n) {
+            size_t mid = i + width;
+            size_t hi = i + width * 2;
+            size_t l;
+            size_t r;
+            size_t o;
+            if (mid > n) mid = n;
+            if (hi > n) hi = n;
+            l = i;
+            r = mid;
+            o = i;
+            while (l < mid && r < hi) {
+                if (src[r] < src[l]) {
+                    dst[o] = src[r];
+                    r++;
+                } else {
+                    dst[o] = src[l];
+                    l++;
+                }
+                o++;
+            }
+            while (l < mid) {
+                dst[o] = src[l];
+                l++;
+                o++;
+            }
+            while (r < hi) {
+                dst[o] = src[r];
+                r++;
+                o++;
+            }
+            i = hi;
+        }
+        from_first = !from_first;
+        width = width * 2;
+    }
+    if (!from_first) {
+        size_t k = 0;
+        while (k < n) {
+            first[k] = buffer[k];
+            k++;
+        }
+    }
+    stdlib_release(buffer);
+    return STDLIB_OK;
+}
+
+/* Reorders [first, middle) to hold the k smallest elements in order; the rest
+ * of the range is unspecified. */
+template <typename T>
+void alg_partial_sort(T *first, T *middle, T *last) {
+    size_t k = (size_t)(middle - first);
+    size_t n = ALG_SPAN_(first, last);
+    size_t i;
+    if (k > n) k = n;
+    if (k < 2) {
+        if (k == 1) {
+            i = 1;
+            while (i < n) {
+                if (first[i] < first[0]) {
+                    T tmp = first[0];
+                    first[0] = first[i];
+                    first[i] = tmp;
+                }
+                i++;
+            }
+        }
+        return;
+    }
+    /* max-heap over the first k elements */
+    i = k / 2;
+    while (i > 0) {
+        size_t root;
+        i--;
+        root = i;
+        while (root * 2 + 1 < k) {
+            size_t child = root * 2 + 1;
+            if (child + 1 < k && first[child] < first[child + 1]) child++;
+            if (first[root] < first[child]) {
+                T tmp = first[root];
+                first[root] = first[child];
+                first[child] = tmp;
+                root = child;
+            } else {
+                break;
+            }
+        }
+    }
+    i = k;
+    while (i < n) {
+        if (first[i] < first[0]) {
+            T tmp = first[0];
+            first[0] = first[i];
+            first[i] = tmp;
+            {
+                size_t root = 0;
+                while (root * 2 + 1 < k) {
+                    size_t child = root * 2 + 1;
+                    if (child + 1 < k && first[child] < first[child + 1]) child++;
+                    if (first[root] < first[child]) {
+                        T swap_tmp = first[root];
+                        first[root] = first[child];
+                        first[child] = swap_tmp;
+                        root = child;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        i++;
+    }
+    /* sort the k-element heap in place */
+    {
+        size_t end = k;
+        while (end > 1) {
+            size_t root;
+            end--;
+            {
+                T tmp = first[0];
+                first[0] = first[end];
+                first[end] = tmp;
+            }
+            root = 0;
+            while (root * 2 + 1 < end) {
+                size_t child = root * 2 + 1;
+                if (child + 1 < end && first[child] < first[child + 1]) child++;
+                if (first[root] < first[child]) {
+                    T tmp = first[root];
+                    first[root] = first[child];
+                    first[child] = tmp;
+                    root = child;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/* ---- numeric ------------------------------------------------------------- */
+
+template <typename T>
+T alg_accumulate(T *first, T *last, T init) {
+    T total = init;
+    while (first != last) {
+        total = total + *first;
+        first++;
+    }
+    return total;
+}
+
+/* Pairs the two ranges over their common prefix: total = init + sum(a[i]*b[i]). */
+template <typename T>
+T alg_inner_product(T *first1, T *last1, T *first2, T *last2, T init) {
+    T total = init;
+    while (first1 != last1 && first2 != last2) {
+        total = total + (*first1) * (*first2);
+        first1++;
+        first2++;
+    }
+    return total;
+}
+
+template <typename T>
+T *alg_adjacent_difference(T *first, T *last, T *dst) {
+    T previous;
+    if (first == last) return dst;
+    previous = *first;
+    *dst = previous;
+    dst++;
+    first++;
+    while (first != last) {
+        T current = *first;
+        *dst = current - previous;
+        previous = current;
+        dst++;
+        first++;
+    }
+    return dst;
+}
+
+/* ---- sorted-range set operations ---------------------------------------- */
+
+template <typename T>
+int alg_includes(T *first1, T *last1, T *first2, T *last2) {
+    while (first2 != last2) {
+        if (first1 == last1) return 0;
+        if (*first2 < *first1) return 0;
+        if (!(*first1 < *first2)) first2++;
+        first1++;
+    }
+    return 1;
+}
+
+template <typename T>
+T *alg_set_union(T *first1, T *last1, T *first2, T *last2, T *dst) {
+    while (first1 != last1 && first2 != last2) {
+        if (*first1 < *first2) {
+            *dst = *first1;
+            first1++;
+        } else if (*first2 < *first1) {
+            *dst = *first2;
+            first2++;
+        } else {
+            *dst = *first1;
+            first1++;
+            first2++;
+        }
+        dst++;
+    }
+    while (first1 != last1) {
+        *dst = *first1;
+        first1++;
+        dst++;
+    }
+    while (first2 != last2) {
+        *dst = *first2;
+        first2++;
+        dst++;
+    }
+    return dst;
+}
+
+template <typename T>
+T *alg_set_intersection(T *first1, T *last1, T *first2, T *last2, T *dst) {
+    while (first1 != last1 && first2 != last2) {
+        if (*first1 < *first2) {
+            first1++;
+        } else if (*first2 < *first1) {
+            first2++;
+        } else {
+            *dst = *first1;
+            dst++;
+            first1++;
+            first2++;
+        }
+    }
+    return dst;
+}
+
+template <typename T>
+T *alg_set_difference(T *first1, T *last1, T *first2, T *last2, T *dst) {
+    while (first1 != last1) {
+        if (first2 == last2) {
+            *dst = *first1;
+            dst++;
+            first1++;
+        } else if (*first1 < *first2) {
+            *dst = *first1;
+            dst++;
+            first1++;
+        } else if (*first2 < *first1) {
+            first2++;
+        } else {
+            first1++;
+            first2++;
+        }
+    }
+    return dst;
+}
+
+template <typename T>
+T *alg_set_symmetric_difference(T *first1, T *last1, T *first2, T *last2,
+                                T *dst) {
+    while (first1 != last1 && first2 != last2) {
+        if (*first1 < *first2) {
+            *dst = *first1;
+            dst++;
+            first1++;
+        } else if (*first2 < *first1) {
+            *dst = *first2;
+            dst++;
+            first2++;
+        } else {
+            first1++;
+            first2++;
+        }
+    }
+    while (first1 != last1) {
+        *dst = *first1;
+        dst++;
+        first1++;
+    }
+    while (first2 != last2) {
+        *dst = *first2;
+        dst++;
+        first2++;
+    }
+    return dst;
+}
+
+#endif /* CPLUS_STD_ALGORITHM_HP */
