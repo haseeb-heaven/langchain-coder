@@ -6,10 +6,12 @@
 #ifndef CPLUS_STD_FS_HP
 #define CPLUS_STD_FS_HP
 
+#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
@@ -121,5 +123,142 @@ static inline int fs_mkdtemp(char *tmpl, size_t size, error *err) {
     return STDLIB_OK;
 #endif
 }
+
+/* 1 when the path exists and is a symbolic link itself (not its target). */
+static inline int path_is_symlink(const char *path) {
+    struct stat info;
+    if (path == NULL)
+        return 0;
+    if (lstat(path, &info) != 0)
+        return 0;
+    return S_ISLNK(info.st_mode) ? 1 : 0;
+}
+
+/* Permission bits of a path, masked to the 07777 bits (rwx + sticky/setgid/
+ * setuid).  Returns STDLIB_OK, STDLIB_FAIL with the error record set. */
+static inline int path_permissions(const char *path, unsigned int *mode,
+                                   error *err) {
+    struct stat info;
+    error_reset(err);
+    if (path == NULL || mode == NULL) {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "path_permissions: null path or result");
+        return STDLIB_FAIL;
+    }
+    if (stat(path, &info) != 0) {
+        error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO, strerror(errno));
+        return STDLIB_FAIL;
+    }
+    *mode = (unsigned int)(info.st_mode & (mode_t)07777);
+    return STDLIB_OK;
+}
+
+static inline int path_set_permissions(const char *path, unsigned int mode,
+                                       error *err) {
+    error_reset(err);
+    if (path == NULL) {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "path_set_permissions: null path");
+        return STDLIB_FAIL;
+    }
+    if (chmod(path, (mode_t)mode) != 0) {
+        error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO, strerror(errno));
+        return STDLIB_FAIL;
+    }
+    return STDLIB_OK;
+}
+
+/* Last modification time in seconds since the epoch (as long long, which is
+ * at least as wide as time_t on every supported target). */
+static inline int path_modified_time(const char *path, long long *seconds,
+                                     error *err) {
+    struct stat info;
+    error_reset(err);
+    if (path == NULL || seconds == NULL) {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "path_modified_time: null path or result");
+        return STDLIB_FAIL;
+    }
+    if (stat(path, &info) != 0) {
+        error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO, strerror(errno));
+        return STDLIB_FAIL;
+    }
+    *seconds = (long long)info.st_mtime;
+    return STDLIB_OK;
+}
+
+/* RAII directory stream.  `directory d = directory(path);` opens it, `drop()`
+ * (and the automatic destructor) closes it.  Entries are returned one name at
+ * a time into a caller-provided buffer; the buffer is never overrun and an
+ * overlong name is reported instead of truncated. */
+class directory {
+    DIR *handle;
+
+    directory(const char *path) {
+        this->handle = path == NULL ? (DIR *)0 : opendir(path);
+    }
+
+    int is_open(void) {
+        return this->handle != NULL ? 1 : 0;
+    }
+
+    /* STDLIB_OK with the next entry name copied into name, STDLIB_EOF when
+     * the directory ends, STDLIB_FAIL with err filled on an error. */
+    int next_entry(char *name, size_t capacity, error *err) {
+        struct dirent *entry;
+        size_t length;
+        error_reset(err);
+        if (name == NULL || capacity == 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "directory::next_entry: invalid buffer");
+            return STDLIB_FAIL;
+        }
+        if (this->handle == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           "directory::next_entry: directory is not open");
+            return STDLIB_FAIL;
+        }
+        errno = 0;
+        entry = readdir(this->handle);
+        if (entry == NULL) {
+            if (errno != 0) {
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                               strerror(errno));
+                return STDLIB_FAIL;
+            }
+            return STDLIB_EOF;
+        }
+        length = strlen(entry->d_name);
+        if (length >= capacity) {
+            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                           "directory::next_entry: entry name is longer than the buffer");
+            return STDLIB_FAIL;
+        }
+        memcpy(name, entry->d_name, length + 1u);
+        return STDLIB_OK;
+    }
+
+    int close(error *err) {
+        error_reset(err);
+        if (this->handle == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_IO,
+                           "directory::close: directory already closed");
+            return STDLIB_FAIL;
+        }
+        if (closedir(this->handle) != 0) {
+            this->handle = NULL;
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO, strerror(errno));
+            return STDLIB_FAIL;
+        }
+        this->handle = NULL;
+        return STDLIB_OK;
+    }
+
+    void drop(void) {
+        if (this->handle != NULL)
+            closedir(this->handle);
+        this->handle = NULL;
+    }
+};
 
 #endif
