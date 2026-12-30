@@ -303,7 +303,11 @@ static int contains_word(const char *text, const char *word) {
     return 0;
 }
 
-/* \bNAME\s*\( -- name followed by optional whitespace and an opening paren. */
+/* \bNAME\s*(?:<template-args>\s*)?\( -- name followed by optional whitespace,
+ * an optional template argument list, and an opening paren.  A class
+ * template constructor call is written `Result<int, int>(...)` and a
+ * function template call `swap_values<int>(...)`, so the template argument
+ * list has to count as a call site too. */
 static int contains_call(const char *text, const char *name) {
     size_t n = strlen(name);
     const char *p = text;
@@ -313,6 +317,22 @@ static int contains_call(const char *text, const char *name) {
         if (p > text && is_wordc(*(p - 1))) { p++; continue; }
         q = p + n;
         while (is_ws(*q)) q++;
+        if (*q == '<') {
+            int depth = 0;
+            const char *scan = q;
+            while (*scan != '\0' && *scan != '\n' && *scan != ';') {
+                if (*scan == '<') depth++;
+                else if (*scan == '>') {
+                    depth--;
+                    if (depth == 0) { scan++; break; }
+                }
+                scan++;
+            }
+            if (depth == 0) {
+                q = scan;
+                while (is_ws(*q)) q++;
+            }
+        }
         if (*q == '(') return 1;
         p++;
     }
