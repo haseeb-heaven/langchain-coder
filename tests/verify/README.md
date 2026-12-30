@@ -64,6 +64,22 @@ unexpected exit code are never converted into a rejection or a pass.
   - `<name>.extra` lists additional source files for the same compilation
     (cross-TU and C interoperability fixtures).
 
+## New stdlib API verification
+
+`stdlib_api_registry.json` tracks the stdlib modernization workstreams that
+add public APIs (workstream id, PR, headers, tests, key API terms, test
+commands). `run_stdlib_api_verification.py` reports one consolidated status
+per workstream:
+
+```sh
+CPLUS_BIN=$PWD/build/c+ python3 tests/verify/run_stdlib_api_verification.py
+```
+
+A workstream whose new API terms are not yet on this head is `NOT_TESTED`
+("pending PR #NNN"), never `PASS`. Once landed it is `PASS` only when its
+header and tests exist, every API term is referenced by those tests, and every
+listed test command exits 0; otherwise it is `FAIL`.
+
 ## Existing infrastructure reused per dimension
 
 | Dimension | Fixtures | Reused suite |
