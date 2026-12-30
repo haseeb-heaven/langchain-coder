@@ -115,6 +115,70 @@
       "run": "cd games/pacman && ./build.sh && ./bin/pacman"
     },
     {
+      "slug": "neon-breakout",
+      "folder": "games/neon-breakout",
+      "summary": "Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3)",
+      "tags": [
+        "games",
+        "Games"
+      ],
+      "screenshot": "neon-breakout-gameplay.png",
+      "screenshotAlt": "neon-breakout: Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3)",
+      "screenshotWidth": 800,
+      "screenshotHeight": 600,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd games/neon-breakout && ./build.sh && ./bin/neon-breakout"
+    },
+    {
+      "slug": "sky-dash",
+      "folder": "games/sky-dash",
+      "summary": "Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3)",
+      "tags": [
+        "games",
+        "Games"
+      ],
+      "screenshot": "sky-dash-gameplay.png",
+      "screenshotAlt": "sky-dash: Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3)",
+      "screenshotWidth": 960,
+      "screenshotHeight": 540,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd games/sky-dash && ./build.sh && ./bin/sky-dash"
+    },
+    {
+      "slug": "super-goose",
+      "folder": "games/super-goose",
+      "summary": "Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3)",
+      "tags": [
+        "games",
+        "Games"
+      ],
+      "screenshot": "super-goose-gameplay.png",
+      "screenshotAlt": "super-goose: Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3)",
+      "screenshotWidth": 960,
+      "screenshotHeight": 540,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd games/super-goose && ./build.sh && ./bin/super-goose"
+    },
+    {
+      "slug": "voxel-runner",
+      "folder": "games/voxel-runner",
+      "summary": "3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX",
+      "tags": [
+        "games",
+        "Games 3D"
+      ],
+      "screenshot": "voxel-runner-gameplay.png",
+      "screenshotAlt": "voxel-runner: 3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX",
+      "screenshotWidth": 1920,
+      "screenshotHeight": 1200,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd games/voxel-runner && ./build.sh && ./bin/voxel-runner"
+    },
+    {
       "slug": "cplusdb",
       "folder": "apps/cplusdb",
       "summary": "Single-file Git-style branching database with branch / diff / merge / restore",
@@ -755,6 +819,54 @@
       "run": "cd apps/macos-computer-use && ./build.sh && ./bin/macos-computer-use"
     },
     {
+      "slug": "devbox",
+      "folder": "apps/devbox",
+      "summary": "Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary",
+      "tags": [
+        "apps",
+        "CLI & devtools"
+      ],
+      "screenshot": "devbox-demo.png",
+      "screenshotAlt": "devbox: Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary",
+      "screenshotWidth": 1292,
+      "screenshotHeight": 764,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd apps/devbox && ./build.sh && ./bin/devbox --help"
+    },
+    {
+      "slug": "sysbench",
+      "folder": "apps/sysbench",
+      "summary": "CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output",
+      "tags": [
+        "apps",
+        "CLI & devtools"
+      ],
+      "screenshot": "sysbench-quick.png",
+      "screenshotAlt": "sysbench: CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output",
+      "screenshotWidth": 1306,
+      "screenshotHeight": 824,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd apps/sysbench && ./build.sh && ./bin/sysbench --quick"
+    },
+    {
+      "slug": "sysmon",
+      "folder": "apps/sysmon",
+      "summary": "Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes",
+      "tags": [
+        "apps",
+        "CLI & devtools"
+      ],
+      "screenshot": "sysmon-live.png",
+      "screenshotAlt": "sysmon: Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes",
+      "screenshotWidth": 1438,
+      "screenshotHeight": 988,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd apps/sysmon && ./build.sh && ./bin/sysmon"
+    },
+    {
       "slug": "cody",
       "folder": "apps/cody",
       "summary": "Keyboard-first code editor in Modern C+ on SDL3 (formerly smoo): tabs, workspace tree, syntax highlighting, regex find & replace, command palette, piece-table buffer — also runs in the browser via WebAssembly",
@@ -993,6 +1105,70 @@
       "browserApp": null,
       "releaseAsset": null,
       "run": "cd apps/cinkscape && ./build.sh && ./bin/cinkscape"
+    },
+    {
+      "slug": "calculator",
+      "folder": "apps/calculator",
+      "summary": "Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "screenshot": "calculator.png",
+      "screenshotAlt": "calculator: Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery",
+      "screenshotWidth": 360,
+      "screenshotHeight": 480,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd apps/calculator && ./build.sh && ./bin/calculator"
+    },
+    {
+      "slug": "pomodoro",
+      "folder": "apps/pomodoro",
+      "summary": "Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3)",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "screenshot": "pomodoro.png",
+      "screenshotAlt": "pomodoro: Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3)",
+      "screenshotWidth": 420,
+      "screenshotHeight": 520,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd apps/pomodoro && ./build.sh && ./bin/pomodoro"
+    },
+    {
+      "slug": "e-journal",
+      "folder": "apps/e-journal",
+      "summary": "Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3)",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "screenshot": "e-journal.png",
+      "screenshotAlt": "e-journal: Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3)",
+      "screenshotWidth": 1020,
+      "screenshotHeight": 660,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd apps/e-journal && ./build.sh && ./bin/e-journal"
+    },
+    {
+      "slug": "pixel-studio",
+      "folder": "apps/pixel-studio",
+      "summary": "Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3)",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "screenshot": "pixel-studio.png",
+      "screenshotAlt": "pixel-studio: Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3)",
+      "screenshotWidth": 980,
+      "screenshotHeight": 640,
+      "browserApp": null,
+      "releaseAsset": null,
+      "run": "cd apps/pixel-studio && ./build.sh && ./bin/pixel-studio"
     }
   ]
 }
