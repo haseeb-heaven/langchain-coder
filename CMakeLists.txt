@@ -426,6 +426,12 @@ install(TARGETS c+ cplus_runtime
   ARCHIVE DESTINATION lib)
 install(DIRECTORY runtime/include/cplus/ DESTINATION include/cplus
   FILES_MATCHING PATTERN "*.h")
+# Expose the top-level C+ stdlib headers under the same `<cplus/...>` include
+# namespace as the runtime headers, so `#include <cplus/gfx_sdl3.hp>` works
+# without adding the stdlib directory to the search path (issue #1010).
+file(GLOB CPLUS_STDLIB_PUBLIC_HEADERS CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/*.hp")
+install(FILES ${CPLUS_STDLIB_PUBLIC_HEADERS} DESTINATION include/cplus)
 # The driver instruments runtime/cplus_runtime.c (bounds checks) for sanitizer
 # builds and looks for it relative to its own install tree.  Ship the source so
 # an extracted release tarball can do that without a source checkout; without
