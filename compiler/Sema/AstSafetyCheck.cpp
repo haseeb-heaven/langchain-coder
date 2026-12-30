@@ -10546,8 +10546,35 @@ public:
     if (!arrayType)
       return true;
     long long signedIndex = 0;
-    if (!evalIndexValue(subscript->getIdx(), signedIndex))
+    if (!evalIndexValue(subscript->getIdx(), signedIndex)) {
+      // A dynamic subscript into a fixed-size array member (`p->arr[i]`,
+      // `a.arr[i]`) has no standalone binding for the token-level pass to
+      // guard, so record the site here where the member's extent is exact
+      // (issue #987).  Multi-dimensional member rows (`p->m[i][j]`) walk
+      // back to the same member root.
+      const Expr *root = base;
+      while (const auto *row = dyn_cast<ArraySubscriptExpr>(root))
+        root = row->getBase()->IgnoreParenImpCasts();
+      if (const auto *member = dyn_cast<MemberExpr>(root)) {
+        if (const auto *field = dyn_cast<FieldDecl>(member->getMemberDecl())) {
+          SourceManager &sm = ctx_.getSourceManager();
+          SourceLocation ib = subscript->getIdx()->getBeginLoc();
+          SourceLocation rb = subscript->getRBracketLoc();
+          if (ib.isValid() && rb.isValid() && !ib.isMacroID() &&
+              !rb.isMacroID() && sm.getFileID(ib) == sm.getMainFileID() &&
+              sm.getFileID(rb) == sm.getMainFileID()) {
+            CheckedBoundsSite site;
+            site.indexBegin = sm.getFileOffset(ib);
+            site.indexEnd = sm.getFileOffset(rb);
+            site.close = sm.getFileOffset(rb);
+            site.count = std::to_string(arrayType->getSize().getZExtValue());
+            site.name = field->getNameAsString();
+            boundsSites_.push_back(std::move(site));
+          }
+        }
+      }
       return true;
+    }
     if (signedIndex < 0) {
       report(subscript->getBeginLoc(),
              "array index " + std::to_string(signedIndex) + " is negative");
