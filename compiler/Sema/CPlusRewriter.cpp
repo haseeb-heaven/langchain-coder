@@ -11472,99 +11472,86 @@ static void collectVlaTypedefBounds(
       segs.push_back({{segStart, b}, sign});
       if (segs.size() > 1) {
         PtrEval ptr;
-        size_t ptrCount = 0;
-        long pendingBytes = 0;
-        bool allOk = true;
-        std::vector<std::pair<long, int>> constants;
+        std::vector<std::pair<int, std::string>> scalars;
+        int ptrCount = 0;
         for (const auto &seg : segs) {
-          if (seg.first.first >= seg.first.second) {
-            allOk = false;
-            break;
-          }
+          if (seg.first.first >= seg.first.second)
+            return bad;
           PtrEval t = self(self, seg.first.first, seg.first.second);
-          if (!t.valid) {
-            allOk = false;
-            break;
-          }
+          if (!t.valid)
+            return bad;
           if (t.isPointer) {
             ptr = t;
             ++ptrCount;
           } else {
-            constants.push_back({t.constVal, seg.second});
+            scalars.push_back({seg.second, t.scalarExpr});
           }
         }
-        if (!allOk || ptrCount != 1 || ptr.pointeeSize == 0)
+        if (ptrCount > 1)
           return bad;
-        for (const auto &c : constants)
-          pendingBytes += c.first * c.second *
-                          static_cast<long>(ptr.pointeeSize);
-        ptr.byteShift += pendingBytes;
-        return ptr;
+        if (ptrCount == 1) {
+          for (const auto &sc : scalars)
+            ptr.shiftExpr =
+                combineShiftExpr(ptr.shiftExpr, sc.first, sc.second);
+          return ptr;
+        }
+        PtrEval scalar;
+        scalar.valid = true;
+        for (const auto &sc : scalars)
+          scalar.scalarExpr =
+              combineShiftExpr(scalar.scalarExpr, sc.first, sc.second);
+        return scalar;
       }
-      if (ts.isPunct(a, "-")) {
-        PtrEval inner = self(self, ts.nextSig(a), b);
-        if (!inner.valid || inner.isPointer)
-          return bad;
-        inner.constVal = -inner.constVal;
-        return inner;
+      if (toks[a].kind == TokKind::Identifier) {
+        size_t cursor = ts.nextSig(a);
+        size_t subscripts = 0;
+        while (cursor != kNPos && cursor < b && ts.isPunct(cursor, "[")) {
+          size_t rb = ts.matchBracket(cursor);
+          if (rb == kNPos || rb >= b)
+            return bad;
+          ++subscripts;
+          cursor = ts.nextSig(rb);
+        }
+        if (cursor == kNPos || cursor >= b) {
+          VlaTypedefVarInfo *src = findVar(toks[a].text, pos);
+          if (src && !src->dims.empty()) {
+            if (subscripts >= src->dims.size())
+              return bad;
+            std::string product;
+            for (size_t d = subscripts; d < src->dims.size(); ++d) {
+              std::string part = effectiveDim(src, d, pos);
+              if (part.empty())
+                return bad;
+              if (product.empty())
+                product = part;
+              else
+                product = "(" + product + " * " + part + ")";
+            }
+            if (product.empty())
+              return bad;
+            size_t srcSize = scalarSizeBytes(src->baseType);
+            if (srcSize == 0)
+              return bad;
+            PtrEval t;
+            t.valid = true;
+            t.isPointer = true;
+            t.pointeeSize = srcSize;
+            t.byteExtent =
+                srcSize == 1 ? product
+                             : "((" + product + ") * " +
+                                   std::to_string(srcSize) + ")";
+            t.shiftExpr =
+                src->scalarPointer ? effectiveShiftExpr(src, 0, pos) : "0";
+            return t;
+          }
+        }
       }
-      if (toks[a].kind == TokKind::Number) {
-        char *ep = nullptr;
-        long v = std::strtol(toks[a].text.c_str(), &ep, 0);
-        if (!ep || *ep != '\0')
-          return bad;
-        size_t nxt = ts.nextSig(a);
-        if (nxt != kNPos && nxt < b)
-          return bad;
-        PtrEval c;
-        c.valid = true;
-        c.constVal = v;
-        return c;
-      }
-      if (toks[a].kind != TokKind::Identifier)
+      PtrEval scalar;
+      scalar.valid = true;
+      scalar.scalarExpr = rawSlice(a, b);
+      if (scalar.scalarExpr.empty())
         return bad;
-      VlaTypedefVarInfo *src = findVar(toks[a].text, pos);
-      if (!src || src->dims.empty())
-        return bad;
-      size_t cursor = ts.nextSig(a);
-      size_t subscripts = 0;
-      while (cursor != kNPos && cursor < b && ts.isPunct(cursor, "[")) {
-        size_t rb = ts.matchBracket(cursor);
-        if (rb == kNPos || rb >= b)
-          return bad;
-        ++subscripts;
-        cursor = ts.nextSig(rb);
-      }
-      if (cursor != kNPos && cursor < b)
-        return bad;
-      if (subscripts >= src->dims.size())
-        return bad;
-      std::string product;
-      for (size_t d = subscripts; d < src->dims.size(); ++d) {
-        std::string part = effectiveDim(src, d, pos);
-        if (part.empty())
-          return bad;
-        if (product.empty())
-          product = part;
-        else
-          product = "(" + product + " * " + part + ")";
-      }
-      if (product.empty())
-        return bad;
-      size_t srcSize = scalarSizeBytes(src->baseType);
-      if (srcSize == 0)
-        return bad;
-      PtrEval t;
-      t.valid = true;
-      t.isPointer = true;
-      t.pointeeSize = srcSize;
-      t.byteExtent =
-          srcSize == 1 ? product
-                       : "((" + product + ") * " +
-                             std::to_string(srcSize) + ")";
-      long inherited = src->scalarPointer ? effectiveShift(src, 0, pos) : 0;
-      t.byteShift = inherited * static_cast<long>(srcSize);
-      return t;
+      return scalar;
     };
     PtrEval ev = evalExpr(evalExpr, initStart, initEnd);
     if (!ev.valid || !ev.isPointer || ev.pointeeSize == 0)
@@ -11572,15 +11559,30 @@ static void collectVlaTypedefBounds(
     size_t dstSize = scalarSizeBytes(ptrType);
     if (dstSize == 0)
       dstSize = 1;
-    if (ev.byteShift % static_cast<long>(dstSize) != 0)
+    std::string finalShift =
+        scaleShiftExpr(ev.shiftExpr, ev.pointeeSize, dstSize);
+    if (finalShift.empty())
       return std::string();
-    *shiftOut = ev.byteShift / static_cast<long>(dstSize);
+    *shiftExprOut = finalShift.empty() ? "0" : finalShift;
     if (dstSize == 1)
       return ev.byteExtent;
     return "((" + ev.byteExtent + ") / " + std::to_string(dstSize) + ")";
   };
   // Assignment and pointer-step events keep dynamic bounds current and
   // invalidate a VLA typedef extent when a pointer is rebound elsewhere.
+  auto rangeText = [&](size_t a, size_t b) -> std::string {
+    std::string out = sliceAlias(src, toks, a, b);
+    if (!out.empty())
+      return out;
+    for (size_t k = a; k < b; ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (!out.empty())
+        out += " ";
+      out += toks[k].text;
+    }
+    return out;
+  };
   for (size_t k = 0; k < toks.size(); ++k) {
     bool isAssign = ts.isPunct(k, "=");
     bool isAdd = ts.isPunct(k, "+=");
@@ -11599,34 +11601,34 @@ static void collectVlaTypedefBounds(
       size_t initStart = kNPos, initEnd = kNPos;
       initializerRange(k, &initStart, &initEnd);
       if (var->scalarPointer) {
-        long boundShift = 0;
+        std::string boundShift = "0";
         std::string bound = resolveElementBound(
             initStart, initEnd, var->baseType, lhs, &boundShift);
-        var->changes.push_back({k, 0, bound, boundShift});
+        var->changes.push_back(
+            {k, 0, bound, 0, bound.empty() ? std::string() : boundShift});
       } else if (var->pointerStart != kNPos) {
-        long boundShift = 0;
+        std::string boundShift = "0";
         std::string bound =
             inferRowBound(initStart, initEnd, lhs, &boundShift);
         var->changes.push_back(
-            {k, var->pointerStart, bound, boundShift});
+            {k, var->pointerStart, bound, 0,
+             bound.empty() ? std::string() : boundShift});
       }
     } else {
-      size_t vtok = ts.nextSig(k);
-      if (vtok == kNPos || toks[vtok].kind != TokKind::Number)
+      size_t rhsStart = kNPos, rhsEnd = kNPos;
+      initializerRange(k, &rhsStart, &rhsEnd);
+      std::string rhs = rangeText(rhsStart, rhsEnd);
+      if (rhs.empty())
         continue;
-      char *ep = nullptr;
-      long delta = std::strtol(toks[vtok].text.c_str(), &ep, 0);
-      if (!ep || *ep != '\0')
-        continue;
-      if (isSub)
-        delta = -delta;
       size_t dimIdx = var->scalarPointer ? 0 : var->pointerStart;
       if (dimIdx == kNPos || dimIdx >= var->dims.size())
         continue;
       std::string cur = effectiveDim(var, dimIdx, lhs);
       if (!cur.empty()) {
-        long curShift = effectiveShift(var, dimIdx, lhs);
-        var->changes.push_back({k, dimIdx, cur, curShift + delta});
+        std::string curShift = effectiveShiftExpr(var, dimIdx, lhs);
+        std::string nextShift =
+            combineShiftExpr(curShift, isSub ? -1 : 1, rhs);
+        var->changes.push_back({k, dimIdx, cur, 0, nextShift});
       }
     }
   }
@@ -11653,9 +11655,10 @@ static void collectVlaTypedefBounds(
     std::string cur = effectiveDim(var, dimIdx, k);
     if (cur.empty())
       continue;
-    long curShift = effectiveShift(var, dimIdx, k);
-    long delta = isInc ? 1 : -1;
-    var->changes.push_back({k, dimIdx, cur, curShift + delta});
+    std::string curShift = effectiveShiftExpr(var, dimIdx, k);
+    std::string nextShift =
+        combineShiftExpr(curShift, isInc ? 1 : -1, "1");
+    var->changes.push_back({k, dimIdx, cur, 0, nextShift});
   }
   if (vars.empty())
     return;
@@ -11699,13 +11702,13 @@ static void collectVlaTypedefBounds(
   size_t tempCounter = 0;
   auto addSite = [&](size_t idxTok, size_t closeTok,
                      const std::string &count, const std::string &name,
-                     long displacement = 0) {
+                     const std::string &displacementExpr = std::string()) {
     size_t idxBegin = toks[idxTok].offset;
     size_t closeOff = toks[closeTok].offset;
     if (idxBegin >= closeOff)
       return;
     outSites.push_back(CheckedBoundsSite{
-        idxBegin, closeOff, closeOff, count, name, displacement});
+        idxBegin, closeOff, closeOff, count, name, 0, displacementExpr});
   };
 
   for (size_t i = 0; i < toks.size(); ++i) {
@@ -11907,7 +11910,7 @@ static void collectVlaTypedefBounds(
           std::string expr = effectiveDim(var, dimIdx, i);
           if (!expr.empty())
             addSite(ts.nextSig(cur), rb, countFor(expr), var->name,
-                    effectiveShift(var, dimIdx, i));
+                    effectiveShiftExpr(var, dimIdx, i));
         }
         lastRb = rb;
         ++innerSubs;
@@ -12180,7 +12183,12 @@ std::string instrumentDynamicArrayBounds(
           guardedIndexOffsets.count(site.indexBegin))
         continue;
       guardedIndexOffsets.insert(site.indexBegin);
-      if (site.displacement == 0) {
+      std::string disp = !site.displacementExpr.empty()
+                             ? site.displacementExpr
+                             : (site.displacement != 0
+                                    ? std::to_string(site.displacement)
+                                    : std::string());
+      if (disp.empty() || disp == "0") {
         insertions.push_back({site.indexBegin, kNPos, 0,
                               "__cplus_bounds_check((size_t)(", 0});
         insertions.push_back({site.close, kNPos, 2,
@@ -12188,7 +12196,6 @@ std::string instrumentDynamicArrayBounds(
                                   site.name + "\")",
                               0});
       } else {
-        std::string disp = std::to_string(site.displacement);
         insertions.push_back(
             {site.indexBegin, kNPos, 0,
              "((long)__cplus_bounds_check((size_t)((", 0});
