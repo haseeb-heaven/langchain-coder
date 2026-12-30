@@ -253,6 +253,15 @@ else
   bad "reject_private_call_via_token_pasting_macro" "expected exit 1; see tests/visibility/out/macro_paste_private.log"
 fi
 
+"$CPLUS" -fsyntax-only "$ROOT/tests/visibility/cross_tu/app/main_fail_macro_object_paste_private.cp" >"$OUT/macro_object_paste_private.log" 2>&1
+rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "[CPLUS-VISIBILITY] function 'provider_secret' is private" "$OUT/macro_object_paste_private.log" &&
+   grep -qF "(expanded from macro 'SEC')" "$OUT/macro_object_paste_private.log"; then
+  ok "reject_private_call_via_object_paste_macro"
+else
+  bad "reject_private_call_via_object_paste_macro" "expected exit 1; see tests/visibility/out/macro_object_paste_private.log"
+fi
+
 # 17. Positive: variadic and token-pasting wrappers around a public function
 #     stay accepted.
 if "$CPLUS" --sanitize=none "$ROOT/tests/visibility/cross_tu/app/main_public_macro_variadic_paste.cp" \

@@ -4462,10 +4462,69 @@ private:
     return 0;
   }
 
-  /// Precompute every token that sits in an unevaluated operand: an
-  /// unselected `_Generic` association, or the dead short-circuit/conditional
-  /// arm decidable from a constant condition (issue #941).  Doing this once
-  /// keeps the per-token checks O(1) on large TUs.
+  /// Exclusive end index of the unary-expression operand starting at `start`,
+  /// used to mark the unevaluated operand of `sizeof`/`_Alignof`.
+  size_t unaryExprEnd(size_t start) const {
+    if (start >= toks_.size())
+      return start;
+    size_t k = start;
+    while (k < toks_.size() &&
+           (isPunct(k, "*") || isPunct(k, "&") || isPunct(k, "+") ||
+            isPunct(k, "-") || isPunct(k, "~") || isPunct(k, "!") ||
+            isPunct(k, "++") || isPunct(k, "--")))
+      k = nextSig(k);
+    if (k >= toks_.size())
+      return k;
+    if (isPunct(k, "(")) {
+      size_t rp = match(k, "(", ")");
+      if (rp == kNPos)
+        return k + 1;
+      k = nextSig(rp);
+      if (isPunct(k, "{")) {
+        size_t rb = match(k, "{", "}");
+        if (rb != kNPos)
+          k = nextSig(rb);
+      }
+    } else if (isPunct(k, "{")) {
+      size_t rb = match(k, "{", "}");
+      if (rb == kNPos)
+        return k + 1;
+      k = nextSig(rb);
+    } else {
+      k = nextSig(k);
+    }
+    while (k < toks_.size()) {
+      if (isPunct(k, "[")) {
+        size_t rb = match(k, "[", "]");
+        if (rb == kNPos)
+          break;
+        k = nextSig(rb);
+      } else if (isPunct(k, "(")) {
+        size_t rp = match(k, "(", ")");
+        if (rp == kNPos)
+          break;
+        k = nextSig(rp);
+      } else if (isPunct(k, ".") || isPunct(k, "->")) {
+        k = nextSig(k);
+        if (k < toks_.size())
+          k = nextSig(k);
+      } else if (isPunct(k, "{")) {
+        size_t rb = match(k, "{", "}");
+        if (rb == kNPos)
+          break;
+        k = nextSig(rb);
+      } else {
+        break;
+      }
+    }
+    return k;
+  }
+
+  /// Precompute every token that sits in an unevaluated operand: the operand
+  /// of `sizeof`/`_Alignof`, an unselected `_Generic` association, or the dead
+  /// short-circuit/conditional arm decidable from a constant condition
+  /// (issue #941).  Doing this once keeps the per-token checks O(1) on large
+  /// TUs.
   void collectUnevaluatedTokens() {
     unevaluated_.assign(toks_.size(), false);
     auto markRange = [&](size_t a, size_t b) {
@@ -4491,6 +4550,14 @@ private:
       return end;
     };
     for (size_t i = 0; i < toks_.size(); ++i) {
+      if (isIdent(i, "sizeof") || isIdent(i, "_Alignof") ||
+          isIdent(i, "alignof") || isIdent(i, "__alignof__") ||
+          isIdent(i, "__alignof")) {
+        size_t start = nextSig(i);
+        if (start < toks_.size())
+          markRange(i + 1, unaryExprEnd(start));
+        continue;
+      }
       if (isIdent(i, "_Generic")) {
         size_t lp = nextSig(i);
         if (!isPunct(lp, "("))
