@@ -95,7 +95,7 @@ existence queries return `0` and `absolute()` returns an error.
 | `string stem()` / `string extension()` | Extension includes its leading dot; a leading dot name (`.profile`) has no extension. |
 | `Path parent()` | Lexical parent: `"a/b"` → `"a"`, `"a"` → `""`, `"/a"` → `"/"`, `"/"` → `"/"`. |
 | `Path join(const char *other)` | Joins with one separator. An absolute `other` replaces the base (documented rule). |
-| `Path normalize()` | Collapses repeated separators, removes `.`, resolves `..` without ever crossing root; leading `..` is preserved for relative paths. No symlink resolution. |
+| `Path normalize()` | Collapses repeated separators, removes `.`, resolves `..` without ever crossing root; a relative path reduced to nothing becomes `.`, and leading `..` is preserved. No symlink resolution. |
 | `Path absolute(error *err)` | Normalized absolute path; relative input is joined to `getcwd()`. |
 | `Path relative_to(const char *base, error *err)` | Lexical relative path when `base` is an ancestor at a component boundary; the result never escapes `base`. `base` not being an ancestor sets an `INVALID` error. Equal paths return `"."`. |
 | `void drop()` | Releases the owned string. |
@@ -114,9 +114,9 @@ existence queries return `0` and `absolute()` returns an error.
 | `PathList list_files(error *err)` / `PathList list_directories(error *err)` | Filtered sorted lists (symlinks are classified by `stat`, so a link to a file lists as a file). |
 | `DirectoryIterator iterator(error *err)` | Safe directory iterator. |
 | `int rename_to(const char *destination, error *err)` | Renames and updates the stored path on success. |
-| `int copy_to(const char *destination, error *err)` | Recursive copy without following symlinks. |
+| `int copy_to(const char *destination, error *err)` | Recursive copy without following symlinks; refuses a destination equal to or inside the source. |
 | `int remove(error *err)` | Removes an empty directory (`rmdir`). |
-| `int remove_all(error *err)` | Recursive removal; refuses `"/"`; symlinks are unlinked, never followed. |
+| `int remove_all(error *err)` | Recursive removal; refuses `"/"`, `"."` and `".."`; symlinks are unlinked, never followed. |
 | `void drop()` | Releases the owned string. |
 
 `PathList` is an owning growable list allocated through the checked allocator:
@@ -178,7 +178,7 @@ symbols the runtime may not provide.
 
 ## Tests
 
-- `tests/stdlib/filesystem_api_test.cp` — 105 checks covering existing and
+- `tests/stdlib/filesystem_api_test.cp` — 112 checks covering existing and
   missing directories, empty directories, nested creation, listing and
   file/directory distinction, path joining/parents/extensions/absolute and
   relative paths, invalid paths, permission errors, binary files with NUL
