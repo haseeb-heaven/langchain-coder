@@ -76,6 +76,7 @@ run_suite stdlib-migration "^MODERN_STRING_TEST [0-9]+ [0-9]+ 0$" sh "$ROOT/test
 run_suite modern-c-ports "^PORTS_MODERN_C [0-9]+ [0-9]+ 0$" sh "$ROOT/examples/modern_c_ports/run.sh"
 run_suite gfx-sdl3 "^GFX_SDL3_TEST 1 1 0$" sh "$ROOT/tests/stdlib/gfx_sdl3/run.sh"
 run_suite header-self-contained "^HEADER_SELF_CONTAINED [0-9]+ [0-9]+ 0$" sh "$ROOT/tests/stdlib/header_self_contained/run.sh"
+run_suite cplus-namespace "^CPLUS_NAMESPACE_TEST [0-9]+ [0-9]+ 0$" sh "$ROOT/tests/stdlib/cplus_namespace/run.sh"
 run_suite cplus-stl "^CPLUS_STL_ALL [0-9]+ [0-9]+ 0$" sh "$ROOT/tests/cplus_stl/run_all.sh"
 
 echo "--- results (log: $RESULTS)"

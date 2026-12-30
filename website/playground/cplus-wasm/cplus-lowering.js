@@ -199,11 +199,16 @@ export function lowerSource(frontend, source, filename, strict) {
     return text.split('\n').map(function (line) {
       const trimmed = line.trim();
       if (!trimmed.startsWith('#')) return line;
-      const match = trimmed.match(/^#\s*include\s+"([^"]+\.hp)"/);
+      const match = trimmed.match(/^#\s*include\s*([<"])([^>"]+\.hp)[>"]/);
       if (!match) return line;
-      const includeName = match[1];
+      let includeName = match[2];
+      if (!(includeName in RAW_HEADERS) && includeName.startsWith('cplus/')) {
+        const alias = 'stdlib/' + includeName.slice('cplus/'.length);
+        if (alias in RAW_HEADERS) includeName = alias;
+      }
       const virtual = lowerHeader(includeName);
-      return line.replace('"' + includeName + '"', '"' + virtual + '"');
+      const delimiter = match[1] === '<' ? '>' : '"';
+      return line.replace(match[1] + match[2] + delimiter, '"' + virtual + '"');
     }).join('\n');
   }
 
