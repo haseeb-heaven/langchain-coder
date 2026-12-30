@@ -7,10 +7,12 @@
 //   c+ -c main.cp -o main.o
 //   c+ -fsyntax-only main.cp    [--release|--debug] [--legacy-c]
 //   c+ verify main.cp           [--backend frama-c|esbmc|all] [--report json]
+//   c+ fmt [-i|--check] main.cp format C+ source
 //
 //===----------------------------------------------------------------------===//
 
 #include "Driver/Driver.h"
+#include "Format.h"
 #include "LangFeatures.h"
 
 #include "llvm/Support/FileSystem.h"
@@ -105,7 +107,9 @@ void printUsage(raw_ostream &os) {
   os << "  c+ main.cp -o app        lower C+ and link a native executable\n";
   os << "  c+ main.cp               link the default output a.out\n";
   os << "  c+ -c main.cp -o main.o  compile to an object file\n";
-  os << "  c+ -fsyntax-only main.cp lower and type-check without writing output\n\n";
+  os << "  c+ -fsyntax-only main.cp lower and type-check without writing output\n";
+  os << "  c+ fmt main.cp           format C+ source (stdout; -i rewrites,\n";
+  os << "                           --check exits 1 when a file is not formatted)\n\n";
   os << "options:\n";
   os << "  -o <file>        output path (default: a.out, or <stem>.o with -c)\n";
   os << "  -c               compile only; do not link\n";
@@ -194,6 +198,12 @@ int main(int argc, char **argv) {
   if (argc >= 2 && std::string(argv[1]) == "verify" &&
       !llvm::sys::fs::exists(argv[1]))
     return runVerify(argc - 2, argv + 2);
+
+  // `c+ fmt` is a source-formatter command, not a compilation: it needs no
+  // backend or driver options and is dispatched before option parsing.
+  if (argc >= 2 && std::string(argv[1]) == "fmt" &&
+      !llvm::sys::fs::exists(argv[1]))
+    return runFormatCommand(argc - 2, argv + 2, outs(), errs());
 
   Options opts;
   std::vector<std::string> positional;

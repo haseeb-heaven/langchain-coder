@@ -139,6 +139,7 @@ endif()
 
 add_library(cplus_core STATIC
   compiler/Diagnostics.cpp
+  compiler/Format.cpp
   compiler/SourceManager.cpp
   compiler/Analysis/OwnershipAnalysis.cpp
   compiler/Analysis/OwnershipSummary.cpp
