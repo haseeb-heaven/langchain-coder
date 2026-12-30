@@ -96,6 +96,13 @@ struct DriverOptions {
   // Empty means the human format, which is unchanged. The exit code is the
   // same in both modes; the record never replaces it.
   std::string diagnosticsFormat;
+  // -MMD/-MD: write a make-style dependency file for the source, naming the
+  // original C+ input (never the lowered temporary C file) and the headers it
+  // includes. -MF selects the path (-c -o <object> defaults to <object>.d),
+  // -MT overrides the target name.
+  bool generateDeps = false;
+  std::string depFile;
+  std::string depTarget;
   std::vector<std::string> extraArgs;
 };
 

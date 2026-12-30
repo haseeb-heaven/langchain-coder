@@ -90,6 +90,8 @@ order.
 | `c+ file.cp` | Compile and link to `a.out` |
 | `c+ -c file.cp -o file.o` | Compile to an object file |
 | `c+ -fsyntax-only file.cp` | Check source without writing output |
+| `c+ fmt [-i\|--check] file.cp` | Format C+ source to stdout (`-i` rewrites in place, `--check` exits 1 if it is not formatted) |
+| `c+ -c file.cp -o file.o -MMD` | Also write make-style header dependencies to `file.d` (`-MF <file>` / `-MT <target>` override) |
 | `c+ --help` | Show every driver option |
 
 ## 🚀 C+ & Safe-C Examples

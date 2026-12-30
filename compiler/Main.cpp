@@ -7,10 +7,12 @@
 //   c+ -c main.cp -o main.o
 //   c+ -fsyntax-only main.cp    [--release|--debug] [--legacy-c]
 //   c+ verify main.cp           [--backend frama-c|esbmc|all] [--report json]
+//   c+ fmt [-i|--check] main.cp format C+ source
 //
 //===----------------------------------------------------------------------===//
 
 #include "Driver/Driver.h"
+#include "Format.h"
 #include "LangFeatures.h"
 
 #include "llvm/Support/FileSystem.h"
@@ -54,6 +56,9 @@ struct Options {
   bool preprocessOnly = false;
   bool assemblyOnly = false;
   bool syntaxOnly = false;
+  bool generateDeps = false;
+  std::string depFile;
+  std::string depTarget;
   std::vector<std::string> extraArgs;
 };
 
@@ -105,7 +110,9 @@ void printUsage(raw_ostream &os) {
   os << "  c+ main.cp -o app        lower C+ and link a native executable\n";
   os << "  c+ main.cp               link the default output a.out\n";
   os << "  c+ -c main.cp -o main.o  compile to an object file\n";
-  os << "  c+ -fsyntax-only main.cp lower and type-check without writing output\n\n";
+  os << "  c+ -fsyntax-only main.cp lower and type-check without writing output\n";
+  os << "  c+ fmt main.cp           format C+ source (stdout; -i rewrites,\n";
+  os << "                           --check exits 1 when a file is not formatted)\n\n";
   os << "options:\n";
   os << "  -o <file>        output path (default: a.out, or <stem>.o with -c)\n";
   os << "  -c               compile only; do not link\n";
@@ -134,6 +141,9 @@ void printUsage(raw_ostream &os) {
   os << "  --no-sanitize    plain unsanitized build (alias: --sanitize=none)\n";
   os << "  --auto-runtime   runtime safety violations become catchable C+ exceptions "
         "inside try/catch; fatal when no handler exists\n";
+  os << "  -MMD -MF <file>  write make-style header dependencies; with -c -o\n";
+  os << "                   <object> the file defaults to <object>.d, and\n";
+  os << "                   -MT <target> overrides the rule's target name\n";
   os << "  --emit-c <file>  write the lowered C source for inspection\n";
   os << "  --keep-temp      keep the generated C file\n";
   os << "  --diagnostics-format=json\n";
@@ -194,6 +204,12 @@ int main(int argc, char **argv) {
   if (argc >= 2 && std::string(argv[1]) == "verify" &&
       !llvm::sys::fs::exists(argv[1]))
     return runVerify(argc - 2, argv + 2);
+
+  // `c+ fmt` is a source-formatter command, not a compilation: it needs no
+  // backend or driver options and is dispatched before option parsing.
+  if (argc >= 2 && std::string(argv[1]) == "fmt" &&
+      !llvm::sys::fs::exists(argv[1]))
+    return runFormatCommand(argc - 2, argv + 2, outs(), errs());
 
   Options opts;
   std::vector<std::string> positional;
@@ -527,6 +543,36 @@ int main(int argc, char **argv) {
       opts.emitC = argv[++i];
       continue;
     }
+    // Make-style dependency generation (gcc -MMD/-MD/-MF/-MT vocabulary).
+    if (a == "-MMD" || a == "-MD") {
+      opts.generateDeps = true;
+      continue;
+    }
+    if (a == "-MF" || a.rfind("-MF", 0) == 0) {
+      if (a == "-MF") {
+        if (i + 1 >= argc) {
+          errs() << "error: -MF requires a value\n";
+          return 1;
+        }
+        opts.depFile = argv[++i];
+      } else {
+        opts.depFile = a.substr(3);
+      }
+      continue;
+    }
+    if (a == "-MT" || a == "-MQ" || a.rfind("-MT", 0) == 0 ||
+        a.rfind("-MQ", 0) == 0) {
+      if (a == "-MT" || a == "-MQ") {
+        if (i + 1 >= argc) {
+          errs() << "error: " << a << " requires a value\n";
+          return 1;
+        }
+        opts.depTarget = argv[++i];
+      } else {
+        opts.depTarget = a.substr(3);
+      }
+      continue;
+    }
     // Target selection is driver-owned: only the defined targets are accepted,
     // and the flag never reaches the backend pass-through list.
     if (a == "--target" || a.rfind("--target=", 0) == 0) {
@@ -653,6 +699,12 @@ int main(int argc, char **argv) {
   // `run` forwards the program's stdout, so a diagnostics record on the same
   // stream could not be told apart from program output. Build first, then run
   // the artifact, when a machine-readable record is wanted.
+  if (opts.generateDeps && opts.command != "build") {
+    errs() << "error: -MMD/-MD dependency generation is only supported for "
+              "builds (use 'c+ -c' with 'c+ check' separately)\n";
+    return 1;
+  }
+
   if (opts.command == "run" && !opts.diagnosticsFormat.empty()) {
     errs() << "error: --diagnostics-format cannot be combined with `run`: the "
               "program's own stdout would be interleaved with the record; use "
@@ -694,5 +746,8 @@ int main(int argc, char **argv) {
   d.compileOnly = opts.compileOnly;
   d.preprocessOnly = opts.preprocessOnly;
   d.assemblyOnly = opts.assemblyOnly;
+  d.generateDeps = opts.generateDeps;
+  d.depFile = opts.depFile;
+  d.depTarget = opts.depTarget;
   return runDriver(d, outs(), errs());
 }

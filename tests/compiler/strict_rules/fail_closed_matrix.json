@@ -715,6 +715,10 @@
     {
       "tag": "CPLUS-WASM",
       "reason": "WebAssembly-target-only fail-closed diagnostic emitted by the Emscripten frontend (website/playground/cplus-wasm/src/frontend.cpp) for threaded source or strict-mode requests; pinned by website/tests/compiler-wasm.test.mjs, not reachable from the native CLI"
+    },
+    {
+      "tag": "CPLUS-FMT",
+      "reason": "c+ fmt --check reports a file that is not formatted; it is a formatter check, not a STRICT safety diagnostic"
     }
   ]
 }
