@@ -14,7 +14,7 @@ template <typename T>
 T inc(T v) { return v + 1; }
 
 template <typename T>
-T inc_twice(T v) { return inc(inc(v)); }
+T inc_twice(T v) { T once = inc(v); return inc(once); }
 
 struct Pair { int a; int b; };
 
