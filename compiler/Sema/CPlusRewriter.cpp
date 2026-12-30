@@ -10965,20 +10965,6 @@ static void collectVlaTypedefBounds(
       stripParensRange(a, b);
       if (a >= b)
         return bad;
-      if (ts.isPunct(a, "(")) {
-        size_t rp = ts.matchParen(a);
-        if (rp != kNPos && rp < b) {
-          bool hasStar = false;
-          for (size_t k = ts.nextSig(a); k < rp; k = ts.nextSig(k))
-            if (ts.isPunct(k, "*"))
-              hasStar = true;
-          if (hasStar) {
-            size_t rest = ts.nextSig(rp);
-            if (rest < b)
-              return self(self, rest, b);
-          }
-        }
-      }
       std::vector<std::pair<std::pair<size_t, size_t>, int>> segs;
       int par = 0, brk = 0, brc = 0;
       int sign = 1;
@@ -11401,47 +11387,6 @@ static void collectVlaTypedefBounds(
       stripParensRange(a, b);
       if (a >= b)
         return bad;
-      if (ts.isPunct(a, "(")) {
-        size_t rp = ts.matchParen(a);
-        if (rp != kNPos && rp < b) {
-          bool hasStar = false;
-          bool castLike = true;
-          size_t castSize = 0;
-          for (size_t k = ts.nextSig(a); k < rp; k = ts.nextSig(k)) {
-            if (ts.isPunct(k, "*")) {
-              hasStar = true;
-              continue;
-            }
-            if (toks[k].kind == TokKind::Identifier) {
-              const std::string &w = toks[k].text;
-              size_t sz = scalarSizeBytes(w);
-              if (sz)
-                castSize = sz;
-              else if (w != "unsigned" && w != "signed" &&
-                       w != "const" && w != "volatile" &&
-                       w != "restrict")
-                castLike = false;
-              continue;
-            }
-            castLike = false;
-          }
-          if (hasStar && castSize != 0 && castLike) {
-            size_t rest = ts.nextSig(rp);
-            if (rest >= b)
-              return bad;
-            PtrEval inner = self(self, rest, b);
-            if (!inner.valid || !inner.isPointer)
-              return bad;
-            std::string scaled = scaleShiftExpr(
-                inner.shiftExpr, inner.pointeeSize, castSize);
-            if (scaled.empty())
-              return bad;
-            inner.shiftExpr = scaled;
-            inner.pointeeSize = castSize;
-            return inner;
-          }
-        }
-      }
       std::vector<std::pair<std::pair<size_t, size_t>, int>> segs;
       int par = 0, brk = 0, brc = 0;
       int sign = 1;
@@ -11501,6 +11446,47 @@ static void collectVlaTypedefBounds(
           scalar.scalarExpr =
               combineShiftExpr(scalar.scalarExpr, sc.first, sc.second);
         return scalar;
+      }
+      if (ts.isPunct(a, "(")) {
+        size_t rp = ts.matchParen(a);
+        if (rp != kNPos && rp < b) {
+          bool hasStar = false;
+          bool castLike = true;
+          size_t castSize = 0;
+          for (size_t k = ts.nextSig(a); k < rp; k = ts.nextSig(k)) {
+            if (ts.isPunct(k, "*")) {
+              hasStar = true;
+              continue;
+            }
+            if (toks[k].kind == TokKind::Identifier) {
+              const std::string &w = toks[k].text;
+              size_t sz = scalarSizeBytes(w);
+              if (sz)
+                castSize = sz;
+              else if (w != "unsigned" && w != "signed" &&
+                       w != "const" && w != "volatile" &&
+                       w != "restrict")
+                castLike = false;
+              continue;
+            }
+            castLike = false;
+          }
+          if (hasStar && castSize != 0 && castLike) {
+            size_t rest = ts.nextSig(rp);
+            if (rest >= b)
+              return bad;
+            PtrEval inner = self(self, rest, b);
+            if (!inner.valid || !inner.isPointer)
+              return bad;
+            std::string scaled = scaleShiftExpr(
+                inner.shiftExpr, inner.pointeeSize, castSize);
+            if (scaled.empty())
+              return bad;
+            inner.shiftExpr = scaled;
+            inner.pointeeSize = castSize;
+            return inner;
+          }
+        }
       }
       if (toks[a].kind == TokKind::Identifier) {
         size_t cursor = ts.nextSig(a);
@@ -11710,7 +11696,44 @@ static void collectVlaTypedefBounds(
     outSites.push_back(CheckedBoundsSite{
         idxBegin, closeOff, closeOff, count, name, 0, displacementExpr});
   };
-
+  auto hasIdentifierChar = [](const std::string &expr) {
+    for (char c : expr)
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')
+        return true;
+    return false;
+  };
+  auto stmtStartOffsetFor = [&](size_t tokPos, size_t fallback) {
+    if (tokPos == 0 || tokPos == kNPos)
+      return fallback;
+    size_t k = tokPos;
+    while (k > 0) {
+      size_t p = ts.prevSig(k);
+      if (p == kNPos)
+        break;
+      if (ts.isPunct(p, ";") || ts.isPunct(p, "{") ||
+          ts.isPunct(p, "}")) {
+        k = ts.nextSig(p);
+        break;
+      }
+      k = p;
+    }
+    if (k == kNPos || k >= toks.size())
+      return fallback;
+    return toks[k].offset;
+  };
+  for (VlaTypedefVarInfo &var : vars) {
+    for (VlaTypedefDimChange &ch : var.changes) {
+      if (ch.shiftExpr.empty() || !hasIdentifierChar(ch.shiftExpr))
+        continue;
+      size_t offset = stmtStartOffsetFor(ch.pos, var.tempDeclOffset);
+      std::string tname = "__cplus_vla_td_shift_" +
+                          std::to_string(tempCounter++) + "_" + var.name;
+      tempDecls[offset] += "long " + tname + " = (long)(" +
+                           ch.shiftExpr + "); ";
+      ch.shiftExpr = tname;
+      ch.shift = 0;
+    }
+  }
   for (size_t i = 0; i < toks.size(); ++i) {
     if (toks[i].kind != TokKind::Identifier)
       continue;
