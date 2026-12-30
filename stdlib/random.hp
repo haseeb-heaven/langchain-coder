@@ -1,0 +1,184 @@
+/* C+ standard library: deterministic pseudo-random generator (xoshiro256**).
+ *
+ * NOT CRYPTOGRAPHICALLY SECURE.  This generator is deterministic, its state
+ * is recoverable from its outputs, and it is suitable only for simulations,
+ * games, tests and sampling.  Never use it for keys, tokens, passwords,
+ * session identifiers, nonces or anything that must be unpredictable; use an
+ * OS randomness source for those.
+ *
+ * Generator state and ownership
+ * -----------------------------
+ * `Random` holds its whole 256-bit state inline in the object (four 64-bit
+ * words, no heap allocation, no pointers, no global state).  It has value
+ * semantics: copying a `Random` copies the state, and the copy continues the
+ * same deterministic sequence independently.  Two generators seeded with the
+ * same value produce the same sequence on every platform.  A single instance
+ * is not thread-safe: give each thread its own `Random`.
+ *
+ * `seed(value)` expands one 64-bit seed with SplitMix64 into the four state
+ * words.  Every seed, including 0, is valid.
+ *
+ * Output ranges
+ * -------------
+ *   - `next_u64()` returns the raw 64-bit xoshiro256** output.
+ *   - `integer(minimum, maximum, err)` returns a uniform integer in
+ *     [minimum, maximum] (both ends inclusive) by rejection sampling, so no
+ *     modulo bias.  `minimum > maximum` fails with STDLIB_CATEGORY_RANGE and
+ *     returns 0.
+ *   - `real(minimum, maximum, err)` returns a uniform double in
+ *     [minimum, maximum).  Non-finite values, `minimum > maximum` and ranges
+ *     whose span overflows a finite double fail with STDLIB_CATEGORY_RANGE
+ *     and return 0.0.
+ *   - `shuffle(base, count, element_size, err)` shuffles `count` elements of
+ *     `element_size` bytes at `base` in place with Fisher-Yates; count <= 1
+ *     is a no-op and never touches `base`.
+ */
+#ifndef CPLUS_STD_RANDOM_HP
+#define CPLUS_STD_RANDOM_HP
+
+#include <float.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+
+#define RANDOM_MAX_UNSIGNED 18446744073709551615ULL
+
+/* SplitMix64 used only to expand the 64-bit seed into the generator state. */
+static inline uint64_t stdlib_random_splitmix64(uint64_t *state) {
+    uint64_t z = (*state += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+class Random {
+    uint64_t state[4];
+
+    /* Single constructor; seed() reseeds an existing generator. */
+    Random(unsigned long long initial_seed) {
+        this->seed(initial_seed);
+    }
+
+    void seed(unsigned long long seed_value) {
+        uint64_t mixer = (uint64_t)seed_value;
+        int index;
+        for (index = 0; index < 4; index++)
+            this->state[index] = stdlib_random_splitmix64(&mixer);
+    }
+
+    /* Next raw 64-bit output (xoshiro256**, Blackman and Vigna 2018). */
+    unsigned long long next_u64(void) {
+        uint64_t five_times = this->state[1] * 5ULL;
+        uint64_t rotated = (five_times << 7) | (five_times >> 57);
+        uint64_t result = rotated * 9ULL;
+        uint64_t shifted = this->state[1] << 17;
+        this->state[2] ^= this->state[0];
+        this->state[3] ^= this->state[1];
+        this->state[1] ^= this->state[2];
+        this->state[0] ^= this->state[3];
+        this->state[2] ^= shifted;
+        this->state[3] = (this->state[3] << 45) | (this->state[3] >> 19);
+        return (unsigned long long)result;
+    }
+
+    /* Uniform in [0, count); returns 0 when count < 2. */
+    unsigned long long next_bounded(unsigned long long count) {
+        unsigned long long threshold;
+        unsigned long long sample;
+        if (count == 0ULL)
+            return 0ULL;
+        if (count == 1ULL)
+            return 0ULL;
+        /* Reject the (2^64 mod count) lowest draws so the remainder maps
+         * uniformly onto [0, count). */
+        threshold = (0ULL - count) % count;
+        do {
+            sample = this->next_u64();
+        } while (sample < threshold);
+        return sample % count;
+    }
+
+    /* Uniform inclusive integer in [minimum, maximum]. */
+    long long integer(long long minimum, long long maximum, error *err) {
+        unsigned long long span;
+        error_reset(err);
+        if (minimum > maximum) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "Random::integer: minimum exceeds maximum");
+            return 0;
+        }
+        span = (unsigned long long)maximum - (unsigned long long)minimum;
+        if (span == RANDOM_MAX_UNSIGNED)
+            return (long long)((unsigned long long)minimum + this->next_u64());
+        return (long long)((unsigned long long)minimum +
+                           this->next_bounded(span + 1ULL));
+    }
+
+    /* Uniform double in [minimum, maximum). */
+    double real(double minimum, double maximum, error *err) {
+        double unit;
+        double value;
+        error_reset(err);
+        if (!(minimum == minimum) || !(maximum == maximum) ||
+            minimum > maximum || minimum > DBL_MAX || minimum < -DBL_MAX ||
+            maximum > DBL_MAX || maximum < -DBL_MAX) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "Random::real: non-finite or inverted range");
+            return 0.0;
+        }
+        if (minimum == maximum)
+            return minimum;
+        unit = (double)(this->next_u64() >> 11) * (1.0 / 9007199254740992.0);
+        value = minimum + (maximum - minimum) * unit;
+        if (!(value == value) || value > DBL_MAX || value < -DBL_MAX) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "Random::real: range span is not representable");
+            return 0.0;
+        }
+        if (value > maximum)
+            value = maximum;
+        if (value < minimum)
+            value = minimum;
+        return value;
+    }
+
+    /* Fisher-Yates shuffle of `count` elements of `element_size` bytes. */
+    int shuffle(void *base, size_t count, size_t element_size, error *err) {
+        unsigned char *bytes;
+        size_t index;
+        error_reset(err);
+        if (count <= 1u)
+            return STDLIB_OK;
+        if (base == NULL || element_size == 0u) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "Random::shuffle: null buffer or zero element size");
+            return STDLIB_FAIL;
+        }
+        if (count > ((size_t)-1) / element_size) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "Random::shuffle: byte size overflow");
+            return STDLIB_FAIL;
+        }
+        bytes = (unsigned char *)base;
+        for (index = count - 1u; index > 0u; --index) {
+            size_t pick =
+                (size_t)this->next_bounded((unsigned long long)index + 1ULL);
+            size_t left = index * element_size;
+            size_t right = pick * element_size;
+            size_t offset;
+            for (offset = 0u; offset < element_size; offset++) {
+                unsigned char left_byte;
+                unsigned char right_byte;
+                __builtin_memcpy(&left_byte, bytes + left + offset, 1u);
+                __builtin_memcpy(&right_byte, bytes + right + offset, 1u);
+                __builtin_memcpy(bytes + left + offset, &right_byte, 1u);
+                __builtin_memcpy(bytes + right + offset, &left_byte, 1u);
+            }
+        }
+        return STDLIB_OK;
+    }
+};
+
+#endif
