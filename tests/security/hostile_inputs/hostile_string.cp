@@ -48,7 +48,7 @@ static char *hs_argv_ptr(char **p, size_t idx) {
 
 /* Load a fixture into a caller buffer as raw bytes; returns byte count or -1. */
 static long hs_load(const char *name, char *dst, size_t cap) {
-    error load_err = error();
+    Error load_err = Error();
     int path_len;
     long before_pos;
     long after_pos;
@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
         hs_check("str_find_null", null_string.find(NULL) == -1);
         hs_check("str_append_null", null_string.append(NULL) == -1);
         {
-            error copy_err = error();
+            Error copy_err = Error();
             (void)copy_err;
             hs_check("str_copy_from_null", null_string.copy_from(NULL) == -1);
         }

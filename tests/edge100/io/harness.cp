@@ -318,7 +318,7 @@ static void build_nested(char *dst, size_t depth, size_t *len) {
 
 /* ===================== io.hp cases ====================================== */
 static int case_io(int api, int cas, int id) {
-    error e = error();
+    Error e = Error();
     char in[128];
     size_t in_len = 0, size = 0;
     char *buf = g_buf + GUARD;
@@ -456,7 +456,7 @@ static int case_io(int api, int cas, int id) {
 
 /* ===================== file.hp cases ==================================== */
 static int case_file(int api, int cas, int id) {
-    error e = error();
+    Error e = Error();
     file f;
     char *buf = g_buf + GUARD;
     char *text = g_text + GUARD;
@@ -807,7 +807,7 @@ static int case_file(int api, int cas, int id) {
             CHK(f.close(&e) == STDLIB_OK);
             CHK(e.ok());
         } else if (cas == C_NULL) {
-            CHK(f.close((error *)0) == STDLIB_OK);
+            CHK(f.close((Error *)0) == STDLIB_OK);
         } else if (cas == C_INVALID_HANDLE) {
             CHK(f.close(&e) == STDLIB_FAIL);
             CHK(e.failed_now());
@@ -863,7 +863,7 @@ static int case_file(int api, int cas, int id) {
     default: /* A_FILE_TEMP */
         g_fail_tmpfile = (cas == C_ALLOC_FAIL) ? 1 : 0;
         error_reset(&e);
-        f = cas == C_NULL ? file_temp((error *)0) : file_temp(&e);
+        f = cas == C_NULL ? file_temp((Error *)0) : file_temp(&e);
         if (cas == C_ALLOC_FAIL) {
             CHK(!f.is_open());
             CHK(e.failed_now());
@@ -889,7 +889,7 @@ static int case_file(int api, int cas, int id) {
 
 /* ===================== fs.hp cases ====================================== */
 static int case_fs(int api, int cas, int id) {
-    error e = error();
+    Error e = Error();
     long long sz;
     int rc, ok = 1;
     char tmpl[128];
@@ -1151,7 +1151,7 @@ static int case_fs(int api, int cas, int id) {
 static const char *JSON_DOC = "{\"arr\":[1,2,3],\"n\":1.5,\"b\":true,\"s\":\"hi\"}";
 
 static int case_json(int api, int cas, int id) {
-    error e = error();
+    Error e = Error();
     size_t len = 0u, olen = 0u, depth;
     int rc, ok = 1, within, ival = 0;
     double dval = 0.0;

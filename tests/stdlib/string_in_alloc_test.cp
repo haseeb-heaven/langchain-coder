@@ -46,7 +46,7 @@ static void no_reset(void *ctx) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_allocator custom;
     stdlib_allocator refusing;
     stdlib_arena arena;

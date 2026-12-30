@@ -51,7 +51,7 @@ static int efb_absent(const char *path) {
 }
 
 int main(void) {
-    error efb_err = error();
+    Error efb_err = Error();
     char efb_pidtag[32];
     char efb_bin_path[96];
     char efb_ro_path[96];

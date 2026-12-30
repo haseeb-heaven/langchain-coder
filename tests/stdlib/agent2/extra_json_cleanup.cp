@@ -45,7 +45,7 @@ static void xc_check(const char *tag, int cond) {
 
 /* Assert the text is rejected with the documented INVALID/UNSUPPORTED error. */
 static void xc_bad(const char *tag, const char *text) {
-    error err = error();
+    Error err = Error();
     json doc = json(text, &err);
     int ok = doc.valid() == 0;
     ok = ok && err.failed_now() == 1;
@@ -63,7 +63,7 @@ static int xc_is_bytes(char *dump, size_t len, const char *expected) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     json doc;
     json redo;
     json_view root;

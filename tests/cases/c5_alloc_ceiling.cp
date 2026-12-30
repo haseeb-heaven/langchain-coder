@@ -27,7 +27,7 @@ static int child_refused(int (*fn)(void *), void *arg) {
 }
 
 static int ds_init_huge(void *unused) {
-    error e = error();
+    Error e = Error();
     stdlib_datastack ds;
     int rc;
     (void)unused;
@@ -39,7 +39,7 @@ static int ds_init_huge(void *unused) {
 }
 
 static int arena_init_huge(void *unused) {
-    error e = error();
+    Error e = Error();
     stdlib_arena a;
     int rc;
     (void)unused;
@@ -51,7 +51,7 @@ static int arena_init_huge(void *unused) {
 }
 
 static int arena_spill_huge(void *unused) {
-    error e = error();
+    Error e = Error();
     stdlib_arena a;
     void *p;
     (void)unused;

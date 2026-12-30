@@ -102,7 +102,7 @@ static void *yield_worker(void *arg) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int sentinel = -1;
     pthread_t raw[ADV_WORKERS];
     int started = 0;

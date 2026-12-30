@@ -46,7 +46,7 @@ static void nz_check(const char *tag, int cond) {
 }
 
 /* Expect a failed error record with an exact category and exit code. */
-static int nz_err_is(error *e, int failed, int category, int code) {
+static int nz_err_is(Error *e, int failed, int category, int code) {
     int ok;
     if (!failed) {
         ok = e->failed_now() == 0 &&
@@ -71,14 +71,14 @@ static int nz_all_byte(const unsigned char *p, size_t n, unsigned char v) {
 /* ---- error.hp ----------------------------------------------------------- */
 
 static void nz_error_api(void) {
-    error e = error();
+    Error e = Error();
 
     nz_check("nz_err_default", nz_err_is(&e, 0, 0, 0));
 
     /* NULL targets are documented no-ops / telemetry-only reports. */
-    error_reset((error *)0);
-    error_fail((error *)0, CPLUS_EXIT_IO, "null-target io");
-    error_fail_cat((error *)0, STDLIB_CATEGORY_INVALID,
+    error_reset((Error *)0);
+    error_fail((Error *)0, CPLUS_EXIT_IO, "null-target io");
+    error_fail_cat((Error *)0, STDLIB_CATEGORY_INVALID,
                    CPLUS_EXIT_UNSUPPORTED, "null-target invalid");
     nz_check("nz_err_null_targets", nz_err_is(&e, 0, 0, 0));
 
@@ -99,7 +99,7 @@ static void nz_error_api(void) {
 /* ---- io.hp -------------------------------------------------------------- */
 
 static void nz_io_api(void) {
-    error e = error();
+    Error e = Error();
     char buf[2];
     int i = 7;
     long l = 7;
@@ -161,7 +161,7 @@ static void nz_io_api(void) {
 /* ---- file.hp ------------------------------------------------------------ */
 
 static void nz_file_api(void) {
-    error e = error();
+    Error e = Error();
     file closed = file((const char *)0, (const char *)0);
     file borrowed = file_borrow((FILE *)0);
     file f = file_temp(&e);

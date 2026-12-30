@@ -6,7 +6,7 @@
 #include "stdlib/error.hp"
 
 int main(void) {
-    error *slot = 0;
+    Error *slot = 0;
 
     error_reset(slot); /* contract-valid: NULL target is handled */
 

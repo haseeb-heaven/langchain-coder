@@ -101,7 +101,7 @@ static void check_clear_repeat(void) {
 }
 
 static void check_clear_allocator(void) {
-    error clear_error = error();
+    Error clear_error = Error();
     stdlib_allocator custom;
     string bound;
     string_view bound_view;

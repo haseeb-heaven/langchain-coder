@@ -494,7 +494,7 @@ static int blue_f4(const blue_case *c) {
     char *body;
     FILE *fp;
     char dummy[1];
-    error fh_err = error();
+    Error fh_err = Error();
     file fh = file(NULL, NULL);
     int fds0;
     if (raw == NULL)
@@ -549,8 +549,8 @@ static int blue_f5(const blue_case *c) {
     size_t cut;
     size_t i;
     int fds0 = blue_fd_count();
-    error je = error();
-    error je2 = error();
+    Error je = Error();
+    Error je2 = Error();
     json doc = json(NULL, &je);
     json budget = json(NULL, &je2);
     yyjson_alc alc = {blue_alc_malloc, blue_alc_realloc, blue_alc_free, NULL};
@@ -616,7 +616,7 @@ static int blue_f6(const blue_case *c) {
     char *body;
     int depth;
     int fds0 = blue_fd_count();
-    error je = error();
+    Error je = Error();
     json doc = json(NULL, &je);
     yyjson_alc alc = {blue_alc_malloc, blue_alc_realloc, blue_alc_free, NULL};
     yyjson_read_err ri;
@@ -683,7 +683,7 @@ static int blue_f7(const blue_case *c) {
     size_t len;
     int n;
     int fds0 = blue_fd_count();
-    error je = error();
+    Error je = Error();
     json parsed = json(NULL, &je);
     if (c->bl_sub == 0u) {
         n = snprintf(doc, sizeof doc, "{\"n\":%llu}",
@@ -695,7 +695,7 @@ static int blue_f7(const blue_case *c) {
         ok = ok && parsed.valid() == 1;
         ok = ok && je.ok() == 1;
         if (parsed.valid() != 0) {
-            error vge = error();
+            Error vge = Error();
             json_view root = parsed.root();
             json_view val = root.member("n");
             int number = -1;

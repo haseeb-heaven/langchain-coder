@@ -9,7 +9,7 @@
 #include "stdlib/vector.hp"
 #include <stdio.h>
 int main(void) {
-  error e = error();
+  Error e = Error();
   stdlib_set_error_callback((stdlib_error_callback)0);
   volatile int seed = 22;
   int failures = 0;

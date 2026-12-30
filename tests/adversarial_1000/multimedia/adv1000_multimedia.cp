@@ -267,7 +267,7 @@ static int adv_write_file(const char *path, const unsigned char *data,
 
 /* Returns 0 on success, nonzero on setup failure. */
 static int adv_setup(const char *log_path, const char *clip_path) {
-    error e = error();
+    Error e = Error();
     unsigned char img_src36[36];
     unsigned char wav[512];
     unsigned wav_len;
@@ -408,7 +408,7 @@ static void adv_teardown(void) {
 
 /* ---- window.hp scenarios ---------------------------------------------- */
 static struct adv_outcome adv_window(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int dim = (int)(r[0] % 4097u);
     int dim2 = (int)(r[1] % 4097u);
     int ok = 0;
@@ -470,7 +470,7 @@ static struct adv_outcome adv_window(int kind, unsigned long long *r) {
 
 /* ---- graphics.hp scenarios -------------------------------------------- */
 static struct adv_outcome adv_graphics(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int x = (int)(r[0] % 8192u) - 4096;
     int y = (int)(r[1] % 4096u) - 2048;
     int ok = 0;
@@ -536,7 +536,7 @@ static struct adv_outcome adv_graphics(int kind, unsigned long long *r) {
 
 /* ---- gui.hp scenarios -------------------------------------------------- */
 static struct adv_outcome adv_gui(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int ok = 0;
     int expected = RES_REFUSED;
 
@@ -662,7 +662,7 @@ static struct adv_outcome adv_input(int kind, unsigned long long *r) {
 
 /* ---- image.hp scenarios ------------------------------------------------ */
 static struct adv_outcome adv_image(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int ok = 0;
     int expected = RES_REFUSED;
     int dim = (int)(r[0] % 4097u);
@@ -761,7 +761,7 @@ static struct adv_outcome adv_image(int kind, unsigned long long *r) {
 
 /* ---- audio.hp scenarios ------------------------------------------------ */
 static struct adv_outcome adv_audio(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int ok = 0;
     int expected = RES_REFUSED;
 
@@ -840,7 +840,7 @@ static struct adv_outcome adv_audio(int kind, unsigned long long *r) {
 
 /* ---- video.hp scenarios ------------------------------------------------ */
 static struct adv_outcome adv_video(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int ok = 0;
     int expected = RES_REFUSED;
 
@@ -895,7 +895,7 @@ static struct adv_outcome adv_video(int kind, unsigned long long *r) {
         break;
     }
     case 7: { /* double drop of a frame: idempotent */
-        error e2 = error();
+        Error e2 = Error();
         frame f = frame(&e2);
         f.drop();
         int v1 = f.valid();

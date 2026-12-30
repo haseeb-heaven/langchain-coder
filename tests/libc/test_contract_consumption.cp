@@ -348,7 +348,7 @@ static const char *cc_family_of(const char *name) {
 }
 
 static int cc_parse_contract(void) {
-    error e = error();
+    Error e = Error();
     json doc = json_parse_file(CC_CONTRACT, &e);
     json_view root;
     json_view apis;

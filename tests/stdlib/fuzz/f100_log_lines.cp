@@ -87,7 +87,7 @@ static int boundary_write(log_sink *sink, int n, int fields, int with_file) {
     char msg[640];
     const char *keys[3] = {"k0", "k1", "k2"};
     long long values[3] = {-1LL, 0LL, 1234567890123LL};
-    error err = error();
+    Error err = Error();
     int i;
     int rc;
     for (i = 0; i < n; i++)
@@ -118,8 +118,8 @@ int main(void) {
     const char *names[6] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"};
     const char *keys[2] = {"id", "n"};
     long long values[2] = {7LL, -3LL};
-    error openerr = error();
-    error err = error();
+    Error openerr = Error();
+    Error err = Error();
     log_sink sink;
     log_sink missing;
     log_sink borrowed_err;

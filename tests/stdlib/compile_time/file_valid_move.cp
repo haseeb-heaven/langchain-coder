@@ -6,7 +6,7 @@
 #include "stdlib/file.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     file a = file_temp(&err);
     file b = cplus_move(a);
     if (!b.is_open())

@@ -53,7 +53,7 @@ static void eem_check(const char *tag, int cond) {
 /* Re-entrancy probe state. The reporting guard in stdlib_note() must drop the
  * nested error_fail raised from inside this callback, so eem_cb_depth must
  * never exceed 1 and eem_cb_overflow must stay 0. */
-static error *eem_cb_target = (error *)0;
+static Error *eem_cb_target = (Error *)0;
 static cplus_exit_code eem_cb_code = CPLUS_EXIT_RESOURCE;
 static const char *eem_cb_msg = "nested";
 static int eem_cb_calls = 0;
@@ -71,7 +71,7 @@ static void eem_reentrant_cb(int category, cplus_exit_code code,
     }
     eem_cb_depth++;
     eem_cb_calls++;
-    if (eem_cb_target != (error *)0)
+    if (eem_cb_target != (Error *)0)
         error_fail(eem_cb_target, eem_cb_code, eem_cb_msg);
     eem_cb_depth--;
 }
@@ -366,7 +366,7 @@ int main(void) {
 
     /* ---- F: invalid category/code mapping + name fallback -------------- */
     {
-        error eem_f_err = error();
+        Error eem_f_err = Error();
         int eem_f_i = 0;
         int eem_f_cats[9];
         const char *eem_f_names[9];
@@ -463,7 +463,7 @@ int main(void) {
 
     /* ---- G: reset/fail cycles with a reentrant callback ---------------- */
     {
-        error eem_g_err = error();
+        Error eem_g_err = Error();
         int eem_g_i = 0;
         int eem_g_ok = 1;
         stdlib_telemetry_stats eem_g_tm;
@@ -517,7 +517,7 @@ int main(void) {
                       strcmp(eem_g_err.what(), "") == 0);
 
         stdlib_set_error_callback((stdlib_error_callback)0);
-        eem_cb_target = (error *)0;
+        eem_cb_target = (Error *)0;
     }
 
     /* ---- H: telemetry balance after drops + snapshot(NULL) no-op ------- */

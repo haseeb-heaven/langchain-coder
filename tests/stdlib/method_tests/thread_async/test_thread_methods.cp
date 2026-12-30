@@ -101,7 +101,7 @@ static void *th_signal_notifier(void *arg) {
 }
 
 int main(void) {
-    error th_err = error();
+    Error th_err = Error();
 
     /* ================= mutex (6) ================= */
     {

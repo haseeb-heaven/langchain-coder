@@ -117,7 +117,7 @@ static void *fso_worker(void *arg) {
 }
 
 int main(void) {
-    error fso_err = error();
+    Error fso_err = Error();
     char fso_pid[32];
     char fso_prefix[64];
     char fso_dir[160];

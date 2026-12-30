@@ -20,7 +20,7 @@ static int early_return_helper(int bail) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int failures = 0;
     int out = 0;
 

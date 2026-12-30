@@ -21,7 +21,7 @@
 #include "stdlib/no_heap.hp"
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     arena memory;
     int needle = 30;
     int prefix[2];

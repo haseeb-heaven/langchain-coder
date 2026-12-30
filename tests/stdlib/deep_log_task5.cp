@@ -120,7 +120,7 @@ struct t5_call_outcome {
 /* Invoke one sink method, capturing its return value, C+ error state and libc
  * errno (reset to 0 immediately before the call). */
 static struct t5_call_outcome t5_invoke(log_sink *sink, int kind,
-                                        const char *msg, error *err) {
+                                        const char *msg, Error *err) {
     struct t5_call_outcome out;
     errno = 0;
     if (kind == 0)
@@ -138,7 +138,7 @@ static struct t5_call_outcome t5_invoke(log_sink *sink, int kind,
     return out;
 }
 
-static int t5_parse_failure(CPLUS_NULLABLE const char *text, error *err) {
+static int t5_parse_failure(CPLUS_NULLABLE const char *text, Error *err) {
     int got = log_level_parse(text, err);
     return got == -1 && err->failed_now() &&
            err->category() == STDLIB_CATEGORY_INVALID &&
@@ -146,7 +146,7 @@ static int t5_parse_failure(CPLUS_NULLABLE const char *text, error *err) {
 }
 
 int main(void) {
-    error t5_err = error();
+    Error t5_err = Error();
     char t5_pidtag[32];
     char t5_path[96];
     int t5_lines = 0;

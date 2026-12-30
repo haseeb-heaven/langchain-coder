@@ -62,7 +62,7 @@ static int s3_all_byte(const unsigned char *p, size_t n, unsigned char value) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_allocator heap;
     size_t base_live;
     scene3d_scene sc;

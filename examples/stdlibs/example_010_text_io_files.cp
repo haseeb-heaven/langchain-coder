@@ -21,7 +21,7 @@
 #include "stdlib/file.hp"
 
 int main(void) {
-    error read_error = error();
+    Error read_error = Error();
 
     /* 1. print / println -------------------------------------------------- */
     print("C+ text I/O demo\n");

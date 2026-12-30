@@ -17,7 +17,7 @@ static void run(const char *name, const char *path, const char *in, size_t inlen
     FILE *w = fopen(path, "wb");
     size_t wrote;
     file f;
-    error e = error();
+    Error e = Error();
     char buf[8];
     int rc, c;
     char rem[16];

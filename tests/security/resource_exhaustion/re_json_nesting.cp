@@ -66,7 +66,7 @@ static void re_jn_build_unclosed(char *out, int levels) {
 }
 
 static void re_jn_balanced_child(void) {
-    error re_jn_err = error();
+    Error re_jn_err = Error();
     json re_jn_doc = json(re_jn_text, &re_jn_err);
     int re_jn_ok = re_jn_doc.valid() == 1;
     if (re_jn_ok) {
@@ -84,7 +84,7 @@ static void re_jn_balanced_child(void) {
 }
 
 static void re_jn_unclosed_child(void) {
-    error re_jn_err = error();
+    Error re_jn_err = Error();
     json re_jn_doc = json(re_jn_text, &re_jn_err);
     /* Unterminated containers are invalid JSON at any depth; assert a clean
      * refusal with a non-empty diagnostic, and never a crash or a hang. */

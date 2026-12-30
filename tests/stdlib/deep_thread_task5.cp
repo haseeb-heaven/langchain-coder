@@ -110,7 +110,7 @@ static int t5_count_fds(void) {
 }
 
 int main(void) {
-    error t5_err = error();
+    Error t5_err = Error();
 
     /* ---- 1. Real worker thread: create / lock / unlock / join ------------ */
     {

@@ -19,7 +19,7 @@ static void ck(const char *header, const char *method, int ok) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     char why[128];
 
     video_error_text(-1, why, sizeof(why));

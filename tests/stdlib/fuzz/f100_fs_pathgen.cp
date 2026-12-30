@@ -86,7 +86,7 @@ int main(void) {
     char tmpl[256];
     char path[PATH_MAX + 160];
     char shortbuf[16];
-    error probe = error();
+    Error probe = Error();
     int baseline;
     int after;
     int i;

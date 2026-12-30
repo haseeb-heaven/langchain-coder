@@ -148,7 +148,7 @@ static void ensure_wav(void) {
 }
 
 static size_t build_png_bytes(unsigned char *buf, size_t cap) {
-    error e = error();
+    Error e = Error();
     unsigned char src[36];
     int x, y;
     FILE *f;
@@ -198,7 +198,7 @@ static void ensure_media(void) {
 
 /* Common object setup used by many cases.  Each is in a forked child. */
 #define GFX_DECLS                                                              \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     sdl core = sdl(VFLAGS, &e);                                                \
     window win = window("edge100g", 64, 48, WFLAGS, &e);                       \
     renderer draw = renderer(win.native(), "software", &e)
@@ -211,7 +211,7 @@ static void ensure_media(void) {
     } while (0)
 
 #define GUI_DECLS                                                              \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     sdl core = sdl(VFLAGS, &e);                                                \
     window win = window("edge100ui", 240, 160, WFLAGS, &e);                    \
     renderer draw = renderer(win.native(), "software", &e);                    \
@@ -229,7 +229,7 @@ static void ensure_media(void) {
  * window.hp
  * ========================================================================= */
 static int c_window_sdl_ctor_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     int ok = core.valid() == 1 && e.ok();
     core.drop();
@@ -245,7 +245,7 @@ static int c_window_sdl_ctor_null(void) {
 }
 
 static int c_window_sdl_ctor_flags(void) {
-    error e = error();
+    Error e = Error();
     /* Zero and oversized flags: valid must equal err.ok() by construction. */
     sdl sc_a = sdl(0u, &e);
     int ok1 = sc_a.valid() == (e.ok() ? 1 : 0);
@@ -257,7 +257,7 @@ static int c_window_sdl_ctor_flags(void) {
 }
 
 static int c_window_sdl_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     int ok = core.valid() == 1;
     core.drop();
@@ -266,7 +266,7 @@ static int c_window_sdl_valid(void) {
 }
 
 static int c_window_sdl_flags_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     int ok = core.subsystem_flags() == VFLAGS;
     core.drop();
@@ -274,7 +274,7 @@ static int c_window_sdl_flags_valid(void) {
 }
 
 static int c_window_sdl_flags_zero(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(0u, &e);
     int ok = core.subsystem_flags() == 0u;
     core.drop();
@@ -282,7 +282,7 @@ static int c_window_sdl_flags_zero(void) {
 }
 
 static int c_window_backend_error(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     int ok = sdl_backend_error() != NULL;
     core.drop();
@@ -290,7 +290,7 @@ static int c_window_backend_error(void) {
 }
 
 static int c_window_sdl_drop2(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     core.drop();
     core.drop(); /* double-drop must be sc_a no-op */
@@ -298,7 +298,7 @@ static int c_window_sdl_drop2(void) {
 }
 
 static int c_window_ctor_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100", 64, 48, WFLAGS, &e);
     int ok = e.ok() && w.valid() == 1 && w.native() != NULL;
@@ -308,7 +308,7 @@ static int c_window_ctor_valid(void) {
 }
 
 static int c_window_ctor_null(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window wn_a = window(NULL, 64, 48, WFLAGS, &e);
     int ok1 = wn_a.valid() == (e.ok() ? 1 : 0);
@@ -321,7 +321,7 @@ static int c_window_ctor_null(void) {
 }
 
 static int c_window_ctor_dim(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window wn_a = window("edge100", 0, 48, WFLAGS, &e);
     int ok1 = !wn_a.valid() && e.failed_now() == 1;
@@ -334,7 +334,7 @@ static int c_window_ctor_dim(void) {
 }
 
 static int c_window_ctor_dimbig(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100", INT_MAX, INT_MAX, WFLAGS, &e);
     int ok = w.valid() == (e.ok() ? 1 : 0);
@@ -344,7 +344,7 @@ static int c_window_ctor_dimbig(void) {
 }
 
 static int c_window_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window wn_a = window("edge100", 64, 48, WFLAGS, &e);
     window wn_b = window("edge100", 0, 48, WFLAGS, &e);
@@ -356,7 +356,7 @@ static int c_window_valid(void) {
 }
 
 static int c_window_native(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window wn_a = window("edge100", 64, 48, WFLAGS, &e);
     window wn_b = window("edge100", 0, 48, WFLAGS, &e);
@@ -368,7 +368,7 @@ static int c_window_native(void) {
 }
 
 static int c_window_size_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100", 64, 48, WFLAGS, &e);
     int width = 0, height = 0;
@@ -380,7 +380,7 @@ static int c_window_size_valid(void) {
 }
 
 static int c_window_size_null(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100", 64, 48, WFLAGS, &e);
     int width = 0, height = 0;
@@ -395,7 +395,7 @@ static int c_window_size_null(void) {
 }
 
 static int c_window_set_title_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100", 64, 48, WFLAGS, &e);
     int ok = w.set_title("renamed", &e) == STDLIB_OK;
@@ -405,7 +405,7 @@ static int c_window_set_title_valid(void) {
 }
 
 static int c_window_set_title_null(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100", 64, 48, WFLAGS, &e);
     int ok1 = w.set_title(NULL, &e) == STDLIB_FAIL && e.failed_now() == 1;
@@ -418,7 +418,7 @@ static int c_window_set_title_null(void) {
 }
 
 static int c_window_drop(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100", 64, 48, WFLAGS, &e);
     w.drop();
@@ -428,7 +428,7 @@ static int c_window_drop(void) {
 }
 
 static int c_window_drop2(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100", 64, 48, WFLAGS, &e);
     w.drop();
@@ -442,7 +442,7 @@ static int c_window_drop2(void) {
  * graphics.hp
  * ========================================================================= */
 static int c_gfx_renderer_ctor_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100r", 64, 48, WFLAGS, &e);
     renderer r = renderer(w.native(), "software", &e);
@@ -454,7 +454,7 @@ static int c_gfx_renderer_ctor_valid(void) {
 }
 
 static int c_gfx_renderer_ctor_null(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100r", 64, 48, WFLAGS, &e);
     renderer rn_a = renderer(NULL, "software", &e);
@@ -469,7 +469,7 @@ static int c_gfx_renderer_ctor_null(void) {
 }
 
 static int c_gfx_renderer_ctor_fmt(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100r", 64, 48, WFLAGS, &e);
     renderer r = renderer(w.native(), "no_such_renderer_driver", &e);
@@ -696,7 +696,7 @@ static int c_gfx_surface_drop2(void) {
  * input.hp
  * ========================================================================= */
 static int c_input_poll_valid(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     SDL_Event pushed, got;
     memset(&pushed, 0, sizeof(pushed));
@@ -710,7 +710,7 @@ static int c_input_poll_valid(void) {
 }
 
 static int c_input_poll_null(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     SDL_Event leftover;
     while (poll_event(&leftover) != 0) { /* drain */ }
@@ -779,7 +779,7 @@ static int c_input_text(void) {
 }
 
 static int c_input_keyboard_state(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     int ok = keyboard_state() != NULL;
     core.drop();
@@ -801,7 +801,7 @@ static int c_input_key_pressed(void) {
 }
 
 static int c_input_mouse_state(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     float x = -1.0f, y = -1.0f;
     unsigned mask = mouse_state(&x, &y);
@@ -822,7 +822,7 @@ static int c_input_mouse_button_left(void) {
  * image.hp
  * ========================================================================= */
 static int c_image_from_pixels_valid(void) {
-    error e = error();
+    Error e = Error();
     unsigned char src[36];
     int x, y;
     for (y = 0; y < 3; y++)
@@ -841,7 +841,7 @@ static int c_image_from_pixels_valid(void) {
 }
 
 static int c_image_from_pixels_null(void) {
-    error e = error();
+    Error e = Error();
     unsigned char src[4] = {1, 2, 3, 4};
     image im_a = image_from_pixels(NULL, 4, 3, 3, &e);
     int ok1 = !im_a.valid() && e.failed_now() == 1;
@@ -853,7 +853,7 @@ static int c_image_from_pixels_null(void) {
 }
 
 static int c_image_from_pixels_dim(void) {
-    error e = error();
+    Error e = Error();
     unsigned char src[16] = {0};
     image im_a = image_from_pixels(src, 0, 3, 3, &e);
     int ok1 = !im_a.valid() && e.failed_now() == 1;
@@ -868,7 +868,7 @@ static int c_image_from_pixels_dim(void) {
 }
 
 static int c_image_from_pixels_dimbig(void) {
-    error e = error();
+    Error e = Error();
     unsigned char src[4] = {1, 2, 3, 4};
     /* INT_MAX x INT_MAX x 4 overflows size_t: the checked guard in
        image_from_pixels must reject it before any allocation/memcpy. */
@@ -879,7 +879,7 @@ static int c_image_from_pixels_dimbig(void) {
 }
 
 static int c_image_ctor_valid(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im = image(png_path(), 0, &e);
     int ok = e.ok() && im.valid() == 1 && im.width() == 4 && im.height() == 3;
@@ -888,7 +888,7 @@ static int c_image_ctor_valid(void) {
 }
 
 static int c_image_ctor_null(void) {
-    error e = error();
+    Error e = Error();
     image im = image(NULL, 0, &e);
     int ok = !im.valid() && e.ok(); /* NULL path is documented as silent */
     im.drop();
@@ -896,7 +896,7 @@ static int c_image_ctor_null(void) {
 }
 
 static int c_image_ctor_fmt(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im = image(bad_wav_path(), 0, &e);
     int ok = !im.valid() && e.failed_now() == 1 && im.width() == 0;
@@ -905,7 +905,7 @@ static int c_image_ctor_fmt(void) {
 }
 
 static int c_image_ctor_trunc(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im = image(bad_png_path(), 0, &e);
     int ok = !im.valid() && e.failed_now() == 1;
@@ -914,7 +914,7 @@ static int c_image_ctor_trunc(void) {
 }
 
 static int c_image_ctor_channels(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im_a = image(png_path(), -1, &e);
     int ok1 = !im_a.valid() && e.failed_now() == 1;
@@ -926,7 +926,7 @@ static int c_image_ctor_channels(void) {
 }
 
 static int c_image_valid(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im_a = image(png_path(), 0, &e);
     image im_b = image(NULL, 0, &e);
@@ -938,7 +938,7 @@ static int c_image_valid(void) {
 }
 
 static int c_image_width(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im_a = image(png_path(), 0, &e);
     image im_b = image(NULL, 0, &e);
@@ -949,7 +949,7 @@ static int c_image_width(void) {
 }
 
 static int c_image_height(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im_a = image(png_path(), 0, &e);
     image im_b = image(NULL, 0, &e);
@@ -960,7 +960,7 @@ static int c_image_height(void) {
 }
 
 static int c_image_channels(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im_a = image(png_path(), 1, &e);
     image im_b = image(NULL, 0, &e);
@@ -971,7 +971,7 @@ static int c_image_channels(void) {
 }
 
 static int c_image_size_bytes(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im_a = image(png_path(), 3, &e);
     image im_b = image(NULL, 0, &e);
@@ -982,7 +982,7 @@ static int c_image_size_bytes(void) {
 }
 
 static int c_image_pixel(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im = image(png_path(), 3, &e);
     const unsigned char *px = im.pixel(3, 2);
@@ -992,7 +992,7 @@ static int c_image_pixel(void) {
 }
 
 static int c_image_pixel_oob(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im_a = image(png_path(), 3, &e);
     image im_empty = image(NULL, 0, &e);
@@ -1005,7 +1005,7 @@ static int c_image_pixel_oob(void) {
 }
 
 static int c_image_write_png(void) {
-    error e = error();
+    Error e = Error();
     unsigned char src[12] = {0};
     image im = image_from_pixels(src, 2, 2, 3, &e);
     int ok = im.write_png(png_path(), &e) == STDLIB_OK;
@@ -1016,7 +1016,7 @@ static int c_image_write_png(void) {
 }
 
 static int c_image_write_bmp(void) {
-    error e = error();
+    Error e = Error();
     unsigned char src[12] = {0};
     image im = image_from_pixels(src, 2, 2, 3, &e);
     int ok = im.write_bmp(png_path(), &e) == STDLIB_OK;
@@ -1027,7 +1027,7 @@ static int c_image_write_bmp(void) {
 }
 
 static int c_image_drop(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im = image(png_path(), 0, &e);
     im.drop();
@@ -1036,7 +1036,7 @@ static int c_image_drop(void) {
 }
 
 static int c_image_drop2(void) {
-    error e = error();
+    Error e = Error();
     ensure_png();
     image im = image(png_path(), 0, &e);
     im.drop();
@@ -1046,7 +1046,7 @@ static int c_image_drop2(void) {
 }
 
 static int c_image_from_memory_valid(void) {
-    error e = error();
+    Error e = Error();
     unsigned char buf[2048];
     size_t n = build_png_bytes(buf, sizeof(buf));
     image im = image_from_memory(buf, (int)n, 3, &e);
@@ -1056,7 +1056,7 @@ static int c_image_from_memory_valid(void) {
 }
 
 static int c_image_from_memory_null(void) {
-    error e = error();
+    Error e = Error();
     unsigned char buf[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     image im_a = image_from_memory(NULL, 8, 0, &e);
     int ok1 = !im_a.valid() && e.failed_now() == 1;
@@ -1068,7 +1068,7 @@ static int c_image_from_memory_null(void) {
 }
 
 static int c_image_from_memory_trunc(void) {
-    error e = error();
+    Error e = Error();
     unsigned char buf[2048];
     size_t n = build_png_bytes(buf, sizeof(buf));
     image im = image_from_memory(buf, (int)(n > 12 ? 12 : n), 0, &e);
@@ -1078,7 +1078,7 @@ static int c_image_from_memory_trunc(void) {
 }
 
 static int c_image_from_memory_fmt(void) {
-    error e = error();
+    Error e = Error();
     unsigned char buf[2048];
     size_t n = build_png_bytes(buf, sizeof(buf));
     image im_a = image_from_memory(buf, (int)n, -1, &e);
@@ -1114,7 +1114,7 @@ static int c_audio_sleep(void) {
 }
 
 static int c_audio_decoder_from_memory_valid(void) {
-    error e = error();
+    Error e = Error();
     unsigned char wav[512];
     unsigned n = build_wav(wav, 200);
     audio_decoder ax_d = decoder_from_memory(wav, n, &e);
@@ -1125,7 +1125,7 @@ static int c_audio_decoder_from_memory_valid(void) {
 }
 
 static int c_audio_decoder_from_memory_null(void) {
-    error e = error();
+    Error e = Error();
     unsigned char wav[32] = {0};
     audio_decoder ax_a = decoder_from_memory(NULL, 32, &e);
     int ok1 = !ax_a.valid() && e.failed_now() == 1;
@@ -1137,7 +1137,7 @@ static int c_audio_decoder_from_memory_null(void) {
 }
 
 static int c_audio_decoder_from_memory_trunc(void) {
-    error e = error();
+    Error e = Error();
     unsigned char wav[512];
     unsigned n = build_wav(wav, 200);
     audio_decoder ax_d = decoder_from_memory(wav, n > 20 ? 20 : n, &e);
@@ -1147,7 +1147,7 @@ static int c_audio_decoder_from_memory_trunc(void) {
 }
 
 static int c_audio_decoder_ctor(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_d = audio_decoder(wav_path(), &e);
     int ok = e.ok() && ax_d.valid() == 1 && ax_d.channels() == 1 &&
@@ -1157,7 +1157,7 @@ static int c_audio_decoder_ctor(void) {
 }
 
 static int c_audio_decoder_ctor_null(void) {
-    error e = error();
+    Error e = Error();
     audio_decoder ax_d = audio_decoder(NULL, &e);
     int ok = !ax_d.valid() && e.ok(); /* NULL path: no error recorded */
     ax_d.drop();
@@ -1165,7 +1165,7 @@ static int c_audio_decoder_ctor_null(void) {
 }
 
 static int c_audio_decoder_ctor_trunc(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_d = audio_decoder(bad_wav_path(), &e);
     int ok = !ax_d.valid() && e.failed_now() == 1;
@@ -1174,7 +1174,7 @@ static int c_audio_decoder_ctor_trunc(void) {
 }
 
 static int c_audio_decoder_ctor_fmt(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_d = audio_decoder(bad_media_path(), &e);
     int ok = !ax_d.valid() && e.failed_now() == 1;
@@ -1183,7 +1183,7 @@ static int c_audio_decoder_ctor_fmt(void) {
 }
 
 static int c_audio_decoder_valid(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_d = audio_decoder(wav_path(), &e);
     int ok = ax_d.valid() == 1;
@@ -1193,7 +1193,7 @@ static int c_audio_decoder_valid(void) {
 }
 
 static int c_audio_decoder_channels(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_a = audio_decoder(wav_path(), &e);
     audio_decoder ax_b = audio_decoder(NULL, &e);
@@ -1204,7 +1204,7 @@ static int c_audio_decoder_channels(void) {
 }
 
 static int c_audio_decoder_sample_rate(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_a = audio_decoder(wav_path(), &e);
     audio_decoder ax_b = audio_decoder(NULL, &e);
@@ -1215,7 +1215,7 @@ static int c_audio_decoder_sample_rate(void) {
 }
 
 static int c_audio_decoder_frame_count(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_a = audio_decoder(wav_path(), &e);
     audio_decoder ax_b = audio_decoder(NULL, &e);
@@ -1226,7 +1226,7 @@ static int c_audio_decoder_frame_count(void) {
 }
 
 static int c_audio_decoder_read(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_d = audio_decoder(wav_path(), &e);
     float frames[64];
@@ -1240,7 +1240,7 @@ static int c_audio_decoder_read(void) {
 }
 
 static int c_audio_decoder_drop(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_d = audio_decoder(wav_path(), &e);
     ax_d.drop();
@@ -1248,7 +1248,7 @@ static int c_audio_decoder_drop(void) {
 }
 
 static int c_audio_decoder_drop2(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_decoder ax_d = audio_decoder(wav_path(), &e);
     ax_d.drop();
@@ -1257,7 +1257,7 @@ static int c_audio_decoder_drop2(void) {
 }
 
 static int c_audio_context_ctor(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     int ok = e.ok() && ctx.valid() == 1 && ctx.native() != NULL;
     ctx.drop();
@@ -1275,7 +1275,7 @@ static int c_audio_context_ctor_null(void) {
 }
 
 static int c_audio_context_valid(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     int ok = ctx.valid() == 1;
     ctx.drop();
@@ -1284,7 +1284,7 @@ static int c_audio_context_valid(void) {
 }
 
 static int c_audio_context_native(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     int ok = ctx.native() != NULL;
     ctx.drop();
@@ -1292,14 +1292,14 @@ static int c_audio_context_native(void) {
 }
 
 static int c_audio_context_drop(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     ctx.drop();
     REPORT("audio", "audio_context::drop", "valid", ctx.valid() == 0);
 }
 
 static int c_audio_context_drop2(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     ctx.drop();
     ctx.drop();
@@ -1307,7 +1307,7 @@ static int c_audio_context_drop2(void) {
 }
 
 static int c_audio_engine_ctor(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
     int ok = e.ok() && eng.valid() == 1 && eng.native() != NULL;
@@ -1317,7 +1317,7 @@ static int c_audio_engine_ctor(void) {
 }
 
 static int c_audio_engine_ctor_null(void) {
-    error e = error();
+    Error e = Error();
     audio_engine eng = audio_engine(NULL, &e);
     int ok = eng.valid() == (e.ok() ? 1 : 0);
     eng.drop();
@@ -1330,7 +1330,7 @@ static int c_audio_engine_ctor_null(void) {
 }
 
 static int c_audio_engine_valid(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
     int ok = eng.valid() == 1;
@@ -1341,7 +1341,7 @@ static int c_audio_engine_valid(void) {
 }
 
 static int c_audio_engine_native(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
     int ok = eng.native() != NULL;
@@ -1351,7 +1351,7 @@ static int c_audio_engine_native(void) {
 }
 
 static int c_audio_engine_set_volume(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
     int ok = eng.set_volume(0.5f, &e) == STDLIB_OK && e.ok();
@@ -1364,7 +1364,7 @@ static int c_audio_engine_set_volume(void) {
 }
 
 static int c_audio_engine_play(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1377,7 +1377,7 @@ static int c_audio_engine_play(void) {
 }
 
 static int c_audio_engine_load(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1396,7 +1396,7 @@ static int c_audio_engine_load(void) {
 }
 
 static int c_audio_engine_drop(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
     eng.drop();
@@ -1406,7 +1406,7 @@ static int c_audio_engine_drop(void) {
 }
 
 static int c_audio_engine_drop2(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
     eng.drop();
@@ -1417,7 +1417,7 @@ static int c_audio_engine_drop2(void) {
 }
 
 static int c_audio_sound_ctor(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1439,7 +1439,7 @@ static int c_audio_sound_ctor(void) {
 }
 
 static int c_audio_sound_valid(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1453,7 +1453,7 @@ static int c_audio_sound_valid(void) {
 }
 
 static int c_audio_sound_play(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1468,7 +1468,7 @@ static int c_audio_sound_play(void) {
 }
 
 static int c_audio_sound_stop(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1482,7 +1482,7 @@ static int c_audio_sound_stop(void) {
 }
 
 static int c_audio_sound_playing(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1498,7 +1498,7 @@ static int c_audio_sound_playing(void) {
 }
 
 static int c_audio_sound_drop(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1511,7 +1511,7 @@ static int c_audio_sound_drop(void) {
 }
 
 static int c_audio_sound_drop2(void) {
-    error e = error();
+    Error e = Error();
     ensure_wav();
     audio_context ctx = audio_context(1, &e);
     audio_engine eng = audio_engine(ctx.native(), &e);
@@ -1525,7 +1525,7 @@ static int c_audio_sound_drop2(void) {
 }
 
 static int c_audio_device_ctor(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_device dev = audio_device(ctx.native(), 0, 48000, 2, audio_cb, NULL, &e);
     int ok = e.ok() && dev.valid() == 1;
@@ -1535,7 +1535,7 @@ static int c_audio_device_ctor(void) {
 }
 
 static int c_audio_device_ctor_null(void) {
-    error e = error();
+    Error e = Error();
     audio_device dev = audio_device(NULL, 0, 48000, 2, audio_cb, NULL, &e);
     int ok = !dev.valid() && e.failed_now() == 1;
     dev.drop();
@@ -1543,7 +1543,7 @@ static int c_audio_device_ctor_null(void) {
 }
 
 static int c_audio_device_ctor_dim(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_device z = audio_device(ctx.native(), 0, 0, 2, audio_cb, NULL, &e);
     int ok1 = z.valid() == (e.ok() ? 1 : 0); /* 0 = default rate */
@@ -1556,7 +1556,7 @@ static int c_audio_device_ctor_dim(void) {
 }
 
 static int c_audio_device_valid(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_device dev = audio_device(ctx.native(), 0, 48000, 2, audio_cb, NULL, &e);
     int ok = dev.valid() == 1;
@@ -1567,7 +1567,7 @@ static int c_audio_device_valid(void) {
 }
 
 static int c_audio_device_start(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_device dev = audio_device(ctx.native(), 0, 48000, 2, audio_cb, NULL, &e);
     int ok = dev.start(&e) == STDLIB_OK;
@@ -1579,7 +1579,7 @@ static int c_audio_device_start(void) {
 }
 
 static int c_audio_device_running(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_device dev = audio_device(ctx.native(), 0, 48000, 2, audio_cb, NULL, &e);
     int ok = dev.running() == 0;
@@ -1594,7 +1594,7 @@ static int c_audio_device_running(void) {
 }
 
 static int c_audio_device_stop(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_device dev = audio_device(ctx.native(), 0, 48000, 2, audio_cb, NULL, &e);
     dev.start(&e);
@@ -1606,7 +1606,7 @@ static int c_audio_device_stop(void) {
 }
 
 static int c_audio_device_drop(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_device dev = audio_device(ctx.native(), 0, 48000, 2, audio_cb, NULL, &e);
     dev.drop();
@@ -1616,7 +1616,7 @@ static int c_audio_device_drop(void) {
 }
 
 static int c_audio_device_drop2(void) {
-    error e = error();
+    Error e = Error();
     audio_context ctx = audio_context(1, &e);
     audio_device dev = audio_device(ctx.native(), 0, 48000, 2, audio_cb, NULL, &e);
     dev.drop();
@@ -1630,7 +1630,7 @@ static int c_audio_device_drop2(void) {
  * gui.hp
  * ========================================================================= */
 static int c_gui_ctor(void) {
-    error e = error();
+    Error e = Error();
     sdl core = sdl(VFLAGS, &e);
     window w = window("edge100ui", 240, 160, WFLAGS, &e);
     renderer r = renderer(w.native(), "software", &e);
@@ -1895,7 +1895,7 @@ static int c_video_error_text(void) {
 }
 
 static int c_video_stream_params(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     int ok = video_stream_params(NULL, 0) == NULL &&
              video_stream_params(NULL, -1) == NULL;
@@ -1910,7 +1910,7 @@ static int c_video_stream_params(void) {
 }
 
 static int c_video_codec_id(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     int ok = video_codec_id(NULL) == AV_CODEC_ID_NONE;
     if (m.valid()) {
@@ -1924,7 +1924,7 @@ static int c_video_codec_id(void) {
 }
 
 static int c_video_decoder_ctor(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     decoder dc_bad = decoder(NULL, -1, &e);
     int ok = !dc_bad.valid() && e.failed_now() == 1;
@@ -1940,7 +1940,7 @@ static int c_video_decoder_ctor(void) {
 }
 
 static int c_video_media_ctor(void) {
-    error e = error();
+    Error e = Error();
     ensure_media();
     media md_a = media("build/stdlib-tests/clip.mp4", &e);
     int ok = e.ok() && md_a.valid() == 1 && md_a.stream_count() > 0;
@@ -1955,7 +1955,7 @@ static int c_video_media_ctor(void) {
 }
 
 static int c_video_media_valid(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     int ok = m.valid() == 1;
     m.drop();
@@ -1964,7 +1964,7 @@ static int c_video_media_valid(void) {
 }
 
 static int c_video_media_stream_count(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     media md_bad = media(NULL, &e);
     int ok = m.stream_count() > 0 && md_bad.stream_count() == 0;
@@ -1974,7 +1974,7 @@ static int c_video_media_stream_count(void) {
 }
 
 static int c_video_media_video_index(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     media md_bad = media(NULL, &e);
     int ok = m.video_index() >= 0 && md_bad.video_index() == -1;
@@ -1984,7 +1984,7 @@ static int c_video_media_video_index(void) {
 }
 
 static int c_video_media_video_width(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     media md_bad = media(NULL, &e);
     int ok = m.video_width() == 64 && md_bad.video_width() == 0;
@@ -1994,7 +1994,7 @@ static int c_video_media_video_width(void) {
 }
 
 static int c_video_media_video_height(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     media md_bad = media(NULL, &e);
     int ok = m.video_height() == 48 && md_bad.video_height() == 0;
@@ -2004,7 +2004,7 @@ static int c_video_media_video_height(void) {
 }
 
 static int c_video_media_video_codec(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     media md_bad = media(NULL, &e);
     int ok = strcmp(m.video_codec(), "h264") == 0 &&
@@ -2015,7 +2015,7 @@ static int c_video_media_video_codec(void) {
 }
 
 static int c_video_media_duration(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     media md_bad = media(NULL, &e);
     int ok = m.duration_ms() > 0 && md_bad.duration_ms() == 0;
@@ -2025,7 +2025,7 @@ static int c_video_media_duration(void) {
 }
 
 static int c_video_media_open_decoder(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     decoder dc_d = m.open_decoder(&e);
     int ok = e.ok() && dc_d.valid() == 1;
@@ -2040,7 +2040,7 @@ static int c_video_media_open_decoder(void) {
 }
 
 static int c_video_decoder_valid(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     decoder dc_d = m.open_decoder(&e);
     int ok = dc_d.valid() == 1;
@@ -2051,7 +2051,7 @@ static int c_video_decoder_valid(void) {
 }
 
 static int c_video_decoder_width(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     decoder dc_d = m.open_decoder(&e);
     decoder dc_none = decoder(NULL, -1, &e);
@@ -2063,7 +2063,7 @@ static int c_video_decoder_width(void) {
 }
 
 static int c_video_decoder_height(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     decoder dc_d = m.open_decoder(&e);
     decoder dc_none = decoder(NULL, -1, &e);
@@ -2075,7 +2075,7 @@ static int c_video_decoder_height(void) {
 }
 
 static int c_video_decoder_next_frame(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     decoder dc_d = m.open_decoder(&e);
     frame f = frame(&e);
@@ -2093,7 +2093,7 @@ static int c_video_decoder_next_frame(void) {
 }
 
 static int c_video_frame_ctor(void) {
-    error e = error();
+    Error e = Error();
     frame fr_a = frame(&e);
     int ok = e.ok() && fr_a.valid() == 1;
     fr_a.drop();
@@ -2104,7 +2104,7 @@ static int c_video_frame_ctor(void) {
 }
 
 static int c_video_frame_valid(void) {
-    error e = error();
+    Error e = Error();
     frame f = frame(&e);
     int ok = f.valid() == 1;
     f.drop();
@@ -2113,7 +2113,7 @@ static int c_video_frame_valid(void) {
 }
 
 static int c_video_frame_width(void) {
-    error e = error();
+    Error e = Error();
     frame fresh = frame(&e);
     int ok = fresh.width() == 0;
     fresh.drop();
@@ -2128,7 +2128,7 @@ static int c_video_frame_width(void) {
 }
 
 static int c_video_frame_height(void) {
-    error e = error();
+    Error e = Error();
     frame fresh = frame(&e);
     int ok = fresh.height() == 0;
     fresh.drop();
@@ -2143,7 +2143,7 @@ static int c_video_frame_height(void) {
 }
 
 static int c_video_frame_format(void) {
-    error e = error();
+    Error e = Error();
     frame fresh = frame(&e);
     int ok = fresh.format() == -1;
     fresh.drop();
@@ -2158,7 +2158,7 @@ static int c_video_frame_format(void) {
 }
 
 static int c_video_frame_pts(void) {
-    error e = error();
+    Error e = Error();
     frame fresh = frame(&e);
     /* A freshly allocated AVFrame has pts == AV_NOPTS_VALUE; only a dropped
        (invalid) frame is specified to report 0. */
@@ -2175,7 +2175,7 @@ static int c_video_frame_pts(void) {
 }
 
 static int c_video_frame_drop(void) {
-    error e = error();
+    Error e = Error();
     frame f = frame(&e);
     f.drop();
     int ok = f.valid() == 0 && f.width() == 0;
@@ -2183,7 +2183,7 @@ static int c_video_frame_drop(void) {
 }
 
 static int c_video_frame_drop2(void) {
-    error e = error();
+    Error e = Error();
     frame f = frame(&e);
     f.drop();
     f.drop();
@@ -2191,7 +2191,7 @@ static int c_video_frame_drop2(void) {
 }
 
 static int c_video_decoder_drop(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     decoder dc_d = m.open_decoder(&e);
     dc_d.drop();
@@ -2201,7 +2201,7 @@ static int c_video_decoder_drop(void) {
 }
 
 static int c_video_decoder_drop2(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     decoder dc_d = m.open_decoder(&e);
     dc_d.drop();
@@ -2212,7 +2212,7 @@ static int c_video_decoder_drop2(void) {
 }
 
 static int c_video_media_drop(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     m.drop();
     int ok = m.valid() == 0 && m.stream_count() == 0 && m.video_width() == 0;
@@ -2220,7 +2220,7 @@ static int c_video_media_drop(void) {
 }
 
 static int c_video_media_drop2(void) {
-    error e = error();
+    Error e = Error();
     media m = media("build/stdlib-tests/clip.mp4", &e);
     m.drop();
     m.drop();

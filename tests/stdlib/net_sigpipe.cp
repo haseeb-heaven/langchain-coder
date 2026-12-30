@@ -56,7 +56,7 @@ static int nsp_wait_ready(int fd) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int ready[2];
     int net_result = 0;
     int net_attempts = 0;

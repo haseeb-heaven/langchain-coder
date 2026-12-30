@@ -16,7 +16,7 @@
 #include "stdlib/http.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     char body[256];
     int failures = 0;
 

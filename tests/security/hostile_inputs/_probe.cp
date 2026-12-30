@@ -16,7 +16,7 @@ static unsigned char probe_byte(const char *p, size_t idx) {
 }
 
 int main(int argc, char **argv) {
-    error err = error();
+    Error err = Error();
     char buf[32];
     int rc;
     if (argc > 1) {

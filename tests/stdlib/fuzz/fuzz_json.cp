@@ -8,7 +8,7 @@
 #include "stdlib/json.hp"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-    error err = error();
+    Error err = Error();
     json doc = json((const char *)data, &err);
     if (doc.valid()) {
         json_view root = doc.root();

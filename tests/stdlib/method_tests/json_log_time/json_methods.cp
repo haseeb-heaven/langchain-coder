@@ -34,7 +34,7 @@ static const char *FILE_FIXTURE =
 static const char *FILE_PATH = "/tmp/cplus_jlt_json_parse_fixture.json";
 
 int main(void) {
-    error err = error();
+    Error err = Error();
 
     /* ---- free functions ------------------------------------------------ */
 

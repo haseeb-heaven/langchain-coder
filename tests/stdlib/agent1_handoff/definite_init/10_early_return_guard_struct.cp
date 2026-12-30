@@ -13,13 +13,13 @@ int g_condition;
 
 struct Guard {
     int ready;
-    error *slot;
+    Error *slot;
 };
 
 int probe(void) {
     struct Guard guard;
     if (g_condition) {
-        guard.slot = (error *)cplus_alloc(sizeof(error));
+        guard.slot = (Error *)cplus_alloc(sizeof(Error));
         guard.ready = 1;
         return guard.slot->failed; /* early return on the initialized path */
     }

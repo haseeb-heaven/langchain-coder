@@ -5,7 +5,7 @@
 #include "stdlib/image.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     unsigned char pixels[192]; /* 8*8*3 */
     int x;
     int y;

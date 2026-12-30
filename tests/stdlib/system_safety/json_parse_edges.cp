@@ -33,7 +33,7 @@ static void jpe_check(const char *tag, int cond) {
 
 /* Assert text is rejected with a well-formed INVALID/UNSUPPORTED error. */
 static void jpe_bad(const char *tag, const char *text) {
-    error jpe_err = error();
+    Error jpe_err = Error();
     json jpe_doc = json(text, &jpe_err);
     int jpe_ok = jpe_doc.valid() == 0;
     jpe_ok = jpe_ok && jpe_err.failed_now() == 1;
@@ -97,7 +97,7 @@ static void jpe_big_object(char *out, int jpe_count) {
 }
 
 int main(void) {
-    error jpe_err = error();
+    Error jpe_err = Error();
 
     /* ---- A: empty / whitespace-only input ------------------------------ */
     jpe_bad("jpe_empty_input", "");
