@@ -397,6 +397,34 @@ std::vector<std::string> cplusIncludeArgs() {
     std::string libcInc = joinPath(sdkRoot, "libc/install-include");
     if (llvm::sys::fs::exists(joinPath(libcInc, "cplus_libc.h")))
       args.push_back("-I" + libcInc);
+    // Vendored headers that the stdlib facades include by bare filename
+    // (yyjson.h, nuklear.h, stb_*.h, miniaudio.h): ship their directories on
+    // the default search path so `#include <cplus/json.hp>` and friends need
+    // no extra -I for the vendored part.
+    for (const char *dep : {"nuklear", "yyjson", "stb", "miniaudio"}) {
+      std::string vendored =
+          joinPath(sdkRoot, std::string("third_party/") + dep);
+      if (llvm::sys::fs::is_directory(vendored))
+        args.push_back("-isystem" + vendored);
+    }
+  }
+  // System SDKs that the stdlib facades wrap (SDL3, libcurl, libuv) normally
+  // live under a platform prefix that clang does not search by default on
+  // macOS (/opt/homebrew/include, /usr/local/include).  Add those prefixes as
+  // system directories when a facade's header is present there, so
+  // `#include <cplus/gfx_sdl3.hp>` resolves its `<SDL3/SDL.h>` out of the box.
+  for (const char *prefixInc :
+       {"/opt/homebrew/include", "/usr/local/include"}) {
+    static const char *const kFacadeHeaders[] = {
+        "SDL3/SDL.h", "curl/curl.h", "uv.h"};
+    bool hasAny = false;
+    for (const char *header : kFacadeHeaders)
+      if (fileExists(joinPath(prefixInc, header))) {
+        hasAny = true;
+        break;
+      }
+    if (hasAny)
+      args.push_back("-isystem" + std::string(prefixInc));
   }
   return args;
 }
@@ -932,11 +960,28 @@ std::string resolveInclude(const std::string &name,
     dirs.push_back(root + "/runtime/include");
   }
 
-  for (const auto &dir : dirs) {
-    std::string candidate = joinPath(dir, name);
-    if (fileExists(candidate))
-      return candidate;
+  auto search = [&](const std::string &relative) -> std::string {
+    for (const auto &dir : dirs) {
+      std::string candidate = joinPath(dir, relative);
+      if (fileExists(candidate))
+        return candidate;
+    }
+    return std::string();
+  };
+  if (std::string found = search(name); !found.empty())
+    return found;
+  // The shipped stdlib headers live in `stdlib/` but are exposed under the
+  // `<cplus/...>` namespace, so `<cplus/gfx_sdl3.hp>` maps to
+  // `stdlib/gfx_sdl3.hp`.  Bare `<gfx_sdl3.hp>` resolves there too.
+  llvm::StringRef prefix("cplus/");
+  llvm::StringRef nameRef(name);
+  if (nameRef.starts_with(prefix)) {
+    if (std::string found = search("stdlib/" + nameRef.drop_front(prefix.size()).str());
+        !found.empty())
+      return found;
   }
+  if (std::string found = search("stdlib/" + name); !found.empty())
+    return found;
   return std::string();
 }
 
@@ -1107,15 +1152,17 @@ std::string preprocessModernHeaders(
 
     if (!skipIncludes && isDirective && wordAt(masked, p, "include")) {
       size_t after = p + 7; // strlen("include")
-      if (after == masked.size() || masked[after] == '"' ||
-          masked[after] == '<' || masked[after] == ' ' ||
-          masked[after] == '\t') {
-        size_t q1 = line.find('"', after);
+      while (after < masked.size() &&
+             (masked[after] == ' ' || masked[after] == '\t'))
+        ++after;
+      if (after < masked.size() &&
+          (masked[after] == '"' || masked[after] == '<')) {
+        char closer = masked[after] == '<' ? '>' : '"';
+        size_t q1 = after;
         size_t q2 = q1 == std::string::npos ? std::string::npos
-                                            : line.find('"', q1 + 1);
-        // Verify both quotes came from source text, not from a comment.
-        if (q1 != std::string::npos && q2 != std::string::npos &&
-            masked[q1] == '"' && masked[q2] == '"') {
+                                            : line.find(closer, q1 + 1);
+        // Verify both delimiters came from source text, not from a comment.
+        if (q2 != std::string::npos && masked[q2] == closer) {
           std::string inc = line.substr(q1 + 1, q2 - q1 - 1);
           if (llvm::StringRef(inc).ends_with(".hp")) {
             std::string path = resolveInclude(inc, currentPath);

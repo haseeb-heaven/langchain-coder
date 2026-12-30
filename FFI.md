@@ -70,6 +70,16 @@ when a divisor comes from an API or user input, check it explicitly
 Every wrapper keeps the upstream licence and attribution. See
 the showcase repository's per-project `THIRD_PARTY.md` files (the media examples moved to `haseeb-heaven/awesome-c-plus`).
 
+Every C+ stdlib facade is also reachable through the shared `<cplus/...>`
+namespace: `#include <cplus/gfx_sdl3.hp>` resolves exactly like
+`#include "stdlib/gfx_sdl3.hp"`. The vendored headers (`third_party/yyjson`,
+`third_party/nuklear`, `third_party/stb`, `third_party/miniaudio`) ship with
+the SDK and are on the default search path. Headers that wrap a system SDK
+(SDL3, libcurl, libuv, FFmpeg) still need that development package installed;
+their standard Homebrew prefixes (`/opt/homebrew/include`, `/usr/local/include`)
+are searched automatically when present, and linking still uses the
+`pkg-config` flags for the library (for example `pkg-config --libs sdl3`).
+
 ## 4. Build recipes
 
 **stb (image + text)** — one object, no extra link flags:
