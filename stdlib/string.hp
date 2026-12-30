@@ -284,6 +284,7 @@ class string_view {
             return 0;
         return stdlib_utf8_validate(this->chars, this->count);
     }
+
 };
 
 class string {
@@ -389,14 +390,16 @@ class string {
         return 0;
     }
 
+    /* Byte-window search over the whole string (embedded NULs are data, not
+     * terminators, matching std::string::find). */
     long find(const char *needle) {
-        const char *hit;
+        size_t n;
         if (this->chars == NULL || needle == NULL)
             return -1;
-        hit = strstr(this->chars, needle);
-        if (hit == NULL)
-            return -1;
-        return (long)(hit - this->chars);
+        n = strlen(needle);
+        if (n == 0u)
+            return 0;
+        return stdlib_string_window_find(this->chars, this->count, needle, n);
     }
 
     /* Ensure room for `want` bytes including the terminator.  Failure-atomic. */
