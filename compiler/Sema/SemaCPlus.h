@@ -159,6 +159,7 @@ struct CheckedBoundsSite {
   std::string name;      ///< symbol name used in the runtime diagnostic
   long displacement = 0; ///< signed pointer displacement in elements
   std::string displacementExpr; ///< runtime displacement expression
+  bool subtractIndex = false; ///< index is subtracted from displacement
 };
 
 void setCheckedBoundsSites(std::vector<CheckedBoundsSite> sites);

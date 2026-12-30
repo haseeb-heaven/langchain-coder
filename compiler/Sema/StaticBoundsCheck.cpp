@@ -5927,6 +5927,50 @@ private:
     long amount = 0;
     if (!number(toks_[numTok], &amount))
       return;
+    size_t pointee = 0;
+    size_t close = prevSig(i);
+    if (close != kNPos && isPunct(close, ")")) {
+      size_t open = kNPos;
+      int depth = 0;
+      for (size_t k = close; k > 0;) {
+        k = prevSig(k);
+        if (k == kNPos)
+          break;
+        if (isPunct(k, ")")) {
+          ++depth;
+        } else if (isPunct(k, "(")) {
+          if (depth == 0) {
+            open = k;
+            break;
+          }
+          --depth;
+        }
+      }
+      if (open != kNPos) {
+        bool hasStar = false;
+        std::string words;
+        for (size_t k = open + 1; k < close; ++k) {
+          if (isPunct(k, "*")) {
+            hasStar = true;
+            break;
+          }
+          if (toks_[k].kind == TokKind::Identifier &&
+              isTypeWord(toks_[k].text)) {
+            if (!words.empty())
+              words += " ";
+            words += toks_[k].text;
+          }
+        }
+        if (hasStar)
+          pointee = typeSize(words);
+      }
+    }
+    size_t elemBytes = arrayElemBytes(toks_[i].text, i);
+    if (pointee != 0 && elemBytes != 0) {
+      size_t scaled = arrayExtent * elemBytes / pointee;
+      if (scaled != 0)
+        arrayExtent = scaled;
+    }
     if (isPunct(op, "+") && amount > static_cast<long>(arrayExtent))
       errorAt(toks_[op], "pointer arithmetic more than one past the end of '" +
                              toks_[i].text + "'");

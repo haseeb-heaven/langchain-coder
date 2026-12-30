@@ -11754,13 +11754,15 @@ static void collectVlaTypedefBounds(
   size_t tempCounter = 0;
   auto addSite = [&](size_t idxTok, size_t closeTok,
                      const std::string &count, const std::string &name,
-                     const std::string &displacementExpr = std::string()) {
+                     const std::string &displacementExpr = std::string(),
+                     bool subtractIndex = false) {
     size_t idxBegin = toks[idxTok].offset;
     size_t closeOff = toks[closeTok].offset;
     if (idxBegin >= closeOff)
       return;
     outSites.push_back(CheckedBoundsSite{
-        idxBegin, closeOff, closeOff, count, name, 0, displacementExpr});
+        idxBegin, closeOff, closeOff, count, name, 0, displacementExpr,
+        subtractIndex});
   };
   for (size_t i = 0; i < toks.size(); ++i) {
     if (toks[i].kind != TokKind::Identifier)
@@ -11924,9 +11926,11 @@ static void collectVlaTypedefBounds(
         struct Seg {
           size_t start;
           size_t end;
+          int sign;
         };
         std::vector<Seg> segs;
         size_t segStart = innerA;
+        int nextSign = 1;
         int par = 0, brk = 0, brc = 0;
         for (size_t k = innerA; k < innerB; ++k) {
           if (ts.isTrivia(k))
@@ -11941,27 +11945,37 @@ static void collectVlaTypedefBounds(
             continue;
           if ((ts.isPunct(k, "+") || ts.isPunct(k, "-")) &&
               k != segStart) {
-            segs.push_back({segStart, k});
+            segs.push_back({segStart, k, nextSign});
+            nextSign = ts.isPunct(k, "-") ? -1 : 1;
             segStart = ts.nextSig(k);
           }
         }
-        segs.push_back({segStart, innerB});
+        segs.push_back({segStart, innerB, nextSign});
         size_t baseSeg = kNPos;
         for (size_t si = 0; si < segs.size(); ++si)
           if (i >= segs[si].start && i < segs[si].end)
             baseSeg = si;
-        std::string total = totalDims();
+        bool rowPtr = !var->scalarPointer && var->pointerStart != kNPos &&
+                      var->pointerLevels > 0;
+        size_t activeDim = rowPtr ? var->pointerStart : 0;
+        std::string total =
+            rowPtr ? effectiveDim(var, activeDim, i) : totalDims();
         if (baseSeg != kNPos && !total.empty()) {
           if (baseSeg == 0 && segs.size() > 1) {
-            size_t gs = segs[1].start;
-            size_t ge = segs.back().end;
-            addSite(gs, ge, countFor(total), var->name,
-                    guardDisplacement(0));
+            if (segs[1].sign < 0) {
+              addSite(segs[1].start, segs[1].end, countFor(total), var->name,
+                      guardDisplacement(activeDim), true);
+            } else {
+              addSite(segs[1].start, segs.back().end, countFor(total),
+                      var->name, guardDisplacement(activeDim));
+            }
           } else if (baseSeg == segs.size() - 1 && segs.size() > 1) {
             size_t gs = segs.front().start;
+            if (segs.front().sign < 0)
+              gs = ts.prevSig(gs);
             size_t ge = segs[segs.size() - 2].end;
             addSite(gs, ge, countFor(total), var->name,
-                    guardDisplacement(0));
+                    guardDisplacement(activeDim));
           }
         }
       }
@@ -12280,6 +12294,16 @@ std::string instrumentDynamicArrayBounds(
         insertions.push_back({site.close, kNPos, 2,
                               "), (size_t)(" + site.count + "), \"" +
                                   site.name + "\")",
+                              0});
+      } else if (site.subtractIndex) {
+        insertions.push_back(
+            {site.indexBegin, kNPos, 0,
+             "(-((long)__cplus_bounds_check((size_t)((" + disp +
+                 ")-((long)(",
+             0});
+        insertions.push_back({site.close, kNPos, 2,
+                              "))), (size_t)(" + site.count + "), \"" +
+                                  site.name + "\") - (" + disp + ")))",
                               0});
       } else {
         insertions.push_back(
