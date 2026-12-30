@@ -1983,6 +1983,8 @@ static std::string unsupportedParamForm(const std::vector<Token> &toks, size_t l
       return "variadic template parameters are not supported";
     if (toks[i].kind == TokKind::Identifier && toks[i].text == "template")
       return "template template parameters are not supported";
+    if (punct(toks, i, "="))
+      return "default template arguments are not supported";
   }
   size_t first = next(toks, lt + 1);
   if (first < gt && toks[first].kind == TokKind::Identifier &&
