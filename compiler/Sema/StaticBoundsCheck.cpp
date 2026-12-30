@@ -92,6 +92,7 @@ struct TrackedArrayPointer {
   long offset = 0;           // constant element offset from the array base
   size_t pos = 0;            // token position of the tracked assignment
   bool rowPointer = false;   // `int (*r)[W] = a`: subscripts select rows
+  size_t pointeeBytes = 0;   // pointee element width, 0 when unknown
   // Later `p += N` / `p++` statements move the pointer only after the point
   // they execute, not for earlier reads.  Each entry is (token position,
   // element delta) sorted by position; offset at a use is base + preceding
@@ -1792,6 +1793,32 @@ private:
           } else {
             ptr.rowChanges.push_back({k, -1});
           }
+        }
+      }
+      for (size_t k = 0; k < toks_.size(); ++k) {
+        bool inc = isPunct(k, "++");
+        bool dec = isPunct(k, "--");
+        if (!inc && !dec)
+          continue;
+        size_t nameTok = kNPos;
+        size_t prev = prevSig(k);
+        size_t next = nextSig(k);
+        if (prev != kNPos && toks_[prev].kind == TokKind::Identifier)
+          nameTok = prev;
+        else if (next != kNPos && toks_[next].kind == TokKind::Identifier)
+          nameTok = next;
+        if (nameTok == kNPos || toks_[nameTok].text != name ||
+            nameTok < ptr.pos)
+          continue;
+        if (ptr.scopeEnd != kNPos && k > ptr.scopeEnd)
+          continue;
+        long cur = ptr.rowBoundAt(k);
+        long delta = inc ? 1 : -1;
+        if (cur > 0) {
+          long next = cur - delta;
+          ptr.rowChanges.push_back({k, next > 0 ? next : -1});
+        } else {
+          ptr.rowChanges.push_back({k, -1});
         }
       }
     }
@@ -4822,6 +4849,43 @@ private:
     return true;
   }
 
+  size_t pointeeBytesAt(size_t nameTok, size_t eq) const {
+    size_t p = prevSig(nameTok);
+    if (p != kNPos && isPunct(p, "*")) {
+      size_t t = prevSig(p);
+      while (t != kNPos && toks_[t].kind == TokKind::Identifier &&
+             (toks_[t].text == "const" || toks_[t].text == "volatile" ||
+              toks_[t].text == "restrict"))
+        t = prevSig(t);
+      if (t != kNPos && toks_[t].kind == TokKind::Identifier) {
+        size_t sz = typeSize(toks_[t].text);
+        if (sz)
+          return sz;
+      }
+    }
+    size_t r = nextSig(eq);
+    if (r != kNPos && isPunct(r, "(")) {
+      size_t close = match(r, "(", ")");
+      if (close != kNPos) {
+        std::string words;
+        for (size_t k = r + 1; k < close; ++k) {
+          if (isPunct(k, "*"))
+            break;
+          if (toks_[k].kind == TokKind::Identifier &&
+              isTypeWord(toks_[k].text)) {
+            if (!words.empty())
+              words += " ";
+            words += toks_[k].text;
+          }
+        }
+        size_t sz = typeSize(words);
+        if (sz)
+          return sz;
+      }
+    }
+    return 0;
+  }
+
   /// Rule: only a single, fully constant assignment makes a pointer a
   /// constant-offset alias of a fixed array.  A second write (or an increment)
   /// invalidates the fact, so the offset can never be stale at a use site.
@@ -4844,6 +4908,7 @@ private:
         arrayPtrs_.erase(var);
         continue;
       }
+      tp.pointeeBytes = pointeeBytesAt(lhs, i);
       if (arrayPtrInvalid_.count(var) || arrayPtrs_.count(var)) {
         // A reassignment whose new value parses as a constant-offset alias of
         // the same fixed array (e.g. `p = p + 6`, `p = (p + 4)`) keeps the
@@ -4856,6 +4921,8 @@ private:
             tp.rowPointer == existing->second.rowPointer) {
           long prior = existing->second.offsetAt(i);
           existing->second.addOffsetEvent(i, tp.offset - prior);
+          if (existing->second.pointeeBytes == 0)
+            existing->second.pointeeBytes = tp.pointeeBytes;
           continue;
         }
         arrayPtrInvalid_.insert(var);
@@ -5690,12 +5757,28 @@ private:
     for (size_t dim : tp.dims)
       total *= static_cast<long long>(dim);
     bool byteUnit = false;
-    if (!tp.rowPointer && byteCastAliases_.count(toks_[i].text)) {
+    bool scaledUnit = false;
+    if (!tp.rowPointer) {
       size_t elemBytes = arrayElemBytes(tp.array, i);
-      if (elemBytes == 0)
-        return; // no provable byte bound
-      byteUnit = true;
-      total *= static_cast<long long>(elemBytes);
+      if (tp.pointeeBytes != 0 && elemBytes != 0) {
+        if (elemBytes == tp.pointeeBytes) {
+          scaledUnit = true;
+        } else if (elemBytes % tp.pointeeBytes == 0) {
+          total *= static_cast<long long>(elemBytes / tp.pointeeBytes);
+          scaledUnit = true;
+        } else if (tp.pointeeBytes % elemBytes == 0) {
+          total /= static_cast<long long>(tp.pointeeBytes / elemBytes);
+          scaledUnit = true;
+        } else {
+          return;
+        }
+      }
+      if (!scaledUnit && byteCastAliases_.count(toks_[i].text)) {
+        if (elemBytes == 0)
+          return; // no provable byte bound
+        byteUnit = true;
+        total *= static_cast<long long>(elemBytes);
+      }
     }
 
     size_t lb = nextSig(i);
@@ -5759,7 +5842,8 @@ private:
     if (isPointerDeclaratorAt(prevSig(i), i))
       return;
     long absolute = tp.rowPointer ? 0 : tpOffset;
-    long long extent = byteUnit ? total : static_cast<long long>(tp.dims[0]);
+    long long extent =
+        (byteUnit || scaledUnit) ? total : static_cast<long long>(tp.dims[0]);
     if (absolute < 0)
       reportNegativeAliasIndex(toks_[i], absolute, tp.array, toks_[i].text);
     else if (static_cast<long long>(absolute) >= extent)
