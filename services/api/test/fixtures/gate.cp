@@ -1,7 +1,7 @@
 #include <stdio.h>
 
 #ifndef ENABLE_GREETING
-#error "ENABLE_GREETING is not defined"
+#Error "ENABLE_GREETING is not defined"
 #endif
 
 int main(void) {
