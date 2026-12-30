@@ -42,11 +42,10 @@ int main(void) {
             line.find("|") != 5) {
             ++failures;
         } else {
-            const char *bytes = line.c_str();
-            size_t n = line.length();
+            size_t text_length = line.length();
             size_t k;
-            for (k = 0; k < n; ++k) {
-                checksum ^= (unsigned long long)(unsigned char)bytes[k];
+            for (k = 0; k < text_length; ++k) {
+                checksum ^= (unsigned long long)(unsigned char)line.at(k);
                 checksum *= 1099511628211ULL;
             }
         }

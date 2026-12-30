@@ -1,13 +1,13 @@
 /* C+ STL side by side: unordered map
  *
  * C++:
- *   std::unordered_map<const char *, int> word_counts;
+ *   std::unordered_map<std::string, int> word_counts;
  *   word_counts["alpha"] = 1;
  *   int alpha_count = word_counts.at("alpha");
  *   word_counts.erase("alpha");
  *
  * C+: unified map with arena memory and `unordered` hash variant.
- *   map<const char *, int, arena, type::unordered> word_counts;
+ *   map<string, int, type::unordered, arena> word_counts;
  *   word_counts.insert({"alpha", 1});
  *
  * Expected stdout (exact):
@@ -17,7 +17,7 @@
 #include "stdlib/ctl/map.hp"
 
 int main(void) {
-    map<const char *, int, arena, type::unordered> word_counts;
+    map<string, int, type::unordered, arena> word_counts;
     word_counts.insert({"alpha", 1});
     word_counts.insert({"beta", 2});
     int alpha_count = word_counts.at("alpha");
