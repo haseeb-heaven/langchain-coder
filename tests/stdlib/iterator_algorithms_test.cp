@@ -2,7 +2,7 @@
  * (stdlib/algorithm.hp): checks every public iterator operation and every
  * algorithm against a hand-computed expectation.
  *
- * The four iterator kinds (iter, riter, citer, criter) are exercised through
+ * The four iterator kinds (iterator, reverse_iterator, const_iterator, const_reverse_iterator) are exercised through
  * their full method set; the algorithms are exercised on sorted, unsorted,
  * duplicate-heavy and empty inputs. */
 #include <stdio.h>
@@ -37,7 +37,7 @@ int main(void) {
 
     /* ---- forward iterator ------------------------------------------------ */
     {
-        iter<int> it = iter<int>(a, a + 6);
+        iterator<int> it = iterator<int>(a, a + 6);
         int v = 0;
         int sum = 0;
         int steps = 0;
@@ -60,7 +60,7 @@ int main(void) {
         if (it.get(&v) != -1) fails++;
         if (a[0] != 40) fails++;
         a[0] = 4;
-        it = iter<int>(a, a + 6);
+        it = iterator<int>(a, a + 6);
         if (it.advance(3) != 0 || it.position() != 3u) fails++;
         if (it.prev() != 1 || it.position() != 2u) fails++;
         if (it.advance(-2) != 0 || it.position() != 0u) fails++;
@@ -72,21 +72,21 @@ int main(void) {
 
     /* ---- iterator comparison and arithmetic ------------------------------ */
     {
-        iter<int> p = iter<int>(a, a + 6);
-        iter<int> q = iter<int>(a, a + 6);
-        if (!iter_equals<int>(p, q)) fails++;
-        if (iter_less<int>(p, q)) fails++;
-        if (iter_less<int>(q, p)) fails++;
+        iterator<int> p = iterator<int>(a, a + 6);
+        iterator<int> q = iterator<int>(a, a + 6);
+        if (!iterator_equals<int>(p, q)) fails++;
+        if (iterator_less<int>(p, q)) fails++;
+        if (iterator_less<int>(q, p)) fails++;
         q.advance(2);
-        if (iter_equals<int>(p, q)) fails++;
-        if (!iter_less<int>(p, q)) fails++;
-        if (iter_distance<int>(p, q) != 2) fails++;
-        if (iter_distance<int>(q, p) != -2) fails++;
+        if (iterator_equals<int>(p, q)) fails++;
+        if (!iterator_less<int>(p, q)) fails++;
+        if (iterator_distance<int>(p, q) != 2) fails++;
+        if (iterator_distance<int>(q, p) != -2) fails++;
     }
 
     /* ---- reverse iterator ------------------------------------------------ */
     {
-        riter<int> r = riter<int>(a, a + 6);
+        reverse_iterator<int> r = reverse_iterator<int>(a, a + 6);
         int v = 0;
         int sum = 0;
         if (r.done()) fails++;
@@ -106,27 +106,27 @@ int main(void) {
         }
         if (sum != 4 + 6 + 8 + 2 + 2 + 4) fails++;
         if (r.get(&v) != -1) fails++;
-        r = riter<int>(a, a + 6);
+        r = reverse_iterator<int>(a, a + 6);
         if (r.advance(2) != 0 || r.position() != 2u) fails++;
         if (r.prev() != 1 || r.position() != 1u) fails++;
         if (r.advance(-1) != 0 || r.position() != 0u) fails++;
         if (r.advance(9) != -1) fails++;
         if (r.next() != 1) fails++;
         if (r.prev() != 1) fails++;
-        r = riter<int>(a, a + 6);
-        riter<int> r2 = riter<int>(a, a + 6);
-        riter<int> r3 = riter<int>(a + 2, a + 6);
-        if (!riter_equals<int>(r, r2)) fails++;
+        r = reverse_iterator<int>(a, a + 6);
+        reverse_iterator<int> r2 = reverse_iterator<int>(a, a + 6);
+        reverse_iterator<int> r3 = reverse_iterator<int>(a + 2, a + 6);
+        if (!reverse_iterator_equals<int>(r, r2)) fails++;
         r3.advance(2);
-        if (riter_equals<int>(r, r3)) fails++;
-        if (riter_distance<int>(r, r3) != -2) fails++;
+        if (reverse_iterator_equals<int>(r, r3)) fails++;
+        if (reverse_iterator_distance<int>(r, r3) != -2) fails++;
     }
 
     /* ---- const iterators -------------------------------------------------- */
     {
         const int *ca = a;
-        citer<int> ci = citer<int>(ca, ca + 6);
-        criter<int> cr = criter<int>(ca, ca + 6);
+        const_iterator<int> ci = const_iterator<int>(ca, ca + 6);
+        const_reverse_iterator<int> cr = const_reverse_iterator<int>(ca, ca + 6);
         int v = 0;
         if (ci.done()) fails++;
         if (!ci.at_begin()) fails++;

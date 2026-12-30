@@ -97,9 +97,9 @@ T *alg_find(T *first, T *last, T value) {
 }
 
 template <typename T>
-T *alg_find_if(T *first, T *last, int (*pred)(T)) {
+T *alg_find_if(T *first, T *last, int (*predicate)(T)) {
     while (first != last) {
-        if (pred(*first)) return first;
+        if (predicate(*first)) return first;
         first++;
     }
     return last;
@@ -116,37 +116,37 @@ size_t alg_count(T *first, T *last, T value) {
 }
 
 template <typename T>
-size_t alg_count_if(T *first, T *last, int (*pred)(T)) {
+size_t alg_count_if(T *first, T *last, int (*predicate)(T)) {
     size_t n = 0;
     while (first != last) {
-        if (pred(*first)) n++;
+        if (predicate(*first)) n++;
         first++;
     }
     return n;
 }
 
 template <typename T>
-int alg_all_of(T *first, T *last, int (*pred)(T)) {
+int alg_all_of(T *first, T *last, int (*predicate)(T)) {
     while (first != last) {
-        if (!pred(*first)) return 0;
+        if (!predicate(*first)) return 0;
         first++;
     }
     return 1;
 }
 
 template <typename T>
-int alg_any_of(T *first, T *last, int (*pred)(T)) {
+int alg_any_of(T *first, T *last, int (*predicate)(T)) {
     while (first != last) {
-        if (pred(*first)) return 1;
+        if (predicate(*first)) return 1;
         first++;
     }
     return 0;
 }
 
 template <typename T>
-int alg_none_of(T *first, T *last, int (*pred)(T)) {
+int alg_none_of(T *first, T *last, int (*predicate)(T)) {
     while (first != last) {
-        if (pred(*first)) return 0;
+        if (predicate(*first)) return 0;
         first++;
     }
     return 1;
@@ -246,34 +246,34 @@ int alg_binary_search(T *first, T *last, T value) {
 /* ---- copy / move / transform -------------------------------------------- */
 
 template <typename T>
-T *alg_copy(T *first, T *last, T *dst) {
+T *alg_copy(T *first, T *last, T *destination) {
     while (first != last) {
-        *dst = *first;
-        dst++;
+        *destination = *first;
+        destination++;
         first++;
     }
-    return dst;
+    return destination;
 }
 
 /* Overlap-safe copy.  memmove has exactly the required semantics: the bytes
  * are copied as if through a temporary buffer, so an overlapping destination
  * never reads an element after it has been overwritten. */
 template <typename T>
-T *alg_move(T *first, T *last, T *dst) {
+T *alg_move(T *first, T *last, T *destination) {
     size_t n = ALG_SPAN_(first, last);
-    if (n == 0) return dst;
-    memmove((void *)dst, (const void *)first, n * sizeof(T));
-    return dst + n;
+    if (n == 0) return destination;
+    memmove((void *)destination, (const void *)first, n * sizeof(T));
+    return destination + n;
 }
 
 template <typename T>
-T *alg_transform(T *first, T *last, T *dst, T (*op)(T)) {
+T *alg_transform(T *first, T *last, T *destination, T (*operation)(T)) {
     while (first != last) {
-        *dst = op(*first);
-        dst++;
+        *destination = operation(*first);
+        destination++;
         first++;
     }
-    return dst;
+    return destination;
 }
 
 /* ---- replace / remove ---------------------------------------------------- */
@@ -287,9 +287,9 @@ void alg_replace(T *first, T *last, T old_value, T new_value) {
 }
 
 template <typename T>
-void alg_replace_if(T *first, T *last, int (*pred)(T), T new_value) {
+void alg_replace_if(T *first, T *last, int (*predicate)(T), T new_value) {
     while (first != last) {
-        if (pred(*first)) *first = new_value;
+        if (predicate(*first)) *first = new_value;
         first++;
     }
 }
@@ -312,12 +312,12 @@ T *alg_remove(T *first, T *last, T value) {
 }
 
 template <typename T>
-T *alg_remove_if(T *first, T *last, int (*pred)(T)) {
+T *alg_remove_if(T *first, T *last, int (*predicate)(T)) {
     size_t n = ALG_SPAN_(first, last);
     size_t write_at = 0;
     size_t i = 0;
     while (i < n) {
-        if (!pred(first[i])) {
+        if (!predicate(first[i])) {
             first[write_at] = first[i];
             write_at++;
         }
@@ -572,8 +572,8 @@ int alg_stable_sort(T *first, T *last) {
     width = 1;
     from_first = 1;
     while (width < n) {
-        T *src = from_first ? first : buffer;
-        T *dst = from_first ? buffer : first;
+        T *source = from_first ? first : buffer;
+        T *destination = from_first ? buffer : first;
         size_t i = 0;
         while (i < n) {
             size_t mid = i + width;
@@ -587,22 +587,22 @@ int alg_stable_sort(T *first, T *last) {
             r = mid;
             o = i;
             while (l < mid && r < hi) {
-                if (src[r] < src[l]) {
-                    dst[o] = src[r];
+                if (source[r] < source[l]) {
+                    destination[o] = source[r];
                     r++;
                 } else {
-                    dst[o] = src[l];
+                    destination[o] = source[l];
                     l++;
                 }
                 o++;
             }
             while (l < mid) {
-                dst[o] = src[l];
+                destination[o] = source[l];
                 l++;
                 o++;
             }
             while (r < hi) {
-                dst[o] = src[r];
+                destination[o] = source[r];
                 r++;
                 o++;
             }
@@ -740,21 +740,21 @@ T alg_inner_product(T *first1, T *last1, T *first2, T *last2, T init) {
 }
 
 template <typename T>
-T *alg_adjacent_difference(T *first, T *last, T *dst) {
+T *alg_adjacent_difference(T *first, T *last, T *destination) {
     T previous;
-    if (first == last) return dst;
+    if (first == last) return destination;
     previous = *first;
-    *dst = previous;
-    dst++;
+    *destination = previous;
+    destination++;
     first++;
     while (first != last) {
         T current = *first;
-        *dst = current - previous;
+        *destination = current - previous;
         previous = current;
-        dst++;
+        destination++;
         first++;
     }
-    return dst;
+    return destination;
 }
 
 /* ---- sorted-range set operations ---------------------------------------- */
@@ -771,61 +771,61 @@ int alg_includes(T *first1, T *last1, T *first2, T *last2) {
 }
 
 template <typename T>
-T *alg_set_union(T *first1, T *last1, T *first2, T *last2, T *dst) {
+T *alg_set_union(T *first1, T *last1, T *first2, T *last2, T *destination) {
     while (first1 != last1 && first2 != last2) {
         if (*first1 < *first2) {
-            *dst = *first1;
+            *destination = *first1;
             first1++;
         } else if (*first2 < *first1) {
-            *dst = *first2;
+            *destination = *first2;
             first2++;
         } else {
-            *dst = *first1;
+            *destination = *first1;
             first1++;
             first2++;
         }
-        dst++;
+        destination++;
     }
     while (first1 != last1) {
-        *dst = *first1;
+        *destination = *first1;
         first1++;
-        dst++;
+        destination++;
     }
     while (first2 != last2) {
-        *dst = *first2;
+        *destination = *first2;
         first2++;
-        dst++;
+        destination++;
     }
-    return dst;
+    return destination;
 }
 
 template <typename T>
-T *alg_set_intersection(T *first1, T *last1, T *first2, T *last2, T *dst) {
+T *alg_set_intersection(T *first1, T *last1, T *first2, T *last2, T *destination) {
     while (first1 != last1 && first2 != last2) {
         if (*first1 < *first2) {
             first1++;
         } else if (*first2 < *first1) {
             first2++;
         } else {
-            *dst = *first1;
-            dst++;
+            *destination = *first1;
+            destination++;
             first1++;
             first2++;
         }
     }
-    return dst;
+    return destination;
 }
 
 template <typename T>
-T *alg_set_difference(T *first1, T *last1, T *first2, T *last2, T *dst) {
+T *alg_set_difference(T *first1, T *last1, T *first2, T *last2, T *destination) {
     while (first1 != last1) {
         if (first2 == last2) {
-            *dst = *first1;
-            dst++;
+            *destination = *first1;
+            destination++;
             first1++;
         } else if (*first1 < *first2) {
-            *dst = *first1;
-            dst++;
+            *destination = *first1;
+            destination++;
             first1++;
         } else if (*first2 < *first1) {
             first2++;
@@ -834,20 +834,20 @@ T *alg_set_difference(T *first1, T *last1, T *first2, T *last2, T *dst) {
             first2++;
         }
     }
-    return dst;
+    return destination;
 }
 
 template <typename T>
 T *alg_set_symmetric_difference(T *first1, T *last1, T *first2, T *last2,
-                                T *dst) {
+                                T *destination) {
     while (first1 != last1 && first2 != last2) {
         if (*first1 < *first2) {
-            *dst = *first1;
-            dst++;
+            *destination = *first1;
+            destination++;
             first1++;
         } else if (*first2 < *first1) {
-            *dst = *first2;
-            dst++;
+            *destination = *first2;
+            destination++;
             first2++;
         } else {
             first1++;
@@ -855,16 +855,16 @@ T *alg_set_symmetric_difference(T *first1, T *last1, T *first2, T *last2,
         }
     }
     while (first1 != last1) {
-        *dst = *first1;
-        dst++;
+        *destination = *first1;
+        destination++;
         first1++;
     }
     while (first2 != last2) {
-        *dst = *first2;
-        dst++;
+        *destination = *first2;
+        destination++;
         first2++;
     }
-    return dst;
+    return destination;
 }
 
 #endif /* CPLUS_STD_ALGORITHM_HP */
