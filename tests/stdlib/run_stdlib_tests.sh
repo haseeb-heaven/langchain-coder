@@ -125,7 +125,7 @@ fi
 libs_for() {
   _src="$1"
   _out=""
-  if grep -q 'stdlib/json.hp' "$_src"; then
+  if grep -qE 'stdlib/(json|serialization)\.hp' "$_src"; then
     _out="$_out -I$ROOT/third_party/yyjson -L$EXT -lyyjson"
   fi
   if grep -qE 'stdlib/(image|text)\.hp' "$_src"; then
