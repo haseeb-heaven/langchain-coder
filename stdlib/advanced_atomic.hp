@@ -38,8 +38,6 @@ static inline void stdlib_atomic_bad_order(const char *what) {
 static inline int stdlib_atomic_rmw_order(int order) {
     if (order < CPLUS_ATOMIC_RELAXED || order > CPLUS_ATOMIC_SEQ_CST)
         stdlib_atomic_bad_order("read-modify-write order must be 0..5");
-    if (order == CPLUS_ATOMIC_CONSUME)
-        stdlib_atomic_bad_order("read-modify-write cannot be consume");
     return order;
 }
 
@@ -441,12 +439,13 @@ class atomic_ptr {
     }
 
     void *fetch_add_explicit(ptrdiff_t delta, int order) {
-        void *old = __atomic_load_n(&this->value, order);
+        int checked = stdlib_atomic_rmw_order(order);
+        void *old = __atomic_load_n(&this->value, __ATOMIC_RELAXED);
         for (;;) {
             void *want = old;
             void *next = (void *)((char *)old + delta);
             if (__atomic_compare_exchange_n(&this->value, &want, next, 0,
-                                            order, CPLUS_ATOMIC_RELAXED))
+                                            checked, CPLUS_ATOMIC_RELAXED))
                 return old;
             old = want;
         }

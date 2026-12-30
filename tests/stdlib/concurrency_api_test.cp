@@ -18,6 +18,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/wait.h>
 
 #include "stdlib/thread.hp"
 #include "stdlib/advanced_atomic.hp"
@@ -233,6 +234,62 @@ static void test_atomics(void) {
            ready.load() == 1 && data.load_explicit(CPLUS_ATOMIC_RELAXED) == 42);
         pthread_join(t, NULL);
     }
+}
+
+
+/* Runs an invalid atomic memory order in a child process and returns its exit
+ * code: the order validator must terminate with CPLUS_EXIT_UNSUPPORTED (108)
+ * instead of forwarding the invalid order to a compiler builtin. */
+static int invalid_order_exit_code(int which) {
+    pid_t pid = fork();
+    int status = 0;
+    if (pid < 0)
+        return -1;
+    if (pid == 0) {
+        freopen("/dev/null", "w", stderr);
+        if (which == 0) {
+            atomic_int32 bad = atomic_int32();
+            bad.fetch_add_explicit(1, 99);
+        } else if (which == 1) {
+            atomic_int32 bad = atomic_int32();
+            (void)bad.load_explicit(CPLUS_ATOMIC_RELEASE);
+        } else {
+            int val = 1;
+            atomic_ptr bad = atomic_ptr();
+            bad.init(&val);
+            bad.fetch_add_explicit(1, 99);
+        }
+        _exit(0);
+    }
+    if (waitpid(pid, &status, 0) != pid)
+        return -1;
+    if (WIFEXITED(status))
+        return WEXITSTATUS(status);
+    return -1;
+}
+
+
+static void test_atomic_orders(void) {
+    atomic_int32 c = atomic_int32();
+    int one = 1;
+    void *old;
+    c.init(0);
+    c.fetch_add_explicit(1, CPLUS_ATOMIC_CONSUME);
+    ck("atomic_rmw_consume_allowed", c.load() == 1);
+
+    {
+        atomic_ptr ap = atomic_ptr();
+        ap.init(&one);
+        old = ap.fetch_add_explicit(1, CPLUS_ATOMIC_ACQ_REL);
+        ck("atomic_ptr_fetch_add_acq_rel", old == &one);
+    }
+
+    ck("atomic_invalid_rmw_order_traps",
+       invalid_order_exit_code(0) == 108);
+    ck("atomic_invalid_load_order_traps",
+       invalid_order_exit_code(1) == 108);
+    ck("atomic_ptr_invalid_order_traps",
+       invalid_order_exit_code(2) == 108);
 }
 
 /* ------------------------------------------------------- locking guards */
@@ -765,6 +822,7 @@ static void test_stop_token(void) {
 
 int main(void) {
     test_atomics();
+    test_atomic_orders();
     test_recursive_mutex();
     test_timed_mutex();
     test_shared_mutex();
