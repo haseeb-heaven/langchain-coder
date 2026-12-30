@@ -33,7 +33,7 @@ static void sb_check(const char *tag, int cond) {
     print(tag, cond ? 1 : 0);
 }
 
-static int sb_err_is(error *e, int failed, int category, int code) {
+static int sb_err_is(Error *e, int failed, int category, int code) {
     int ok;
     if (!failed) {
         ok = e->failed_now() == 0 &&
@@ -59,7 +59,7 @@ static int sb_all_byte(const unsigned char *p, size_t n, unsigned char v) {
 /* ---- metadata bounds query --------------------------------------------- */
 
 static void sb_bounds_query(void) {
-    error e = error();
+    Error e = Error();
     const void *base = (const void *)0;
     size_t size = 999;
     unsigned char stackbuf[8];
@@ -98,7 +98,7 @@ static void sb_bounds_query(void) {
 /* ---- exact fit ---------------------------------------------------------- */
 
 static void sb_exact_fit(void) {
-    error e = error();
+    Error e = Error();
     void *p = stdlib_alloc(16);
     const void *base = (const void *)0;
     size_t size = 0;
@@ -141,7 +141,7 @@ static void sb_exact_fit(void) {
 /* ---- one over ----------------------------------------------------------- */
 
 static void sb_one_over(void) {
-    error e = error();
+    Error e = Error();
     unsigned char *p = (unsigned char *)stdlib_alloc(16);
     void *h = (void *)p;
     const void *base = (const void *)0;
@@ -185,7 +185,7 @@ static void sb_one_over(void) {
 /* ---- interior pointer --------------------------------------------------- */
 
 static void sb_interior_pointer(void) {
-    error e = error();
+    Error e = Error();
     unsigned char *p = (unsigned char *)stdlib_alloc(32);
     void *h = (void *)p;
     const void *base = (const void *)0;
@@ -240,7 +240,7 @@ static void sb_interior_pointer(void) {
 /* ---- stale generation (CETS key/lock) ---------------------------------- */
 
 static void sb_stale_generation(void) {
-    error e = error();
+    Error e = Error();
     unsigned char *p = (unsigned char *)stdlib_alloc(16);
     void *h = (void *)p;
     void *q = (void *)0;

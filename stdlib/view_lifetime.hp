@@ -30,7 +30,7 @@
  * Pin the value here: an inconsistent override is a hard compile error, and a
  * matching one is replaced by this single source of truth. */
 #if defined(STDLIB_VIEW_TABLE_BITS) && (STDLIB_VIEW_TABLE_BITS != 12u)
-#error "STDLIB_VIEW_TABLE_BITS must be 12u: weak registry layout is shared across TUs"
+#Error "STDLIB_VIEW_TABLE_BITS must be 12u: weak registry layout is shared across TUs"
 #endif
 #undef STDLIB_VIEW_TABLE_BITS
 #define STDLIB_VIEW_TABLE_BITS 12u

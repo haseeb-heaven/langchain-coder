@@ -217,7 +217,7 @@ class vector {
     }
 
     int *valloc(size_t bytes) {
-        error e = error();
+        Error e = Error();
         return (int *)stdlib_allocate(this->alloc, bytes, STDLIB_ALIGN_DEFAULT, &e);
     }
     void vfree(int *p, size_t bytes) {
@@ -569,7 +569,7 @@ class vec_owner {
         return v;                                                              \
     }                                                                          \
     static inline int VEC_##T##_reserve(VEC_##T *v, size_t want) {             \
-        error e = error_ctor();                                                \
+        Error e = Error_ctor();                                                \
         T *fresh;                                                              \
         size_t bytes = 0;                                                      \
         size_t i;                                                              \

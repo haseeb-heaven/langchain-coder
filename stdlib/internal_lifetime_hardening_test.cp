@@ -29,7 +29,7 @@ static void h_check(const char *tag, int cond) {
     print(tag, cond ? 1 : 0);
 }
 
-static int h_err_is(error *e, int failed, int category, int code) {
+static int h_err_is(Error *e, int failed, int category, int code) {
     if (!failed)
         return e->failed_now() == 0 &&
                e->category() == STDLIB_CATEGORY_OK &&
@@ -40,7 +40,7 @@ static int h_err_is(error *e, int failed, int category, int code) {
 
 /* GAP 1: key == 0 used to fail OPEN for NULL/untracked/stale pointers. */
 static void gap_key_zero(void) {
-    error e = error();
+    Error e = Error();
     unsigned char stackbuf[8];
     void *p = stdlib_alloc(32);
     void *stale;
@@ -69,7 +69,7 @@ static void gap_key_zero(void) {
 /* GAP 2: token-less release on a stale alias could call cplus_release() twice
  * (address recycle / double-free).  The additive checked helper must refuse. */
 static void gap_checked_release(void) {
-    error e = error();
+    Error e = Error();
     void *p = stdlib_alloc(32);
     void *stale;
     unsigned long long tok;
@@ -116,7 +116,7 @@ static void gap_checked_release(void) {
 
 /* GAP 3: owners had no side-effect-free liveness query. */
 static void gap_owner_live(void) {
-    error e = error();
+    Error e = Error();
     lifetime_owner o;
     lifetime_owner src;
     lifetime_owner dst;
@@ -146,7 +146,7 @@ static void gap_owner_live(void) {
 
 /* Preserve documented bounds/lifetime semantics through the hardened query. */
 static void preserved_semantics(void) {
-    error e = error();
+    Error e = Error();
     void *p = stdlib_alloc(16);
     unsigned long long tok;
     const void *base = (const void *)0;

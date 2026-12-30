@@ -97,19 +97,19 @@
 
 /* ---- shared fail-closed refusals (same convention as stdlib/memory.hp) ---- */
 
-static inline int gsl_adapt_refuse_null(error *err) {
+static inline int gsl_adapt_refuse_null(Error *err) {
     return error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_NULL_POINTER,
                           "gsl_adapt: NULL pointer or out parameter"),
            STDLIB_FAIL;
 }
 
-static inline int gsl_adapt_refuse_range(error *err) {
+static inline int gsl_adapt_refuse_range(Error *err) {
     return error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_TYPE_CONFUSION,
                           "gsl_narrow: value is not representable in target type"),
            STDLIB_FAIL;
 }
 
-static inline int gsl_adapt_refuse_bounds(error *err) {
+static inline int gsl_adapt_refuse_bounds(Error *err) {
     return error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                           "gsl_span: element index or subrange out of bounds"),
            STDLIB_FAIL;
@@ -119,7 +119,7 @@ static inline int gsl_adapt_refuse_bounds(error *err) {
  * 1. narrow port -- preflight, cast, round-trip equality, sign check
  * ========================================================================== */
 
-static inline int gsl_narrow_i64_i8(long long u, signed char *out, error *err) {
+static inline int gsl_narrow_i64_i8(long long u, signed char *out, Error *err) {
     signed char t;
     if (out == (signed char *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u < (long long)SCHAR_MIN || u > (long long)SCHAR_MAX)
@@ -132,7 +132,7 @@ static inline int gsl_narrow_i64_i8(long long u, signed char *out, error *err) {
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_i64_u8(long long u, unsigned char *out, error *err) {
+static inline int gsl_narrow_i64_u8(long long u, unsigned char *out, Error *err) {
     unsigned char t;
     if (out == (unsigned char *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u < 0LL || u > (long long)UCHAR_MAX)
@@ -145,7 +145,7 @@ static inline int gsl_narrow_i64_u8(long long u, unsigned char *out, error *err)
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_i64_i16(long long u, short *out, error *err) {
+static inline int gsl_narrow_i64_i16(long long u, short *out, Error *err) {
     short t;
     if (out == (short *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u < (long long)SHRT_MIN || u > (long long)SHRT_MAX)
@@ -158,7 +158,7 @@ static inline int gsl_narrow_i64_i16(long long u, short *out, error *err) {
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_i64_u16(long long u, unsigned short *out, error *err) {
+static inline int gsl_narrow_i64_u16(long long u, unsigned short *out, Error *err) {
     unsigned short t;
     if (out == (unsigned short *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u < 0LL || u > (long long)USHRT_MAX)
@@ -171,7 +171,7 @@ static inline int gsl_narrow_i64_u16(long long u, unsigned short *out, error *er
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_i64_i32(long long u, int *out, error *err) {
+static inline int gsl_narrow_i64_i32(long long u, int *out, Error *err) {
     int t;
     if (out == (int *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u < (long long)INT_MIN || u > (long long)INT_MAX)
@@ -184,7 +184,7 @@ static inline int gsl_narrow_i64_i32(long long u, int *out, error *err) {
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_i64_u32(long long u, unsigned int *out, error *err) {
+static inline int gsl_narrow_i64_u32(long long u, unsigned int *out, Error *err) {
     unsigned int t;
     if (out == (unsigned int *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u < 0LL || u > (long long)UINT_MAX)
@@ -197,7 +197,7 @@ static inline int gsl_narrow_i64_u32(long long u, unsigned int *out, error *err)
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_i64_i64(long long u, long long *out, error *err) {
+static inline int gsl_narrow_i64_i64(long long u, long long *out, Error *err) {
     long long t;
     if (out == (long long *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* identity: preflight is the full source range */
@@ -209,7 +209,7 @@ static inline int gsl_narrow_i64_i64(long long u, long long *out, error *err) {
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_i64_u64(long long u, unsigned long long *out, error *err) {
+static inline int gsl_narrow_i64_u64(long long u, unsigned long long *out, Error *err) {
     unsigned long long t;
     if (out == (unsigned long long *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight (negative signed -> unsigned is a GSL sign-check refusal) */
@@ -222,7 +222,7 @@ static inline int gsl_narrow_i64_u64(long long u, unsigned long long *out, error
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_u64_i64(unsigned long long u, long long *out, error *err) {
+static inline int gsl_narrow_u64_i64(unsigned long long u, long long *out, Error *err) {
     long long t;
     if (out == (long long *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u > (unsigned long long)LLONG_MAX)
@@ -236,7 +236,7 @@ static inline int gsl_narrow_u64_i64(unsigned long long u, long long *out, error
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_u64_u8(unsigned long long u, unsigned char *out, error *err) {
+static inline int gsl_narrow_u64_u8(unsigned long long u, unsigned char *out, Error *err) {
     unsigned char t;
     if (out == (unsigned char *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u > (unsigned long long)UCHAR_MAX)
@@ -250,7 +250,7 @@ static inline int gsl_narrow_u64_u8(unsigned long long u, unsigned char *out, er
     return STDLIB_OK;
 }
 
-static inline int gsl_narrow_u64_u32(unsigned long long u, unsigned int *out, error *err) {
+static inline int gsl_narrow_u64_u32(unsigned long long u, unsigned int *out, Error *err) {
     unsigned int t;
     if (out == (unsigned int *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     /* 1. preflight */ if (u > (unsigned long long)UINT_MAX)
@@ -275,14 +275,14 @@ typedef struct gsl_not_null_void {
     void *ptr;
 } gsl_not_null_void;
 
-static inline int gsl_not_null_i32_make(int *p, gsl_not_null_i32 *out, error *err) {
+static inline int gsl_not_null_i32_make(int *p, gsl_not_null_i32 *out, Error *err) {
     if (out == (gsl_not_null_i32 *)0 || p == (int *)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     out->ptr = p;
     return STDLIB_OK;
 }
 
-static inline int gsl_not_null_i32_get(const gsl_not_null_i32 *nn, int **out, error *err) {
+static inline int gsl_not_null_i32_get(const gsl_not_null_i32 *nn, int **out, Error *err) {
     if (nn == (const gsl_not_null_i32 *)0 || out == (int **)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     if (nn->ptr == (int *)0) /* re-assert the invariant before handing it out */
@@ -300,14 +300,14 @@ static inline void gsl_not_null_i32_swap(gsl_not_null_i32 *a, gsl_not_null_i32 *
     b->ptr = tmp;
 }
 
-static inline int gsl_not_null_void_make(void *p, gsl_not_null_void *out, error *err) {
+static inline int gsl_not_null_void_make(void *p, gsl_not_null_void *out, Error *err) {
     if (out == (gsl_not_null_void *)0 || p == (void *)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     out->ptr = p;
     return STDLIB_OK;
 }
 
-static inline int gsl_not_null_void_get(const gsl_not_null_void *nn, void **out, error *err) {
+static inline int gsl_not_null_void_get(const gsl_not_null_void *nn, void **out, Error *err) {
     if (nn == (const gsl_not_null_void *)0 || out == (void **)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     if (nn->ptr == (void *)0) return gsl_adapt_refuse_null(err), STDLIB_FAIL;
@@ -329,7 +329,7 @@ typedef struct gsl_span_i32 {
 /* Internal constructor for a subview.  Range math uses subtraction so the
  * byte offset can never overflow, matching stdlib_mem_check_range. */
 static inline int gsl_span_i32_view(void *owner, size_t off_elems, size_t count,
-                                    gsl_span_i32 *out, error *err) {
+                                    gsl_span_i32 *out, Error *err) {
     size_t off_bytes;
     size_t bytes;
     if (out == (gsl_span_i32 *)0 || owner == (void *)0)
@@ -350,7 +350,7 @@ static inline int gsl_span_i32_view(void *owner, size_t off_elems, size_t count,
 /* Make a span over a whole tracked allocation.  Mirrors GSL's
  * Expects(data || size == 0): a NULL base is only legal for an empty span. */
 static inline int gsl_span_i32_make(int *base, size_t count,
-                                    gsl_span_i32 *out, error *err) {
+                                    gsl_span_i32 *out, Error *err) {
     if (out == (gsl_span_i32 *)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     if (base == (int *)0) {
@@ -384,7 +384,7 @@ static inline int *gsl_span_i32_data(const gsl_span_i32 *s) {
  * Here an out-of-range index REFUSES with STDLIB_CATEGORY_BOUNDS and performs
  * no dereference at all.  Nothing is written to *out on refusal. */
 static inline int gsl_span_i32_at(const gsl_span_i32 *s, size_t idx,
-                                  int *out, error *err) {
+                                  int *out, Error *err) {
     size_t off_bytes;
     if (s == (const gsl_span_i32 *)0 || out == (int *)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;
@@ -400,7 +400,7 @@ static inline int gsl_span_i32_at(const gsl_span_i32 *s, size_t idx,
 
 /* GSL first(count): Expects(count <= size()). */
 static inline int gsl_span_i32_first(const gsl_span_i32 *s, size_t count,
-                                     gsl_span_i32 *out, error *err) {
+                                     gsl_span_i32 *out, Error *err) {
     if (s == (const gsl_span_i32 *)0 || out == (gsl_span_i32 *)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     if (count > s->count) return gsl_adapt_refuse_bounds(err), STDLIB_FAIL;
@@ -409,7 +409,7 @@ static inline int gsl_span_i32_first(const gsl_span_i32 *s, size_t count,
 
 /* GSL last(count): Expects(count <= size()). */
 static inline int gsl_span_i32_last(const gsl_span_i32 *s, size_t count,
-                                    gsl_span_i32 *out, error *err) {
+                                    gsl_span_i32 *out, Error *err) {
     if (s == (const gsl_span_i32 *)0 || out == (gsl_span_i32 *)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;
     if (count > s->count) return gsl_adapt_refuse_bounds(err), STDLIB_FAIL;
@@ -421,7 +421,7 @@ static inline int gsl_span_i32_last(const gsl_span_i32 *s, size_t count,
  * `count_is_all` flag plays the role of dynamic_extent. */
 static inline int gsl_span_i32_subspan(const gsl_span_i32 *s, size_t offset,
                                        size_t count, int count_is_all,
-                                       gsl_span_i32 *out, error *err) {
+                                       gsl_span_i32 *out, Error *err) {
     size_t n;
     if (s == (const gsl_span_i32 *)0 || out == (gsl_span_i32 *)0)
         return gsl_adapt_refuse_null(err), STDLIB_FAIL;

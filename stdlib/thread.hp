@@ -145,7 +145,7 @@ class thread {
         return this->joinable != 0;
     }
 
-    int start(void *(*fn)(void *), void *arg, error *err) {
+    int start(void *(*fn)(void *), void *arg, Error *err) {
         int rc;
         error_reset(err);
         if (fn == NULL) {
@@ -169,7 +169,7 @@ class thread {
         return STDLIB_OK;
     }
 
-    int join(void **out, error *err) {
+    int join(void **out, Error *err) {
         int rc;
         error_reset(err);
         if (!this->joinable) {

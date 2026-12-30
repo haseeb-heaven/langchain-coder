@@ -80,7 +80,7 @@ static inline void time_sleep_ms(unsigned ms) {
 
 /* UTC ISO-8601; truncation is an error, never silent. */
 static inline int time_format_iso8601(unsigned long long unix_ns, char * CPLUS_NULLABLE buf,
-                                      size_t size, error *err) {
+                                      size_t size, Error *err) {
     unsigned long long secs_u = unix_ns / 1000000000ULL;
     time_t seconds;
     struct tm parts;

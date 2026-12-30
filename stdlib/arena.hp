@@ -52,7 +52,7 @@
 #endif
 static __thread stdlib_datastack stdlib_arena_backing_ds;
 
-static stdlib_datastack *stdlib_arena_ds(size_t need, error *err) {
+static stdlib_datastack *stdlib_arena_ds(size_t need, Error *err) {
     if (stdlib_arena_backing_ds.base == (unsigned char *)0) {
         /* The reservation must hold at least the block that triggered it.
          * A host may configure STDLIB_ARENA_RESERVE smaller than a default
@@ -69,7 +69,7 @@ static stdlib_datastack *stdlib_arena_ds(size_t need, error *err) {
 /* Carve raw bytes from the VM reservation.  Returns 0 with a checked error
  * when the reservation cannot be made or is exhausted; never calls an
  * allocator. */
-static void *stdlib_arena_vm_carve(size_t bytes, size_t align, error *err) {
+static void *stdlib_arena_vm_carve(size_t bytes, size_t align, Error *err) {
     stdlib_datastack *ds = stdlib_arena_ds(bytes, err);
     if (ds == (stdlib_datastack *)0) return (void *)0;
     return stdlib_datastack_alloc(ds, bytes, align, err);
@@ -117,7 +117,7 @@ static inline uint64_t stdlib_arena_next_generation(void) {
  * reservation.  Used for initial blocks and by callers that explicitly open
  * the next chained block; it never calls cplus_alloc/malloc. */
 static inline int stdlib_arena_vm_block(stdlib_arena *a, size_t capacity,
-                                        error *err) {
+                                        Error *err) {
     stdlib_arena_block *b;
     size_t raw;
     uintptr_t p, mask;
@@ -162,7 +162,7 @@ static inline int stdlib_arena_vm_block(stdlib_arena *a, size_t capacity,
  * supply it up front (stdlib_arena_from_buffer) or size the VM-backed arena at
  * init; no allocator is consulted and no block is silently created. */
 static inline int stdlib_arena_new_block(stdlib_arena *a, size_t capacity,
-                                         error *err) {
+                                         Error *err) {
     size_t raw;
     error_reset(err);
     if (a == 0 || capacity == 0)
@@ -188,7 +188,7 @@ static inline int stdlib_arena_new_block(stdlib_arena *a, size_t capacity,
 
 /* Initialise an empty arena with one VM-reserved block of `capacity` bytes.
  * NEW C+ ONLY API change: no checked-heap block is created. */
-static inline int stdlib_arena_init(stdlib_arena *a, size_t capacity, error *err) {
+static inline int stdlib_arena_init(stdlib_arena *a, size_t capacity, Error *err) {
     error_reset(err);
     if (a == 0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -215,7 +215,7 @@ static inline int stdlib_arena_init(stdlib_arena *a, size_t capacity, error *err
  * caller buffer cannot hold an aligned header; the header is carved from the
  * compiler-managed reservation, and the caller bytes are never freed. */
 static inline int stdlib_arena_adopt_buffer(stdlib_arena *a, void *buf,
-                                            size_t len, error *err) {
+                                            size_t len, Error *err) {
     stdlib_arena_block *b;
     unsigned char *bytes;
     uintptr_t p, mask;
@@ -257,7 +257,7 @@ static inline int stdlib_arena_adopt_buffer(stdlib_arena *a, void *buf,
 /* Initialise from caller storage.  Caller storage is used first and never
  * freed; exhaustion fails closed (no heap block is created). */
 static inline int stdlib_arena_from_buffer(stdlib_arena *a, void *buf,
-                                           size_t len, error *err) {
+                                           size_t len, Error *err) {
     uintptr_t p, mask;
     error_reset(err);
     if (a == 0 || (buf == 0 && len != 0))
@@ -333,7 +333,7 @@ static inline int stdlib_arena_from_buffer(stdlib_arena *a, void *buf,
 /* Bump-allocate n bytes with power-of-two alignment.  Returns NULL on
  * refusal (including n == 0). */
 static inline void *stdlib_arena_alloc(stdlib_arena *a, size_t n,
-                                       size_t align, error *err) {
+                                       size_t align, Error *err) {
     uintptr_t p, mask;
     size_t pad;
     error_reset(err);
@@ -375,7 +375,7 @@ static inline void *stdlib_arena_alloc(stdlib_arena *a, size_t n,
 /* In-place growth when ptr is the current top; otherwise allocate+copy. */
 static inline void *stdlib_arena_realloc(stdlib_arena *a, void *ptr,
                                          size_t old_size, size_t new_size,
-                                         size_t align, error *err) {
+                                         size_t align, Error *err) {
     unsigned char *top;
     void *fresh;
     error_reset(err);
@@ -435,7 +435,7 @@ static inline void *stdlib_arena_realloc(stdlib_arena *a, void *ptr,
 
 /* Monotonic free: no-op.  handle check is a diagnostic, never a deref. */
 static inline void stdlib_arena_release(stdlib_arena *a, void *ptr,
-                                        size_t size, error *err) {
+                                        size_t size, Error *err) {
     (void)ptr; (void)size;
     error_reset(err);
     if (a == 0) error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -467,7 +467,7 @@ static inline void stdlib_arena_retire_views(stdlib_arena *a) {
     a->checked_outstanding = 0;
 }
 
-static inline void stdlib_arena_do_reset(stdlib_arena *a, error *err) {
+static inline void stdlib_arena_do_reset(stdlib_arena *a, Error *err) {
     error_reset(err);
     if (a == 0) return;
     stdlib_arena_retire_views(a);
@@ -496,7 +496,7 @@ static inline int stdlib_arena_rewind_to(stdlib_arena *a,
                                          stdlib_arena_block *mark_block,
                                          unsigned char *mark_cursor,
                                          uint64_t mark_generation,
-                                         error *err) {
+                                         Error *err) {
     stdlib_arena_block *b;
     error_reset(err);
     if (a == (stdlib_arena *)0)
@@ -555,7 +555,7 @@ static inline int stdlib_arena_rewind_to(stdlib_arena *a,
     return STDLIB_OK;
 }
 
-static inline void stdlib_arena_destroy(stdlib_arena *a, error *err) {
+static inline void stdlib_arena_destroy(stdlib_arena *a, Error *err) {
     stdlib_arena_block *b, *prev;
     error_reset(err);
     if (a == 0 || a->block == 0) return;
@@ -588,7 +588,7 @@ static inline void stdlib_arena_destroy(stdlib_arena *a, error *err) {
 static inline void *stdlib_arena_take_checked(stdlib_arena *a, size_t n,
                                               size_t align,
                                               unsigned long long *token_out,
-                                              error *err) {
+                                              Error *err) {
     void *p;
     unsigned long long token;
     if (token_out != (unsigned long long *)0)
@@ -637,7 +637,7 @@ static inline int stdlib_arena_contains(const stdlib_arena *a, const void *ptr) 
  * reused until a successful rewind, but the pointer is stale immediately. */
 static inline int stdlib_arena_release_checked(stdlib_arena *a, void *ptr,
                                                unsigned long long token,
-                                               error *err) {
+                                               Error *err) {
     error_reset(err);
     if (a == (stdlib_arena *)0 || ptr == (void *)0 || token == 0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -663,7 +663,7 @@ static inline int stdlib_arena_release_checked(stdlib_arena *a, void *ptr,
 /* Refuse to rewind while tracked pointers are still outstanding: rewinding
  * would hand the same addresses to a new allocation and silently alias them.
  * Returns 0 on success, -1 on refusal (arena is left untouched). */
-static inline int stdlib_arena_rewind_checked(stdlib_arena *a, error *err) {
+static inline int stdlib_arena_rewind_checked(stdlib_arena *a, Error *err) {
     error_reset(err);
     if (a == (stdlib_arena *)0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -695,7 +695,7 @@ class stdlib_arena_scope {
             this->tokens[i] = 0;
     }
 
-    void *take(size_t bytes, size_t align, error *err) {
+    void *take(size_t bytes, size_t align, Error *err) {
         unsigned long long token = 0;
         void *p;
         error_reset(err);
@@ -713,7 +713,7 @@ class stdlib_arena_scope {
     }
 
     void drop(void) {
-        error e = error();
+        Error e = Error();
         size_t i;
         if (this->scope_arena == (stdlib_arena *)0)
             return;
@@ -742,22 +742,22 @@ static inline stdlib_arena_handle stdlib_arena_mark(const stdlib_arena *a) {
 
 /* Vtable adapters used by allocator-aware containers. */
 static inline void *stdlib_arena_op_alloc(void *ctx, size_t size, size_t align) {
-    error e = error();
+    Error e = Error();
     return stdlib_arena_alloc((stdlib_arena *)ctx, size, align, &e);
 }
 static inline void *stdlib_arena_op_realloc(void *ctx, void *ptr,
                                             size_t old_size, size_t new_size,
                                             size_t align) {
-    error e = error();
+    Error e = Error();
     return stdlib_arena_realloc((stdlib_arena *)ctx, ptr, old_size,
                                 new_size, align, &e);
 }
 static inline void stdlib_arena_op_release(void *ctx, void *ptr, size_t size) {
-    error e = error();
+    Error e = Error();
     stdlib_arena_release((stdlib_arena *)ctx, ptr, size, &e);
 }
 static inline void stdlib_arena_op_reset(void *ctx) {
-    error e = error();
+    Error e = Error();
     stdlib_arena_do_reset((stdlib_arena *)ctx, &e);
 }
 static inline stdlib_allocator stdlib_arena_as_allocator(stdlib_arena *a) {
@@ -785,7 +785,7 @@ class arena {
     int initialized;
 
     int open(size_t capacity) {
-        error e = error();
+        Error e = Error();
         if (this->initialized != 0) return -1;
         if (stdlib_arena_init(&this->impl,
                               capacity == 0u ? (size_t)65536u : capacity,
@@ -800,21 +800,21 @@ class arena {
     }
 
     void *allocate(size_t bytes) {
-        error e = error();
+        Error e = Error();
         if (this->initialized == 0 && this->open(0u) != 0)
             return (void *)0;
         return stdlib_arena_alloc(&this->impl, bytes, 16u, &e);
     }
 
     void *allocate_aligned(size_t bytes, size_t align) {
-        error e = error();
+        Error e = Error();
         if (this->initialized == 0 && this->open(0u) != 0)
             return (void *)0;
         return stdlib_arena_alloc(&this->impl, bytes, align, &e);
     }
 
     void reset(void) {
-        error e = error();
+        Error e = Error();
         if (this->initialized != 0)
             stdlib_arena_do_reset(&this->impl, &e);
     }
@@ -828,7 +828,7 @@ class arena {
     }
 
     void drop(void) {
-        error e = error();
+        Error e = Error();
         if (this->initialized != 0) {
             stdlib_arena_destroy(&this->impl, &e);
             this->initialized = 0;

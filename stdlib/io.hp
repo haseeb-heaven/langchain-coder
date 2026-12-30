@@ -26,14 +26,14 @@ static inline int stdlib_io_finite(double x) {
     return x == x && x <= DBL_MAX && x >= -DBL_MAX;
 }
 
-/* Read one whitespace-delimited token into buf (always NUL-terminated).
+/* Read one whitespace-delimited token into buffer (always NUL-terminated).
  * Returns 0 on success, 1 at end of input, 2 if truncated (stream still
  * drained to delimiter).  Reads at most size-1 bytes. */
-static inline int stdlib_io_token(char *buf, size_t size) {
+static inline int stdlib_io_token(char *buffer, size_t size) {
     int c;
     size_t stored = 0;
     int overflow = 0;
-    if (buf == NULL || size == 0)
+    if (buffer == NULL || size == 0)
         return 1;
     do {
         c = fgetc(stdin);
@@ -43,7 +43,7 @@ static inline int stdlib_io_token(char *buf, size_t size) {
     while (c != EOF && !isspace((unsigned char)c)) {
         if (stored + 1 < size) {
             char byte = (char)c;
-            __builtin_memcpy(buf + stored, &byte, sizeof(byte));
+            __builtin_memcpy(buffer + stored, &byte, sizeof(byte));
             stored++;
         } else
             overflow = 1;
@@ -51,20 +51,20 @@ static inline int stdlib_io_token(char *buf, size_t size) {
     }
     {
         char nul = '\0';
-        __builtin_memcpy(buf + stored, &nul, sizeof(nul));
+        __builtin_memcpy(buffer + stored, &nul, sizeof(nul));
     }
     return overflow ? 2 : 0;
 }
 
-static inline int read_line(char * CPLUS_NULLABLE buf, size_t size, error *err) {
-    error_reset(err);
-    if (buf == NULL || size == 0) {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
+static inline int read_line(char * CPLUS_NULLABLE buffer, size_t size, Error *status) {
+    error_reset(status);
+    if (buffer == NULL || size == 0) {
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
                        "read_line: destination is null or empty");
         return STDLIB_FAIL;
     }
     if (size > (size_t)INT_MAX) {
-        error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                        "read_line: buffer size exceeds INT_MAX");
         return STDLIB_FAIL;
     }
@@ -73,13 +73,13 @@ static inline int read_line(char * CPLUS_NULLABLE buf, size_t size, error *err) 
         if (c == EOF) {
             if (feof(stdin))
                 return STDLIB_EOF;
-            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+            error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                            "read_line: input stream error");
             return STDLIB_FAIL;
         }
         {
             char nul = '\0';
-            __builtin_memcpy(buf, &nul, sizeof(nul));
+            __builtin_memcpy(buffer, &nul, sizeof(nul));
         }
         if (c == '\n')
             return STDLIB_OK;
@@ -91,19 +91,19 @@ static inline int read_line(char * CPLUS_NULLABLE buf, size_t size, error *err) 
         }
         while (c != EOF && c != '\n')
             c = fgetc(stdin);
-        error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                        "read_line: line longer than the buffer");
         return STDLIB_FAIL;
     }
-    if (fgets(buf, (int)size, stdin) == NULL) {
+    if (fgets(buffer, (int)size, stdin) == NULL) {
         if (feof(stdin))
             return STDLIB_EOF;
-        error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+        error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                        "read_line: input stream error");
         return STDLIB_FAIL;
     }
     {
-        size_t n = strlen(buf);
+        size_t n = strlen(buffer);
         /* fgets() stops at size-1 bytes without consuming the delimiter, so a
          * full buffer alone does not mean the line was too long.  Peek at the
          * next byte: a line ending (or EOF) means this line fitted exactly;
@@ -111,7 +111,7 @@ static inline int read_line(char * CPLUS_NULLABLE buf, size_t size, error *err) 
          * drained so the stream stays aligned. */
         if (n > 0 && n == size - 1) {
             char last;
-            __builtin_memcpy(&last, buf + n - 1, sizeof(last));
+            __builtin_memcpy(&last, buffer + n - 1, sizeof(last));
             if (last != '\n' && !feof(stdin)) {
                 int c = fgetc(stdin);
                 if (c == '\r') {
@@ -123,11 +123,11 @@ static inline int read_line(char * CPLUS_NULLABLE buf, size_t size, error *err) 
                     /* First byte past the buffer: the line did not fit. */
                     while (c != EOF && c != '\n')
                         c = fgetc(stdin);
-                    error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                    error_fail_cat(status, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                                    "read_line: line longer than the buffer");
                     {
                         char nul = '\0';
-                        __builtin_memcpy(buf, &nul, sizeof(nul));
+                        __builtin_memcpy(buffer, &nul, sizeof(nul));
                     }
                     return STDLIB_FAIL;
                 }
@@ -135,27 +135,27 @@ static inline int read_line(char * CPLUS_NULLABLE buf, size_t size, error *err) 
         }
         while (n > 0) {
             char last;
-            __builtin_memcpy(&last, buf + n - 1, sizeof(last));
+            __builtin_memcpy(&last, buffer + n - 1, sizeof(last));
             if (last != '\n' && last != '\r')
                 break;
             --n;
             {
                 char nul = '\0';
-                __builtin_memcpy(buf + n, &nul, sizeof(nul));
+                __builtin_memcpy(buffer + n, &nul, sizeof(nul));
             }
         }
     }
     return STDLIB_OK;
 }
 
-static inline int read_int(int *out, error *err) {
+static inline int read_int(int *out, Error *status) {
     char token[64];
     char *end;
     long value;
     int tok;
-    error_reset(err);
+    error_reset(status);
     if (out == NULL) {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
                        "read_int: destination is null");
         return STDLIB_FAIL;
     }
@@ -163,7 +163,7 @@ static inline int read_int(int *out, error *err) {
     if (tok == 1)
         return STDLIB_EOF;
     if (tok == 2) {
-        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "read_int: token too long");
         return STDLIB_FAIL;
     }
@@ -171,12 +171,12 @@ static inline int read_int(int *out, error *err) {
     errno = 0;
     value = strtol(token, &end, 10);
     if (end == token || *end != '\0') {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "read_int: not an integer");
         return STDLIB_FAIL;
     }
     if (errno == ERANGE || value < INT_MIN || value > INT_MAX) {
-        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "read_int: out of range");
         return STDLIB_FAIL;
     }
@@ -184,14 +184,14 @@ static inline int read_int(int *out, error *err) {
     return STDLIB_OK;
 }
 
-static inline int read_long(long *out, error *err) {
+static inline int read_long(long *out, Error *status) {
     char token[64];
     char *end;
     long long value;
     int tok;
-    error_reset(err);
+    error_reset(status);
     if (out == NULL) {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
                        "read_long: destination is null");
         return STDLIB_FAIL;
     }
@@ -199,7 +199,7 @@ static inline int read_long(long *out, error *err) {
     if (tok == 1)
         return STDLIB_EOF;
     if (tok == 2) {
-        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "read_long: token too long");
         return STDLIB_FAIL;
     }
@@ -207,12 +207,12 @@ static inline int read_long(long *out, error *err) {
     errno = 0;
     value = strtoll(token, &end, 10);
     if (end == token || *end != '\0') {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "read_long: not an integer");
         return STDLIB_FAIL;
     }
     if (errno == ERANGE || value < LONG_MIN || value > LONG_MAX) {
-        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "read_long: out of range");
         return STDLIB_FAIL;
     }
@@ -220,14 +220,14 @@ static inline int read_long(long *out, error *err) {
     return STDLIB_OK;
 }
 
-static inline int read_float(float *out, error *err) {
+static inline int read_float(float *out, Error *status) {
     char token[64];
     char *end;
     float value;
     int tok;
-    error_reset(err);
+    error_reset(status);
     if (out == NULL) {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
                        "read_float: destination is null");
         return STDLIB_FAIL;
     }
@@ -235,7 +235,7 @@ static inline int read_float(float *out, error *err) {
     if (tok == 1)
         return STDLIB_EOF;
     if (tok == 2) {
-        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "read_float: token too long");
         return STDLIB_FAIL;
     }
@@ -243,14 +243,14 @@ static inline int read_float(float *out, error *err) {
     errno = 0;
     value = strtof(token, &end);
     if (end == token || *end != '\0') {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "read_float: not a number");
         return STDLIB_FAIL;
     }
     /* Policy: reject overflow and non-finite values (inf/nan) rather than
      * letting them propagate silently. */
     if (errno == ERANGE || !stdlib_io_finite(value)) {
-        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "read_float: out of range or not finite");
         return STDLIB_FAIL;
     }
@@ -258,14 +258,14 @@ static inline int read_float(float *out, error *err) {
     return STDLIB_OK;
 }
 
-static inline int read_double(double *out, error *err) {
+static inline int read_double(double *out, Error *status) {
     char token[64];
     char *end;
     double value;
     int tok;
-    error_reset(err);
+    error_reset(status);
     if (out == NULL) {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
                        "read_double: destination is null");
         return STDLIB_FAIL;
     }
@@ -273,7 +273,7 @@ static inline int read_double(double *out, error *err) {
     if (tok == 1)
         return STDLIB_EOF;
     if (tok == 2) {
-        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "read_double: token too long");
         return STDLIB_FAIL;
     }
@@ -281,12 +281,12 @@ static inline int read_double(double *out, error *err) {
     errno = 0;
     value = strtod(token, &end);
     if (end == token || *end != '\0') {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "read_double: not a number");
         return STDLIB_FAIL;
     }
     if (errno == ERANGE || !stdlib_io_finite(value)) {
-        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "read_double: out of range or not finite");
         return STDLIB_FAIL;
     }

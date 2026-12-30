@@ -25,7 +25,7 @@ class span {
     /* checked != 0 -> ctl_span_init (tracked storage only);
      * checked == 0 -> ctl_span_init_unsafe (caller keeps storage alive). */
     span(void *data, size_t len, size_t elem_size, int checked) {
-        error e = error();
+        Error e = Error();
         int rc = checked != 0 ? ctl_span_init(&this->view, data, len,
                                               elem_size, &e)
                               : ctl_span_init_unsafe(&this->view, data, len,
@@ -56,17 +56,17 @@ class span {
 
     /* Checked element access: NULL plus an error on an out-of-range or stale
      * view.  The caller keeps ownership of the returned pointer. */
-    void *at(size_t index, error *err) {
+    void *at(size_t index, Error *err) {
         return ctl_span_at(&this->view, index, err);
     }
 
     const void *first(void) {
-        error e = error();
+        Error e = Error();
         return (const void *)this->at(0u, &e);
     }
 
     const void *last(void) {
-        error e = error();
+        Error e = Error();
         if (this->len() == 0u)
             return (const void *)0;
         return (const void *)this->at(this->len() - 1u, &e);
@@ -120,7 +120,7 @@ class span {
     }
 
     /* Borrowed subspan: shares the parent's backing token, allocates nothing. */
-    span slice(size_t off, size_t count, error *err) {
+    span slice(size_t off, size_t count, Error *err) {
         span out = span((void *)0, 0u, this->view.elem_size, 0);
         if (ctl_span_slice(&this->view, off, count, &out.view, err) != STDLIB_OK)
             ctl_span_init_unsafe(&out.view, (void *)0, 0u,

@@ -44,11 +44,11 @@ static inline const char *log_level_name(int level) {
     }
 }
 
-static inline int log_level_parse(const char *text, error *err) {
+static inline int log_level_parse(const char *text, Error *status) {
     int level;
-    error_reset(err);
+    error_reset(status);
     if (text == NULL) {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "log_level_parse: null text");
         return -1;
     }
@@ -56,7 +56,7 @@ static inline int log_level_parse(const char *text, error *err) {
         if (strcasecmp(text, log_level_name(level)) == 0)
             return level;
     }
-    error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+    error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                    "log_level_parse: unknown level");
     return -1;
 }
@@ -101,34 +101,34 @@ class log_sink {
      * address-of-rvalue error on glibc, where NULL is `((void *)0)`). */
     int write(int severity, const char *message, const char *const *keys,
               const long long *values, size_t field_count,
-              const char *source_file, int line, error *err) {
+              const char *source_file, int line, Error *status) {
         char stamp[32];
         char text[LOG_LINE_SIZE];
         size_t used = 0;
         int n;
         size_t i;
-        error_reset(err);
+        error_reset(status);
         if (!this->valid()) {
-            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "log_sink::write: invalid sink");
             return STDLIB_FAIL;
         }
         if (field_count > 0 && (keys == NULL || values == NULL)) {
-            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "log_sink::write: null field arrays");
             return STDLIB_FAIL;
         }
         if (!this->enabled(severity))
             return STDLIB_OK;
         stamp[0] = '\0';
-        if (time_format_iso8601(time_now_ns(), stamp, sizeof(stamp), err) !=
+        if (time_format_iso8601(time_now_ns(), stamp, sizeof(stamp), status) !=
             STDLIB_OK)
             stamp[0] = '\0';
         n = snprintf(text, sizeof(text), "%s %-5s %s", stamp,
                      log_level_name(severity),
                      message != NULL ? message : "");
         if (n < 0 || (size_t)n >= sizeof(text)) {
-            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+            error_fail_cat(status, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                            "log_sink::write: line truncated");
             return STDLIB_FAIL;
         }
@@ -145,7 +145,7 @@ class log_sink {
             n = snprintf(text + used, sizeof(text) - used,
                          " %s=%lld", key != NULL ? key : "?", value);
             if (n < 0 || (size_t)n >= sizeof(text) - used) {
-                error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                error_fail_cat(status, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                                "log_sink::write: line truncated");
                 return STDLIB_FAIL;
             }
@@ -155,14 +155,14 @@ class log_sink {
             n = snprintf(text + used, sizeof(text) - used,
                          " (%s:%d)", source_file, line);
             if (n < 0 || (size_t)n >= sizeof(text) - used) {
-                error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                error_fail_cat(status, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                                "log_sink::write: line truncated");
                 return STDLIB_FAIL;
             }
             used += (size_t)n;
         }
         if (used + 1 >= sizeof(text)) {
-            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+            error_fail_cat(status, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                            "log_sink::write: line truncated");
             return STDLIB_FAIL;
         }
@@ -171,7 +171,7 @@ class log_sink {
         flockfile(this->stream);
         if (fwrite(text, 1, used, this->stream) != used) {
             funlockfile(this->stream);
-            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+            error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                            "log_sink::write: write failed");
             return STDLIB_FAIL;
         }
@@ -180,16 +180,16 @@ class log_sink {
         return STDLIB_OK;
     }
 
-    int info(const char *message, error *err) {
-        return this->write(LOG_INFO, message, NULL, NULL, 0, NULL, 0, err);
+    int info(const char *message, Error *status) {
+        return this->write(LOG_INFO, message, NULL, NULL, 0, NULL, 0, status);
     }
 
-    int warn(const char *message, error *err) {
-        return this->write(LOG_WARN, message, NULL, NULL, 0, NULL, 0, err);
+    int warn(const char *message, Error *status) {
+        return this->write(LOG_WARN, message, NULL, NULL, 0, NULL, 0, status);
     }
 
-    int failure(const char *message, error *err) {
-        return this->write(LOG_ERROR, message, NULL, NULL, 0, NULL, 0, err);
+    int failure(const char *message, Error *status) {
+        return this->write(LOG_ERROR, message, NULL, NULL, 0, NULL, 0, status);
     }
 
     /* Owned sink closes its file; borrowed sinks (stderr/stdout) do not. */
@@ -203,17 +203,17 @@ class log_sink {
 
 /* Owned file sink; check valid() before writing. */
 static inline log_sink log_open_file(const char *path, int threshold,
-                                     error *err) {
+                                     Error *status) {
     log_sink sink = log_sink(NULL, 0, threshold);
-    error_reset(err);
+    error_reset(status);
     if (path == NULL) {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "log_open_file: null path");
         return sink;
     }
     sink.stream = fopen(path, "a");
     if (sink.stream == NULL) {
-        error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+        error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                        "log_open_file: cannot open log file");
         return sink;
     }

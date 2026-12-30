@@ -319,7 +319,7 @@ class string {
      * DataStack, or HeapAllocator).  The allocator must outlive the string. */
     /* Internal allocator dispatch: default NULL means checked heap. */
     char *salloc(size_t n) {
-        error e = error();
+        Error e = Error();
         return (char *)stdlib_allocate(this->alloc, n, 1u, &e);
     }
     void sfree(char *p) {
@@ -850,7 +850,7 @@ class string {
      * Returns STDLIB_OK on success, STDLIB_EOF at end of input, or -1. */
     int read_line(void) {
         char buffer[512] = { 0 };
-        error status = error();
+        Error status = Error();
         int result = read_line(buffer, sizeof(buffer), &status);
         if (result != STDLIB_OK) return result;
         this->clear();
@@ -1029,7 +1029,7 @@ static inline string string_in(const stdlib_allocator *a, const char *text) {
      * left a heap pointer paired with a custom allocator on every failure
      * path.  Here every byte of storage comes from `a` or from nowhere. */
     string s;
-    error e = error();
+    Error e = Error();
     size_t n = text == 0 ? 0 : strlen(text);
     s.alloc = a;
     if (n < STDLIB_ALLOC_LIMIT && n + 1u > n) {

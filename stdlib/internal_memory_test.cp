@@ -22,7 +22,7 @@ static void im_check(const char *tag, int cond) {
     printf("%s %d\n", tag, cond ? 1 : 0);
 }
 
-static int im_err_is(error *e, int failed, int category, int code) {
+static int im_err_is(Error *e, int failed, int category, int code) {
     if (!failed)
         return e->failed_now() == 0 && e->category() == STDLIB_CATEGORY_OK &&
                e->code() == (int)CPLUS_EXIT_OK;
@@ -73,7 +73,7 @@ static void im_capacity_count_token(void) {
 }
 
 static void im_check_and_key(void) {
-    error e = error();
+    Error e = Error();
     void *p = stdlib_alloc(32);
     unsigned long long tok;
     unsigned char stackbuf[8];
@@ -114,7 +114,7 @@ static void im_check_and_key(void) {
 }
 
 static void im_span_bounds_query(void) {
-    error e = error();
+    Error e = Error();
     unsigned char *p = (unsigned char *)stdlib_alloc(32);
     void *h = (void *)p;
     void *other_h = (void *)0;
@@ -199,7 +199,7 @@ static void im_span_bounds_query(void) {
 }
 
 static void im_check_range(void) {
-    error e = error();
+    Error e = Error();
     void *p = stdlib_alloc(16);
     unsigned char stackbuf[8];
 
@@ -244,7 +244,7 @@ static void im_check_range(void) {
 }
 
 static void im_guarded_ops(void) {
-    error e = error();
+    Error e = Error();
     unsigned char *dst = (unsigned char *)stdlib_calloc(16, 1);
     unsigned char *src = (unsigned char *)stdlib_calloc(16, 1);
     unsigned long long dtok;
@@ -326,7 +326,7 @@ static void im_guarded_ops(void) {
 }
 
 static void im_transfer_release(void) {
-    error e = error();
+    Error e = Error();
     void *src = stdlib_alloc(24);
     void *dst = (void *)0;
     void *alias;
