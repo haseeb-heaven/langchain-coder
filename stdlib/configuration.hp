@@ -1,0 +1,731 @@
+/* C+ standard library: configuration files (INI-style key/value text).
+ *
+ * A configuration is a case-sensitive key/value store loaded from text or a
+ * file, with typed accessors and an optional environment override:
+ *
+ *   [server]
+ *   host = localhost      ; NOT an inline comment: comments are whole lines
+ *   port = 8080
+ *   log.level = info
+ *
+ * Syntax rules (deliberately small and unambiguous):
+ *   - One entry per line: `key = value`.  The first `=` on the line splits
+ *     the key from the value; the key is trimmed, the value is trimmed.
+ *   - A line whose first non-blank character is `#` or `;` is a comment.
+ *   - `[section]` starts a section; later keys become `section.key`.  Nested
+ *     sections are written with dots (`[a.b]` gives `a.b.key`).
+ *   - A value may be wrapped in one pair of matching double or single quotes
+ *     to keep leading/trailing spaces; the quotes are removed.
+ *   - Duplicate keys keep the last value.  Keys must not contain spaces,
+ *     `=`, `[` or `]`.  Section names must not contain `=`, `[` or `]`.
+ *   - A malformed line reports its line number and rejects the whole load:
+ *     `load_text` / `load_file` are failure-atomic.
+ *
+ * Environment override: `apply_environment` looks up
+ * `PREFIX_KEY_NAME` for every key, where the key is upper-cased and every
+ * character outside `A-Z`, `0-9` becomes `_` (so `query.timeout` under
+ * prefix `APP` becomes `APP_QUERY_TIMEOUT`).  An empty environment variable
+ * is ignored, matching common shell conventions.
+ *
+ * Memory: values are copied into storage owned by the configuration and
+ * released by `drop`.  `get_text` returns a borrowed pointer that stays valid
+ * until the next modification.  Security: configuration files are parsed as
+ * data only; values are never executed, evaluated or expanded.
+ *
+ * No public symbol uses the `cplus_` prefix and nothing here changes the C
+ * ABI: every helper is `static inline`.
+ */
+#ifndef CPLUS_STD_CONFIGURATION_HP
+#define CPLUS_STD_CONFIGURATION_HP
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+#include "stdlib/string.hp"
+
+/* Largest configuration file `load_file` will read (4 MiB). */
+#ifndef CONFIGURATION_FILE_LIMIT
+#define CONFIGURATION_FILE_LIMIT ((size_t)4u * 1024u * 1024u)
+#endif
+
+/* Longest environment variable name apply_environment will build. */
+#define CONFIGURATION_ENV_NAME_SIZE 384u
+
+typedef struct configuration_entry {
+    char *key;
+    char *value;
+} configuration_entry;
+
+typedef struct configuration_store {
+    configuration_entry *entries;
+    size_t count;
+    size_t capacity;
+} configuration_store;
+
+static inline char *configuration_duplicate_text(const char *text) {
+    size_t length = text != NULL ? strlen(text) : 0;
+    char *copy;
+    if (length + 1u < length || length + 1u > STDLIB_ALLOC_LIMIT)
+        return (char *)0;
+    copy = (char *)stdlib_alloc(length + 1u);
+    if (copy == NULL)
+        return (char *)0;
+    if (length > 0)
+        memcpy(copy, text, length);
+    copy[length] = '\0';
+    return copy;
+}
+
+static inline void configuration_store_init(configuration_store *store) {
+    store->entries = (configuration_entry *)0;
+    store->count = 0;
+    store->capacity = 0;
+}
+
+static inline void configuration_store_release(configuration_store *store) {
+    size_t index;
+    for (index = 0; index < store->count; index++) {
+        if (store->entries[index].key != NULL)
+            stdlib_release((void *)store->entries[index].key);
+        if (store->entries[index].value != NULL)
+            stdlib_release((void *)store->entries[index].value);
+    }
+    if (store->entries != NULL)
+        stdlib_release((void *)store->entries);
+    configuration_store_init(store);
+}
+
+static inline long configuration_store_find_index(const configuration_store *store,
+                                                  const char *key) {
+    size_t index;
+    for (index = 0; index < store->count; index++)
+        if (strcmp(store->entries[index].key, key) == 0)
+            return (long)index;
+    return -1;
+}
+
+static inline const char *configuration_store_find(const configuration_store *store,
+                                                   const char *key) {
+    long index = configuration_store_find_index(store, key);
+    if (index < 0)
+        return (const char *)0;
+    return store->entries[index].value;
+}
+
+/* Store (or overwrite) one key.  Failure-atomic: on an allocation failure the
+ * store is unchanged and `err` says so. */
+static inline int configuration_store_set(configuration_store *store,
+                                          const char *key, const char *value,
+                                          error *err) {
+    char *fresh_key;
+    char *fresh_value;
+    long index;
+    error_reset(err);
+    fresh_key = configuration_duplicate_text(key);
+    if (fresh_key == NULL) {
+        error_fail(err, CPLUS_EXIT_RESOURCE, "configuration: out of memory");
+        return STDLIB_FAIL;
+    }
+    fresh_value = configuration_duplicate_text(value != NULL ? value : "");
+    if (fresh_value == NULL) {
+        stdlib_release((void *)fresh_key);
+        error_fail(err, CPLUS_EXIT_RESOURCE, "configuration: out of memory");
+        return STDLIB_FAIL;
+    }
+    index = configuration_store_find_index(store, key);
+    if (index >= 0) {
+        stdlib_release((void *)store->entries[index].value);
+        store->entries[index].value = fresh_value;
+        stdlib_release((void *)fresh_key);
+        return STDLIB_OK;
+    }
+    if (store->count == store->capacity) {
+        size_t next = store->capacity == 0 ? 8u : store->capacity * 2u;
+        configuration_entry *grown;
+        if (next < store->capacity || next > STDLIB_ALLOC_LIMIT / sizeof(configuration_entry)) {
+            stdlib_release((void *)fresh_key);
+            stdlib_release((void *)fresh_value);
+            error_fail(err, CPLUS_EXIT_BOUNDS, "configuration: too many entries");
+            return STDLIB_FAIL;
+        }
+        grown = (configuration_entry *)stdlib_alloc(next * sizeof(configuration_entry));
+        if (grown == NULL) {
+            stdlib_release((void *)fresh_key);
+            stdlib_release((void *)fresh_value);
+            error_fail(err, CPLUS_EXIT_RESOURCE, "configuration: out of memory");
+            return STDLIB_FAIL;
+        }
+        if (store->entries != NULL) {
+            memcpy((void *)grown, (const void *)store->entries,
+                   store->count * sizeof(configuration_entry));
+            stdlib_release((void *)store->entries);
+        }
+        store->entries = grown;
+        store->capacity = next;
+    }
+    store->entries[store->count].key = fresh_key;
+    store->entries[store->count].value = fresh_value;
+    store->count++;
+    return STDLIB_OK;
+}
+
+static inline int configuration_store_remove(configuration_store *store,
+                                             const char *key, error *err) {
+    long index;
+    error_reset(err);
+    index = configuration_store_find_index(store, key);
+    if (index < 0)
+        return STDLIB_OK;
+    stdlib_release((void *)store->entries[index].key);
+    stdlib_release((void *)store->entries[index].value);
+    {
+        size_t position = (size_t)index;
+        while (position + 1u < store->count) {
+            store->entries[position] = store->entries[position + 1u];
+            position++;
+        }
+    }
+    store->count--;
+    return STDLIB_OK;
+}
+
+static inline int configuration_character_is_space(char character) {
+    return character == ' ' || character == '\t' || character == '\r' ||
+           character == '\n';
+}
+
+static inline void configuration_trim_span(const char *start, const char *end,
+                                           const char **out_start,
+                                           const char **out_end) {
+    while (start < end && configuration_character_is_space(*start))
+        start++;
+    while (end > start && configuration_character_is_space(*(end - 1u)))
+        end--;
+    *out_start = start;
+    *out_end = end;
+}
+
+static inline int configuration_line_error(error *err, int line_number,
+                                           const char *message) {
+    char text[STDLIB_ERROR_SIZE];
+    snprintf(text, sizeof(text), "configuration: line %d: %s", line_number,
+             message);
+    error_fail(err, CPLUS_EXIT_CONVERSION, text);
+    return STDLIB_FAIL;
+}
+
+/* Parse INI-style text into an empty store.  Returns STDLIB_FAIL with the
+ * line number on malformed input, leaving no partial entries behind (the
+ * caller parses into a scratch store and merges only on success). */
+static inline int configuration_store_parse(configuration_store *store,
+                                            const char *text, error *err) {
+    const char *cursor = text;
+    char section[256];
+    int line_number = 0;
+    section[0] = '\0';
+    while (*cursor != '\0') {
+        const char *line_start = cursor;
+        const char *line_end;
+        const char *start = line_start;
+        const char *end = line_start;
+        while (*cursor != '\0' && *cursor != '\n')
+            cursor++;
+        line_end = cursor;
+        if (*cursor == '\n')
+            cursor++;
+        line_number++;
+        configuration_trim_span(line_start, line_end, &start, &end);
+        if (start == end)
+            continue;
+        if (*start == '#' || *start == ';')
+            continue;
+        if (*start == '[') {
+            const char *name_start = start;
+            const char *name_end = end;
+            size_t name_length;
+            size_t index;
+            if (*(end - 1u) != ']')
+                return configuration_line_error(err, line_number,
+                                                "unterminated section header");
+            configuration_trim_span(start + 1, end - 1, &name_start, &name_end);
+            name_length = (size_t)(name_end - name_start);
+            if (name_length == 0 || name_length >= sizeof(section))
+                return configuration_line_error(err, line_number,
+                                                "invalid section name");
+            for (index = 0; index < name_length; index++) {
+                char character = name_start[index];
+                if (character == '[' || character == ']' || character == '=' ||
+                    character == ' ' || character == '\t')
+                    return configuration_line_error(err, line_number,
+                                                    "invalid section name");
+            }
+            memcpy(section, name_start, name_length);
+            section[name_length] = '\0';
+            continue;
+        }
+        {
+            const char *equals = (const char *)0;
+            const char *key_start = start;
+            const char *key_end = start;
+            const char *value_start = end;
+            const char *value_end = end;
+            const char *scan;
+            char full_key[512];
+            size_t key_length;
+            size_t full_length = 0;
+            size_t section_length;
+            char *value_text;
+            int status;
+            scan = start;
+            while (scan < end) {
+                if (*scan == '=') {
+                    equals = scan;
+                    break;
+                }
+                scan++;
+            }
+            if (equals == NULL)
+                return configuration_line_error(err, line_number,
+                                                "expected key = value");
+            configuration_trim_span(start, equals, &key_start, &key_end);
+            configuration_trim_span(equals + 1, end, &value_start, &value_end);
+            key_length = (size_t)(key_end - key_start);
+            if (key_length == 0)
+                return configuration_line_error(err, line_number,
+                                                "empty key");
+            {
+                size_t index;
+                for (index = 0; index < key_length; index++) {
+                    char character = key_start[index];
+                    if (character == ' ' || character == '\t' ||
+                        character == '[' || character == ']')
+                        return configuration_line_error(err, line_number,
+                                                        "invalid key");
+                }
+            }
+            if ((value_end - value_start) >= 2 &&
+                ((*value_start == '"' && *(value_end - 1u) == '"') ||
+                 (*value_start == '\'' && *(value_end - 1u) == '\''))) {
+                value_start++;
+                value_end--;
+            }
+            section_length = strlen(section);
+            if (section_length > 0) {
+                if (section_length + 1u + key_length >= sizeof(full_key))
+                    return configuration_line_error(err, line_number,
+                                                    "key too long");
+                memcpy(full_key, section, section_length);
+                full_key[section_length] = '.';
+                full_length = section_length + 1u;
+            } else if (key_length >= sizeof(full_key)) {
+                return configuration_line_error(err, line_number,
+                                                "key too long");
+            }
+            memcpy(full_key + full_length, key_start, key_length);
+            full_length += key_length;
+            full_key[full_length] = '\0';
+            value_text = (char *)stdlib_alloc((size_t)(value_end - value_start) + 1u);
+            if (value_text == NULL) {
+                error_fail(err, CPLUS_EXIT_RESOURCE,
+                           "configuration: out of memory");
+                return STDLIB_FAIL;
+            }
+            if (value_end > value_start)
+                memcpy(value_text, value_start, (size_t)(value_end - value_start));
+            value_text[(size_t)(value_end - value_start)] = '\0';
+            status = configuration_store_set(store, full_key, value_text, err);
+            stdlib_release((void *)value_text);
+            if (status != STDLIB_OK)
+                return status;
+        }
+    }
+    error_reset(err);
+    return STDLIB_OK;
+}
+
+/* Move every entry of `source` into `destination`; `source` is emptied. */
+static inline int configuration_store_merge(configuration_store *destination,
+                                            configuration_store *source,
+                                            error *err) {
+    size_t index;
+    for (index = 0; index < source->count; index++) {
+        if (configuration_store_set(destination, source->entries[index].key,
+                                    source->entries[index].value, err) != STDLIB_OK)
+            return STDLIB_FAIL;
+    }
+    configuration_store_release(source);
+    return STDLIB_OK;
+}
+
+static inline char configuration_char_at(const char *text, size_t index) {
+    char value = '\0';
+    __builtin_memcpy(&value, text + index, sizeof(value));
+    return value;
+}
+
+static inline int configuration_text_equals_ignore_case(const char *left,
+                                                        const char *right) {
+    size_t index = 0;
+    if (left == NULL || right == NULL)
+        return 0;
+    for (;;) {
+        char first = configuration_char_at(left, index);
+        char second = configuration_char_at(right, index);
+        if (first == '\0' || second == '\0')
+            return first == second;
+        if (first >= 'A' && first <= 'Z')
+            first = (char)(first - 'A' + 'a');
+        if (second >= 'A' && second <= 'Z')
+            second = (char)(second - 'A' + 'a');
+        if (first != second)
+            return 0;
+        index++;
+    }
+}
+
+class configuration {
+    configuration_store store;
+
+    configuration(void) {
+        this->store.entries = (configuration_entry *)0;
+        this->store.count = 0;
+        this->store.capacity = 0;
+    }
+
+    /* Set one key to a copy of `value` (an empty value when NULL). */
+    int set(const char *key, const char *value, error *err) {
+        error_reset(err);
+        if (key == NULL || strlen(key) == 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "configuration::set: empty key");
+            return STDLIB_FAIL;
+        }
+        return configuration_store_set(&this->store, key,
+                                       value != NULL ? value : "", err);
+    }
+
+    /* Remove one key; removing a missing key succeeds. */
+    int remove_key(const char *key, error *err) {
+        error_reset(err);
+        if (key == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "configuration::remove_key: null key");
+            return STDLIB_FAIL;
+        }
+        return configuration_store_remove(&this->store, key, err);
+    }
+
+    /* 1 when the key is present (even if its value is empty). */
+    int has_key(const char *key) {
+        if (key == NULL)
+            return 0;
+        return configuration_store_find(&this->store, key) != NULL ? 1 : 0;
+    }
+
+    /* Borrowed value, or `fallback` when the key is absent.  The pointer
+     * stays valid until the configuration is next modified or dropped. */
+    const char *get_text(const char *key, const char *fallback) {
+        const char *value;
+        if (key == NULL)
+            return fallback;
+        value = configuration_store_find(&this->store, key);
+        return value != NULL ? value : fallback;
+    }
+
+    /* Copy the value (or the fallback) into an owned C+ string. */
+    int get_string(const char *key, const char *fallback, string *out,
+                   error *err) {
+        const char *value;
+        error_reset(err);
+        if (out == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "configuration::get_string: null destination");
+            return STDLIB_FAIL;
+        }
+        value = this->get_text(key, fallback != NULL ? fallback : "");
+        out->clear();
+        if (out->append(value) != 0) {
+            error_fail(err, CPLUS_EXIT_RESOURCE,
+                       "configuration::get_string: out of memory");
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+    }
+
+    /* Base-10 integer with optional sign.  Returns the fallback when the key
+     * is absent; a present but malformed value is STDLIB_FAIL. */
+    int get_integer(const char *key, long long fallback, long long *out,
+                    error *err) {
+        const char *text;
+        char *end_digit = (char *)0;
+        long long parsed;
+        error_reset(err);
+        if (out == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "configuration::get_integer: null destination");
+            return STDLIB_FAIL;
+        }
+        text = this->get_text(key, NULL);
+        if (text == NULL) {
+            *out = fallback;
+            return STDLIB_OK;
+        }
+        errno = 0;
+        parsed = strtoll(text, &end_digit, 10);
+        while (end_digit != NULL && *end_digit == ' ')
+            end_digit++;
+        if (end_digit == text || end_digit == NULL || *end_digit != '\0' ||
+            errno == ERANGE) {
+            error_fail(err, CPLUS_EXIT_CONVERSION,
+                       "configuration::get_integer: value is not an integer");
+            return STDLIB_FAIL;
+        }
+        *out = parsed;
+        return STDLIB_OK;
+    }
+
+    /* Decimal floating-point number.  Same fallback / malformed contract as
+     * get_integer. */
+    int get_number(const char *key, double fallback, double *out, error *err) {
+        const char *text;
+        char *end_digit = (char *)0;
+        double parsed;
+        error_reset(err);
+        if (out == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "configuration::get_number: null destination");
+            return STDLIB_FAIL;
+        }
+        text = this->get_text(key, NULL);
+        if (text == NULL) {
+            *out = fallback;
+            return STDLIB_OK;
+        }
+        errno = 0;
+        parsed = strtod(text, &end_digit);
+        while (end_digit != NULL && *end_digit == ' ')
+            end_digit++;
+        if (end_digit == text || end_digit == NULL || *end_digit != '\0' ||
+            errno == ERANGE) {
+            error_fail(err, CPLUS_EXIT_CONVERSION,
+                       "configuration::get_number: value is not a number");
+            return STDLIB_FAIL;
+        }
+        *out = parsed;
+        return STDLIB_OK;
+    }
+
+    /* true/false, yes/no, on/off or 1/0, case-insensitive. */
+    int get_boolean(const char *key, int fallback, int *out, error *err) {
+        const char *text;
+        error_reset(err);
+        if (out == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "configuration::get_boolean: null destination");
+            return STDLIB_FAIL;
+        }
+        text = this->get_text(key, NULL);
+        if (text == NULL) {
+            *out = fallback ? 1 : 0;
+            return STDLIB_OK;
+        }
+        if (configuration_text_equals_ignore_case(text, "true") ||
+            configuration_text_equals_ignore_case(text, "yes") ||
+            configuration_text_equals_ignore_case(text, "on") ||
+            configuration_text_equals_ignore_case(text, "1")) {
+            *out = 1;
+            return STDLIB_OK;
+        }
+        if (configuration_text_equals_ignore_case(text, "false") ||
+            configuration_text_equals_ignore_case(text, "no") ||
+            configuration_text_equals_ignore_case(text, "off") ||
+            configuration_text_equals_ignore_case(text, "0")) {
+            *out = 0;
+            return STDLIB_OK;
+        }
+        error_fail(err, CPLUS_EXIT_CONVERSION,
+                   "configuration::get_boolean: value is not a boolean");
+        return STDLIB_FAIL;
+    }
+
+    /* Merge INI-style text into this configuration.  Failure-atomic: on a
+     * malformed line nothing is changed. */
+    int load_text(const char *text, error *err) {
+        configuration_store scratch;
+        int status;
+        error_reset(err);
+        if (text == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "configuration::load_text: null text");
+            return STDLIB_FAIL;
+        }
+        configuration_store_init(&scratch);
+        status = configuration_store_parse(&scratch, text, err);
+        if (status != STDLIB_OK) {
+            configuration_store_release(&scratch);
+            return status;
+        }
+        status = configuration_store_merge(&this->store, &scratch, err);
+        configuration_store_release(&scratch);
+        return status;
+    }
+
+    /* Read and parse a file.  Files larger than CONFIGURATION_FILE_LIMIT are
+     * refused; a missing or unreadable file reports CPLUS_EXIT_IO. */
+    int load_file(const char *path, error *err) {
+        FILE *source;
+        char *buffer;
+        size_t length = 0;
+        size_t capacity = 4096u;
+        int status;
+        error_reset(err);
+        if (path == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "configuration::load_file: null path");
+            return STDLIB_FAIL;
+        }
+        source = fopen(path, "rb");
+        if (source == NULL) {
+            error_fail(err, CPLUS_EXIT_IO,
+                       "configuration::load_file: cannot open file");
+            return STDLIB_FAIL;
+        }
+        buffer = (char *)stdlib_alloc(capacity);
+        if (buffer == NULL) {
+            fclose(source);
+            error_fail(err, CPLUS_EXIT_RESOURCE,
+                       "configuration::load_file: out of memory");
+            return STDLIB_FAIL;
+        }
+        for (;;) {
+            size_t got;
+            if (length + 1u >= capacity) {
+                size_t next = capacity * 2u;
+                char *grown;
+                if (next < capacity || next > CONFIGURATION_FILE_LIMIT) {
+                    fclose(source);
+                    stdlib_release((void *)buffer);
+                    error_fail(err, CPLUS_EXIT_BOUNDS,
+                               "configuration::load_file: file exceeds limit");
+                    return STDLIB_FAIL;
+                }
+                grown = (char *)stdlib_alloc(next);
+                if (grown == NULL) {
+                    fclose(source);
+                    stdlib_release((void *)buffer);
+                    error_fail(err, CPLUS_EXIT_RESOURCE,
+                               "configuration::load_file: out of memory");
+                    return STDLIB_FAIL;
+                }
+                memcpy(grown, buffer, length);
+                stdlib_release((void *)buffer);
+                buffer = grown;
+                capacity = next;
+            }
+            got = fread(buffer + length, 1, capacity - length - 1u, source);
+            length += got;
+            if (got == 0) {
+                if (ferror(source)) {
+                    fclose(source);
+                    stdlib_release((void *)buffer);
+                    error_fail(err, CPLUS_EXIT_IO,
+                               "configuration::load_file: read failed");
+                    return STDLIB_FAIL;
+                }
+                break;
+            }
+        }
+        fclose(source);
+        buffer[length] = '\0';
+        status = this->load_text(buffer, err);
+        stdlib_release((void *)buffer);
+        return status;
+    }
+
+    /* Replace values from the process environment.  See the header comment
+     * for the variable naming rule.  Returns the number of keys overridden
+     * through `applied` when it is not NULL. */
+    int apply_environment(const char *prefix, int *applied, error *err) {
+        size_t index;
+        int count = 0;
+        size_t prefix_length = prefix != NULL ? strlen(prefix) : 0;
+        error_reset(err);
+        if (prefix_length > 0 && prefix_length + 1u >= 128u) {
+            error_fail(err, CPLUS_EXIT_BOUNDS,
+                       "configuration::apply_environment: prefix too long");
+            return STDLIB_FAIL;
+        }
+        for (index = 0; index < this->store.count; index++) {
+            char name[CONFIGURATION_ENV_NAME_SIZE];
+            size_t position = 0;
+            size_t key_index = 0;
+            const char *key = this->store.entries[index].key;
+            const char *override_value;
+            if (prefix_length > 0) {
+                memcpy(name, prefix, prefix_length);
+                position = prefix_length;
+                name[position++] = '_';
+            }
+            while (key[key_index] != '\0') {
+                char character = key[key_index];
+                if (position + 2u >= CONFIGURATION_ENV_NAME_SIZE) {
+                    error_fail(err, CPLUS_EXIT_BOUNDS,
+                               "configuration::apply_environment: variable name too long");
+                    return STDLIB_FAIL;
+                }
+                if (character >= 'a' && character <= 'z')
+                    character = (char)(character - 'a' + 'A');
+                if (!((character >= 'A' && character <= 'Z') ||
+                      (character >= '0' && character <= '9')))
+                    character = '_';
+                name[position++] = character;
+                key_index++;
+            }
+            name[position] = '\0';
+            override_value = getenv(name);
+            if (override_value != NULL && override_value[0] != '\0') {
+                if (configuration_store_set(&this->store,
+                                            this->store.entries[index].key,
+                                            override_value, err) != STDLIB_OK)
+                    return STDLIB_FAIL;
+                count++;
+            }
+        }
+        if (applied != NULL)
+            *applied = count;
+        return STDLIB_OK;
+    }
+
+    /* Number of stored entries. */
+    size_t count(void) {
+        return this->store.count;
+    }
+
+    /* Iteration: borrowed key / value at `index`, or NULL when out of range. */
+    const char *key_at(size_t index) {
+        if (index >= this->store.count)
+            return (const char *)0;
+        return this->store.entries[index].key;
+    }
+
+    const char *value_at(size_t index) {
+        if (index >= this->store.count)
+            return (const char *)0;
+        return this->store.entries[index].value;
+    }
+
+    /* Remove every entry but keep the configuration usable. */
+    void clear(void) {
+        configuration_store_release(&this->store);
+    }
+
+    /* Release all storage.  A dropped configuration accepts new entries. */
+    void drop(void) {
+        configuration_store_release(&this->store);
+    }
+};
+
+#endif /* CPLUS_STD_CONFIGURATION_HP */
