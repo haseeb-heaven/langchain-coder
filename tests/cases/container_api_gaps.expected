@@ -1,0 +1,12 @@
+vec_resize_grow rc=0 size=4 mid=9 last=9
+vec_resize_shrink rc=0 size=2 last=2
+vec_reserve rc=0 cap_ok=1
+vec_emplace size=3 last=7
+vec_swap rc=0 first=100 other_size=3
+deque_resize rc=0 size=5 last=3
+deque_shrink rc=0 size=1
+deque_swap rc=0 first=9 other_size=1
+span_data size=3 ok=1 at1=5
+view_data size=5 ok=1
+list_resize rc=0 size=3 last=4
+list_swap rc=0 first=8 other_size=3
