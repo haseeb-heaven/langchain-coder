@@ -1,0 +1,363 @@
+/* C+ standard library: UUID values (RFC 9562), text parsing/formatting and
+ * generation.
+ *
+ * Random (version 4) and time-ordered (version 7) UUIDs take their random
+ * bits from the operating system entropy source (`getentropy`, or
+ * `/dev/urandom` where `getentropy` is not available).  This header does not
+ * implement a hash, a cipher or a PRNG, and it keeps no random state of its
+ * own.  The random bits are as good as the host CSPRNG.
+ *
+ * Security notes:
+ *   - A version 4 UUID carries 122 random bits; it is an identifier, not a
+ *     secret.  Do not use it as a password, key or capability token without
+ *     understanding that it is transmitted and stored in clear text.
+ *   - Version 7 puts a Unix millisecond timestamp in the first 48 bits, so a
+ *     v7 value leaks the creation time (to the millisecond).  Use v4 when
+ *     creation time must not be disclosed.
+ *   - `parse` never accepts a malformed or truncated value; a rejected parse
+ *     leaves the destination UUID unchanged.
+ *
+ * Text form: canonical lowercase 8-4-4-4-12 hexadecimal layout, 36 characters
+ * plus the terminating NUL (UUID_TEXT_SIZE).  `parse` additionally accepts
+ * uppercase hex digits and one pair of surrounding braces.
+ *
+ * Portability: POSIX (Linux, macOS, BSD) and WASI libc.  On a host without an
+ * operating-system entropy source generation fails with CPLUS_EXIT_IO and
+ * leaves the UUID nil; parsing, formatting and comparison still work.  Define
+ * UUID_NO_OS_RANDOM before including this header to force the no-entropy path
+ * (used to test the failure contract).
+ */
+#ifndef CPLUS_STD_UUID_HP
+#define CPLUS_STD_UUID_HP
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+#include "stdlib/string.hp"
+
+#define UUID_BYTE_SIZE 16
+#define UUID_TEXT_SIZE 37 /* 36 characters plus NUL */
+
+/* `version` nibble values used by this header. */
+#define UUID_VERSION_NIL 0
+#define UUID_VERSION_TIME 7
+#define UUID_VERSION_RANDOM 4
+
+/* `variant` classifications (RFC 9562 section 4.1 bit patterns). */
+#define UUID_VARIANT_NCS 0
+#define UUID_VARIANT_RFC 1
+#define UUID_VARIANT_MICROSOFT 2
+#define UUID_VARIANT_FUTURE 3
+
+#if !defined(UUID_NO_OS_RANDOM) &&                                         \
+    (defined(__APPLE__) || defined(__linux__) || defined(__wasi__) ||      \
+     defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__))
+#include <sys/random.h>
+#define UUID_USE_GETENTROPY 1
+#endif
+
+/* Fill `out` with `count` bytes from the operating system entropy source.
+ * Returns STDLIB_OK or STDLIB_FAIL when no source is available. */
+static inline int uuid_os_random_bytes(unsigned char *out, size_t count) {
+    if (out == NULL || count == 0)
+        return STDLIB_FAIL;
+#ifdef UUID_USE_GETENTROPY
+    {
+        size_t offset = 0;
+        /* getentropy() fills at most 256 bytes per call. */
+        while (offset < count) {
+            size_t chunk = count - offset;
+            if (chunk > 256)
+                chunk = 256;
+            if (getentropy(out + offset, chunk) != 0)
+                return STDLIB_FAIL;
+            offset += chunk;
+        }
+        return STDLIB_OK;
+    }
+#else
+    {
+        FILE *source = fopen("/dev/urandom", "rb");
+        size_t got;
+        if (source == NULL)
+            return STDLIB_FAIL;
+        got = fread(out, 1, count, source);
+        fclose(source);
+        return got == count ? STDLIB_OK : STDLIB_FAIL;
+    }
+#endif
+}
+
+/* Hex digit value of one character, or -1 when it is not a hex digit. */
+static inline int uuid_hex_value(char digit) {
+    if (digit >= '0' && digit <= '9')
+        return digit - '0';
+    if (digit >= 'a' && digit <= 'f')
+        return digit - 'a' + 10;
+    if (digit >= 'A' && digit <= 'F')
+        return digit - 'A' + 10;
+    return -1;
+}
+
+static inline char uuid_char_at(const char *text, size_t position) {
+    char value = '\0';
+    __builtin_memcpy(&value, text + position, sizeof(value));
+    return value;
+}
+
+static inline void uuid_char_set(char *out, size_t position, char value) {
+    __builtin_memcpy(out + position, &value, sizeof(value));
+}
+
+class uuid {
+    unsigned char bytes[UUID_BYTE_SIZE];
+
+    /* A default-constructed uuid is the nil UUID (all zero bits). */
+    uuid(void) {
+        int index;
+        for (index = 0; index < UUID_BYTE_SIZE; index++)
+            this->bytes[index] = 0;
+    }
+
+    /* Parse canonical text into this uuid.  On failure this uuid is left
+     * exactly as it was. */
+    int parse(const char *text, error *err) {
+        unsigned char parsed[UUID_BYTE_SIZE];
+        const char *digits;
+        size_t length;
+        size_t position = 0;
+        size_t index;
+        int valid = 1;
+        error_reset(err);
+        if (text == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "uuid::parse: null text");
+            return STDLIB_FAIL;
+        }
+        length = strlen(text);
+        digits = text;
+        if (length == 38 && uuid_char_at(text, 0) == '{' &&
+            uuid_char_at(text, 37) == '}') {
+            digits = text + 1;
+            length = 36;
+        } else if (length != 36) {
+            error_fail(err, CPLUS_EXIT_CONVERSION,
+                       "uuid::parse: text is not 36 characters");
+            return STDLIB_FAIL;
+        }
+        for (index = 0; index < UUID_BYTE_SIZE; index++) {
+            int high;
+            int low;
+            if (index == 4 || index == 6 || index == 8 || index == 10) {
+                if (uuid_char_at(digits, position) != '-') {
+                    valid = 0;
+                    break;
+                }
+                position++;
+            }
+            high = uuid_hex_value(uuid_char_at(digits, position));
+            low = uuid_hex_value(uuid_char_at(digits, position + 1));
+            if (high < 0 || low < 0) {
+                valid = 0;
+                break;
+            }
+            parsed[index] = (unsigned char)((high << 4) | low);
+            position += 2;
+        }
+        if (!valid || position != 36) {
+            error_fail(err, CPLUS_EXIT_CONVERSION,
+                       "uuid::parse: malformed hexadecimal layout");
+            return STDLIB_FAIL;
+        }
+        for (index = 0; index < UUID_BYTE_SIZE; index++)
+            this->bytes[index] = parsed[index];
+        return STDLIB_OK;
+    }
+
+    /* Write the canonical lowercase text.  `size` must be at least
+     * UUID_TEXT_SIZE (37).  On failure `out` holds an empty string. */
+    int to_text(char *out, size_t size, error *err) {
+        static const char hexdigits[] = "0123456789abcdef";
+        size_t position = 0;
+        size_t index;
+        error_reset(err);
+        if (out == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "uuid::to_text: null buffer");
+            return STDLIB_FAIL;
+        }
+        if (size < UUID_TEXT_SIZE) {
+            if (size > 0)
+                uuid_char_set(out, 0, '\0');
+            error_fail(err, CPLUS_EXIT_BOUNDS,
+                       "uuid::to_text: buffer smaller than UUID_TEXT_SIZE");
+            return STDLIB_FAIL;
+        }
+        for (index = 0; index < UUID_BYTE_SIZE; index++) {
+            if (index == 4 || index == 6 || index == 8 || index == 10)
+                uuid_char_set(out, position++, '-');
+            uuid_char_set(out, position++,
+                          hexdigits[(this->bytes[index] >> 4) & 0x0f]);
+            uuid_char_set(out, position++, hexdigits[this->bytes[index] & 0x0f]);
+        }
+        uuid_char_set(out, position, '\0');
+        return STDLIB_OK;
+    }
+
+    /* Owned C+ string with the canonical lowercase text. */
+    string text(void) {
+        char buffer[UUID_TEXT_SIZE];
+        error local_error = error();
+        string result = string("");
+        if (this->to_text(buffer, sizeof(buffer), &local_error) == STDLIB_OK)
+            result.append(buffer);
+        return result;
+    }
+
+    /* 1 when both UUIDs have the same 16 bytes. */
+    int equals(const uuid *other) {
+        if (other == NULL)
+            return 0;
+        return memcmp(this->bytes, other->bytes, UUID_BYTE_SIZE) == 0 ? 1 : 0;
+    }
+
+    /* 1 when every byte is zero (the nil UUID). */
+    int is_nil(void) {
+        int index;
+        for (index = 0; index < UUID_BYTE_SIZE; index++)
+            if (this->bytes[index] != 0)
+                return 0;
+        return 1;
+    }
+
+    /* Version nibble: 0 for nil, 4 for random, 7 for time-ordered. */
+    int version(void) {
+        return (int)((this->bytes[6] >> 4) & 0x0f);
+    }
+
+    /* Variant classification: UUID_VARIANT_RFC for RFC 9562 values. */
+    int variant(void) {
+        unsigned char octet = this->bytes[8];
+        if ((octet & 0x80) == 0)
+            return UUID_VARIANT_NCS;
+        if ((octet & 0xc0) == 0x80)
+            return UUID_VARIANT_RFC;
+        if ((octet & 0xe0) == 0xc0)
+            return UUID_VARIANT_MICROSOFT;
+        return UUID_VARIANT_FUTURE;
+    }
+
+    /* Copy the 16 raw bytes to `out`; `size` must be at least 16. */
+    int to_bytes(unsigned char *out, size_t size, error *err) {
+        error_reset(err);
+        if (out == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "uuid::to_bytes: null buffer");
+            return STDLIB_FAIL;
+        }
+        if (size < UUID_BYTE_SIZE) {
+            error_fail(err, CPLUS_EXIT_BOUNDS,
+                       "uuid::to_bytes: buffer smaller than UUID_BYTE_SIZE");
+            return STDLIB_FAIL;
+        }
+        memcpy(out, this->bytes, UUID_BYTE_SIZE);
+        return STDLIB_OK;
+    }
+
+    /* Take the 16 raw bytes in network (big-endian) order. */
+    int from_bytes(const unsigned char *data, size_t size, error *err) {
+        error_reset(err);
+        if (data == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "uuid::from_bytes: null data");
+            return STDLIB_FAIL;
+        }
+        if (size != UUID_BYTE_SIZE) {
+            error_fail(err, CPLUS_EXIT_CONVERSION,
+                       "uuid::from_bytes: size must be UUID_BYTE_SIZE");
+            return STDLIB_FAIL;
+        }
+        memcpy(this->bytes, data, UUID_BYTE_SIZE);
+        return STDLIB_OK;
+    }
+
+    /* Timestamp of a version 7 UUID in milliseconds since the Unix epoch, or
+     * -1 for a UUID that is not version 7. */
+    long long timestamp_ms(void) {
+        unsigned long long milliseconds;
+        if (this->version() != UUID_VERSION_TIME)
+            return -1;
+        milliseconds = ((unsigned long long)this->bytes[0] << 40) |
+                       ((unsigned long long)this->bytes[1] << 32) |
+                       ((unsigned long long)this->bytes[2] << 24) |
+                       ((unsigned long long)this->bytes[3] << 16) |
+                       ((unsigned long long)this->bytes[4] << 8) |
+                       (unsigned long long)this->bytes[5];
+        return (long long)milliseconds;
+    }
+
+    /* Generate a random (version 4) UUID.  On failure this uuid is unchanged
+     * and `err` reports CPLUS_EXIT_IO. */
+    int generate_random(error *err) {
+        unsigned char fresh[UUID_BYTE_SIZE];
+        error_reset(err);
+        if (uuid_os_random_bytes(fresh, UUID_BYTE_SIZE) != STDLIB_OK) {
+            error_fail(err, CPLUS_EXIT_IO,
+                       "uuid::generate_random: no operating system entropy");
+            return STDLIB_FAIL;
+        }
+        fresh[6] = (unsigned char)((fresh[6] & 0x0f) | 0x40);
+        fresh[8] = (unsigned char)((fresh[8] & 0x3f) | 0x80);
+        memcpy(this->bytes, fresh, UUID_BYTE_SIZE);
+        return STDLIB_OK;
+    }
+
+    /* Generate a time-ordered (version 7) UUID: Unix milliseconds in the
+     * first 48 bits, then random bits.  Two calls in the same millisecond
+     * differ in their random tail but are not guaranteed to sort. */
+    int generate_time(error *err) {
+        unsigned char fresh[UUID_BYTE_SIZE];
+        unsigned long long milliseconds;
+        struct timespec now;
+        error_reset(err);
+        if (clock_gettime(CLOCK_REALTIME, &now) != 0) {
+            error_fail(err, CPLUS_EXIT_IO,
+                       "uuid::generate_time: realtime clock unavailable");
+            return STDLIB_FAIL;
+        }
+        if (uuid_os_random_bytes(fresh, UUID_BYTE_SIZE) != STDLIB_OK) {
+            error_fail(err, CPLUS_EXIT_IO,
+                       "uuid::generate_time: no operating system entropy");
+            return STDLIB_FAIL;
+        }
+        milliseconds = (unsigned long long)now.tv_sec * 1000ULL +
+                       (unsigned long long)(now.tv_nsec / 1000000L);
+        fresh[0] = (unsigned char)((milliseconds >> 40) & 0xff);
+        fresh[1] = (unsigned char)((milliseconds >> 32) & 0xff);
+        fresh[2] = (unsigned char)((milliseconds >> 24) & 0xff);
+        fresh[3] = (unsigned char)((milliseconds >> 16) & 0xff);
+        fresh[4] = (unsigned char)((milliseconds >> 8) & 0xff);
+        fresh[5] = (unsigned char)(milliseconds & 0xff);
+        fresh[6] = (unsigned char)((fresh[6] & 0x0f) | 0x70);
+        fresh[8] = (unsigned char)((fresh[8] & 0x3f) | 0x80);
+        memcpy(this->bytes, fresh, UUID_BYTE_SIZE);
+        return STDLIB_OK;
+    }
+
+    /* Deep copy of another uuid (a null source leaves this uuid nil). */
+    void copy_from(const uuid *other) {
+        int index;
+        if (other == NULL) {
+            for (index = 0; index < UUID_BYTE_SIZE; index++)
+                this->bytes[index] = 0;
+            return;
+        }
+        memcpy(this->bytes, other->bytes, UUID_BYTE_SIZE);
+    }
+};
+
+#endif /* CPLUS_STD_UUID_HP */
