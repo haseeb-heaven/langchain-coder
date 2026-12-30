@@ -620,7 +620,14 @@ typedef union cplus_fmt_payload {
 typedef struct cplus_fmt_value {
     cplus_print_kind kind;
     cplus_fmt_payload payload;
+    /* Known byte extent of a CPLUS_PRINT_STR object (for example the array
+     * size), or CPLUS_PRINT_UNBOUNDED when the call site cannot supply one.
+     * The runtime clamps the string read to this extent so a non-NUL-terminated
+     * buffer is never over-read. */
+    size_t str_bound;
 } cplus_fmt_value;
+
+#define CPLUS_PRINT_UNBOUNDED ((size_t)-1)
 
 /* One generic entry point.  The macro passes a type tag plus the value
  * through varargs, so no association is type-checked against the wrong C
@@ -629,6 +636,8 @@ typedef struct cplus_fmt_value {
  * different threads are safe, and a throw unwinds the nesting depth back to
  * the enclosing try frame. */
 void cplus_print_value(cplus_print_kind kind, ...);
+/* Variant that carries the known object extent for a CPLUS_PRINT_STR value. */
+void cplus_print_value_bounded(cplus_print_kind kind, size_t str_bound, ...);
 void cplus_print_begin(void);
 void cplus_print_end(void);   /* print(): no trailing newline */
 void cplus_println_end(void); /* println(): appends a trailing newline */
@@ -645,6 +654,11 @@ void cplus_print_fmt_run(const char *format, const cplus_fmt_value *values,
 void cplus_print_fmt_varargs(const char *format,
                              const cplus_print_kind *kinds,
                              size_t value_count, int with_newline, ...);
+/* Same, with one CPLUS_PRINT_UNBOUNDED-or-extent bound per value. */
+void cplus_print_fmt_varargs_bounded(const char *format,
+                                     const cplus_print_kind *kinds,
+                                     const size_t *bounds,
+                                     size_t value_count, int with_newline, ...);
 
 #define CPLUS_FMT_MAX_VALUES 16
 void cplus_scan_value(void *dest, size_t size, cplus_scan_kind kind);
@@ -655,8 +669,17 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
  * integer promotion, but that is runtime arithmetic inside a macro expansion:
  * STRICT cannot instrument it and fails closed.  The small integer types are
  * therefore enumerated here explicitly instead of relying on promotion. */
+/* Byte extent of a char array argument when the call site knows it; the
+ * runtime falls back to its live-allocation side table for heap buffers and
+ * to NUL termination only for genuinely unbounded pointers (#969). */
+#define CPLUS_PRINT_STR_BOUND(x)                                              \
+  ((__builtin_types_compatible_p(__typeof__(x), char[sizeof(x)]) ||           \
+    __builtin_types_compatible_p(__typeof__(x), const char[sizeof(x)]))       \
+       ? (size_t)sizeof(x)                                                    \
+       : CPLUS_PRINT_UNBOUNDED)
+
 #define cplus_print_arg(x)                                                    \
-  cplus_print_value(                                                          \
+  cplus_print_value_bounded(                                                  \
       (__builtin_types_compatible_p(__typeof__(x), char)                      \
            ? CPLUS_PRINT_CHAR                                                 \
            : _Generic((x),                                                    \
@@ -677,7 +700,7 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
                       long double: CPLUS_PRINT_LDOUBLE,                       \
                       _Bool: CPLUS_PRINT_BOOL,                                \
                       default: CPLUS_PRINT_UNKNOWN)),                         \
-      (x))
+      CPLUS_PRINT_STR_BOUND(x), (x))
 
 /* #233/#248: a `char *` scan destination names a caller-owned buffer; it is
  * NOT a pointer slot to be filled with input characters.  Its capacity is not
@@ -854,6 +877,23 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
 #define CPLUS_K15(a, ...) CPLUS_FMT_KIND(a), CPLUS_K14(__VA_ARGS__)
 #define CPLUS_K16(a, ...) CPLUS_FMT_KIND(a), CPLUS_K15(__VA_ARGS__)
 
+#define CPLUS_B1(a) CPLUS_PRINT_STR_BOUND(a)
+#define CPLUS_B2(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B1(__VA_ARGS__)
+#define CPLUS_B3(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B2(__VA_ARGS__)
+#define CPLUS_B4(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B3(__VA_ARGS__)
+#define CPLUS_B5(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B4(__VA_ARGS__)
+#define CPLUS_B6(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B5(__VA_ARGS__)
+#define CPLUS_B7(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B6(__VA_ARGS__)
+#define CPLUS_B8(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B7(__VA_ARGS__)
+#define CPLUS_B9(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B8(__VA_ARGS__)
+#define CPLUS_B10(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B9(__VA_ARGS__)
+#define CPLUS_B11(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B10(__VA_ARGS__)
+#define CPLUS_B12(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B11(__VA_ARGS__)
+#define CPLUS_B13(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B12(__VA_ARGS__)
+#define CPLUS_B14(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B13(__VA_ARGS__)
+#define CPLUS_B15(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B14(__VA_ARGS__)
+#define CPLUS_B16(a, ...) CPLUS_PRINT_STR_BOUND(a), CPLUS_B15(__VA_ARGS__)
+
 #define CPLUS_S1(a) (cplus_scan_one(a))
 #define CPLUS_S2(a, ...) (cplus_scan_one(a), CPLUS_S1(__VA_ARGS__))
 #define CPLUS_S3(a, ...) (cplus_scan_one(a), CPLUS_S2(__VA_ARGS__))
@@ -901,8 +941,17 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
                                     CPLUS_K2, CPLUS_K1)(__VA_ARGS__),)        \
             CPLUS_PRINT_UNKNOWN                                               \
         };                                                                    \
-        cplus_print_fmt_varargs(                                              \
-            (FORMAT), cplus_fmt_kinds,                                        \
+        const size_t cplus_fmt_bounds[] = {                                   \
+            __VA_OPT__(CPLUS_PICK16(__VA_ARGS__, CPLUS_B16, CPLUS_B15,         \
+                                    CPLUS_B14, CPLUS_B13, CPLUS_B12,          \
+                                    CPLUS_B11, CPLUS_B10, CPLUS_B9,           \
+                                    CPLUS_B8, CPLUS_B7, CPLUS_B6,             \
+                                    CPLUS_B5, CPLUS_B4, CPLUS_B3,             \
+                                    CPLUS_B2, CPLUS_B1)(__VA_ARGS__),)        \
+            CPLUS_PRINT_UNBOUNDED                                             \
+        };                                                                    \
+        cplus_print_fmt_varargs_bounded(                                      \
+            (FORMAT), cplus_fmt_kinds, cplus_fmt_bounds,                      \
             ((sizeof(cplus_fmt_kinds) / sizeof(cplus_fmt_kinds[0])) - 1u),     \
             (NEWLINE) __VA_OPT__(,) __VA_ARGS__);                              \
     } while (0)

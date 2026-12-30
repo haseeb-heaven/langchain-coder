@@ -1606,6 +1606,19 @@ size_t cplus_alloc_bytes(const void *ptr) {
   return bytes;
 }
 
+/* Non-fatal lookup for the print formatter (#969): returns the recorded
+ * extent of a live C+ allocation, or 0 when the pointer is not tracked
+ * (stack arrays, string literals, external buffers). */
+static size_t cplus_alloc_size_if_live(const void *ptr) {
+  if (!ptr)
+    return 0u;
+  cplus_alloc_lock();
+  cplus_live_slot *slot = cplus_find_live(ptr);
+  size_t bytes = slot ? slot->size : 0u;
+  cplus_alloc_unlock();
+  return bytes;
+}
+
 /* Additive generation introspection.  These do not change any existing ABI. */
 
 uint64_t cplus_allocation_generation(const void *ptr) {
@@ -2048,6 +2061,18 @@ void cplus_println_end(void) {
   cplus_print_flush(1);
 }
 
+/* #969: never read past a known object extent.  The call-site bound covers
+ * arrays, the live-allocation side table covers tracked heap buffers, and
+ * only a genuinely unbounded pointer falls back to NUL termination. */
+static size_t cplus_print_str_length(const char *text, size_t bound) {
+    size_t limit = bound;
+    if (limit == 0u || limit == CPLUS_PRINT_UNBOUNDED)
+        limit = cplus_alloc_size_if_live(text);
+    if (limit == 0u || limit == CPLUS_PRINT_UNBOUNDED)
+        return strlen(text);
+    return cplus_strnlen(text, limit);
+}
+
 /* Shared value renderer for print() and print_fmt().  It never inserts a
  * separator: print() owns that decision, while print_fmt() places the value
  * at the current `{}` offset. */
@@ -2090,7 +2115,8 @@ static void cplus_print_append_value(int d, const cplus_fmt_value *entry) {
         /* Strings can be arbitrarily long, unlike the numeric scratch
          * buffer below, so append them directly. */
         cplus_print_append(d, text ? text : "(null)",
-                           text ? strlen(text) : 7u);
+                           text ? cplus_print_str_length(text, entry->str_bound)
+                                : 7u);
         return;
     }
     default:
@@ -2102,9 +2128,10 @@ static void cplus_print_append_value(int d, const cplus_fmt_value *entry) {
 
 /* Read one value of the advertised kind from varargs into a tagged entry.
  * Shared by print() and the print_fmt() adapter so both decode identically. */
-static void cplus_fmt_value_from_vararg(cplus_print_kind kind, va_list *ap,
-                                        cplus_fmt_value *entry) {
+static void cplus_fmt_value_from_vararg(cplus_print_kind kind, size_t str_bound,
+                                        va_list *ap, cplus_fmt_value *entry) {
     entry->kind = kind;
+    entry->str_bound = str_bound;
     memset(&entry->payload, 0, sizeof(entry->payload));
     switch (kind) {
     case CPLUS_PRINT_INT:
@@ -2141,25 +2168,39 @@ static void cplus_fmt_value_from_vararg(cplus_print_kind kind, va_list *ap,
     }
 }
 
-void cplus_print_value(cplus_print_kind kind, ...) {
-  cplus_log(CPLUS_LOG_TRACE, "cplus_print_value kind=%d", (int)kind);
+static void cplus_print_value_emit(cplus_print_kind kind, size_t str_bound,
+                                   va_list *ap) {
   int d = cplus_print_depth > 0 ? cplus_print_depth - 1 : 0;
   cplus_fmt_value entry;
-  va_list ap;
-  va_start(ap, kind);
-  cplus_fmt_value_from_vararg(kind, &ap, &entry);
-  va_end(ap);
+  cplus_fmt_value_from_vararg(kind, str_bound, ap, &entry);
   if (!cplus_print_first[d])
     cplus_print_append(d, " ", 1);
   cplus_print_first[d] = 0;
   cplus_print_append_value(d, &entry);
 }
 
+void cplus_print_value(cplus_print_kind kind, ...) {
+  cplus_log(CPLUS_LOG_TRACE, "cplus_print_value kind=%d", (int)kind);
+  va_list ap;
+  va_start(ap, kind);
+  cplus_print_value_emit(kind, CPLUS_PRINT_UNBOUNDED, &ap);
+  va_end(ap);
+}
+
+void cplus_print_value_bounded(cplus_print_kind kind, size_t str_bound, ...) {
+  cplus_log(CPLUS_LOG_TRACE, "cplus_print_value_bounded kind=%d", (int)kind);
+  va_list ap;
+  va_start(ap, str_bound);
+  cplus_print_value_emit(kind, str_bound, &ap);
+  va_end(ap);
+}
+
 /* The macros supply one type tag per value plus the values themselves.
  * Decode them into the tagged array consumed by cplus_print_fmt_run(). */
-void cplus_print_fmt_varargs(const char *format,
-                             const cplus_print_kind *kinds,
-                             size_t value_count, int with_newline, ...) {
+static void cplus_print_fmt_decode(const char *format,
+                                   const cplus_print_kind *kinds,
+                                   const size_t *bounds, size_t value_count,
+                                   int with_newline, va_list *ap) {
     if (kinds == NULL && value_count != 0u) {
         cplus_print_fatal(CPLUS_EXIT_NULL_POINTER, "print_fmt value error",
                           NULL, 0, "kind array is null but count is nonzero");
@@ -2169,12 +2210,32 @@ void cplus_print_fmt_varargs(const char *format,
                           0, "more values than CPLUS_FMT_MAX_VALUES");
     }
     cplus_fmt_value values[CPLUS_FMT_MAX_VALUES];
+    for (size_t index = 0u; index < value_count; ++index) {
+        size_t bound = bounds ? bounds[index] : CPLUS_PRINT_UNBOUNDED;
+        cplus_fmt_value_from_vararg(kinds[index], bound, ap, &values[index]);
+    }
+    cplus_print_fmt_run(format, values, value_count, with_newline);
+}
+
+void cplus_print_fmt_varargs(const char *format,
+                             const cplus_print_kind *kinds,
+                             size_t value_count, int with_newline, ...) {
     va_list ap;
     va_start(ap, with_newline);
-    for (size_t index = 0u; index < value_count; ++index)
-        cplus_fmt_value_from_vararg(kinds[index], &ap, &values[index]);
+    cplus_print_fmt_decode(format, kinds, NULL, value_count, with_newline, &ap);
     va_end(ap);
-    cplus_print_fmt_run(format, values, value_count, with_newline);
+}
+
+void cplus_print_fmt_varargs_bounded(const char *format,
+                                     const cplus_print_kind *kinds,
+                                     const size_t *bounds,
+                                     size_t value_count, int with_newline,
+                                     ...) {
+    va_list ap;
+    va_start(ap, with_newline);
+    cplus_print_fmt_decode(format, kinds, bounds, value_count, with_newline,
+                           &ap);
+    va_end(ap);
 }
 
 /* Count exact `{}` pairs.  A lone `{` or `}` is literal text, not a
@@ -2270,7 +2331,7 @@ static void cplus_scan_signed_checked(void *dest, size_t size,
     cplus_print_fatal(CPLUS_EXIT_IO, "input error", file, line, detail);
   }
   errno = 0;
-  v = strtoll(token, &end, 0);
+  v = strtoll(token, &end, 10);
   if (end == token || *end != '\0') {
     snprintf(detail, sizeof(detail),
              "cannot store '%s' into '%s' (%s) - expected a valid integer, not text/extra characters",
@@ -2339,7 +2400,7 @@ static void cplus_scan_unsigned_checked(void *dest, size_t size,
                       detail);
   }
   errno = 0;
-  v = strtoull(token, &end, 0);
+  v = strtoull(token, &end, 10);
   if (end == token || *end != '\0') {
     snprintf(detail, sizeof(detail),
              "cannot store '%s' into '%s' (%s) - expected a valid unsigned integer, not text/extra characters",
