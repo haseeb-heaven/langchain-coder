@@ -228,6 +228,21 @@ static int swap_checks(void) {
     return 0;
 }
 
+static int swap_owning_strings(void) {
+    long long before = live_blocks();
+    int notes_before = error_notes;
+    {
+        string left = string("one");
+        string right = string("two");
+        swap_values<string>(&left, &right);
+        ck(left.equals("two") && right.equals("one"),
+           "swap_values_string_exchanged");
+    }
+    ck(live_blocks() == before, "swap_values_string_balanced_allocations");
+    ck(error_notes == notes_before, "swap_values_string_no_double_free");
+    return 0;
+}
+
 int main(void) {
     stdlib_set_error_callback(count_error_notes);
     stdlib_telemetry_reset();
@@ -240,6 +255,7 @@ int main(void) {
     reference_checks();
     function_reference_checks();
     swap_checks();
+    swap_owning_strings();
     stdlib_set_error_callback((stdlib_error_callback)0);
     printf("UTILITY_TYPES %d %d\n", checks, failures);
     return failures == 0 ? 0 : 1;

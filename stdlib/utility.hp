@@ -117,14 +117,16 @@ public:
 };
 
 /* --- swap_values<T> -------------------------------------------------------
- * Exchanges two values of the same type.  A null pointer or an alias pair is
- * ignored instead of dereferenced. */
+ * Exchanges two values of the same type.  Ownership moves through cplus_move,
+ * so an owning payload (for example string) is transferred rather than
+ * shallow-copied and stays single-owned after the swap.  A null pointer or an
+ * alias pair is ignored instead of dereferenced. */
 template <typename T>
 void swap_values(T * CPLUS_NULLABLE left, T * CPLUS_NULLABLE right) {
     if (left == (T *)0 || right == (T *)0 || left == right) return;
-    T temporary = *left;
-    *left = *right;
-    *right = temporary;
+    T temporary = cplus_move(*left);
+    *left = cplus_move(*right);
+    *right = cplus_move(temporary);
 }
 
 #endif /* CPLUS_STDLIB_UTILITY_HP */

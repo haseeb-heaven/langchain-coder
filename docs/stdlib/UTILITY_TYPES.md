@@ -49,6 +49,8 @@ FunctionReference<int, int> callback = FunctionReference<int, int>(&twice);
 - An owning payload (for example `string`) is zeroed while inactive and is
   destroyed exactly once when the wrapper leaves scope. `reset()` only clears
   the state tag; it never drops the payload a second time.
+- `swap_values<T>` transfers ownership through `cplus_move`, so an owning
+  payload such as `string` is exchanged without a double free.
 - Passing an owning payload through a free factory function template
   (`optional_some`, `result_ok`, …) is not supported by the current lowering
   for class-typed arguments; construct the wrapper directly and use
