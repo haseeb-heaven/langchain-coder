@@ -671,35 +671,46 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
  * therefore enumerated here explicitly instead of relying on promotion. */
 /* Byte extent of a char array argument when the call site knows it; the
  * runtime falls back to its live-allocation side table for heap buffers and
- * to NUL termination only for genuinely unbounded pointers (#969). */
+ * to NUL termination only for genuinely unbounded pointers (#969).
+ *
+ * #982: a struct bit-field is a valid print operand (varargs integer
+ * promotion applies), but `__typeof__(x)` and `sizeof(x)` are constraint
+ * violations on a bit-field.  The inner _Generic selects the decayed array
+ * or pointer expression for a string and a null pointer for every other
+ * operand — each unselected association stays well-typed for a bit-field,
+ * and no integer-to-pointer cast is formed — so the object-size builtin
+ * still reports the char-array extent while an integer operand yields the
+ * unbounded sentinel (never consulted, since the kind dispatch never
+ * selects CPLUS_PRINT_STR for an integer). */
 #define CPLUS_PRINT_STR_BOUND(x)                                              \
-  ((__builtin_types_compatible_p(__typeof__(x), char[sizeof(x)]) ||           \
-    __builtin_types_compatible_p(__typeof__(x), const char[sizeof(x)]))       \
-       ? (size_t)sizeof(x)                                                    \
-       : CPLUS_PRINT_UNBOUNDED)
+  ((size_t)__builtin_object_size(                                             \
+       _Generic((x),                                                          \
+                char *: (x),                                                  \
+                const char *: (x),                                            \
+                default: (const char *)0),                                    \
+       0))
 
 #define cplus_print_arg(x)                                                    \
   cplus_print_value_bounded(                                                  \
-      (__builtin_types_compatible_p(__typeof__(x), char)                      \
-           ? CPLUS_PRINT_CHAR                                                 \
-           : _Generic((x),                                                    \
-                      char *: CPLUS_PRINT_STR,                                \
-                      const char *: CPLUS_PRINT_STR,                          \
-                      signed char: CPLUS_PRINT_INT,                           \
-                      unsigned char: CPLUS_PRINT_UINT,                        \
-                      short: CPLUS_PRINT_INT,                                 \
-                      unsigned short: CPLUS_PRINT_UINT,                       \
-                      int: CPLUS_PRINT_INT,                                   \
-                      unsigned int: CPLUS_PRINT_UINT,                         \
-                      long: CPLUS_PRINT_LONG,                                 \
-                      unsigned long: CPLUS_PRINT_ULONG,                       \
-                      long long: CPLUS_PRINT_LLONG,                           \
-                      unsigned long long: CPLUS_PRINT_ULLONG,                 \
-                      float: CPLUS_PRINT_DOUBLE,                              \
-                      double: CPLUS_PRINT_DOUBLE,                             \
-                      long double: CPLUS_PRINT_LDOUBLE,                       \
-                      _Bool: CPLUS_PRINT_BOOL,                                \
-                      default: CPLUS_PRINT_UNKNOWN)),                         \
+      _Generic((x),                                                           \
+               char: CPLUS_PRINT_CHAR,                                        \
+               char *: CPLUS_PRINT_STR,                                       \
+               const char *: CPLUS_PRINT_STR,                                 \
+               signed char: CPLUS_PRINT_INT,                                  \
+               unsigned char: CPLUS_PRINT_UINT,                               \
+               short: CPLUS_PRINT_INT,                                        \
+               unsigned short: CPLUS_PRINT_UINT,                              \
+               int: CPLUS_PRINT_INT,                                          \
+               unsigned int: CPLUS_PRINT_UINT,                                \
+               long: CPLUS_PRINT_LONG,                                        \
+               unsigned long: CPLUS_PRINT_ULONG,                              \
+               long long: CPLUS_PRINT_LLONG,                                  \
+               unsigned long long: CPLUS_PRINT_ULLONG,                        \
+               float: CPLUS_PRINT_DOUBLE,                                     \
+               double: CPLUS_PRINT_DOUBLE,                                    \
+               long double: CPLUS_PRINT_LDOUBLE,                              \
+               _Bool: CPLUS_PRINT_BOOL,                                       \
+               default: CPLUS_PRINT_UNKNOWN),                                 \
       CPLUS_PRINT_STR_BOUND(x), (x))
 
 /* #233/#248: a `char *` scan destination names a caller-owned buffer; it is
@@ -837,28 +848,29 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
  * runtime adapter fills the tagged array; this avoids duplicating the type
  * dispatch and keeps every unselected branch well-typed. */
 /* Dispatch on the controlling expression's own type; see cplus_print_arg().
- * `(x) + 0` is macro-expanded runtime arithmetic, which STRICT refuses. */
+ * `(x) + 0` is macro-expanded runtime arithmetic, which STRICT refuses, and
+ * `__typeof__(x)` is rejected outright on a bit-field (#982), so `char` is
+ * an ordinary association here. */
 #define CPLUS_FMT_KIND(x)                                                      \
-    (__builtin_types_compatible_p(__typeof__(x), char)                         \
-         ? CPLUS_PRINT_CHAR                                                    \
-         : _Generic((x),                                                       \
-                    char *: CPLUS_PRINT_STR,                                    \
-                    const char *: CPLUS_PRINT_STR,                              \
-                    signed char: CPLUS_PRINT_INT,                               \
-                    unsigned char: CPLUS_PRINT_UINT,                            \
-                    short: CPLUS_PRINT_INT,                                     \
-                    unsigned short: CPLUS_PRINT_UINT,                           \
-                    int: CPLUS_PRINT_INT,                                       \
-                    unsigned int: CPLUS_PRINT_UINT,                             \
-                    long: CPLUS_PRINT_LONG,                                     \
-                    unsigned long: CPLUS_PRINT_ULONG,                           \
-                    long long: CPLUS_PRINT_LLONG,                               \
-                    unsigned long long: CPLUS_PRINT_ULLONG,                     \
-                    float: CPLUS_PRINT_DOUBLE,                                  \
-                    double: CPLUS_PRINT_DOUBLE,                                 \
-                    long double: CPLUS_PRINT_LDOUBLE,                           \
-                    _Bool: CPLUS_PRINT_BOOL,                                    \
-                    default: CPLUS_PRINT_UNKNOWN))
+    _Generic((x),                                                              \
+             char: CPLUS_PRINT_CHAR,                                           \
+             char *: CPLUS_PRINT_STR,                                          \
+             const char *: CPLUS_PRINT_STR,                                    \
+             signed char: CPLUS_PRINT_INT,                                     \
+             unsigned char: CPLUS_PRINT_UINT,                                  \
+             short: CPLUS_PRINT_INT,                                           \
+             unsigned short: CPLUS_PRINT_UINT,                                 \
+             int: CPLUS_PRINT_INT,                                             \
+             unsigned int: CPLUS_PRINT_UINT,                                   \
+             long: CPLUS_PRINT_LONG,                                           \
+             unsigned long: CPLUS_PRINT_ULONG,                                 \
+             long long: CPLUS_PRINT_LLONG,                                     \
+             unsigned long long: CPLUS_PRINT_ULLONG,                           \
+             float: CPLUS_PRINT_DOUBLE,                                        \
+             double: CPLUS_PRINT_DOUBLE,                                       \
+             long double: CPLUS_PRINT_LDOUBLE,                                 \
+             _Bool: CPLUS_PRINT_BOOL,                                          \
+             default: CPLUS_PRINT_UNKNOWN)
 
 #define CPLUS_K1(a) CPLUS_FMT_KIND(a)
 #define CPLUS_K2(a, ...) CPLUS_FMT_KIND(a), CPLUS_K1(__VA_ARGS__)
