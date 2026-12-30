@@ -60,6 +60,16 @@ struct TypedefVlaPointer {
   size_t pos;
   size_t scopeEnd;
   int pointerLevels = 1;
+  std::vector<size_t> prefixDims;
+  long rowBound = -1;
+  std::vector<std::pair<size_t, long>> rowChanges;
+  long rowBoundAt(size_t at) const {
+    long value = rowBound;
+    for (const auto &ch : rowChanges)
+      if (ch.first < at)
+        value = ch.second;
+    return value;
+  }
 };
 
 /// A typedef naming a pointer to a VLA typedef (`typedef Vec *VP;`).
@@ -1425,6 +1435,7 @@ private:
     }
     collectTypedefVlaAliases();
     collectTypedefVlaObjects();
+    collectTypedefVlaPointerRows();
   }
 
   /// Resolve typedef-of-typedef names (`typedef Vec Vec2;`) to the original
@@ -1622,9 +1633,166 @@ private:
         decl = nextSig(decl);
       }
       if (decl != kNPos && toks_[decl].kind == TokKind::Identifier) {
+        std::vector<size_t> prefix;
+        size_t cursor = nextSig(decl);
+        bool prefixOk = true;
+        while (isPunct(cursor, "[")) {
+          size_t rb = match(cursor, "[", "]");
+          if (rb == kNPos || rb == nextSig(cursor)) {
+            prefixOk = false;
+            break;
+          }
+          long value = 0;
+          if (!foldExtentExpr(cursor + 1, rb, &value) || value <= 0) {
+            prefixOk = false;
+            break;
+          }
+          prefix.push_back(static_cast<size_t>(value));
+          cursor = nextSig(rb);
+        }
+        if (!prefixOk)
+          continue;
         typedefVlaPtrs_[toks_[decl].text] = {
             alias.dims, decl, enclosingScopeEnd(decl),
-            alias.pointerLevels + extra};
+            alias.pointerLevels + extra, prefix};
+      }
+    }
+  }
+
+  /// Resolve a constant row bound for a pointer-to-VLA-typedef initializer:
+  /// `&v`, `(Vec *)arr`, `&v + 0`, `&arr[1]`.  Returns -1 when unknown.
+  long resolveTypedefPointerRow(size_t initStart, size_t initEnd,
+                                const TypedefVlaPointer &ptr) const {
+    size_t a = initStart, b = initEnd;
+    while (a < b) {
+      while (a < b && trivia(a))
+        ++a;
+      while (b > a && trivia(b - 1))
+        --b;
+      if (a < b && isPunct(a, "(")) {
+        size_t rp = match(a, "(", ")");
+        if (rp == kNPos || rp >= b)
+          break;
+        if (nextSig(rp) >= b) {
+          a = nextSig(a);
+          b = rp;
+          continue;
+        }
+        a = nextSig(rp);
+        continue;
+      }
+      break;
+    }
+    if (a >= b)
+      return -1;
+    bool addr = false;
+    if (isPunct(a, "&")) {
+      addr = true;
+      a = nextSig(a);
+    }
+    if (a >= b || toks_[a].kind != TokKind::Identifier)
+      return -1;
+    const std::string name = toks_[a].text;
+    const std::vector<size_t> *dims = nullptr;
+    if (!findShape(name, a, &dims) || dims->empty())
+      return -1;
+    long rows = dims->size() > ptr.dims.size() ? static_cast<long>((*dims)[0]) : 1;
+    size_t cursor = nextSig(a);
+    if (isPunct(cursor, "[")) {
+      size_t rb = match(cursor, "[", "]");
+      long idx = 0;
+      if (rb == kNPos || !constantIndexAt(cursor + 1, rb, &idx))
+        return -1;
+      if (!addr)
+        return -1;
+      rows -= idx;
+      cursor = nextSig(rb);
+    }
+    if (isPunct(cursor, "+") || isPunct(cursor, "-")) {
+      long amount = 0;
+      if (!constantIndexAt(cursor + 1, b, &amount))
+        return -1;
+      rows += isPunct(cursor, "+") ? -amount : amount;
+      cursor = b;
+    }
+    if (cursor != kNPos && cursor < b)
+      return -1;
+    return rows > 0 ? rows : -1;
+  }
+
+  void collectTypedefVlaPointerRows() {
+    auto initEndAt = [&](size_t eq) {
+      size_t end = toks_.size();
+      int par = 0, brk = 0, brc = 0;
+      for (size_t k = nextSig(eq); k < toks_.size(); ++k) {
+        if (trivia(k))
+          continue;
+        if (isPunct(k, "(")) ++par;
+        else if (isPunct(k, ")")) { if (par > 0) --par; }
+        else if (isPunct(k, "[")) ++brk;
+        else if (isPunct(k, "]")) { if (brk > 0) --brk; }
+        else if (isPunct(k, "{")) ++brc;
+        else if (isPunct(k, "}")) { if (brc > 0) --brc; }
+        else if (par == 0 && brk == 0 && brc == 0 &&
+                 (isPunct(k, ",") || isPunct(k, ";"))) {
+          end = k;
+          break;
+        }
+      }
+      return end;
+    };
+    for (auto &kv : typedefVlaPtrs_) {
+      const std::string name = kv.first;
+      TypedefVlaPointer &ptr = kv.second;
+      if (ptr.pointerLevels != 1 || !ptr.prefixDims.empty())
+        continue;
+      size_t declEq = nextSig(ptr.pos);
+      if (isPunct(declEq, "=")) {
+        size_t end = initEndAt(declEq);
+        ptr.rowBound =
+            resolveTypedefPointerRow(nextSig(declEq), end, ptr);
+      }
+    }
+    for (auto &kv : typedefVlaPtrs_) {
+      const std::string name = kv.first;
+      TypedefVlaPointer &ptr = kv.second;
+      if (ptr.pointerLevels != 1 || !ptr.prefixDims.empty())
+        continue;
+      for (size_t k = 0; k < toks_.size(); ++k) {
+        bool assign = isPunct(k, "=");
+        bool add = isPunct(k, "+=");
+        bool sub = isPunct(k, "-=");
+        if (!assign && !add && !sub)
+          continue;
+        size_t lhs = prevSig(k);
+        if (lhs == kNPos || toks_[lhs].kind != TokKind::Identifier ||
+            toks_[lhs].text != name || lhs < ptr.pos)
+          continue;
+        if (ptr.scopeEnd != kNPos && k > ptr.scopeEnd)
+          continue;
+        if (assign) {
+          size_t end = initEndAt(k);
+          long bound =
+              resolveTypedefPointerRow(nextSig(k), end, ptr);
+          ptr.rowChanges.push_back({k, bound});
+        } else {
+          size_t vtok = nextSig(k);
+          if (vtok == kNPos || toks_[vtok].kind != TokKind::Number)
+            continue;
+          char *ep = nullptr;
+          long delta = std::strtol(toks_[vtok].text.c_str(), &ep, 0);
+          if (!ep || *ep != '\0')
+            continue;
+          if (sub)
+            delta = -delta;
+          long cur = ptr.rowBoundAt(lhs);
+          if (cur > 0) {
+            long next = cur - delta;
+            ptr.rowChanges.push_back({k, next > 0 ? next : -1});
+          } else {
+            ptr.rowChanges.push_back({k, -1});
+          }
+        }
       }
     }
   }
@@ -1675,6 +1843,25 @@ private:
     }
     if (!isPunct(cursor, "["))
       return;
+    for (size_t d = 0; d < ptr.prefixDims.size() && isPunct(cursor, "[");
+         ++d) {
+      size_t rb = match(cursor, "[", "]");
+      if (rb == kNPos)
+        return;
+      long index = 0;
+      if (indexExprValue(cursor + 1, rb, &index)) {
+        long extent = static_cast<long>(ptr.prefixDims[d]);
+        if (index < 0)
+          errorAt(toks_[cursor], "negative array index " +
+                                     std::to_string(index) + " on '" +
+                                     toks_[i].text + "'");
+        else if (index >= extent)
+          reportConstantIndex(toks_[cursor], index, toks_[i].text,
+                              static_cast<size_t>(extent));
+      }
+      cursor = nextSig(rb);
+    }
+    long rowBound = ptr.rowBoundAt(i);
     size_t skip = static_cast<size_t>(ptr.pointerLevels);
     if (derefForm && skip > 0)
       --skip;
@@ -1682,6 +1869,12 @@ private:
       size_t rb = match(cursor, "[", "]");
       if (rb == kNPos)
         return;
+      if (rowBound > 0 && isPunct(nextSig(rb), "[")) {
+        long index = 0;
+        if (indexExprValue(cursor + 1, rb, &index) && index >= rowBound)
+          reportConstantIndex(toks_[cursor], index, toks_[i].text,
+                              static_cast<size_t>(rowBound));
+      }
       cursor = nextSig(rb);
     }
     for (size_t d = 0; d < ptr.dims.size() && isPunct(cursor, "[");
@@ -1730,6 +1923,16 @@ private:
     size_t es = i, ee = i;
     wrapParens(es, ee);
     size_t lb = nextSig(ee);
+    bool addressForm = false;
+    if (!isPunct(lb, "[")) {
+      size_t amp = prevSig(es);
+      if (amp != kNPos && isPunct(amp, "&")) {
+        es = amp;
+        wrapParens(es, ee);
+        lb = nextSig(ee);
+        addressForm = isPunct(lb, "[");
+      }
+    }
     if (!isPunct(lb, "["))
       return;
     if (isDeclaratorName(i))
@@ -1747,6 +1950,16 @@ private:
     // Walk the whole subscript chain so a constant past the extent in a
     // non-leading dimension (`int a[n][n]; a[0][9];`) is diagnosed too.
     size_t cursor = lb;
+    if (addressForm && isPunct(cursor, "[")) {
+      size_t rb = match(cursor, "[", "]");
+      if (rb != kNPos) {
+        long index = 0;
+        if (isPunct(nextSig(rb), "[") &&
+            indexExprValue(cursor + 1, rb, &index) && index >= 1)
+          reportConstantIndex(toks_[cursor], index, toks_[i].text, 1);
+        cursor = nextSig(rb);
+      }
+    }
     for (size_t d = 0; d < dims->size(); ++d) {
       if (!isPunct(cursor, "["))
         break;
@@ -1756,7 +1969,8 @@ private:
       long index = 0;
       if (indexExprValue(cursor + 1, rb, &index)) {
         long extent = static_cast<long>((*dims)[d]);
-        if (isOnePastAddressFormation(i, rb, index,
+        if (!addressForm &&
+            isOnePastAddressFormation(i, rb, index,
                                       static_cast<size_t>(extent)))
           continue;
         if (index < 0 &&
@@ -4549,6 +4763,36 @@ private:
     if (toks_[baseTok].kind != TokKind::Identifier)
       return false;
     const std::string &name = toks_[baseTok].text;
+    if (isPunct(after, "[")) {
+      auto pit = typedefVlaPtrs_.find(name);
+      if (pit == typedefVlaPtrs_.end())
+        return false;
+      size_t cursor = after;
+      size_t skip = static_cast<size_t>(pit->second.pointerLevels);
+      while (skip > 0 && isPunct(cursor, "[")) {
+        size_t rb = match(cursor, "[", "]");
+        if (rb == kNPos)
+          return false;
+        cursor = nextSig(rb);
+        --skip;
+      }
+      if (skip > 0 || isPunct(cursor, "["))
+        return false;
+      long offset = 0;
+      if (isPunct(cursor, "+") || isPunct(cursor, "-")) {
+        long amount = 0;
+        if (!constantIndexAt(cursor + 1, end, &amount))
+          return false;
+        offset = isPunct(cursor, "+") ? amount : -amount;
+        cursor = end;
+      }
+      if (cursor != kNPos && cursor < end)
+        return false;
+      out->array = name;
+      out->dims = pit->second.dims;
+      out->offset = offset;
+      return true;
+    }
     if (isPunct(after, "+") || isPunct(after, "-")) {
       long amount = 0;
       if (!constantIndexAt(after + 1, end, &amount))
