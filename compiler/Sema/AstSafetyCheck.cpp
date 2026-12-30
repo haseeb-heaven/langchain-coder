@@ -7721,7 +7721,7 @@ public:
             arrayVar = vd;
             indexExpr = rhs;
           }
-      if (arrayVar && indexExpr) {
+      if (arrayVar && indexExpr && !isUnevaluatedSizeofOperand(op)) {
         Expr::EvalResult r;
         if (indexExpr->EvaluateAsInt(r, ctx_) && r.Val.isInt()) {
           long long offset = r.Val.getInt().getSExtValue();
@@ -10324,8 +10324,32 @@ public:
     return false;
   }
 
+  /// True when `e` is part of an unevaluated `sizeof`/`_Alignof` operand
+  /// (C11 6.5.3.4p2, 6.5.3.4p3): the operand is not evaluated, so an
+  /// out-of-bounds subscript there is not an access.
+  bool isUnevaluatedSizeofOperand(const Expr *e) const {
+    DynTypedNode cur = DynTypedNode::create(*e);
+    for (int depth = 0; depth < 64; ++depth) {
+      DynTypedNodeList parents = ctx_.getParents(cur);
+      if (parents.empty())
+        return false;
+      const DynTypedNode &parent = *parents.begin();
+      if (const auto *ue = parent.get<UnaryExprOrTypeTraitExpr>())
+        return ue->getKind() == UETT_SizeOf ||
+               ue->getKind() == UETT_AlignOf ||
+               ue->getKind() == UETT_PreferredAlignOf;
+      const auto *pe = parent.get<Expr>();
+      if (!pe)
+        return false;
+      cur = DynTypedNode::create(*pe);
+    }
+    return false;
+  }
+
   bool VisitArraySubscriptExpr(ArraySubscriptExpr *subscript) {
     if (!report_)
+      return true;
+    if (isUnevaluatedSizeofOperand(subscript))
       return true;
     // A runtime index into an array whose constant-index element was already
     // released may select the stale slot.  Fail closed in STRICT, warn in
