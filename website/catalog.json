@@ -4,24 +4,24 @@
   "source": {
     "manifest": "showcase.projects.json",
     "awesomeRepo": "haseeb-heaven/awesome-c-plus",
-    "awesomeCommit": "f6d48d0db68c888bd179d83e40cfb4cf1dbba2f1",
+    "awesomeCommit": "7adf87716c2073755f5e3062f236a3f222fb9ef8",
     "releaseTag": "v2.0.0"
   },
   "counts": {
-    "projects": 62,
-    "apps": 55,
-    "games": 7
+    "projects": 73,
+    "apps": 62,
+    "games": 11
   },
   "categories": [
     {
       "name": "Games 3D",
       "kind": "game",
-      "count": 4
+      "count": 5
     },
     {
       "name": "Games",
       "kind": "game",
-      "count": 3
+      "count": 6
     },
     {
       "name": "Databases & storage",
@@ -36,12 +36,12 @@
     {
       "name": "CLI & devtools",
       "kind": "app",
-      "count": 20
+      "count": 23
     },
     {
       "name": "Editors, IDEs & desktop apps",
       "kind": "app",
-      "count": 15
+      "count": 19
     }
   ],
   "projects": [
@@ -667,6 +667,345 @@
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/pacman",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/pacman/README.md",
         "browser": "https://haseeb-heaven.github.io/awesome-c-plus/?app=pacman",
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "neon-breakout",
+      "folder": "games/neon-breakout",
+      "kind": "game",
+      "category": "Games",
+      "tags": [
+        "games",
+        "Games"
+      ],
+      "summary": "Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3)",
+      "page": "projects/neon-breakout.html",
+      "description": [
+        "2D arcade breakout in Modern C+: a faithful port of haseeb-heaven/awesome-goose src/games2d/neon_breakout/neon_breakout.goose (Goose, MIT).",
+        "Not an \"inspired by\": the 800x600 world, the 6x10 neon brick grid (with two armored 2-hit top rows), the ball radius/paddle size, the 330 + 35/level ball speed, the angle-based paddle bounce (rel * 1.05), the 50-point combo chain, the 10-frame ball trail, the gravity spark bursts, the 3 lives, the +500 level-clear bonus and the demo AI are the original's, software-rendered into the same 800x600 framebuffer and playable in an SDL3 window."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "neon-breakout-gameplay.png",
+          "path": "assets/showcase/neon-breakout-gameplay.png",
+          "alt": "neon-breakout: Faithful port of awesome-goose Neon Breakout in Modern C+: 6×10 neon brick grid with 2-hit armored rows, angle paddle bounce, combo scoring, ball trail, sparks, 3 lives and a demo AI (native SDL3)",
+          "width": 800,
+          "height": 600
+        },
+        "gallery": [
+          {
+            "name": "bricks-broken.png",
+            "repoPath": "docs/screenshots/neon-breakout/bricks-broken.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/neon-breakout/bricks-broken.png",
+            "primary": false
+          },
+          {
+            "name": "gameplay.png",
+            "repoPath": "docs/screenshots/neon-breakout/gameplay.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/neon-breakout/gameplay.png",
+            "primary": true
+          },
+          {
+            "name": "launch.png",
+            "repoPath": "docs/screenshots/neon-breakout/launch.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/neon-breakout/launch.png",
+            "primary": false
+          },
+          {
+            "name": "paused.png",
+            "repoPath": "docs/screenshots/neon-breakout/paused.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/neon-breakout/paused.png",
+            "primary": false
+          }
+        ]
+      },
+      "build": {
+        "commands": "cd games/neon-breakout\n./build.sh          # macOS: brew install sdl3; Linux: apt-get install libsdl3-dev\n./bin/neon-breakout # SDL3 window, 800x600",
+        "run": "cd games/neon-breakout && ./build.sh && ./bin/neon-breakout",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/neon-breakout",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/neon-breakout/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_neon_breakout.py"
+        ],
+        "testFunctions": 10,
+        "command": "python3 -m unittest tests/neon-breakout/test_neon_breakout.py -v",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/neon-breakout/README.md"
+      },
+      "benchmark": {
+        "benchmark": "900-frame demo at 800x600",
+        "originalSeconds": null,
+        "cplusSeconds": "0.568",
+        "verdict": null,
+        "resultsPath": "benchmarks/neon-breakout/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/neon-breakout/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/neon-breakout",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/neon-breakout/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "sky-dash",
+      "folder": "games/sky-dash",
+      "kind": "game",
+      "category": "Games",
+      "tags": [
+        "games",
+        "Games"
+      ],
+      "summary": "Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3)",
+      "page": "projects/sky-dash.html",
+      "description": [
+        "2D side-scrolling endless rooftop runner in Modern C+: a faithful port of haseeb-heaven/awesome-goose src/games2d/sky_dash/sky_dash.goose (Goose, MIT).",
+        "The 960x540 world, the twilight sky bands, twinkling stars, segmented synthwave sun, far/mid parallax skyline, the rooftop generator (520-wide start roof, 82 px first gap, random 280-490 px roofs recycled off-screen), variable jump + double jump, fast-fall slide, hovering drones, laser barriers, coin arcs, cyan energy shield, the 340 -> 620 px/s speed ramp, the distance 5 + coins 25 score, the flowing scarf trail and the demo autopilot are the original's, software-rendered into the same 960x540 framebuffer and playable in an SDL3 window."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "sky-dash-gameplay.png",
+          "path": "assets/showcase/sky-dash-gameplay.png",
+          "alt": "sky-dash: Faithful port of awesome-goose Sky Dash in Modern C+: synthwave rooftop endless runner with double-jump, fast-fall slide, drones, laser barriers, energy shield and parallax skyline (native SDL3)",
+          "width": 960,
+          "height": 540
+        },
+        "gallery": [
+          {
+            "name": "gameplay.png",
+            "repoPath": "docs/screenshots/sky-dash/gameplay.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/sky-dash/gameplay.png",
+            "primary": true
+          },
+          {
+            "name": "rooftops.png",
+            "repoPath": "docs/screenshots/sky-dash/rooftops.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/sky-dash/rooftops.png",
+            "primary": false
+          },
+          {
+            "name": "wipeout.png",
+            "repoPath": "docs/screenshots/sky-dash/wipeout.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/sky-dash/wipeout.png",
+            "primary": false
+          }
+        ]
+      },
+      "build": {
+        "commands": "cd games/sky-dash\n./build.sh       # macOS: brew install sdl3; Linux: apt-get install libsdl3-dev\n./bin/sky-dash   # SDL3 window, 960x540",
+        "run": "cd games/sky-dash && ./build.sh && ./bin/sky-dash",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/sky-dash",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/sky-dash/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_sky_dash.py"
+        ],
+        "testFunctions": 10,
+        "command": "python3 -m unittest tests/sky-dash/test_sky_dash.py -v",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/sky-dash/README.md"
+      },
+      "benchmark": {
+        "benchmark": "900-frame demo at 960x540",
+        "originalSeconds": null,
+        "cplusSeconds": "0.356",
+        "verdict": null,
+        "resultsPath": "benchmarks/sky-dash/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/sky-dash/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/sky-dash",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/sky-dash/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "super-goose",
+      "folder": "games/super-goose",
+      "kind": "game",
+      "category": "Games",
+      "tags": [
+        "games",
+        "Games"
+      ],
+      "summary": "Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3)",
+      "page": "projects/super-goose.html",
+      "description": [
+        "Super Goose Bros: a 2D Mario-style side-scrolling platformer in Modern C+, a faithful port of haseeb-heaven/awesome-goose src/games2d/super_goose/super_goose.goose (Goose, MIT).",
+        "Four complete worlds (1-1 Sunny Meadow, 1-2 Twilight Highlands, 1-3 Sunset Sky Bridges, 1-4 Crimson Fortress with animated lava moats and the Victory Castle), mid-stage checkpoint flags, persistent JSON save/resume, per-world retry, Mario-style inertia with coyote time and jump buffer, ?/M head-bonks, the Golden Feather power-up, cliff-aware patrolling foes, stomp bounce, warp pipes, stage select (1-4) and the 180-second stage timer — the map data (112x15 tiles of 36 px), physics constants and scoring are the original's, software-rendered into the same 960x540 framebuffer and playable in an SDL3 window."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "super-goose-gameplay.png",
+          "path": "assets/showcase/super-goose-gameplay.png",
+          "alt": "super-goose: Super Goose Bros: faithful port of awesome-goose in Modern C+ — 4 worlds with 112×15 tile maps, checkpoints, persistent JSON save/resume, Golden Feather power-up, patrolling foes and stomp bounce (native SDL3)",
+          "width": 960,
+          "height": 540
+        },
+        "gallery": [
+          {
+            "name": "gameplay.png",
+            "repoPath": "docs/screenshots/super-goose/gameplay.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/super-goose/gameplay.png",
+            "primary": true
+          },
+          {
+            "name": "start.png",
+            "repoPath": "docs/screenshots/super-goose/start.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/super-goose/start.png",
+            "primary": false
+          },
+          {
+            "name": "world1-2.png",
+            "repoPath": "docs/screenshots/super-goose/world1-2.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/super-goose/world1-2.png",
+            "primary": false
+          },
+          {
+            "name": "world1-3.png",
+            "repoPath": "docs/screenshots/super-goose/world1-3.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/super-goose/world1-3.png",
+            "primary": false
+          },
+          {
+            "name": "world1-4.png",
+            "repoPath": "docs/screenshots/super-goose/world1-4.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/super-goose/world1-4.png",
+            "primary": false
+          }
+        ]
+      },
+      "build": {
+        "commands": "cd games/super-goose\n./build.sh         # macOS: brew install sdl3; Linux: apt-get install libsdl3-dev\n./bin/super-goose  # SDL3 window, 960x540",
+        "run": "cd games/super-goose && ./build.sh && ./bin/super-goose",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/super-goose",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/super-goose/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_super_goose.py"
+        ],
+        "testFunctions": 12,
+        "command": "python3 -m unittest tests/super-goose/test_super_goose.py -v",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/super-goose/README.md"
+      },
+      "benchmark": {
+        "benchmark": "900-frame demo at 960x540",
+        "originalSeconds": null,
+        "cplusSeconds": "0.095",
+        "verdict": null,
+        "resultsPath": "benchmarks/super-goose/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/super-goose/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/super-goose",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/super-goose/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "voxel-runner",
+      "folder": "games/voxel-runner",
+      "kind": "game",
+      "category": "Games 3D",
+      "tags": [
+        "games",
+        "Games 3D"
+      ],
+      "summary": "3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX",
+      "page": "projects/voxel-runner.html",
+      "description": [
+        "3D endless cyber-highway runner in Modern C+: steer a hovering craft across three lanes on a neon synthwave highway, dodge tall crimson monoliths, jump low amber barriers, and grab bobbing golden energy cubes for +100 while speed ramps from 19 to 42 m/s. Rendered on the GPU with OpenGL 3.3 core shaders (directional + hemisphere lighting, distance fog) from one batched indexed draw per frame.",
+        "Faithful port of Goose's voxel_runner (MIT): lane interpolation, jump gravity, collision thresholds, pickup scoring, speed ramp, splitmix64 spawn timing, box-mesh geometry and the shader lighting / fog constants are taken directly from the Goose source. The deterministic demo reproduces Goose's own screenshot state (SCORE 138, DIST 38m at frame 120).",
+        "Requires SDL3 (brew install sdl3; Linux: apt-get install libsdl3-dev libgl1-mesa-dev) and an OpenGL 3.3-capable driver (macOS uses the OpenGL framework, deprecated by Apple but present on every Mac)."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "voxel-runner-gameplay.png",
+          "path": "assets/showcase/voxel-runner-gameplay.png",
+          "alt": "voxel-runner: 3D endless cyber-highway runner, faithful port of Goose voxel_runner in Modern C+: OpenGL 3.3 batched draw, GLSL directional/fog lighting, lane steering, jump gravity, pickups and procedural SFX",
+          "width": 1920,
+          "height": 1200
+        },
+        "gallery": [
+          {
+            "name": "gameplay.png",
+            "repoPath": "docs/screenshots/voxel-runner/gameplay.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/voxel-runner/gameplay.png",
+            "primary": true
+          }
+        ]
+      },
+      "build": {
+        "commands": "cd games/voxel-runner\n./build.sh --release",
+        "run": "cd games/voxel-runner && ./build.sh && ./bin/voxel-runner",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/voxel-runner",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/voxel-runner/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_voxel_runner.py"
+        ],
+        "testFunctions": 7,
+        "command": "python3 -m unittest tests/voxel-runner/test_voxel_runner.py -v",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/voxel-runner/README.md"
+      },
+      "benchmark": {
+        "benchmark": "3600 demo frames at 960x600",
+        "originalSeconds": null,
+        "cplusSeconds": "2.64",
+        "verdict": null,
+        "resultsPath": "benchmarks/voxel-runner/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/voxel-runner/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/games/voxel-runner",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/games/voxel-runner/README.md",
+        "browser": null,
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
     },
@@ -2582,9 +2921,9 @@
       },
       "benchmark": {
         "benchmark": "Literal search 10 MiB tree",
-        "originalSeconds": "0.015",
-        "cplusSeconds": "0.024",
-        "verdict": "C+ slower 1.6x",
+        "originalSeconds": "0.02165",
+        "cplusSeconds": "0.02215",
+        "verdict": "parity",
         "resultsPath": "benchmarks/cgrep/results.md",
         "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/cgrep/results.md"
       },
@@ -2652,9 +2991,9 @@
       },
       "benchmark": {
         "benchmark": "Walk + filter 2,000 files",
-        "originalSeconds": "0.00569",
-        "cplusSeconds": "0.00771",
-        "verdict": "C+ slower 1.4x",
+        "originalSeconds": "0.01083",
+        "cplusSeconds": "0.00977",
+        "verdict": "C+ faster 1.1x",
         "resultsPath": "benchmarks/cfd/results.md",
         "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/cfd/results.md"
       },
@@ -2722,9 +3061,9 @@
       },
       "benchmark": {
         "benchmark": "Disk usage on tree",
-        "originalSeconds": "0.00646",
-        "cplusSeconds": "0.00805",
-        "verdict": "C+ slower 1.2x",
+        "originalSeconds": "0.01012",
+        "cplusSeconds": "0.00892",
+        "verdict": "C+ faster 1.1x",
         "resultsPath": "benchmarks/cdu/results.md",
         "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/cdu/results.md"
       },
@@ -2792,9 +3131,9 @@
       },
       "benchmark": {
         "benchmark": "Filter 60k JSON objects",
-        "originalSeconds": "0.031",
-        "cplusSeconds": "0.050",
-        "verdict": "C+ slower 1.6x",
+        "originalSeconds": "0.0436",
+        "cplusSeconds": "0.0223",
+        "verdict": "C+ faster 2.0x",
         "resultsPath": "benchmarks/cjq/results.md",
         "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/cjq/results.md"
       },
@@ -2862,9 +3201,9 @@
       },
       "benchmark": {
         "benchmark": "Field sum over 400k TSV rows",
-        "originalSeconds": "0.018",
-        "cplusSeconds": "0.031",
-        "verdict": "C+ slower 1.7x",
+        "originalSeconds": "0.0221",
+        "cplusSeconds": "0.0157",
+        "verdict": "C+ faster 1.4x",
         "resultsPath": "benchmarks/cawk/results.md",
         "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/cawk/results.md"
       },
@@ -2932,9 +3271,9 @@
       },
       "benchmark": {
         "benchmark": "Install all shims",
-        "originalSeconds": "0.042",
-        "cplusSeconds": "0.00513",
-        "verdict": "C+ faster 8.1x",
+        "originalSeconds": "0.0525",
+        "cplusSeconds": "0.00955",
+        "verdict": "C+ faster 5.5x",
         "resultsPath": "benchmarks/ctools/results.md",
         "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/ctools/results.md"
       },
@@ -3724,6 +4063,216 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/macos-computer-use",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/macos-computer-use/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "devbox",
+      "folder": "apps/devbox",
+      "kind": "app",
+      "category": "CLI & devtools",
+      "tags": [
+        "apps",
+        "CLI & devtools"
+      ],
+      "summary": "Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary",
+      "page": "projects/devbox.html",
+      "description": [
+        "devbox is a Modern C+ port of awesome-goose devbox (Goose, MIT): UUIDv4/UUIDv7 generation, secure password generation, base64 encode/decode, a deterministic 64-bit hash, and file statistics in one small zero-dependency binary."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "devbox-demo.png",
+          "path": "assets/showcase/devbox-demo.png",
+          "alt": "devbox: Developer Swiss-army CLI ported from awesome-goose in Modern C+: UUIDv4/v7, unbiased passwords, base64, 64-bit Goose hash and file stats in one zero-dependency binary",
+          "width": 1292,
+          "height": 764
+        },
+        "gallery": [
+          {
+            "name": "demo.png",
+            "repoPath": "docs/screenshots/devbox/demo.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/devbox/demo.png",
+            "primary": true
+          }
+        ]
+      },
+      "build": {
+        "commands": "bash apps/devbox/build.sh            # macOS / Linux -> bin/devbox, dist/devbox-macos-arm64\napps/devbox/bin/devbox --help",
+        "run": "cd apps/devbox && ./build.sh && ./bin/devbox --help",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/devbox",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/devbox/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_devbox.py"
+        ],
+        "testFunctions": 13,
+        "command": "python3 -m pytest tests/devbox -q",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/devbox/README.md"
+      },
+      "benchmark": {
+        "benchmark": "stats on a 256 KiB corpus",
+        "originalSeconds": "0.00489",
+        "cplusSeconds": "0.00607",
+        "verdict": "C+ slower 1.2x",
+        "resultsPath": "benchmarks/devbox/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/devbox/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/devbox",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/devbox/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "sysbench",
+      "folder": "apps/sysbench",
+      "kind": "app",
+      "category": "CLI & devtools",
+      "tags": [
+        "apps",
+        "CLI & devtools"
+      ],
+      "summary": "CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output",
+      "page": "projects/sysbench.html",
+      "description": [
+        "sysbench is a Modern C+ port of awesome-goose sysbench (Goose, MIT): a self-verifying suite of four micro-benchmarks that prints a colorized ANSI report with proportional Unicode bars or structured JSON."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "sysbench-quick.png",
+          "path": "assets/showcase/sysbench-quick.png",
+          "alt": "sysbench: CPU & memory micro-benchmark suite ported from awesome-goose in Modern C+: prime sieve, Mandelbrot, quicksort and memory hash with a colorized ANSI report or JSON output",
+          "width": 1306,
+          "height": 824
+        },
+        "gallery": [
+          {
+            "name": "quick.png",
+            "repoPath": "docs/screenshots/sysbench/quick.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/sysbench/quick.png",
+            "primary": true
+          }
+        ]
+      },
+      "build": {
+        "commands": "bash apps/sysbench/build.sh          # macOS / Linux -> bin/sysbench, dist/sysbench-macos-arm64\napps/sysbench/bin/sysbench --quick\napps/sysbench/bin/sysbench --json\napps/sysbench/bin/sysbench --test",
+        "run": "cd apps/sysbench && ./build.sh && ./bin/sysbench --quick",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/sysbench",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/sysbench/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_sysbench.py"
+        ],
+        "testFunctions": 8,
+        "command": "python3 -m pytest tests/sysbench -q",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/sysbench/README.md"
+      },
+      "benchmark": {
+        "benchmark": "Quick suite end-to-end",
+        "originalSeconds": "0.01362",
+        "cplusSeconds": "0.01819",
+        "verdict": "C+ slower 1.3x",
+        "resultsPath": "benchmarks/sysbench/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/sysbench/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/sysbench",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/sysbench/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "sysmon",
+      "folder": "apps/sysmon",
+      "kind": "app",
+      "category": "CLI & devtools",
+      "tags": [
+        "apps",
+        "CLI & devtools"
+      ],
+      "summary": "Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes",
+      "page": "projects/sysmon.html",
+      "description": [
+        "sysmon is a Modern C+ port of awesome-goose sysmon (Goose, MIT): a full-screen TrueColor terminal system monitor with live CPU, memory, disk and process telemetry."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "sysmon-live.png",
+          "path": "assets/showcase/sysmon-live.png",
+          "alt": "sysmon: Real-time terminal system monitor ported from awesome-goose in Modern C+: CPU sparkline, per-core bars, RAM/swap, disks, sortable process table, Cyber Dark + Nord themes",
+          "width": 1438,
+          "height": 988
+        },
+        "gallery": [
+          {
+            "name": "live.png",
+            "repoPath": "docs/screenshots/sysmon/live.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/sysmon/live.png",
+            "primary": true
+          }
+        ]
+      },
+      "build": {
+        "commands": "bash apps/sysmon/build.sh            # macOS / Linux -> bin/sysmon, dist/sysmon-macos-arm64\napps/sysmon/bin/sysmon               # interactive full-screen monitor\napps/sysmon/bin/sysmon --once        # plain summary\napps/sysmon/bin/sysmon --ansi-dump   # one 96x28 TrueColor frame\napps/sysmon/bin/sysmon --test        # self tests",
+        "run": "cd apps/sysmon && ./build.sh && ./bin/sysmon",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/sysmon",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/sysmon/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_sysmon.py"
+        ],
+        "testFunctions": 7,
+        "command": "python3 -m pytest tests/sysmon -q",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/sysmon/README.md"
+      },
+      "benchmark": {
+        "benchmark": "Telemetry sample + summary (`--once`)",
+        "originalSeconds": "0.07334",
+        "cplusSeconds": "0.07166",
+        "verdict": "parity",
+        "resultsPath": "benchmarks/sysmon/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/sysmon/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/sysmon",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/sysmon/README.md",
         "browser": null,
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
@@ -5199,6 +5748,286 @@
       "links": {
         "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/cinkscape",
         "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/cinkscape/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "calculator",
+      "folder": "apps/calculator",
+      "kind": "app",
+      "category": "Editors, IDEs & desktop apps",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "summary": "Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery",
+      "page": "projects/calculator.html",
+      "description": [
+        "Modern C+ desktop port of the Goose GUI calculator (awesome-goose/src/gui/calculator/calculator.goose). A responsive grid calculator rendered into an SDL3 window with a HiDPI canvas, colour-coded buttons, full mouse + keyboard input, chained arithmetic, %, +/-, backspace, and division-by-zero error recovery."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "calculator.png",
+          "path": "assets/showcase/calculator.png",
+          "alt": "calculator: Desktop calculator ported from awesome-goose in Modern C+: responsive 4×5 grid, HiDPI SDL3 canvas, colour-coded buttons, mouse + keyboard, chained arithmetic, %, +/-, backspace and div-by-zero recovery",
+          "width": 360,
+          "height": 480
+        },
+        "gallery": [
+          {
+            "name": "calculator.png",
+            "repoPath": "docs/screenshots/calculator/calculator.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/calculator/calculator.png",
+            "primary": true
+          }
+        ]
+      },
+      "build": {
+        "commands": "cd apps/calculator\n./build.sh                  # -> bin/calculator (+ dist/calculator-macos-arm64)\n./bin/calculator            # opens the SDL3 window\n./bin/calculator --demo     # starts with 128 * 4 = 512 on the display",
+        "run": "cd apps/calculator && ./build.sh && ./bin/calculator",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/calculator",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/calculator/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_calculator.py"
+        ],
+        "testFunctions": 12,
+        "command": "python3 -m unittest discover -s tests/calculator -v",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/calculator/README.md"
+      },
+      "benchmark": {
+        "benchmark": "600 rendered frames (headless)",
+        "originalSeconds": null,
+        "cplusSeconds": "0.566",
+        "verdict": null,
+        "resultsPath": "benchmarks/calculator/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/calculator/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/calculator",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/calculator/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "pomodoro",
+      "folder": "apps/pomodoro",
+      "kind": "app",
+      "category": "Editors, IDEs & desktop apps",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "summary": "Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3)",
+      "page": "projects/pomodoro.html",
+      "description": [
+        "Modern C+ desktop port of the Goose focus timer & stopwatch (awesome-goose/src/gui/pomodoro/pomodoro.goose). Four modes, an anti-aliased canvas progress ring, a session tracker and a synthesized completion chime, all rendered into an SDL3 window with HiDPI scaling."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "pomodoro.png",
+          "path": "assets/showcase/pomodoro.png",
+          "alt": "pomodoro: Focus timer & stopwatch ported from awesome-goose in Modern C+: Focus/Short/Long/Watch modes, anti-aliased progress ring, session tracker and synthesized sine-chord chime (native SDL3)",
+          "width": 420,
+          "height": 520
+        },
+        "gallery": [
+          {
+            "name": "pomodoro.png",
+            "repoPath": "docs/screenshots/pomodoro/pomodoro.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/pomodoro/pomodoro.png",
+            "primary": true
+          }
+        ]
+      },
+      "build": {
+        "commands": "cd apps/pomodoro\n./build.sh                  # -> bin/pomodoro (+ dist/pomodoro-macos-arm64)\n./bin/pomodoro              # opens the SDL3 window\n./bin/pomodoro --demo       # 18:42 focus, running, 2 sessions",
+        "run": "cd apps/pomodoro && ./build.sh && ./bin/pomodoro",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/pomodoro",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/pomodoro/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_pomodoro.py"
+        ],
+        "testFunctions": 10,
+        "command": "python3 -m unittest discover -s tests/pomodoro -v",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/pomodoro/README.md"
+      },
+      "benchmark": {
+        "benchmark": "600 rendered frames with ring (headless)",
+        "originalSeconds": null,
+        "cplusSeconds": "0.605",
+        "verdict": null,
+        "resultsPath": "benchmarks/pomodoro/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/pomodoro/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/pomodoro",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/pomodoro/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "e-journal",
+      "folder": "apps/e-journal",
+      "kind": "app",
+      "category": "Editors, IDEs & desktop apps",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "summary": "Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3)",
+      "page": "projects/e-journal.html",
+      "description": [
+        "Modern C+ desktop port of the Goose journal app (awesome-goose/src/gui/e_journal/e_journal.goose, inspired by haseeb-heaven/e-journal). A quiet, local-first notebook: search + tag pills + entry list on the left, multi-line writing surface on the right, four calm themes, atomic JSON storage and backup export/import."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "e-journal.png",
+          "path": "assets/showcase/e-journal.png",
+          "alt": "e-journal: Local-first journal ported from awesome-goose in Modern C+: two-pane notebook, search + tag pills, four themes, undo multi-line editor, atomic JSON storage and backup export/import (native SDL3)",
+          "width": 1020,
+          "height": 660
+        },
+        "gallery": [
+          {
+            "name": "e-journal.png",
+            "repoPath": "docs/screenshots/e-journal/e-journal.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/e-journal/e-journal.png",
+            "primary": true
+          }
+        ]
+      },
+      "build": {
+        "commands": "cd apps/e-journal\n./build.sh                  # -> bin/e-journal (+ dist/e-journal-macos-arm64)\n./bin/e-journal             # opens the SDL3 window\n./bin/e-journal --demo      # start from the 4 seeded demo entries without writing a db",
+        "run": "cd apps/e-journal && ./build.sh && ./bin/e-journal",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/e-journal",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/e-journal/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_e_journal.py"
+        ],
+        "testFunctions": 16,
+        "command": "python3 -m unittest discover -s tests/e-journal -v",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/e-journal/README.md"
+      },
+      "benchmark": {
+        "benchmark": "600 rendered journal frames (headless)",
+        "originalSeconds": null,
+        "cplusSeconds": "2.761",
+        "verdict": null,
+        "resultsPath": "benchmarks/e-journal/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/e-journal/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/e-journal",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/e-journal/README.md",
+        "browser": null,
+        "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
+      }
+    },
+    {
+      "slug": "pixel-studio",
+      "folder": "apps/pixel-studio",
+      "kind": "app",
+      "category": "Editors, IDEs & desktop apps",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "summary": "Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3)",
+      "page": "projects/pixel-studio.html",
+      "description": [
+        "Modern C+ desktop port of the Goose pixel-art & sprite studio (awesome-goose/src/gui/pixel_studio/pixel_studio.goose). A three-pane creative workstation — tool rail, interactive pixel canvas, and a live 1:1 preview with palette and RGB sliders — rendered into an SDL3 window with HiDPI scaling."
+      ],
+      "screenshots": {
+        "primary": {
+          "file": "pixel-studio.png",
+          "path": "assets/showcase/pixel-studio.png",
+          "alt": "pixel-studio: Pixel-art & sprite studio ported from awesome-goose in Modern C+: 16×16/24×24 canvas, brush/eraser/bucket/eyedropper, mirror-X, 16-level undo/redo, live preview, 16-colour palette and PNG/PPM export (native SDL3)",
+          "width": 980,
+          "height": 640
+        },
+        "gallery": [
+          {
+            "name": "pixel-studio.png",
+            "repoPath": "docs/screenshots/pixel-studio/pixel-studio.png",
+            "url": "https://raw.githubusercontent.com/haseeb-heaven/awesome-c-plus/develop/docs/screenshots/pixel-studio/pixel-studio.png",
+            "primary": true
+          }
+        ]
+      },
+      "build": {
+        "commands": "cd apps/pixel-studio\n./build.sh                     # -> bin/pixel-studio (+ dist/pixel-studio-macos-arm64)\n./bin/pixel-studio            # opens the SDL3 window with the Goose mascot\n./bin/pixel-studio --demo     # same, with the demo status line\n./bin/pixel-studio --selftest # headless logic/export checks",
+        "run": "cd apps/pixel-studio && ./build.sh && ./bin/pixel-studio",
+        "sourceUrl": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/pixel-studio",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/pixel-studio/README.md"
+      },
+      "platform": {
+        "macosDist": "yes",
+        "macos": null,
+        "linux": null,
+        "windows": null,
+        "wasm": null,
+        "browserApp": null,
+        "runtimeDeps": null,
+        "downloads": []
+      },
+      "tests": {
+        "files": [
+          "test_pixel_studio.py"
+        ],
+        "testFunctions": 22,
+        "command": "python3 -m unittest discover -s tests/pixel-studio -v",
+        "readmeUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/tests/pixel-studio/README.md"
+      },
+      "benchmark": {
+        "benchmark": "300 rendered editor frames (headless)",
+        "originalSeconds": null,
+        "cplusSeconds": "1.901",
+        "verdict": null,
+        "resultsPath": "benchmarks/pixel-studio/results.md",
+        "resultsUrl": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/benchmarks/pixel-studio/results.md"
+      },
+      "links": {
+        "source": "https://github.com/haseeb-heaven/awesome-c-plus/tree/develop/apps/pixel-studio",
+        "readme": "https://github.com/haseeb-heaven/awesome-c-plus/blob/develop/apps/pixel-studio/README.md",
         "browser": null,
         "release": "https://github.com/haseeb-heaven/awesome-c-plus/releases/tag/v2.0.0"
       }
