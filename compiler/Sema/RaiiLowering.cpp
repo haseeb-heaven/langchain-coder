@@ -2267,7 +2267,11 @@ private:
     size_t nxt = nextSig(begin);
     if (nxt != kNPos && nxt < end &&
         (isPunct(nxt, ".") || isPunct(nxt, "->") || isPunct(nxt, "[") ||
-         isPunct(nxt, "(")))
+         isPunct(nxt, "(") || isPunct(nxt, "=") || isPunct(nxt, "+=") ||
+         isPunct(nxt, "-=") || isPunct(nxt, "*=") || isPunct(nxt, "/=") ||
+         isPunct(nxt, "%=") || isPunct(nxt, "&=") || isPunct(nxt, "|=") ||
+         isPunct(nxt, "^=") || isPunct(nxt, "<<=") || isPunct(nxt, ">>=") ||
+         isPunct(nxt, "++") || isPunct(nxt, "--")))
       return false;
     if (!hasLiveOwner(t.text))
       return false;
