@@ -1,0 +1,408 @@
+/* C+ standard library: iterators.
+ *
+ * C+ has no operator overloading, so iterator movement, comparison and
+ * arithmetic are NAMED METHODS and free functions here rather than `++`,
+ * `*`, `<` and `+`.  Four iterator kinds cover the standard category model:
+ *
+ *   iter<T>     random-access forward iterator over a borrowed T* range
+ *   riter<T>    random-access reverse iterator over a borrowed T* range
+ *   citer<T>    read-only (const) forward iterator over a const T* range
+ *   criter<T>   read-only (const) reverse iterator over a const T* range
+ *
+ * Every iterator carries both endpoints (`first_`, `last_`), so movement is
+ * bounds-checked against the range it was constructed from: `next()` at the
+ * end, `prev()` at the beginning and `advance()` past either end refuse and
+ * return 0 / -1 instead of forming an out-of-range pointer.
+ *
+ * Invalidation rules
+ * ------------------
+ * An iterator is a BORROW of the range it was built from.  It is valid only
+ * while that storage lives and does not move:
+ *   - growing/pushing/inserting into a stdlib vector or template container may
+ *     reallocate its buffer, which invalidates every iterator into it;
+ *   - erasing or clearing invalidates iterators to the erased element and to
+ *     everything after it;
+ *   - `drop()` on the owner invalidates every iterator into it.
+ * Because the iterator holds a raw borrowed pointer, the C+ runtime cannot
+ * detect a stale iterator; for lifetime-checked access use the borrowed
+ * `slice` view (stdlib/vector.hp) whose stale() check reports the same
+ * invalidations before dereferencing.
+ *
+ * Category tags
+ * -------------
+ * `category()` on each iterator returns a stdlib_iter_category tag; the input
+ * and bidirectional categories exist as tags for algorithms that only need
+ * the weaker guarantee.  The four concrete iterators above are random access.
+ */
+#ifndef CPLUS_STD_ITERATOR_HP
+#define CPLUS_STD_ITERATOR_HP
+
+#include <stddef.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+
+typedef enum stdlib_iter_category {
+    STDLIB_ITER_INPUT = 0,
+    STDLIB_ITER_FORWARD = 1,
+    STDLIB_ITER_BIDIRECTIONAL = 2,
+    STDLIB_ITER_RANDOM_ACCESS = 3
+} stdlib_iter_category;
+
+static inline const char *stdlib_iter_category_name(int category) {
+    switch (category) {
+    case STDLIB_ITER_INPUT: return "input";
+    case STDLIB_ITER_FORWARD: return "forward";
+    case STDLIB_ITER_BIDIRECTIONAL: return "bidirectional";
+    case STDLIB_ITER_RANDOM_ACCESS: return "random_access";
+    default: return "unknown";
+    }
+}
+
+/* ---- forward random-access iterator over T* ------------------------------ */
+
+template <typename T>
+class iter {
+    T *first_;
+    T *last_;
+    T *cur_;
+
+public:
+    iter(T *begin, T *end) {
+        this->first_ = begin;
+        this->last_ = end;
+        this->cur_ = begin;
+    }
+
+    int done(void) { return this->cur_ == this->last_; }
+    int at_begin(void) { return this->cur_ == this->first_; }
+    int category(void) { return (int)STDLIB_ITER_RANDOM_ACCESS; }
+    size_t remaining(void) { return (size_t)(this->last_ - this->cur_); }
+    size_t position(void) { return (size_t)(this->cur_ - this->first_); }
+    size_t size(void) { return (size_t)(this->last_ - this->first_); }
+    T *address(void) { return this->cur_; }
+
+    /* Checked dereference: 0 on success, -1 and a bounds note at end. */
+    int get(T *out) {
+        if (out == (T *)0) return -1;
+        if (this->cur_ == this->last_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "iter::get: iterator is at end");
+            return -1;
+        }
+        *out = *this->cur_;
+        return 0;
+    }
+
+    /* Value form; reporting is through stdlib_note, the value is unchanged
+     * when the iterator is at end. */
+    T value(void) {
+        if (this->cur_ == this->last_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "iter::value: iterator is at end");
+        }
+        return *this->cur_;
+    }
+
+    int set(T item) {
+        if (this->cur_ == this->last_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "iter::set: iterator is at end");
+            return -1;
+        }
+        *this->cur_ = item;
+        return 0;
+    }
+
+    /* Advance one step; returns 0 at end and does not move past last_. */
+    int next(void) {
+        if (this->cur_ == this->last_) return 0;
+        this->cur_++;
+        return 1;
+    }
+
+    /* Step back one; returns 0 at the beginning and does not move before it. */
+    int prev(void) {
+        if (this->cur_ == this->first_) return 0;
+        this->cur_--;
+        return 1;
+    }
+
+    /* Relative arithmetic: 0 on success, -1 when it would leave [first,last]. */
+    int advance(ptrdiff_t offset) {
+        if (offset >= 0) {
+            size_t step = (size_t)offset;
+            if (step > this->remaining()) {
+                stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                            "iter::advance: past end");
+                return -1;
+            }
+            this->cur_ += step;
+        } else {
+            size_t step = (size_t)(-offset);
+            if (step > this->position()) {
+                stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                            "iter::advance: before begin");
+                return -1;
+            }
+            this->cur_ -= step;
+        }
+        return 0;
+    }
+};
+
+/* ---- reverse random-access iterator over T* ------------------------------ */
+
+template <typename T>
+class riter {
+    T *first_;
+    T *last_;
+    T *cur_; /* one-past the current element; == first_ when done */
+
+public:
+    riter(T *begin, T *end) {
+        this->first_ = begin;
+        this->last_ = end;
+        this->cur_ = end;
+    }
+
+    int done(void) { return this->cur_ == this->first_; }
+    int at_begin(void) { return this->cur_ == this->last_; }
+    int category(void) { return (int)STDLIB_ITER_RANDOM_ACCESS; }
+    size_t remaining(void) { return (size_t)(this->cur_ - this->first_); }
+    size_t position(void) { return (size_t)(this->last_ - this->cur_); }
+    size_t size(void) { return (size_t)(this->last_ - this->first_); }
+    T *address(void) { return this->cur_ - 1; }
+
+    int get(T *out) {
+        if (out == (T *)0) return -1;
+        if (this->cur_ == this->first_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "riter::get: iterator is at end");
+            return -1;
+        }
+        *out = *(this->cur_ - 1);
+        return 0;
+    }
+
+    T value(void) {
+        if (this->cur_ == this->first_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "riter::value: iterator is at end");
+        }
+        return *(this->cur_ - 1);
+    }
+
+    int set(T item) {
+        if (this->cur_ == this->first_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "riter::set: iterator is at end");
+            return -1;
+        }
+        *(this->cur_ - 1) = item;
+        return 0;
+    }
+
+    int next(void) {
+        if (this->cur_ == this->first_) return 0;
+        this->cur_--;
+        return 1;
+    }
+
+    int prev(void) {
+        if (this->cur_ == this->last_) return 0;
+        this->cur_++;
+        return 1;
+    }
+
+    int advance(ptrdiff_t offset) {
+        if (offset >= 0) {
+            size_t step = (size_t)offset;
+            if (step > this->remaining()) {
+                stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                            "riter::advance: past end");
+                return -1;
+            }
+            this->cur_ -= step;
+        } else {
+            size_t step = (size_t)(-offset);
+            if (step > this->position()) {
+                stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                            "riter::advance: before begin");
+                return -1;
+            }
+            this->cur_ += step;
+        }
+        return 0;
+    }
+};
+
+/* ---- const (read-only) forward iterator over const T* -------------------- */
+
+template <typename T>
+class citer {
+    const T *first_;
+    const T *last_;
+    const T *cur_;
+
+public:
+    citer(const T *begin, const T *end) {
+        this->first_ = begin;
+        this->last_ = end;
+        this->cur_ = begin;
+    }
+
+    int done(void) { return this->cur_ == this->last_; }
+    int at_begin(void) { return this->cur_ == this->first_; }
+    int category(void) { return (int)STDLIB_ITER_RANDOM_ACCESS; }
+    size_t remaining(void) { return (size_t)(this->last_ - this->cur_); }
+    size_t position(void) { return (size_t)(this->cur_ - this->first_); }
+    size_t size(void) { return (size_t)(this->last_ - this->first_); }
+    const T *address(void) { return this->cur_; }
+
+    int get(T *out) {
+        if (out == (T *)0) return -1;
+        if (this->cur_ == this->last_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "citer::get: iterator is at end");
+            return -1;
+        }
+        *out = *this->cur_;
+        return 0;
+    }
+
+    T value(void) {
+        if (this->cur_ == this->last_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "citer::value: iterator is at end");
+        }
+        return *this->cur_;
+    }
+
+    int next(void) {
+        if (this->cur_ == this->last_) return 0;
+        this->cur_++;
+        return 1;
+    }
+
+    int prev(void) {
+        if (this->cur_ == this->first_) return 0;
+        this->cur_--;
+        return 1;
+    }
+
+    int advance(ptrdiff_t offset) {
+        if (offset >= 0) {
+            size_t step = (size_t)offset;
+            if (step > this->remaining()) {
+                stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                            "citer::advance: past end");
+                return -1;
+            }
+            this->cur_ += step;
+        } else {
+            size_t step = (size_t)(-offset);
+            if (step > this->position()) {
+                stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                            "citer::advance: before begin");
+                return -1;
+            }
+            this->cur_ -= step;
+        }
+        return 0;
+    }
+};
+
+/* ---- const (read-only) reverse iterator over const T* -------------------- */
+
+template <typename T>
+class criter {
+    const T *first_;
+    const T *last_;
+    const T *cur_;
+
+public:
+    criter(const T *begin, const T *end) {
+        this->first_ = begin;
+        this->last_ = end;
+        this->cur_ = end;
+    }
+
+    int done(void) { return this->cur_ == this->first_; }
+    int at_begin(void) { return this->cur_ == this->last_; }
+    int category(void) { return (int)STDLIB_ITER_RANDOM_ACCESS; }
+    size_t remaining(void) { return (size_t)(this->cur_ - this->first_); }
+    size_t position(void) { return (size_t)(this->last_ - this->cur_); }
+    size_t size(void) { return (size_t)(this->last_ - this->first_); }
+    const T *address(void) { return this->cur_ - 1; }
+
+    int get(T *out) {
+        if (out == (T *)0) return -1;
+        if (this->cur_ == this->first_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "criter::get: iterator is at end");
+            return -1;
+        }
+        *out = *(this->cur_ - 1);
+        return 0;
+    }
+
+    T value(void) {
+        if (this->cur_ == this->first_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "criter::value: iterator is at end");
+        }
+        return *(this->cur_ - 1);
+    }
+
+    int next(void) {
+        if (this->cur_ == this->first_) return 0;
+        this->cur_--;
+        return 1;
+    }
+
+    int prev(void) {
+        if (this->cur_ == this->last_) return 0;
+        this->cur_++;
+        return 1;
+    }
+
+    int advance(ptrdiff_t offset) {
+        if (offset >= 0) {
+            size_t step = (size_t)offset;
+            if (step > this->remaining()) {
+                stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                            "criter::advance: past end");
+                return -1;
+            }
+            this->cur_ -= step;
+        } else {
+            size_t step = (size_t)(-offset);
+            if (step > this->position()) {
+                stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                            "criter::advance: before begin");
+                return -1;
+            }
+            this->cur_ += step;
+        }
+        return 0;
+    }
+};
+
+/* ---- iterator comparison and arithmetic (free functions) ----------------- */
+
+template <typename T>
+int iter_equals(iter<T> a, iter<T> b) { return a.address() == b.address(); }
+
+template <typename T>
+int iter_less(iter<T> a, iter<T> b) { return a.address() < b.address(); }
+
+template <typename T>
+ptrdiff_t iter_distance(iter<T> a, iter<T> b) { return b.address() - a.address(); }
+
+template <typename T>
+int riter_equals(riter<T> a, riter<T> b) { return a.address() == b.address(); }
+
+template <typename T>
+ptrdiff_t riter_distance(riter<T> a, riter<T> b) { return b.address() - a.address(); }
+
+#endif /* CPLUS_STD_ITERATOR_HP */
