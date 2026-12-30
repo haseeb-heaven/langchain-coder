@@ -1,0 +1,368 @@
+/* C+ standard library: regular expressions over POSIX ERE (libc <regex.h>).
+ *
+ * POSIX regcomp/regexec/regerror/regfree is the engine; there is no second
+ * regex implementation here.  `Regex` compiles an extended regular expression
+ * (ERE), searches with find()/matches(), and rewrites with replace() into an
+ * owning C+ string.  POSIX ERE is available in the C library on macOS, Linux
+ * and other POSIX systems; it is not part of the Windows C runtime.
+ *
+ * Limits (explicit, never silent):
+ *   - pattern length  <= REGEX_MAX_PATTERN_LENGTH (default 4096 bytes)
+ *   - input length    <= REGEX_MAX_INPUT_LENGTH   (default 1 MiB)
+ *   - replacement     <= REGEX_MAX_OUTPUT_LENGTH  (default 4 MiB, final text)
+ *   - subexpressions  0..9 are captured ($0 is the whole match); POSIX
+ *     regcomp has no compile-time group bound, so groups beyond 9 are still
+ *     matched but not captured.
+ * Inputs are NUL-terminated C strings; an embedded NUL ends the input.
+ * Over-budget input, a malformed pattern or an allocation failure returns
+ * -1 / STDLIB_FAIL with `err` set, never a partial result.
+ */
+#ifndef CPLUS_STD_REGEX_HP
+#define CPLUS_STD_REGEX_HP
+
+#include <regex.h>
+#include <stddef.h>
+#include <string.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+#include "stdlib/string.hp"
+
+#ifndef REGEX_MAX_PATTERN_LENGTH
+#define REGEX_MAX_PATTERN_LENGTH ((size_t)4096u)
+#endif
+#ifndef REGEX_MAX_INPUT_LENGTH
+#define REGEX_MAX_INPUT_LENGTH ((size_t)1024u * 1024u)
+#endif
+#ifndef REGEX_MAX_OUTPUT_LENGTH
+#define REGEX_MAX_OUTPUT_LENGTH ((size_t)4u * 1024u * 1024u)
+#endif
+#ifndef REGEX_MAX_GROUPS
+#define REGEX_MAX_GROUPS 10
+#endif
+
+/* Slice of the matched input expanded for one replacement position.  Groups
+ * come from the last regexec() on the full input, so offsets are absolute. */
+static inline int regex_append_slice(string *out, const char *input,
+                                     regoff_t begin, regoff_t end) {
+    regoff_t index;
+    if (input == NULL || out == NULL || begin < 0 || end < begin)
+        return STDLIB_OK;
+    for (index = begin; index < end; index++) {
+        char byte;
+        __builtin_memcpy(&byte, input + index, 1);
+        if (out->push_back(byte) != 0)
+            return STDLIB_FAIL;
+    }
+    return STDLIB_OK;
+}
+
+/* Append `replacement` to `out`, expanding $0..$9 to the corresponding group
+ * of `groups` and $$ to a literal '$'.  Any other '$' is a literal. */
+static inline int regex_expand_replacement(string *out, const char *input,
+                                           const char *replacement,
+                                           const regmatch_t *groups,
+                                           size_t group_count) {
+    size_t index = 0;
+    size_t length;
+    if (replacement == NULL)
+        return STDLIB_OK;
+    length = strlen(replacement);
+    while (index < length) {
+        char value;
+        __builtin_memcpy(&value, replacement + index, 1);
+        if (value == '$' && index + 1u < length) {
+            char next;
+            __builtin_memcpy(&next, replacement + index + 1u, 1);
+            if (next == '$') {
+                if (out->push_back('$') != 0)
+                    return STDLIB_FAIL;
+                index += 2u;
+                continue;
+            }
+            if (next >= '0' && next <= '9') {
+                size_t group = (size_t)(next - '0');
+                if (group < group_count && groups[group].rm_so >= 0) {
+                    if (regex_append_slice(out, input, groups[group].rm_so,
+                                           groups[group].rm_eo) != STDLIB_OK)
+                        return STDLIB_FAIL;
+                }
+                index += 2u;
+                continue;
+            }
+        }
+        if (out->push_back(value) != 0)
+            return STDLIB_FAIL;
+        index++;
+    }
+    return STDLIB_OK;
+}
+
+class Regex {
+    regex_t *compiled;   /* heap-owned; regfree() + free() in drop() */
+    int ready;
+    size_t group_count;  /* captured groups, 1..REGEX_MAX_GROUPS */
+
+    Regex(const char *pattern, error *err) {
+        char message[STDLIB_ERROR_SIZE];
+        size_t pattern_length;
+        int status;
+        do {
+            error_reset(err);
+            this->compiled = NULL;
+            this->ready = 0;
+            this->group_count = 0;
+            if (pattern == NULL) {
+                error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                               CPLUS_EXIT_UNSUPPORTED,
+                               "regex: null pattern");
+                break;
+            }
+            pattern_length = strlen(pattern);
+            if (pattern_length > REGEX_MAX_PATTERN_LENGTH) {
+                error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                               "regex: pattern exceeds length limit");
+                break;
+            }
+            this->compiled = (regex_t *)malloc(sizeof(regex_t));
+            if (this->compiled == NULL) {
+                error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                               CPLUS_EXIT_RESOURCE,
+                               "regex: allocation failed");
+                break;
+            }
+            status = regcomp(this->compiled, pattern, REG_EXTENDED);
+            if (status != 0) {
+                message[0] = '\0';
+                (void)regerror(status, this->compiled, message,
+                               sizeof(message));
+                error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                               CPLUS_EXIT_UNSUPPORTED, message);
+                free(this->compiled);
+                this->compiled = NULL;
+                break;
+            }
+            this->group_count = this->compiled->re_nsub + 1u;
+            if (this->group_count > (size_t)REGEX_MAX_GROUPS)
+                this->group_count = (size_t)REGEX_MAX_GROUPS;
+            this->ready = 1;
+        } while (0);
+    }
+
+    int valid(void) {
+        return this->ready != 0 && this->compiled != NULL;
+    }
+
+    /* 1 when the pattern matches anywhere in `input` (POSIX regexec is an
+     * unanchored search; anchor with ^...$ for a whole-string match), 0 when
+     * it does not match, and 0 for a NULL or over-budget input. */
+    int matches(const char *input) {
+        error local = error();
+        size_t begin = 0;
+        size_t end = 0;
+        return this->find(input, 0, &begin, &end, &local) == 1 ? 1 : 0;
+    }
+
+    /* Find the first match at or after byte offset `start`.  Returns 1 and
+     * writes the half-open byte range to *begin / *end when those are
+     * non-NULL, 0 when there is no match at or after `start`, and -1 with
+     * `err` set for a NULL input, an invalid receiver, `start` past the
+     * input or an over-budget input.  A zero-length match is a match
+     * (begin == end). */
+    int find(const char *input, size_t start, size_t *begin, size_t *end,
+             error *err) {
+        regmatch_t groups[REGEX_MAX_GROUPS];
+        size_t input_length;
+        int flags = 0;
+        int status;
+        size_t index;
+        error_reset(err);
+        if (!this->valid()) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "regex: receiver is not compiled");
+            return -1;
+        }
+        if (input == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "regex: null input");
+            return -1;
+        }
+        input_length = strlen(input);
+        if (input_length > REGEX_MAX_INPUT_LENGTH) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "regex: input exceeds length limit");
+            return -1;
+        }
+        if (start > input_length) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "regex: start offset is past the input");
+            return -1;
+        }
+        for (index = 0; index < (size_t)REGEX_MAX_GROUPS; index++) {
+            groups[index].rm_so = -1;
+            groups[index].rm_eo = -1;
+        }
+        if (start > 0)
+            flags |= REG_NOTBOL;
+        status = regexec(this->compiled, input + start,
+                         (size_t)REGEX_MAX_GROUPS, groups, flags);
+        if (status == REG_NOMATCH)
+            return 0;
+        if (status != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "regex: match failed");
+            return -1;
+        }
+        if (groups[0].rm_so < 0)
+            return 0;
+        if (begin != NULL)
+            *begin = start + (size_t)groups[0].rm_so;
+        if (end != NULL)
+            *end = start + (size_t)groups[0].rm_eo;
+        return 1;
+    }
+
+    /* Replace every non-overlapping match in `input` with `replacement` and
+     * store the owning result in `out` (drop it when done).  $0..$9 expand to
+     * captured groups, $$ to '$'; any other '$' is literal.  On failure `out`
+     * is untouched and `err` is set.  Zero-length matches advance one byte so
+     * replacement always terminates; the result is bounded by
+     * REGEX_MAX_OUTPUT_LENGTH. */
+    int replace(const char *input, const char *replacement, string *out,
+                error *err) {
+        regmatch_t groups[REGEX_MAX_GROUPS];
+        size_t input_length;
+        size_t position = 0;
+        string result;
+        error_reset(err);
+        if (!this->valid()) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "regex: receiver is not compiled");
+            return STDLIB_FAIL;
+        }
+        if (input == NULL || replacement == NULL || out == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "regex: null argument");
+            return STDLIB_FAIL;
+        }
+        input_length = strlen(input);
+        if (input_length > REGEX_MAX_INPUT_LENGTH) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "regex: input exceeds length limit");
+            return STDLIB_FAIL;
+        }
+        result = string("");
+        while (position <= input_length) {
+            size_t copy_from;
+            size_t index;
+            int flags = position > 0 ? REG_NOTBOL : 0;
+            int status;
+            for (index = 0; index < (size_t)REGEX_MAX_GROUPS; index++) {
+                groups[index].rm_so = -1;
+                groups[index].rm_eo = -1;
+            }
+            status = regexec(this->compiled, input + position,
+                             (size_t)REGEX_MAX_GROUPS, groups, flags);
+            if (status == REG_NOMATCH) {
+                copy_from = position;
+                while (copy_from < input_length) {
+                    char byte;
+                    __builtin_memcpy(&byte, input + copy_from, 1);
+                    if (result.push_back(byte) != 0) {
+                        result.drop();
+                        error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                                       CPLUS_EXIT_RESOURCE,
+                                       "regex: allocation failed");
+                        return STDLIB_FAIL;
+                    }
+                    copy_from++;
+                }
+                break;
+            }
+            if (status != 0 || groups[0].rm_so < 0) {
+                result.drop();
+                error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                               CPLUS_EXIT_UNSUPPORTED,
+                               "regex: match failed");
+                return STDLIB_FAIL;
+            }
+            copy_from = position;
+            while (copy_from < position + (size_t)groups[0].rm_so) {
+                char byte;
+                __builtin_memcpy(&byte, input + copy_from, 1);
+                if (result.push_back(byte) != 0) {
+                    result.drop();
+                    error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                                   CPLUS_EXIT_RESOURCE,
+                                   "regex: allocation failed");
+                    return STDLIB_FAIL;
+                }
+                copy_from++;
+            }
+            /* Groups are relative to input + position; shift them back so the
+             * expansion helper indexes the full input. */
+            for (index = 0; index < this->group_count; index++) {
+                if (groups[index].rm_so >= 0) {
+                    groups[index].rm_so += (regoff_t)position;
+                    groups[index].rm_eo += (regoff_t)position;
+                }
+            }
+            if (regex_expand_replacement(&result, input, replacement, groups,
+                                         this->group_count) != STDLIB_OK) {
+                result.drop();
+                error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                               CPLUS_EXIT_RESOURCE,
+                               "regex: allocation failed");
+                return STDLIB_FAIL;
+            }
+            if (result.size() > REGEX_MAX_OUTPUT_LENGTH) {
+                result.drop();
+                error_fail_cat(err, STDLIB_CATEGORY_RANGE,
+                               CPLUS_EXIT_BOUNDS,
+                               "regex: replacement output exceeds limit");
+                return STDLIB_FAIL;
+            }
+            if (groups[0].rm_eo == groups[0].rm_so) {
+                if (position < input_length) {
+                    char byte;
+                    __builtin_memcpy(&byte, input + position, 1);
+                    if (result.push_back(byte) != 0) {
+                        result.drop();
+                        error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                                       CPLUS_EXIT_RESOURCE,
+                                       "regex: allocation failed");
+                        return STDLIB_FAIL;
+                    }
+                }
+                position += 1u;
+            } else {
+                position = (size_t)groups[0].rm_eo;
+            }
+        }
+        if (out->copy_from(&result) != 0) {
+            result.drop();
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "regex: allocation failed");
+            return STDLIB_FAIL;
+        }
+        result.drop();
+        return STDLIB_OK;
+    }
+
+    void drop(void) {
+        if (this->compiled != NULL) {
+            if (this->ready)
+                regfree(this->compiled);
+            free(this->compiled);
+            this->compiled = NULL;
+        }
+        this->ready = 0;
+        this->group_count = 0;
+    }
+};
+
+#endif
