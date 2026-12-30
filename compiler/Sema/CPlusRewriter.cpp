@@ -10615,19 +10615,29 @@ struct VlaTypedefInfo {
 /// An object or pointer declared through a VLA typedef.  `dims` mirrors the
 /// subscript chain: an empty entry means that subscript is not bounded here
 /// (the pointer-indexing step of `Vec *`).
+struct VlaTypedefDimChange {
+  size_t pos = kNPos;
+  size_t dimIdx = 0;
+  std::string expr;
+};
+
 struct VlaTypedefVarInfo {
   std::string name;
   std::string baseType;
   std::vector<std::string> dims;
   std::vector<std::string> tmpNames;
+  std::vector<VlaTypedefDimChange> changes;
+  std::map<std::string, std::string> tempByExpr;
   size_t declTok = kNPos;
   size_t declEndTok = kNPos;
   size_t tempDeclOffset = 0;
   size_t scopeBegin = kNPos;
   size_t scopeEnd = kNPos;
   size_t objectDims = 0;
+  size_t pointerStart = kNPos;
   int pointerLevels = 0;
   bool pointer = false;
+  bool scalarPointer = false;
 };
 
 static bool isSimpleIntegerLiteral(const std::string &s) {
@@ -10876,6 +10886,17 @@ static void collectVlaTypedefBounds(
   auto inferRowBound = [&](size_t from, size_t to, size_t declPos) {
     size_t a = from, b = to;
     stripParensRange(a, b);
+    for (;;) {
+      stripParensRange(a, b);
+      if (a < b && ts.isPunct(a, "(")) {
+        size_t rp = ts.matchParen(a);
+        if (rp != kNPos && rp < b) {
+          a = ts.nextSig(rp);
+          continue;
+        }
+      }
+      break;
+    }
     if (a >= b)
       return std::string();
     auto parseIndex = [&](size_t tok, long *out) -> bool {
@@ -10887,6 +10908,20 @@ static void collectVlaTypedefBounds(
       if (!ep || *ep != '\0')
         return false;
       *out = v;
+      return true;
+    };
+    auto parseTrailing = [&](size_t after, size_t end, long *off) -> bool {
+      if (after >= end) {
+        *off = 0;
+        return true;
+      }
+      if (!(ts.isPunct(after, "+") || ts.isPunct(after, "-")))
+        return false;
+      size_t vtok = ts.nextSig(after);
+      long v = 0;
+      if (!parseIndex(vtok, &v) || ts.nextSig(vtok) < end)
+        return false;
+      *off = ts.isPunct(after, "-") ? -v : v;
       return true;
     };
     auto boundOf = [&](VlaTypedefVarInfo *obj) -> std::string {
@@ -10908,20 +10943,20 @@ static void collectVlaTypedefBounds(
         std::string base = boundOf(obj);
         if (base.empty())
           return base;
+        long idx = 0;
         size_t after = ts.nextSig(nx);
         if (after < b && ts.isPunct(after, "[")) {
           size_t rb = ts.matchBracket(after);
-          if (rb != kNPos && rb < b) {
-            long idx = 0;
-            if (parseIndex(ts.nextSig(after), &idx) && idx >= 0 &&
-                ts.nextSig(rb) >= b)
-              return subtractOffset(base, idx);
+          if (rb == kNPos || rb >= b)
             return std::string();
-          }
+          if (!parseIndex(ts.nextSig(after), &idx) || idx < 0)
+            return std::string();
+          after = ts.nextSig(rb);
         }
-        if (after >= b)
-          return base;
-        return std::string();
+        long extra = 0;
+        if (!parseTrailing(after, b, &extra))
+          return std::string();
+        return subtractOffset(base, idx + extra);
       }
       return std::string();
     }
@@ -10932,17 +10967,10 @@ static void collectVlaTypedefBounds(
     if (toks[a].kind == TokKind::Identifier) {
       idTok = a;
       size_t after = ts.nextSig(a);
-      if (after < b) {
-        if ((ts.isPunct(after, "+") || ts.isPunct(after, "-"))) {
-          long v = 0;
-          if (!parseIndex(ts.nextSig(after), &v) ||
-              ts.nextSig(ts.nextSig(after)) < b)
-            return std::string();
-          offset = ts.isPunct(after, "-") ? -v : v;
-        } else {
-          return std::string();
-        }
-      }
+      long extra = 0;
+      if (!parseTrailing(after, b, &extra))
+        return std::string();
+      offset = extra;
     } else if (toks[a].kind == TokKind::Number) {
       long v = 0;
       if (!parseIndex(a, &v))
@@ -10986,6 +11014,11 @@ static void collectVlaTypedefBounds(
          (toks[pv].text == "const" || toks[pv].text == "volatile" ||
           toks[pv].text == "restrict" || toks[pv].text == "static" ||
           toks[pv].text == "extern"));
+    if (!declCtx && pv != kNPos &&
+        toks[pv].kind == TokKind::Identifier) {
+      VlaTypedefInfo prevTd;
+      declCtx = lookupTypedef(toks[pv].text, pv, &prevTd);
+    }
     if (!declCtx)
       continue;
     size_t prevBoundary = kNPos;
@@ -11020,36 +11053,31 @@ static void collectVlaTypedefBounds(
       std::vector<std::string> ownDims;
       size_t ownDimCount = 0;
       size_t declEnd = declarator;
-      if (stars == 0 && td.pointerLevels == 0) {
-        while (ts.isPunct(cursor, "[")) {
-          size_t rb = ts.matchBracket(cursor);
-          if (rb == kNPos || rb == ts.nextSig(cursor))
-            break;
-          std::string ex = sliceAlias(src, toks, ts.nextSig(cursor), rb);
-          if (ex.empty()) {
-            ownDims.clear();
-            break;
-          }
-          ownDims.push_back(ex);
-          ++ownDimCount;
-          declEnd = rb;
-          cursor = ts.nextSig(rb);
+      while (ts.isPunct(cursor, "[")) {
+        size_t rb = ts.matchBracket(cursor);
+        if (rb == kNPos || rb == ts.nextSig(cursor))
+          break;
+        std::string ex = sliceAlias(src, toks, ts.nextSig(cursor), rb);
+        if (ex.empty()) {
+          ownDims.clear();
+          break;
         }
+        ownDims.push_back(ex);
+        ++ownDimCount;
+        declEnd = rb;
+        cursor = ts.nextSig(rb);
       }
       int totalPointerLevels = stars + td.pointerLevels;
-      std::vector<std::string> dims;
-      size_t objectDims = 0;
+      std::vector<std::string> dims = ownDims;
+      size_t pointerStart = kNPos;
       if (totalPointerLevels > 0) {
+        pointerStart = dims.size();
         for (int s = 0; s < totalPointerLevels; ++s)
           dims.push_back(std::string());
-        for (size_t d = td.prefixDims; d < td.dims.size(); ++d)
-          dims.push_back(td.dims[d]);
-      } else {
-        dims = ownDims;
-        objectDims = ownDimCount;
-        dims.insert(dims.end(), td.dims.begin(), td.dims.end());
-        objectDims += td.prefixDims;
       }
+      dims.insert(dims.end(), td.dims.begin(), td.dims.end());
+      size_t objectDims =
+          ownDimCount + (totalPointerLevels > 0 ? 0 : td.prefixDims);
       if (dims.empty())
         break;
       if (cursor != kNPos && ts.isPunct(cursor, "=")) {
@@ -11080,11 +11108,11 @@ static void collectVlaTypedefBounds(
             break;
           }
         }
-        if (totalPointerLevels == 1 && initStart != kNPos &&
-            initEnd > initStart) {
+        if (totalPointerLevels == 1 && pointerStart != kNPos &&
+            initStart != kNPos && initEnd > initStart) {
           std::string bound = inferRowBound(initStart, initEnd, i);
           if (!bound.empty())
-            dims[0] = bound;
+            dims[pointerStart] = bound;
         }
         cursor = initEnd == toks.size() ? kNPos : initEnd;
       }
@@ -11101,6 +11129,7 @@ static void collectVlaTypedefBounds(
       var.pointer = totalPointerLevels > 0;
       var.pointerLevels = totalPointerLevels;
       var.objectDims = objectDims;
+      var.pointerStart = pointerStart;
       size_t vidx = vars.size();
       vars.push_back(std::move(var));
       varsByName[vars[vidx].name].push_back(vidx);
