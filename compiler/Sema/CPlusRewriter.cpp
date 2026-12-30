@@ -11279,107 +11279,197 @@ static void collectVlaTypedefBounds(
   auto resolveElementBound = [&](size_t initStart, size_t initEnd,
                                  const std::string &ptrType,
                                  size_t pos, long *shiftOut) -> std::string {
-    *shiftOut = 0;
-    size_t a = initStart, b = initEnd;
-    long leftOffset = 0;
-    for (;;) {
+    struct PtrEval {
+      bool valid = false;
+      bool isPointer = false;
+      std::string byteExtent;
+      long byteShift = 0;
+      size_t pointeeSize = 0;
+      long constVal = 0;
+    };
+    auto evalExpr = [&](auto &&self, size_t from, size_t to) -> PtrEval {
+      PtrEval bad;
+      size_t a = from, b = to;
       stripParensRange(a, b);
       if (a >= b)
-        return std::string();
+        return bad;
+      // A cast `(T *)expr` changes the pointee width without moving the
+      // pointer; evaluate the operand first and retag its unit width.
+      if (ts.isPunct(a, "(")) {
+        size_t rp = ts.matchParen(a);
+        if (rp != kNPos && rp < b) {
+          bool hasStar = false;
+          bool castLike = true;
+          size_t castSize = 0;
+          for (size_t k = ts.nextSig(a); k < rp; k = ts.nextSig(k)) {
+            if (ts.isPunct(k, "*")) {
+              hasStar = true;
+              continue;
+            }
+            if (toks[k].kind == TokKind::Identifier) {
+              const std::string &w = toks[k].text;
+              size_t sz = scalarSizeBytes(w);
+              if (sz)
+                castSize = sz;
+              else if (w != "unsigned" && w != "signed" &&
+                       w != "const" && w != "volatile" &&
+                       w != "restrict")
+                castLike = false;
+              continue;
+            }
+            castLike = false;
+          }
+          if (hasStar && castSize != 0 && castLike) {
+            size_t rest = ts.nextSig(rp);
+            if (rest >= b)
+              return bad;
+            PtrEval inner = self(self, rest, b);
+            if (!inner.valid || !inner.isPointer)
+              return bad;
+            inner.pointeeSize = castSize;
+            return inner;
+          }
+        }
+      }
+      // Split the additive chain at top-level +/- and fold constants in the
+      // pointer's pointee-width bytes.
+      std::vector<std::pair<std::pair<size_t, size_t>, int>> segs;
+      int par = 0, brk = 0, brc = 0;
+      int sign = 1;
+      size_t segStart = a;
+      for (size_t k = a; k < b; ++k) {
+        if (ts.isTrivia(k))
+          continue;
+        if (ts.isPunct(k, "(")) { ++par; continue; }
+        if (ts.isPunct(k, ")")) { if (par > 0) --par; continue; }
+        if (ts.isPunct(k, "[")) { ++brk; continue; }
+        if (ts.isPunct(k, "]")) { if (brk > 0) --brk; continue; }
+        if (ts.isPunct(k, "{")) { ++brc; continue; }
+        if (ts.isPunct(k, "}")) { if (brc > 0) --brc; continue; }
+        if (par || brk || brc)
+          continue;
+        if (ts.isPunct(k, "+") || ts.isPunct(k, "-")) {
+          bool unary = (k == segStart);
+          if (unary) {
+            if (ts.isPunct(k, "-"))
+              sign = -sign;
+            segStart = ts.nextSig(k);
+            continue;
+          }
+          segs.push_back({{segStart, k}, sign});
+          sign = ts.isPunct(k, "+") ? 1 : -1;
+          segStart = ts.nextSig(k);
+        }
+      }
+      segs.push_back({{segStart, b}, sign});
+      if (segs.size() > 1) {
+        PtrEval ptr;
+        size_t ptrCount = 0;
+        long pendingBytes = 0;
+        bool allOk = true;
+        std::vector<std::pair<long, int>> constants;
+        for (const auto &seg : segs) {
+          if (seg.first.first >= seg.first.second) {
+            allOk = false;
+            break;
+          }
+          PtrEval t = self(self, seg.first.first, seg.first.second);
+          if (!t.valid) {
+            allOk = false;
+            break;
+          }
+          if (t.isPointer) {
+            ptr = t;
+            ++ptrCount;
+          } else {
+            constants.push_back({t.constVal, seg.second});
+          }
+        }
+        if (!allOk || ptrCount != 1 || ptr.pointeeSize == 0)
+          return bad;
+        for (const auto &c : constants)
+          pendingBytes += c.first * c.second *
+                          static_cast<long>(ptr.pointeeSize);
+        ptr.byteShift += pendingBytes;
+        return ptr;
+      }
+      if (ts.isPunct(a, "-")) {
+        PtrEval inner = self(self, ts.nextSig(a), b);
+        if (!inner.valid || inner.isPointer)
+          return bad;
+        inner.constVal = -inner.constVal;
+        return inner;
+      }
       if (toks[a].kind == TokKind::Number) {
         char *ep = nullptr;
         long v = std::strtol(toks[a].text.c_str(), &ep, 0);
         if (!ep || *ep != '\0')
-          return std::string();
-        size_t op = ts.nextSig(a);
-        if (op == kNPos || !(ts.isPunct(op, "+") || ts.isPunct(op, "-")))
-          return std::string();
-        size_t rest = ts.nextSig(op);
-        if (rest == kNPos || rest >= b)
-          return std::string();
-        leftOffset += ts.isPunct(op, "-") ? -v : v;
-        a = rest;
-        continue;
+          return bad;
+        size_t nxt = ts.nextSig(a);
+        if (nxt != kNPos && nxt < b)
+          return bad;
+        PtrEval c;
+        c.valid = true;
+        c.constVal = v;
+        return c;
       }
-      if (ts.isPunct(a, "(")) {
-        size_t rp = ts.matchParen(a);
-        size_t last = ts.prevSig(b);
-        if (rp == last) {
-          a = ts.nextSig(a);
-          b = rp;
-          continue;
-        }
-        if (rp != kNPos && rp < b) {
-          a = ts.nextSig(rp);
-          continue;
-        }
+      if (toks[a].kind != TokKind::Identifier)
+        return bad;
+      VlaTypedefVarInfo *src = findVar(toks[a].text, pos);
+      if (!src || src->dims.empty())
+        return bad;
+      size_t cursor = ts.nextSig(a);
+      size_t subscripts = 0;
+      while (cursor != kNPos && cursor < b && ts.isPunct(cursor, "[")) {
+        size_t rb = ts.matchBracket(cursor);
+        if (rb == kNPos || rb >= b)
+          return bad;
+        ++subscripts;
+        cursor = ts.nextSig(rb);
       }
-      break;
-    }
-    if (a >= b || toks[a].kind != TokKind::Identifier)
-      return std::string();
-    VlaTypedefVarInfo *src = findVar(toks[a].text, pos);
-    if (!src || src->dims.empty())
-      return std::string();
-    size_t cursor = ts.nextSig(a);
-    size_t subscripts = 0;
-    while (cursor != kNPos && cursor < b && ts.isPunct(cursor, "[")) {
-      size_t rb = ts.matchBracket(cursor);
-      if (rb == kNPos || rb >= b)
-        return std::string();
-      ++subscripts;
-      cursor = ts.nextSig(rb);
-    }
-    long elemOffset = 0;
-    if (cursor != kNPos && cursor < b) {
-      if (!(ts.isPunct(cursor, "+") || ts.isPunct(cursor, "-")))
-        return std::string();
-      size_t vtok = ts.nextSig(cursor);
-      if (vtok == kNPos || vtok >= b || toks[vtok].kind != TokKind::Number)
-        return std::string();
-      char *ep = nullptr;
-      long v = std::strtol(toks[vtok].text.c_str(), &ep, 0);
-      if (!ep || *ep != '\0')
-        return std::string();
-      size_t tail = ts.nextSig(vtok);
-      if (tail != kNPos && tail < b)
-        return std::string();
-      elemOffset = ts.isPunct(cursor, "-") ? -v : v;
-      cursor = tail;
-    }
-    if (subscripts >= src->dims.size())
-      return std::string();
-    std::string product;
-    for (size_t d = subscripts; d < src->dims.size(); ++d) {
-      std::string part = effectiveDim(src, d, pos);
-      if (part.empty())
-        return std::string();
+      if (cursor != kNPos && cursor < b)
+        return bad;
+      if (subscripts >= src->dims.size())
+        return bad;
+      std::string product;
+      for (size_t d = subscripts; d < src->dims.size(); ++d) {
+        std::string part = effectiveDim(src, d, pos);
+        if (part.empty())
+          return bad;
+        if (product.empty())
+          product = part;
+        else
+          product = "(" + product + " * " + part + ")";
+      }
       if (product.empty())
-        product = part;
-      else
-        product = "(" + product + " * " + part + ")";
-    }
-    if (product.empty())
+        return bad;
+      size_t srcSize = scalarSizeBytes(src->baseType);
+      if (srcSize == 0)
+        return bad;
+      PtrEval t;
+      t.valid = true;
+      t.isPointer = true;
+      t.pointeeSize = srcSize;
+      t.byteExtent =
+          srcSize == 1 ? product
+                       : "((" + product + ") * " +
+                             std::to_string(srcSize) + ")";
+      long inherited = src->scalarPointer ? effectiveShift(src, 0, pos) : 0;
+      t.byteShift = inherited * static_cast<long>(srcSize);
+      return t;
+    };
+    PtrEval ev = evalExpr(evalExpr, initStart, initEnd);
+    if (!ev.valid || !ev.isPointer || ev.pointeeSize == 0)
       return std::string();
-    long inheritedShift = 0;
-    if (src->scalarPointer)
-      inheritedShift = effectiveShift(src, 0, pos);
-    size_t srcSize = scalarSizeBytes(src->baseType);
     size_t dstSize = scalarSizeBytes(ptrType);
-    if (srcSize && dstSize && srcSize != dstSize) {
-      if (srcSize % dstSize == 0) {
-        size_t factor = srcSize / dstSize;
-        if (factor > 1)
-          product = "(" + product + " * " + std::to_string(factor) + ")";
-      } else if (dstSize % srcSize == 0) {
-        product = "((" + product + ") / " +
-                  std::to_string(dstSize / srcSize) + ")";
-      } else {
-        return std::string();
-      }
-    }
-    *shiftOut = inheritedShift + leftOffset + elemOffset;
-    return product;
+    if (dstSize == 0)
+      dstSize = 1;
+    if (ev.byteShift % static_cast<long>(dstSize) != 0)
+      return std::string();
+    *shiftOut = ev.byteShift / static_cast<long>(dstSize);
+    if (dstSize == 1)
+      return ev.byteExtent;
+    return "((" + ev.byteExtent + ") / " + std::to_string(dstSize) + ")";
   };
   // Assignment and pointer-step events keep dynamic bounds current and
   // invalidate a VLA typedef extent when a pointer is rebound elsewhere.
