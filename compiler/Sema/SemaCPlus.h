@@ -158,6 +158,7 @@ struct CheckedBoundsSite {
   std::string count;     ///< provable element count (C expression text)
   std::string name;      ///< symbol name used in the runtime diagnostic
   long displacement = 0; ///< signed pointer displacement in elements
+  std::string displacementExpr; ///< runtime displacement expression
 };
 
 void setCheckedBoundsSites(std::vector<CheckedBoundsSite> sites);
