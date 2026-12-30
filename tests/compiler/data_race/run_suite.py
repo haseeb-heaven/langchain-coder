@@ -151,6 +151,24 @@ SAFE = [
      "pthread_create(&b,0,w,(void*)(uintptr_t)sb); "
      "pthread_join(a,0); pthread_join(b,0); cplus_release(sa); "
      "cplus_release(sb); return 0; }\n"),
+    # _Atomic struct members and array elements are atomic storage: a plain
+    # C11 operator on them compiles to an atomic RMW and must not be reported
+    # as a non-atomic access (regression for locationIsAtomic path walking).
+    ("safe_atomic_struct_member",
+     PTH + "#include <stdatomic.h>\nstruct S { atomic_int x; };\n"
+     "static struct S s;\n"
+     "static void *w(void *p){ (void)p; s.x++; return 0; }\n"
+     "static void *v(void *p){ (void)p; atomic_fetch_add(&s.x,1); return 0; }\n"
+     "int main(void){ pthread_t a,b; pthread_create(&a,0,w,0); "
+     "pthread_create(&b,0,v,0); pthread_join(a,0); pthread_join(b,0); "
+     "return atomic_load(&s.x); }\n"),
+    ("safe_atomic_array_element",
+     PTH + "#include <stdatomic.h>\nstatic atomic_int arr[2];\n"
+     "static void *w(void *p){ (void)p; arr[0]++; return 0; }\n"
+     "static void *v(void *p){ (void)p; atomic_fetch_add(&arr[0],1); return 0; }\n"
+     "int main(void){ pthread_t a,b; pthread_create(&a,0,w,0); "
+     "pthread_create(&b,0,v,0); pthread_join(a,0); pthread_join(b,0); "
+     "return arr[0]; }\n"),
 ]
 
 
