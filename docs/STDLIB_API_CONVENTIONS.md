@@ -57,8 +57,9 @@ never breaks binary compatibility.
   `Error()` is the success constructor and the free helper
   `error_fail(&error, code, message)` (or `error.set(...)`) builds a failure.
 - Compatibility: `ok()` = `success()`, `failed_now()` = `has_error()`,
-  `what()` = `message()`, and the lowercase `error` spelling keeps working.
-  Prefer the new names in new code.
+  `what()` = `message()`. `typedef Error error;` keeps C declarations
+  compiling, but C+ code must spell the class `Error`. Prefer the new names
+  in new code.
 - Fallible functions return an `int` status (`STDLIB_OK`, `STDLIB_FAIL`, or
   `STDLIB_EOF`) or a value with `-1` as the failure sentinel, never terminate
   the process, and clear their `Error *status` out-parameter on entry.
