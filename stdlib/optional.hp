@@ -1,11 +1,22 @@
-/* C+ checked optional values: concrete, typed alternative to std::optional<T>.
+/* C+ checked optional values.
  *
- * C++ 'std::optional<T>' template syntax is NOT supported by this front end:
- * C+ has neither templates nor namespaces, and it rejects Goose syntax and
- * new keywords.  The C+ equivalents are four ordinary classes below, one per
- * payload type; each one is a distinct wrapper struct with the presence tag
- * stored out-of-band.  The underlying int / double / const char* / string
- * types and their C ABI layouts are unchanged.
+ * Two layers live here:
+ *
+ *   1. The generic class template Optional<T> (C+ class templates are
+ *      monomorphised per type argument, so one definition serves every
+ *      payload type).  Use it for new code:
+ *
+ *        Optional<int> found = Optional<int>(42);
+ *        Optional<int> empty = Optional<int>();
+ *        Optional<int> deduced = optional_some(7);
+ *        Optional<int> none = optional_none<int>();
+ *
+ *   2. The original concrete wrappers optional_int / optional_double /
+ *      optional_cstr / optional_string below.  They are kept unchanged so
+ *      existing code keeps compiling; the underlying int / double /
+ *      const char* / string types and their C ABI layouts are unchanged.
+ *
+ * 'std::optional' syntax itself (namespaces) is not part of C+.
  *
  *   C++                         C+ equivalent
  *   std::optional<int>          optional_int
@@ -44,6 +55,7 @@
 #endif
 
 #include <stddef.h>
+#include <string.h>
 #include "cplus/cplus.h"
 #include "stdlib/string.hp"
 
@@ -209,5 +221,70 @@ class optional_string {
 #define optional_string_present(VALUE) \
     optional_string((VALUE), CPLUS_OPTIONAL_PRESENT)
 #define optional_string_absent() optional_string("", CPLUS_OPTIONAL_ABSENT)
+
+/* --- generic Optional<T> -------------------------------------------------
+ * The value is stored inline behind a presence tag.  Access is checked:
+ * has_value()/is_empty() report the state, get(&out) writes the value only
+ * when it is present and returns 0 otherwise, and value_pointer() is a borrow
+ * (NULL when empty).  The payload is zeroed first, so an absent wrapper of an
+ * owning type (for example Optional<string>) drops an empty payload exactly
+ * once when it leaves scope; reset() only clears the presence tag and never
+ * drops the payload a second time.
+ *
+ * Known limits of the current C+ template lowering: reading the payload out
+ * by value copies it (fine for scalars and plain records; an owning payload
+ * must be borrowed through value_pointer() rather than copied).
+ */
+template <typename T>
+class Optional {
+    int presence;
+    T held;
+
+public:
+    Optional(void) {
+        this->presence = CPLUS_OPTIONAL_ABSENT;
+        memset(&this->held, 0, sizeof(this->held));
+    }
+
+    Optional(T item) {
+        this->presence = CPLUS_OPTIONAL_PRESENT;
+        this->held = item;
+    }
+
+    int has_value(void) { return this->presence == CPLUS_OPTIONAL_PRESENT; }
+    int is_empty(void) { return this->presence != CPLUS_OPTIONAL_PRESENT; }
+
+    int get(T * CPLUS_NULLABLE out) {
+        if (out == (T *)0 || this->presence != CPLUS_OPTIONAL_PRESENT) return 0;
+        *out = this->held;
+        return 1;
+    }
+
+    /* Borrowed pointer to the held value, or NULL when absent. */
+    T *value_pointer(void) {
+        return this->presence == CPLUS_OPTIONAL_PRESENT ? &this->held : (T *)0;
+    }
+
+    T value_or(T fallback) {
+        return this->presence == CPLUS_OPTIONAL_PRESENT ? this->held : fallback;
+    }
+
+    void reset(void) { this->presence = CPLUS_OPTIONAL_ABSENT; }
+};
+
+/* Present value with T deduced from the argument. */
+template <typename T>
+Optional<T> optional_some(T value) {
+    Optional<T> result = Optional<T>(value);
+    return result;
+}
+
+/* Empty value; T has no argument to deduce from, so pass it explicitly:
+ * optional_none<int>(). */
+template <typename T>
+Optional<T> optional_none(void) {
+    Optional<T> result = Optional<T>();
+    return result;
+}
 
 #endif /* CPLUS_STDLIB_OPTIONAL_HP */

@@ -1,7 +1,11 @@
-/* C+ safety types - issue #251 (non-template, inline-value subset).
- * Real Result<T,E> / Variant<T...> / Optional<T> templates are NOT_SUPPORTED;
- * these concrete wrappers keep the same semantics for the supported payloads.
- * No heap: payloads are stored inline with a presence tag.
+/* C+ safety types - result wrappers (issue #251 concrete subset + generic
+ * Result<T, E>).
+ *
+ * Result<T, E> is a class template: C+ monomorphises it per T/E pair, so it
+ * is a real generic result, not a fixed list of primitive payloads.  The
+ * concrete result_int / result_double / result_string_value wrappers remain
+ * for existing callers.  No heap: both payloads are stored inline behind a
+ * state tag.
  */
 #ifndef CPLUS_STD_ADVANCED_RESULT_HP
 #define CPLUS_STD_ADVANCED_RESULT_HP
@@ -10,8 +14,102 @@
 #endif
 
 #include <stddef.h>
+#include <string.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
+
+/* Result states.  CPLUS_RESULT_UNSET is the state of a default-constructed
+ * Result, so a missing initialisation is detectable instead of being read as
+ * a silent success or a silent error. */
+#define CPLUS_RESULT_UNSET 0
+#define CPLUS_RESULT_VALUE 1
+#define CPLUS_RESULT_ERROR 2
+
+/* Generic Result<T, E>:
+ *
+ *   Result<int, int> good = result_ok<int, int>(42);
+ *   Result<int, int> bad  = result_error<int, int>(7);
+ *   Result<int, int> plain = Result<int, int>(); // unset (invalid) state
+ *
+ * Checked access: is_ok()/is_error()/is_valid() report the state, get(&out)
+ * and get_error(&out) copy only when the matching state is active and return
+ * 0 otherwise, and value_pointer()/error_pointer() are borrows (NULL when the
+ * other state is active).  Both payloads are zeroed first, so an owning
+ * payload (for example Result<string, ...>) is destroyed exactly once when
+ * the wrapper leaves scope.  The constructor argument type is T, so one
+ * constructor cannot be overloaded for E: use result_error<T, E>(value). */
+template <typename T, typename E>
+class Result {
+    int state;
+    T held;
+    E problem;
+
+public:
+    /* Default construction is the detectable unset state. */
+    Result(void) {
+        this->state = CPLUS_RESULT_UNSET;
+        memset(&this->held, 0, sizeof(this->held));
+        memset(&this->problem, 0, sizeof(this->problem));
+    }
+
+    /* One argument of type T is a success value. */
+    Result(T item) {
+        this->state = CPLUS_RESULT_VALUE;
+        this->held = item;
+        memset(&this->problem, 0, sizeof(this->problem));
+    }
+
+    int is_ok(void) { return this->state == CPLUS_RESULT_VALUE; }
+    int is_error(void) { return this->state == CPLUS_RESULT_ERROR; }
+    int is_valid(void) {
+        return this->state == CPLUS_RESULT_VALUE ||
+               this->state == CPLUS_RESULT_ERROR;
+    }
+
+    int get(T * CPLUS_NULLABLE out) {
+        if (out == (T *)0 || this->state != CPLUS_RESULT_VALUE) return 0;
+        *out = this->held;
+        return 1;
+    }
+
+    int get_error(E * CPLUS_NULLABLE out) {
+        if (out == (E *)0 || this->state != CPLUS_RESULT_ERROR) return 0;
+        *out = this->problem;
+        return 1;
+    }
+
+    T *value_pointer(void) {
+        return this->state == CPLUS_RESULT_VALUE ? &this->held : (T *)0;
+    }
+
+    E *error_pointer(void) {
+        return this->state == CPLUS_RESULT_ERROR ? &this->problem : (E *)0;
+    }
+
+    T value_or(T fallback) {
+        return this->state == CPLUS_RESULT_VALUE ? this->held : fallback;
+    }
+
+    void set_error(E problem_value) {
+        this->problem = problem_value;
+        this->state = CPLUS_RESULT_ERROR;
+    }
+};
+
+/* Success result with an explicit payload type and error type. */
+template <typename T, typename E>
+Result<T, E> result_ok(T value) {
+    Result<T, E> result = Result<T, E>(value);
+    return result;
+}
+
+/* Error result with an explicit payload type and error type. */
+template <typename T, typename E>
+Result<T, E> result_error(E problem) {
+    Result<T, E> result = Result<T, E>();
+    result.set_error(problem);
+    return result;
+}
 
 class result_int {
     int value;
