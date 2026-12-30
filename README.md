@@ -25,9 +25,9 @@ C+ is a new programming language designed by Heaven — a C extension language i
 
 ## 🌐 Try it Online
 
-- **Playground:** [Try it Online](https://haseeb-heaven.github.io/c-plus/playground/)
-- **Website:** [haseeb-heaven.github.io/c-plus](https://haseeb-heaven.github.io/c-plus/)
-- **Showcase** [Showcase of C+ Games/Apps](https://github.com/haseeb-heaven/awesome-c-plus) </br></br>
+- **Playground:** [C+ Playground](https://haseeb-heaven.github.io/c-plus/playground/)
+- **Website:** [C+ Website](https://haseeb-heaven.github.io/c-plus/)
+- **Showcase** [C+ Apps/Games](https://github.com/haseeb-heaven/awesome-c-plus) </br></br>
 In plain terms: if you know C, you already know how most C+ code reads. You write `.cp` source files with familiar C syntax, pointers, structs, and direct control over memory layout, and the `c+` compiler builds native executables that keep the C ABI and link existing C libraries unchanged. On top of C, C+ adds compiler-assisted bounds/lifetime checks, runtime guards, deterministic RAII cleanup (`class` + `drop()`), checked Safe-C (`*_s`) APIs, and an optional zero-heap CTL/STL standard library backed by arenas, pools, and datastacks.
 
 ## 🧱 The four pillars — what C+ delivers today, and where each stops
