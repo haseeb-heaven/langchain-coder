@@ -621,6 +621,7 @@ private:
         resourceTypes_.push_back(c.name);
     }
     resolveCtorSymbols();
+    resolveClassMemberInits();
     for (const auto &c : classes_)
       if (c.hasCtor)
         classNamesWithCtor_.insert(c.name);
@@ -723,6 +724,89 @@ private:
     return classCtorSymbol(name, 0);
   }
 
+  /// Rewrite `Type(args)` for a class-typed member initializer to its lowered
+  /// constructor symbol.  Returns false for any other initializer form.
+  bool rewriteMemberInit(const std::string &typeName, const std::string &expr,
+                         std::string *out) const {
+    size_t b = expr.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos)
+      return false;
+    size_t e = expr.find_last_not_of(" \t\r\n");
+    std::string s = expr.substr(b, e - b + 1);
+    if (s.compare(0, typeName.size() + 5, typeName + "_ctor") == 0) {
+      *out = s;
+      return true;
+    }
+    if (s.size() <= typeName.size() ||
+        s.compare(0, typeName.size(), typeName) != 0)
+      return false;
+    size_t pos = typeName.size();
+    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t'))
+      ++pos;
+    if (pos >= s.size() || s[pos] != '(' || s.back() != ')')
+      return false;
+    std::string args = s.substr(pos + 1, s.size() - pos - 2);
+    bool onlySpace = args.find_first_not_of(" \t\r\n") == std::string::npos;
+    size_t arity = 0;
+    if (!onlySpace) {
+      arity = 1;
+      int depth = 0;
+      char quote = 0;
+      for (size_t k = 0; k < args.size(); ++k) {
+        char ch = args[k];
+        if (quote != 0) {
+          if (ch == '\\')
+            ++k;
+          else if (ch == quote)
+            quote = 0;
+          continue;
+        }
+        if (ch == '"' || ch == '\'')
+          quote = ch;
+        else if (ch == '(' || ch == '[' || ch == '{')
+          ++depth;
+        else if (ch == ')' || ch == ']' || ch == '}')
+          --depth;
+        else if (ch == ',' && depth == 0)
+          ++arity;
+      }
+    }
+    std::string symbol = classCtorSymbol(typeName, arity);
+    if (symbol.empty())
+      return false;
+    *out = symbol + "(" + args + ")";
+    return true;
+  }
+
+  /// Turn class-typed member default initializers (`Inner inner = Inner(7);`)
+  /// into constructor calls, and reject initializers that are not a
+  /// constructor call of the member's type.
+  void resolveClassMemberInits() {
+    for (ClassInfo &c : classes_) {
+      for (auto &fi : c.fieldInits) {
+        std::string typeName;
+        bool isClassMember = false;
+        for (const auto &m : c.classMembers)
+          if (m.second == fi.first) {
+            typeName = m.first;
+            isClassMember = true;
+            break;
+          }
+        if (!isClassMember)
+          continue;
+        std::string rewritten;
+        if (!rewriteMemberInit(typeName, fi.second, &rewritten))
+          diags_.error("class-typed member '" + fi.first + "' of class '" +
+                           c.name + "' must be initialised with a '" +
+                           typeName + "(...)' constructor call",
+                       filename_, ts[c.nameIdx].line,
+                       ts[c.nameIdx].column);
+        else
+          fi.second = rewritten;
+      }
+    }
+  }
+
   bool parseResource(size_t i, ResourceInfo *r) {
     size_t s = ts.nextSig(i);
     if (ts.isIdent(s, "struct") || ts.isIdent(s, "union"))
@@ -786,7 +870,7 @@ private:
           ++paren;
         } else if (ts.isPunct(q, ")")) {
           --paren;
-          if (paren == 0)
+          if (paren == 0 && rparen == kNPos)
             rparen = q;
         } else if (ts.isPunct(q, ";") && paren == 0) {
           semi = q;
@@ -1089,8 +1173,15 @@ private:
       if (rparen == kNPos)
         continue;
       size_t bodyOpen = ts.nextSig(rparen);
-      if (!ts.isPunct(bodyOpen, "{"))
+      if (!ts.isPunct(bodyOpen, "{")) {
+        if (ts.isPunct(bodyOpen, ":") &&
+            ts[nameIdx].text ==
+                (externalClass ? ts[i].text : classes_[ci].name))
+          diags_.error("constructor initializer lists are not supported; "
+                       "assign fields in the constructor body",
+                       filename_, ts[rparen].line, ts[rparen].column);
         continue;
+      }
       size_t bodyClose = ts.matchBrace(bodyOpen);
       if (bodyClose == kNPos)
         continue;
