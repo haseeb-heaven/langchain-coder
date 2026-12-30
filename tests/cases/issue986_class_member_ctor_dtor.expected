@@ -1,0 +1,5 @@
+Inner ctor
+Outer ctor
+o.inner.v 3
+Outer drop 9
+Inner drop 3

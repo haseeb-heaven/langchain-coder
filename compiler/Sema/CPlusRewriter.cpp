@@ -242,6 +242,8 @@ struct ClassInfo {
   std::map<std::string, std::string> fieldClasses;
   /// Field default initializers: field name -> initializer expression.
   std::vector<std::pair<std::string, std::string>> fieldInits;
+  /// Class-typed fields: (field type, field name).
+  std::vector<std::pair<std::string, std::string>> classMembers;
   bool hasCtor = false;
   bool hasDrop = false;
   bool syntheticCtor = false;
@@ -607,6 +609,7 @@ private:
       externalClassInfos_[summary.name] = std::move(info);
     }
     collectOutOfLineMethods();
+    resolveClassMembers();
     for (const auto &c : classes_) {
       if (!c.hasDrop)
         continue;
@@ -621,6 +624,103 @@ private:
     for (const auto &c : classes_)
       if (c.hasCtor)
         classNamesWithCtor_.insert(c.name);
+  }
+
+  /// Parse a field declaration range as `ClassType name` when its type is a
+  /// value of another C+ class.  Pointers, arrays, commas, bit-fields and
+  /// function declarators are left alone.
+  bool classFieldType(size_t first, size_t last, std::string *typeName,
+                      std::string *fieldName) const {
+    std::vector<std::string> idents;
+    for (size_t i = first; i <= last; ++i) {
+      if (ts.isTrivia(i))
+        continue;
+      if (ts[i].kind == TokKind::Identifier) {
+        if (ts[i].text == "const" || ts[i].text == "volatile" ||
+            ts[i].text == "mutable" || ts[i].text == "static" ||
+            ts[i].text == "struct" || ts[i].text == "union" ||
+            ts[i].text == "class")
+          continue;
+        idents.push_back(ts[i].text);
+        continue;
+      }
+      if (ts.isPunct(i, ";") && i == last)
+        continue;
+      return false;
+    }
+    if (idents.size() != 2)
+      return false;
+    *typeName = idents[0];
+    *fieldName = idents[1];
+    return true;
+  }
+
+  bool classTypeHasCtor(const std::string &name) const {
+    size_t ci = classNamed(name);
+    if (ci != kNPos)
+      return classes_[ci].hasCtor;
+    auto ext = externalClassInfos_.find(name);
+    return ext != externalClassInfos_.end() && ext->second.hasCtor;
+  }
+
+  bool classTypeHasDrop(const std::string &name) const {
+    size_t ci = classNamed(name);
+    if (ci != kNPos)
+      return classes_[ci].hasDrop;
+    auto ext = externalClassInfos_.find(name);
+    return ext != externalClassInfos_.end() && ext->second.hasDrop;
+  }
+
+  static bool hasFieldInit(const ClassInfo &c, const std::string &name) {
+    for (const auto &fi : c.fieldInits)
+      if (fi.first == name)
+        return true;
+    return false;
+  }
+
+  /// Record fields whose type is another C+ class so constructors and drop()
+  /// can construct and destroy the member subobject.
+  void resolveClassMembers() {
+    for (ClassInfo &c : classes_) {
+      for (const auto &f : c.fields) {
+        std::string typeName, fieldName;
+        if (!classFieldType(f.first, f.second, &typeName, &fieldName))
+          continue;
+        if (classNamed(typeName) == kNPos &&
+            !externalClassInfos_.count(typeName))
+          continue;
+        if (!classTypeHasCtor(typeName) && !classTypeHasDrop(typeName))
+          continue;
+        c.classMembers.emplace_back(typeName, fieldName);
+        if (!hasFieldInit(c, fieldName) && classTypeHasCtor(typeName) &&
+            !c.hasCtor) {
+          c.hasCtor = true;
+          c.syntheticCtor = true;
+        }
+        if (classTypeHasDrop(typeName))
+          c.hasDrop = true;
+      }
+    }
+  }
+
+  std::string classCtorSymbol(const std::string &name, size_t arity) const {
+    auto c = ctorSymbols_.find(name);
+    if (c != ctorSymbols_.end()) {
+      auto a = c->second.find(arity);
+      if (a != c->second.end())
+        return a->second;
+    }
+    size_t ci = classNamed(name);
+    if (ci != kNPos) {
+      const MethodInfo *dm = findMethodDefaults(classes_[ci], name, arity);
+      if (dm != nullptr)
+        return methodDefaultThunkName(classes_[ci], *dm, arity);
+    }
+    return std::string();
+  }
+
+  std::string classZeroArgCtor(const std::string &name) const {
+    return classCtorSymbol(name, 0);
   }
 
   bool parseResource(size_t i, ResourceInfo *r) {
@@ -3170,6 +3270,55 @@ private:
       emit("_cplus_self." + fi.first + " = " + fi.second + ";\n");
   }
 
+  void emitMemberCtors(const ClassInfo &c) {
+    for (const auto &m : c.classMembers) {
+      if (hasFieldInit(c, m.second))
+        continue;
+      std::string ctor = classZeroArgCtor(m.first);
+      if (!ctor.empty())
+        emit("_cplus_self." + m.second + " = " + ctor + "();\n");
+    }
+  }
+
+  bool dropBodyDropsMember(const ClassInfo &c,
+                           const std::string &member) const {
+    auto scan = [&](size_t open, size_t close) {
+      if (open == kNPos || close == kNPos || close >= ts.size())
+        return false;
+      for (size_t i = open; i <= close; ++i) {
+        if (ts.isTrivia(i) || ts[i].kind != TokKind::Identifier ||
+            ts[i].text != member)
+          continue;
+        size_t dot = ts.nextSig(i);
+        if (!ts.isPunct(dot, ".") && !ts.isPunct(dot, "->"))
+          continue;
+        if (ts.isIdent(ts.nextSig(dot), "drop"))
+          return true;
+      }
+      return false;
+    };
+    for (const auto &m : c.methods)
+      if (m.name == "drop" && m.bodyOpen != kNPos &&
+          scan(m.bodyOpen, m.bodyClose))
+        return true;
+    for (const auto &o : outOfLine_)
+      if (!o.isCtor && o.className == c.name &&
+          ts[o.nameIdx].text == "drop" && scan(o.bodyOpen, o.bodyClose))
+        return true;
+    return false;
+  }
+
+  void emitMemberDrops(const ClassInfo &c) {
+    for (auto it = c.classMembers.rbegin(); it != c.classMembers.rend();
+         ++it) {
+      if (!classTypeHasDrop(it->first))
+        continue;
+      if (dropBodyDropsMember(c, it->second))
+        continue;
+      emit(it->first + "_drop(&self->" + it->second + ");\n");
+    }
+  }
+
   void emitClass(const ClassInfo &c) {
     changed_ = true;
     emit("struct ");
@@ -3206,6 +3355,7 @@ private:
       emit(lineDirective(filename_, ts[c.bodyOpen].line));
       emit(c.name + " " + ctorSymbolFor(c.name, 0) + "(void) {\n" + c.name +
            " _cplus_self = {0};\n");
+      emitMemberCtors(c);
       emitFieldInits(c);
       emit("return _cplus_self;\n}\n");
     }
@@ -3218,6 +3368,7 @@ private:
           emit(lineDirective(filename_, ts[m.nameIdx].line));
           emitMethodSignature(c, m, "");
           emit(" {\n" + c.name + " _cplus_self = {0};\n");
+          emitMemberCtors(c);
           emitFieldInits(c);
           emit("return _cplus_self;\n}\n");
         }
@@ -3227,6 +3378,7 @@ private:
       if (m.name == c.name) {
         emitMethodSignature(c, m, "");
         emit(" {\n" + c.name + " _cplus_self = {0};\n");
+        emitMemberCtors(c);
         emitFieldInits(c);
         emit(lineDirective(filename_, ts[m.bodyOpen].line));
         bool previousCtor = ctorBody_;
@@ -3247,8 +3399,14 @@ private:
       // Restore diagnostics to the method's own source lines before emitting
       // the body, because the synthesised signature may have added lines.
       emit(lineDirective(filename_, ts[m.bodyOpen].line));
-      emitMethodBody(m.bodyOpen, m.bodyClose, &c);
+      emitMethodBody(m.bodyOpen, m.bodyClose, &c, m.name == "drop");
       emit("\n");
+    }
+    if (c.hasDrop && classMethodNamed(c, "drop") == nullptr) {
+      emitMemberLinkage(c.name);
+      emit("void " + c.name + "_drop(" + c.name + " *self) {\n");
+      emitMemberDrops(c);
+      emit("}\n");
     }
   }
 
@@ -3283,6 +3441,7 @@ private:
       }
       emitMethodSignature(c, m, "");
       emit(" {\n" + c.name + " _cplus_self = {0};\n");
+      emitMemberCtors(c);
       emitFieldInits(c);
       emit(lineDirective(filename_, ts[o.bodyOpen].line));
       bool previousCtor = ctorBody_;
@@ -3302,11 +3461,12 @@ private:
     emitMethodSignature(c, m, ret);
     emit("\n");
     emit(lineDirective(filename_, ts[o.bodyOpen].line));
-    emitMethodBody(o.bodyOpen, o.bodyClose, &c);
+    emitMethodBody(o.bodyOpen, o.bodyClose, &c, m.name == "drop");
     emit("\n");
   }
 
-  void emitMethodBody(size_t open, size_t close, const ClassInfo *selfClass) {
+  void emitMethodBody(size_t open, size_t close, const ClassInfo *selfClass,
+                      bool isDropBody = false) {
     bool previousMethod = inMethod_;
     const ClassInfo *previousClass = currentClass_;
     inMethod_ = true;
@@ -3332,6 +3492,8 @@ private:
         skipTo_ = kNPos;
         continue;
       }
+      if (isDropBody && selfClass != nullptr && i == close)
+        emitMemberDrops(*selfClass);
       emitToken(i);
     }
     currentClass_ = previousClass;
