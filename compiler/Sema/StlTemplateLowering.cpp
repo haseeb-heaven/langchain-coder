@@ -1825,8 +1825,22 @@ static std::map<std::string, std::string> collectSimpleVarTypes(const std::vecto
     bool isPrim = scalarTypeWord(base);
     bool isTypeLike = isPrim || std::isupper((unsigned char)base[0]) || base.find("_t")!=std::string::npos;
     if (!isTypeLike) continue;
+    // A struct/union/enum tag is part of the type name in C: remember the
+    // keyword so a deduced `T` substitutes the whole `struct Point`, not the
+    // bare tag that the backend rejects.
+    std::string tag;
+    for (size_t prev = i; prev > 0;) {
+      --prev;
+      if (trivia(toks[prev])) continue;
+      if (toks[prev].kind == TokKind::Identifier) {
+        if (toks[prev].text == "struct") tag = "struct ";
+        else if (toks[prev].text == "union") tag = "union ";
+        else if (toks[prev].text == "enum") tag = "enum ";
+      }
+      break;
+    }
     size_t j = next(toks, i+1);
-    std::string type = base;
+    std::string type = tag + base;
     if (isPrim) {
       while (j < toks.size() && toks[j].kind==TokKind::Identifier && scalarTypeWord(toks[j].text)) { type += " " + toks[j].text; j = next(toks,j+1); }
     }
@@ -1969,6 +1983,8 @@ static std::string unsupportedParamForm(const std::vector<Token> &toks, size_t l
       return "variadic template parameters are not supported";
     if (toks[i].kind == TokKind::Identifier && toks[i].text == "template")
       return "template template parameters are not supported";
+    if (punct(toks, i, "="))
+      return "default template arguments are not supported";
   }
   size_t first = next(toks, lt + 1);
   if (first < gt && toks[first].kind == TokKind::Identifier &&
@@ -2035,13 +2051,16 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
 }
 
 static void replaceFunctionNameInTokens(std::vector<Token> &fnToks, const std::string &oldName, const std::string &newName) {
-  size_t body = fnToks.size();
-  for (size_t i=0;i<fnToks.size();i++) if (punct(fnToks,i,"{")) { body=i; break; }
-  for (size_t i=0;i<body;i++) {
-    if (fnToks[i].kind==TokKind::Identifier && fnToks[i].text==oldName) {
-      size_t n = next(fnToks,i+1);
-      if (punct(fnToks,n,"(")) { fnToks[i].text = newName; return; }
-    }
+  for (size_t i=0;i<fnToks.size();i++) {
+    if (fnToks[i].kind!=TokKind::Identifier || fnToks[i].text!=oldName) continue;
+    size_t n = next(fnToks,i+1);
+    if (!punct(fnToks,n,"(")) continue;
+    // A call through `.`, `->` or `::` names a different function.
+    size_t prev = i;
+    while (prev > 0) { --prev; if (!trivia(fnToks[prev])) break; }
+    if (prev < i && (punct(fnToks,prev,".") || punct(fnToks,prev,"->") || punct(fnToks,prev,"::")))
+      continue;
+    fnToks[i].text = newName;
   }
 }
 
@@ -2394,116 +2413,166 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
     return mangled;
   };
 
-  std::vector<Token> out2; out2.reserve(out.size());
-  size_t firstCallOut2 = std::string::npos;
-  for (size_t i=0;i<out.size();i++) {
-    bool handled=false;
-    if (out[i].kind==TokKind::Identifier) {
-      for (const auto &ft : templates) {
-        if (out[i].text != ft.name) continue;
-        size_t la = next(out,i+1);
-        if (punct(out,la,"<")) {
-          int d=0; size_t gt=la;
-          for (; gt<out.size(); ++gt){ if(punct(out,gt,"<")) d++; else if(punct(out,gt,">")) { d--; if(d==0) break; } }
-          size_t lp = next(out, gt+1);
-          if (gt < out.size() && punct(out,lp,"(")) {
-            std::vector<std::string> args;
-            std::string cur;
-            int p2=0,b2=0,br2=0,a2=0;
-            for(size_t k=next(out,la+1); k<gt; k++){
-              const auto &tk=out[k];
-              if(tk.kind==TokKind::Punct){ if(tk.text=="(")p2++; else if(tk.text==")")p2--; else if(tk.text=="[")b2++; else if(tk.text=="]")b2--; else if(tk.text=="{")br2++; else if(tk.text=="}")br2--; else if(tk.text=="<")a2++; else if(tk.text==">"&&a2>0)a2--; if(tk.text==","&&p2==0&&b2==0&&br2==0&&a2==0){ while(!cur.empty()&&cur.back()==' ')cur.pop_back(); size_t s=0; while(s<cur.size()&&cur[s]==' ')s++; args.push_back(cur.substr(s)); cur.clear(); continue; } }
-              if(trivia(tk)){ if(!cur.empty()&&cur.back()!=' ') cur+=' '; continue; }
-              if(!cur.empty() && (std::isalnum((unsigned char)cur.back())||cur.back()=='_') && (std::isalnum((unsigned char)tk.text[0])||tk.text[0]=='_')) cur+=' ';
-              cur+=tk.text;
-            }
-            while(!cur.empty()&&cur.back()==' ')cur.pop_back(); size_t s0=0; while(s0<cur.size()&&cur[s0]==' ')s0++; if(s0<cur.size()) args.push_back(cur.substr(s0));
-            std::string mangled = ensureInstantiation(ft, args, out[i].line, out[i].column);
-            if (mangled.empty()) return false;
-            if (firstCallOut2 == std::string::npos) firstCallOut2 = out2.size();
-            Token rep = out[i]; rep.text = mangled; out2.push_back(rep);
-            i = gt; handled=true; break;
-          }
-        }
-        if (punct(out,la,"(")) {
-          int pd=0; size_t rp=la; for(;rp<out.size();rp++){ if(punct(out,rp,"(")) pd++; else if(punct(out,rp,")")) { pd--; if(pd==0) break; } }
-          if (rp>=out.size()) continue;
-          auto callArgs = splitCallArgs(out, la, rp);
-          // Parameter types, split on top-level commas only: a comma inside
-          // `vector<T, data_stack>` belongs to the type, not to the list.
-          std::vector<TypeNode> paramTypes;
-          size_t fpp=0; for(;fpp<ft.tokens.size();fpp++) if(punct(ft.tokens,fpp,"(")) break;
-          size_t fpr=fpp; int fpd2=0; for(;fpr<ft.tokens.size();fpr++){ if(punct(ft.tokens,fpr,"(")) fpd2++; else if(punct(ft.tokens,fpr,")")) { fpd2--; if(fpd2==0) break; } }
-          {
-            size_t start = next(ft.tokens, fpp+1);
-            int pd3=0, bd3=0, brd3=0, ad3=0;
-            for (size_t k=start; k<=fpr; k++) {
-              bool split = (k == fpr);
-              if (!split && !trivia(ft.tokens[k]) && ft.tokens[k].kind==TokKind::Punct) {
-                const std::string &t = ft.tokens[k].text;
-                if (t=="(") ++pd3;
-                else if (t==")") { if (pd3>0) --pd3; }
-                else if (t=="[") ++bd3;
-                else if (t=="]") { if (bd3>0) --bd3; }
-                else if (t=="{") ++brd3;
-                else if (t=="}") { if (brd3>0) --brd3; }
-                else if (t=="<") ++ad3;
-                else if (t==">" && ad3>0) --ad3;
-                else if (t=="," && pd3==0 && bd3==0 && brd3==0 && ad3==0) split = true;
+  auto processStream = [&](std::vector<Token> &stream, std::vector<Token> &result,
+                           const std::map<std::string, std::string> &varTypes,
+                           size_t &firstCall) -> bool {
+    for (size_t i=0;i<stream.size();i++) {
+      bool handled=false;
+      if (stream[i].kind==TokKind::Identifier) {
+        for (const auto &ft : templates) {
+          if (stream[i].text != ft.name) continue;
+          size_t la = next(stream,i+1);
+          if (punct(stream,la,"<")) {
+            int d=0; size_t gt=la;
+            for (; gt<stream.size(); ++gt){ if(punct(stream,gt,"<")) d++; else if(punct(stream,gt,">")) { d--; if(d==0) break; } }
+            size_t lp = next(stream, gt+1);
+            if (gt < stream.size() && punct(stream,lp,"(")) {
+              std::vector<std::string> args;
+              std::string cur;
+              int p2=0,b2=0,br2=0,a2=0;
+              for(size_t k=next(stream,la+1); k<gt; k++){
+                const auto &tk=stream[k];
+                if(tk.kind==TokKind::Punct){ if(tk.text=="(")p2++; else if(tk.text==")")p2--; else if(tk.text=="[")b2++; else if(tk.text=="]")b2--; else if(tk.text=="{")br2++; else if(tk.text=="}")br2--; else if(tk.text=="<")a2++; else if(tk.text==">"&&a2>0)a2--; if(tk.text==","&&p2==0&&b2==0&&br2==0&&a2==0){ while(!cur.empty()&&cur.back()==' ')cur.pop_back(); size_t s=0; while(s<cur.size()&&cur[s]==' ')s++; args.push_back(cur.substr(s)); cur.clear(); continue; } }
+                if(trivia(tk)){ if(!cur.empty()&&cur.back()!=' ') cur+=' '; continue; }
+                if(!cur.empty() && (std::isalnum((unsigned char)cur.back())||cur.back()=='_') && (std::isalnum((unsigned char)tk.text[0])||tk.text[0]=='_')) cur+=' ';
+                cur+=tk.text;
               }
-              if (!split) continue;
-              size_t typeEnd = k;
-              splitParamDecl(ft.tokens, start, k, typeEnd);
-              TypeNode node;
-              if (parseTypeText(canonicalTypeText(ft.tokens, start, typeEnd), node))
-                paramTypes.push_back(node);
-              start = k + 1;
+              while(!cur.empty()&&cur.back()==' ')cur.pop_back(); size_t s0=0; while(s0<cur.size()&&cur[s0]==' ')s0++; if(s0<cur.size()) args.push_back(cur.substr(s0));
+              std::string mangled = ensureInstantiation(ft, args, stream[i].line, stream[i].column);
+              if (mangled.empty()) return false;
+              if (firstCall == std::string::npos) firstCall = result.size();
+              Token rep = stream[i]; rep.text = mangled; result.push_back(rep);
+              i = gt; handled=true; break;
             }
           }
-          std::vector<std::string> args; bool ok=true;
-          std::string failedParam, failedType;
-          size_t failedArg = 0;
-          for (size_t pi=0; pi<ft.params.size(); pi++) {
-            const auto &tp = ft.params[pi];
-            if (!tp.isType) { ok=false; break; }
-            std::string deduced;
-            for (size_t ai=0; ai<paramTypes.size() && ai<callArgs.size(); ai++) {
-              if (!typeMentionsParam(paramTypes[ai], tp.name)) continue;
-              std::string at = deduceArgType(callArgs[ai], vars);
-              if (at.empty()) {
-                if (failedParam.empty()) { failedParam = tp.name; failedArg = ai; }
-                continue;
+          if (punct(stream,la,"(")) {
+            int pd=0; size_t rp=la; for(;rp<stream.size();rp++){ if(punct(stream,rp,"(")) pd++; else if(punct(stream,rp,")")) { pd--; if(pd==0) break; } }
+            if (rp>=stream.size()) continue;
+            auto callArgs = splitCallArgs(stream, la, rp);
+            // Parameter types, split on top-level commas only: a comma inside
+            // `vector<T, data_stack>` belongs to the type, not to the list.
+            std::vector<TypeNode> paramTypes;
+            size_t fpp=0; for(;fpp<ft.tokens.size();fpp++) if(punct(ft.tokens,fpp,"(")) break;
+            size_t fpr=fpp; int fpd2=0; for(;fpr<ft.tokens.size();fpr++){ if(punct(ft.tokens,fpr,"(")) fpd2++; else if(punct(ft.tokens,fpr,")")) { fpd2--; if(fpd2==0) break; } }
+            {
+              size_t start = next(ft.tokens, fpp+1);
+              int pd3=0, bd3=0, brd3=0, ad3=0;
+              for (size_t k=start; k<=fpr; k++) {
+                bool split = (k == fpr);
+                if (!split && !trivia(ft.tokens[k]) && ft.tokens[k].kind==TokKind::Punct) {
+                  const std::string &t = ft.tokens[k].text;
+                  if (t=="(") ++pd3;
+                  else if (t==")") { if (pd3>0) --pd3; }
+                  else if (t=="[") ++bd3;
+                  else if (t=="]") { if (bd3>0) --bd3; }
+                  else if (t=="{") ++brd3;
+                  else if (t=="}") { if (brd3>0) --brd3; }
+                  else if (t=="<") ++ad3;
+                  else if (t==">" && ad3>0) --ad3;
+                  else if (t=="," && pd3==0 && bd3==0 && brd3==0 && ad3==0) split = true;
+                }
+                if (!split) continue;
+                size_t typeEnd = k;
+                splitParamDecl(ft.tokens, start, k, typeEnd);
+                TypeNode node;
+                if (parseTypeText(canonicalTypeText(ft.tokens, start, typeEnd), node))
+                  paramTypes.push_back(node);
+                start = k + 1;
               }
-              TypeNode concrete;
-              if (!parseTypeText(at, concrete)) {
+            }
+            std::vector<std::string> args; bool ok=true;
+            std::string failedParam, failedType;
+            size_t failedArg = 0;
+            for (size_t pi=0; pi<ft.params.size(); pi++) {
+              const auto &tp = ft.params[pi];
+              if (!tp.isType) { ok=false; break; }
+              std::string deduced;
+              for (size_t ai=0; ai<paramTypes.size() && ai<callArgs.size(); ai++) {
+                if (!typeMentionsParam(paramTypes[ai], tp.name)) continue;
+                std::string at = deduceArgType(callArgs[ai], varTypes);
+                if (at.empty()) {
+                  if (failedParam.empty()) { failedParam = tp.name; failedArg = ai; }
+                  continue;
+                }
+                TypeNode concrete;
+                if (!parseTypeText(at, concrete)) {
+                  if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
+                  continue;
+                }
+                std::string binding;
+                if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) { deduced = binding; break; }
                 if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
-                continue;
               }
-              std::string binding;
-              if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) { deduced = binding; break; }
-              if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
+              if (deduced.empty()) { ok=false; break; }
+              args.push_back(deduced);
             }
-            if (deduced.empty()) { ok=false; break; }
-            args.push_back(deduced);
+            if (!ok && !failedParam.empty()) {
+              std::string message = "cannot deduce template parameter '" + failedParam +
+                                    "' of '" + ft.name + "' from argument " +
+                                    std::to_string(failedArg+1);
+              if (!failedType.empty()) message += " of type '" + failedType + "'";
+              diags.error(message, filename, stream[i].line, stream[i].column);
+              return false;
+            }
+            if (!ok || args.size()!=ft.params.size()) continue;
+            std::string mangled = ensureInstantiation(ft, args, stream[i].line, stream[i].column);
+            if (mangled.empty()) return false;
+            if (firstCall == std::string::npos) firstCall = result.size();
+            Token rep = stream[i]; rep.text = mangled; result.push_back(rep);
+            handled=true; break;
           }
-          if (!ok && !failedParam.empty()) {
-            std::string message = "cannot deduce template parameter '" + failedParam +
-                                  "' of '" + ft.name + "' from argument " +
-                                  std::to_string(failedArg+1);
-            if (!failedType.empty()) message += " of type '" + failedType + "'";
-            diags.error(message, filename, out[i].line, out[i].column);
-            return false;
-          }
-          if (!ok || args.size()!=ft.params.size()) continue;
-          std::string mangled = ensureInstantiation(ft, args, out[i].line, out[i].column);
-          if (mangled.empty()) return false;
-          if (firstCallOut2 == std::string::npos) firstCallOut2 = out2.size();
-          Token rep = out[i]; rep.text = mangled; out2.push_back(rep);
-          handled=true; break;
         }
       }
+      if (!handled) result.push_back(stream[i]);
     }
-    if (!handled) out2.push_back(out[i]);
+    return true;
+  };
+
+  std::vector<Token> out2; out2.reserve(out.size());
+  size_t firstCallOut2 = std::string::npos;
+  if (!processStream(out, out2, vars, firstCallOut2)) return false;
+
+  // An instantiated body may call another function template: rewrite those
+  // calls the same way, repeating until no new instantiation appears.  Each
+  // definition gets its own variable-type map so two instantiations that use
+  // the same parameter name for different types do not collide.
+  for (;;) {
+    std::vector<Token> stream = instantiatedDefs;
+    instantiatedDefs.clear();
+    std::vector<Token> rewritten;
+    size_t begin = 0;
+    while (begin < stream.size()) {
+      int depth = 0;
+      size_t end = stream.size();
+      bool started = false;
+      for (size_t k = begin; k < stream.size(); ++k) {
+        if (punct(stream, k, "{")) { ++depth; started = true; }
+        else if (punct(stream, k, "}") && depth > 0) {
+          if (--depth == 0) { end = k + 1; break; }
+        }
+      }
+      if (!started) break;
+      std::vector<Token> def(stream.begin() + static_cast<ptrdiff_t>(begin),
+                             stream.begin() + static_cast<ptrdiff_t>(end));
+      auto defVars = collectSimpleVarTypes(def);
+      std::vector<Token> defOut;
+      size_t ignoredCall = std::string::npos;
+      if (!processStream(def, defOut, defVars, ignoredCall)) return false;
+      rewritten.insert(rewritten.end(), defOut.begin(), defOut.end());
+      begin = end;
+    }
+    if (begin < stream.size())
+      rewritten.insert(rewritten.end(), stream.begin() + static_cast<ptrdiff_t>(begin),
+                       stream.end());
+    bool fresh = !instantiatedDefs.empty();
+    // Callees must precede their callers: a definition emitted earlier cannot
+    // call a function defined later in C without a forward declaration.
+    std::vector<Token> next;
+    next.reserve(instantiatedDefs.size() + rewritten.size());
+    next.insert(next.end(), instantiatedDefs.begin(), instantiatedDefs.end());
+    next.insert(next.end(), rewritten.begin(), rewritten.end());
+    instantiatedDefs.swap(next);
+    if (!fresh) break;
   }
 
   // An instantiated function body may itself name a class template, and an
