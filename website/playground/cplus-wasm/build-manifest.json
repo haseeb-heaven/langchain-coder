@@ -12,16 +12,16 @@
     "clang 24.0.0git",
     "node v26.15.1"
   ],
-  "wasmTag": "v35",
+  "wasmTag": "v43",
   "loweringFrontend": {
     "sources": {
       "website/playground/cplus-wasm/src/frontend.cpp": "709c86710d8dee4f00f8ffa0f7c8b0addba9b3048595200b7729024610ea4846",
       "compiler/Diagnostics.cpp": "33354709bcd68f2a8f205b455d6d507b7cc3b67345c173ba76244fc5955400cf",
       "compiler/Sema/CPlusLexer.cpp": "dcd7ded5131c89572f717d3fa6c45264be0d7688ddd86f37aa9e8ec70bb0f239",
-      "compiler/Sema/CPlusRewriter.cpp": "f49d93b55c8f5736a3ce6f82bf113d8c9dcaed658a96615509b5a0332d05bb16",
+      "compiler/Sema/CPlusRewriter.cpp": "eb109df13e35f799126a38b6d9514f0d5053d57920250be3531793e143b0f9d8",
       "compiler/Sema/StlTemplateLowering.cpp": "3b2b04d9f366a67ad32fac6d29ce1c46604a16531719b2bad93168fcb0fcd959",
       "compiler/Sema/RaiiLowering.cpp": "a271da81a53d6305cb35d8c7be230743a06008b071e38b7e09b161cde91a81f4",
-      "compiler/Sema/StaticBoundsCheck.cpp": "d6b8da456a0125c545775949bc7c4923fc5d28a00c8a0716354ac68724b39f24",
+      "compiler/Sema/StaticBoundsCheck.cpp": "eff478b56256ccd72a2d03047e2a007dcaa08a77f2d648ca8ab156550f7b1556",
       "compiler/Sema/NonNullCheck.cpp": "29b85a12fbab3e2e0362606dd0b6895e479639f135c6b229343f207f6e0a5134",
       "compiler/Sema/SourceLifetimeCheck.cpp": "ae1474c03477f7cce677700c5711ba5f7f1d9c3d24d4cee999677abf6f8b2616",
       "compiler/Sema/SourceEscapeCheck.cpp": "98f277d8986b3aa6c7321613c0e1d9ed2c35493aef00fc51f89f60938d558725",
@@ -42,8 +42,8 @@
     ]
   },
   "outputs": {
-    "cplus-frontend.js": "afd5e2ba3e0ea78b06eabd4eb54edeaa31d22925ff38e2df4a8bdbd08e8e17b2",
-    "cplus-frontend.v35.wasm": "feaf9ff7e47c35c42cfb5a9c9f422f0a6069c10c3e020ad82067b23b06c0d775",
+    "cplus-frontend.js": "eb7415fafd2f7c6ad6bbe61a916314e8a022a2f62582c0972097cd74ff93fdf1",
+    "cplus-frontend.v43.wasm": "daad801d80acc4b7251563aa7c64be653dc0f11e218177a8468419637b187aa2",
     "cplus-sdk.js": "1aa63185b4c1cabf27c6dd34e2c440fd4efda963f0ecb90a1238195a888fe750"
   },
   "pinned": {

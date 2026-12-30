@@ -3310,6 +3310,31 @@ public:
         }
       }
     }
+    // Address-of-element on a tracked heap pointer carries the same
+    // allocation identity with the constant displacement applied:
+    // `int *q = &p[1];` (issue #962).
+    if (const auto *uo = dyn_cast<UnaryOperator>(x)) {
+      if (uo->getOpcode() == UO_AddrOf) {
+        const Expr *sub = uo->getSubExpr()->IgnoreParenImpCasts();
+        if (const auto *ase = dyn_cast<ArraySubscriptExpr>(sub)) {
+          const HeapAllocState *base = heapStateOf(ase->getBase());
+          if (base && base->bytes >= 0) {
+            llvm::APSInt k;
+            if (knownConst(ase->getIdx(), k) && fits64(k)) {
+              static thread_local HeapAllocState shiftedAddr;
+              shiftedAddr = *base;
+              const auto *pt =
+                  ase->getBase()->getType()->getAs<PointerType>();
+              unsigned long long es =
+                  pt ? ctx_.getTypeSize(pt->getPointeeType()) / 8u : 0;
+              shiftedAddr.baseOffset +=
+                  k.getSExtValue() * static_cast<long long>(es);
+              return &shiftedAddr;
+            }
+          }
+        }
+      }
+    }
     std::string identity = identityKey(e);
     if (!identity.empty()) {
       auto iit = identityAllocs_.find(identity);
@@ -6953,13 +6978,15 @@ public:
     return true;
   }
 
-  // Only the controlling expression and the selected association of a
-  // `_Generic` are evaluated (C11 6.5.1.1).  An out-of-bounds constant in an
-  // unselected arm is not an access and must not be rejected (issue #941).
+  // The controlling expression of a `_Generic` selection is not evaluated
+  // (C11 6.5.1.1p2), so an out-of-bounds access in it is not a violation
+  // (issue #967).  Only the selected association is evaluated; an
+  // out-of-bounds constant in an unselected arm is not an access either
+  // (issue #941).
   bool TraverseGenericSelectionExpr(GenericSelectionExpr *op) {
     if (!report_ || op->isResultDependent())
       return RecursiveASTVisitor::TraverseGenericSelectionExpr(op);
-    bool r = TraverseStmt(op->getControllingExpr());
+    bool r = true;
     if (Expr *sel = op->getResultExpr())
       r &= TraverseStmt(sel);
     return r;
@@ -7669,6 +7696,52 @@ public:
           // for the verified `p = reallocTemp` rebind, which carries the new
           // allocation's extent (set above).
           auto hit = heapAllocs_.find(declKey(vd));
+          // Issue #962: alias assignments and compound pointer steps must
+          // carry the allocation identity with the displacement applied.
+          // `q = p;` inherits p's extent; `q += K` / `q -= K` (and the
+          // equivalent `q = &p[K]`) shifts the base offset instead of
+          // erasing the extent and leaving the alias unchecked.
+          bool keptExtent = false;
+          if (op->getOpcode() == BO_AddAssign ||
+              op->getOpcode() == BO_SubAssign) {
+            QualType lty = op->getLHS()->getType();
+            const auto *pt = lty->getAs<PointerType>();
+            llvm::APSInt k;
+            if (pt && knownConst(op->getRHS(), k) && fits64(k) &&
+                !pt->getPointeeType()->isVoidType() &&
+                !pt->getPointeeType()->isIncompleteType()) {
+              const HeapAllocState *cur = heapStateOf(lhs);
+              if (!cur)
+                cur = heapStateOfVar(vd);
+              unsigned long long es =
+                  ctx_.getTypeSize(pt->getPointeeType()) / 8u;
+              if (cur && cur->bytes >= 0 && es) {
+                long long n = k.getSExtValue();
+                if (op->getOpcode() == BO_SubAssign)
+                  n = -n;
+                HeapAllocState st = *cur;
+                st.decl = vd;
+                st.baseOffset += n * static_cast<long long>(es);
+                heapAllocs_[declKey(vd)] = st;
+                identityAllocs_[identityKeyForDecl(vd)] = st;
+                keptExtent = true;
+              }
+            }
+          } else if (op->getOpcode() == BO_Assign) {
+            const HeapAllocState *rs = heapStateOf(op->getRHS());
+            if (!rs)
+              if (const auto *rref =
+                      dyn_cast<DeclRefExpr>(stripStmtExpr(op->getRHS())))
+                if (const auto *rvd = dyn_cast<VarDecl>(rref->getDecl()))
+                  rs = heapStateOfVar(rvd);
+            if (rs && rs->bytes >= 0 && !rs->provenanceLost) {
+              HeapAllocState st = *rs;
+              st.decl = vd;
+              heapAllocs_[declKey(vd)] = st;
+              identityAllocs_[identityKeyForDecl(vd)] = st;
+              keptExtent = true;
+            }
+          }
           bool isReallocRebind =
               !reallocRebindOwner_.empty() &&
               reallocRebindOwner_ == declKey(vd) &&
@@ -7697,7 +7770,7 @@ public:
             isReallocRebind = true;
           }
           if (hit != heapAllocs_.end() && hit->second.decl == vd &&
-              !isReallocRebind) {
+              !isReallocRebind && !keptExtent) {
             heapAllocs_.erase(hit);
             identityAllocs_.erase(identityKeyForDecl(vd));
           }

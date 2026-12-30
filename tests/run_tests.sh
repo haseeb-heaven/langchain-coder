@@ -696,6 +696,19 @@ if matches "issue_972"; then
   fi
 fi
 
+# --- defect #961: VLA typedef dynamic/alias bounds --------------------------
+
+if matches "issue_961"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_961.sh" \
+      >"$OUT/issue_961.suite.log" 2>&1; then
+    pass "issue_961"
+  else
+    cat "$OUT/issue_961.suite.log" >&2
+    fail "issue_961" "see tests/out/issue_961.suite.log"
+  fi
+fi
+
 # --- defect #979: try body after if/while/for/do marked no-opt -----------
 
 if matches "issue_979"; then

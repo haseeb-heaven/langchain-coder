@@ -10852,6 +10852,1484 @@ collectScopedArrayExtents(const std::string &source) {
   return out;
 }
 
+namespace {
+
+/// A function-scope variably-modified typedef (`typedef int Vec[n];`).
+struct VlaTypedefInfo {
+  std::vector<std::string> dims; ///< source text of each dimension expression
+  size_t declTok = kNPos;
+  size_t scopeBegin = kNPos;
+  size_t scopeEnd = kNPos;
+  std::string baseType;   ///< scalar type word (used to match element pointers)
+  size_t prefixDims = 0;  ///< leading array dims added by the typedef itself
+  int pointerLevels = 0;  ///< pointer nesting in the typedef type
+};
+
+/// An object or pointer declared through a VLA typedef.  `dims` mirrors the
+/// subscript chain: an empty entry means that subscript is not bounded here
+/// (the pointer-indexing step of `Vec *`).
+struct VlaTypedefDimChange {
+  size_t pos = kNPos;
+  size_t dimIdx = 0;
+  std::string expr;
+  long shift = 0;
+  std::string shiftExpr;
+  std::string baseName;
+};
+
+struct VlaTypedefVarInfo {
+  std::string name;
+  std::string baseType;
+  std::vector<std::string> dims;
+  std::vector<std::string> tmpNames;
+  std::vector<VlaTypedefDimChange> changes;
+  std::map<std::string, std::string> tempByExpr;
+  size_t declTok = kNPos;
+  size_t declEndTok = kNPos;
+  size_t tempDeclOffset = 0;
+  size_t scopeBegin = kNPos;
+  size_t scopeEnd = kNPos;
+  size_t objectDims = 0;
+  size_t pointerStart = kNPos;
+  int pointerLevels = 0;
+  bool pointer = false;
+  bool scalarPointer = false;
+};
+
+static bool isSimpleIntegerLiteral(const std::string &s) {
+  if (s.empty())
+    return false;
+  for (char c : s)
+    if (c < '0' || c > '9')
+      return false;
+  return true;
+}
+
+/// Issue #961: instrument subscripts through VLA typedef objects
+/// (`typedef int Vec[n]; Vec v; v[i]`) and their aliases (`Vec arr[2]`,
+/// `Vec *pv`) against the typedef's extent.  Plain VLAs are lowered to
+/// tracked allocations; a VLA typedef keeps its native C type, so it needs
+/// its own runtime guard.  The extent expression is bound once at each
+/// object declaration, matching C's single evaluation of the size.
+static void collectVlaTypedefBounds(
+    const std::string &src, std::vector<CheckedBoundsSite> &outSites,
+    std::vector<SafetyInsertion> &outEdits) {
+  std::vector<Token> toks = lexCPlus(src);
+  TokenStream ts(toks);
+  std::vector<size_t> sig;
+  for (size_t i = 0; i < toks.size(); ++i)
+    if (!ts.isTrivia(i) && toks[i].kind != TokKind::EndOfFile)
+      sig.push_back(i);
+  if (sig.empty())
+    return;
+
+  auto stmtHasTypedef = [&](size_t pos) {
+    for (size_t k = pos; k > 0;) {
+      size_t p = ts.prevSig(k);
+      if (p == kNPos)
+        break;
+      if (ts.isPunct(p, ";") || ts.isPunct(p, "{") || ts.isPunct(p, "}"))
+        break;
+      if (ts.isIdent(p, "typedef"))
+        return true;
+      k = p;
+    }
+    return false;
+  };
+  auto isQualifierTok = [&](size_t idx) {
+    return toks[idx].kind == TokKind::Identifier &&
+           (toks[idx].text == "const" || toks[idx].text == "volatile" ||
+            toks[idx].text == "restrict");
+  };
+  auto enclosingScope = [&](size_t pos, size_t *begin, size_t *end) {
+    enclosingBlock(ts, pos, begin, end);
+  };
+
+  std::map<std::string, std::vector<VlaTypedefInfo>> typedefs;
+  // Direct variably-modified array typedefs: `typedef int Vec[n];`.
+  for (size_t i = 0; i < toks.size(); ++i) {
+    if (toks[i].kind != TokKind::Identifier)
+      continue;
+    size_t lb = ts.nextSig(i);
+    if (!ts.isPunct(lb, "["))
+      continue;
+    if (!stmtHasTypedef(i))
+      continue;
+    size_t scopeBegin = kNPos, scopeEnd = kNPos;
+    enclosingScope(i, &scopeBegin, &scopeEnd);
+    if (scopeBegin == kNPos)
+      continue;
+    VlaTypedefInfo info;
+    info.declTok = i;
+    info.scopeBegin = scopeBegin;
+    info.scopeEnd = scopeEnd;
+    size_t prev = ts.prevSig(i);
+    if (prev != kNPos && toks[prev].kind == TokKind::Identifier)
+      info.baseType = toks[prev].text;
+    size_t cursor = lb;
+    while (ts.isPunct(cursor, "[")) {
+      size_t rb = ts.matchBracket(cursor);
+      if (rb == kNPos || rb == ts.nextSig(cursor))
+        break;
+      std::string ex = sliceAlias(src, toks, ts.nextSig(cursor), rb);
+      if (ex.empty()) {
+        info.dims.clear();
+        break;
+      }
+      info.dims.push_back(ex);
+      cursor = ts.nextSig(rb);
+    }
+    if (!info.dims.empty())
+      typedefs[toks[i].text].push_back(std::move(info));
+  }
+  auto lookupTypedef = [&](const std::string &name, size_t pos,
+                           VlaTypedefInfo *out) -> bool {
+    auto it = typedefs.find(name);
+    if (it == typedefs.end())
+      return false;
+    for (size_t k = it->second.size(); k > 0; --k) {
+      const VlaTypedefInfo &td = it->second[k - 1];
+      if (td.declTok >= pos)
+        continue;
+      if (td.scopeBegin != kNPos &&
+          (pos < td.scopeBegin ||
+           (td.scopeEnd != kNPos && pos > td.scopeEnd)))
+        continue;
+      *out = td;
+      return true;
+    }
+    return false;
+  };
+  // typedef-of-typedef chains, array aliases and pointer aliases:
+  // `typedef Vec Vec2;`, `typedef Vec Arr[2];`, `typedef Vec *VP;`.
+  for (int round = 0; round < 8; ++round) {
+    bool added = false;
+    for (size_t i = 0; i < toks.size(); ++i) {
+      if (toks[i].kind != TokKind::Identifier)
+        continue;
+      VlaTypedefInfo base;
+      if (!lookupTypedef(toks[i].text, i, &base))
+        continue;
+      if (!stmtHasTypedef(i))
+        continue;
+      size_t scopeBegin = kNPos, scopeEnd = kNPos;
+      enclosingScope(i, &scopeBegin, &scopeEnd);
+      if (scopeBegin == kNPos)
+        continue;
+      size_t cursor = ts.nextSig(i);
+      while (cursor != kNPos) {
+        int stars = 0;
+        while (cursor != kNPos &&
+               (ts.isPunct(cursor, "*") || isQualifierTok(cursor))) {
+          if (ts.isPunct(cursor, "*"))
+            ++stars;
+          cursor = ts.nextSig(cursor);
+        }
+        if (cursor == kNPos || toks[cursor].kind != TokKind::Identifier)
+          break;
+        size_t nameTok = cursor;
+        cursor = ts.nextSig(nameTok);
+        std::vector<std::string> suffixDims;
+        while (ts.isPunct(cursor, "[")) {
+          size_t rb = ts.matchBracket(cursor);
+          if (rb == kNPos || rb == ts.nextSig(cursor))
+            break;
+          std::string ex = sliceAlias(src, toks, ts.nextSig(cursor), rb);
+          if (ex.empty())
+            break;
+          suffixDims.push_back(ex);
+          cursor = ts.nextSig(rb);
+        }
+        VlaTypedefInfo info;
+        info.declTok = nameTok;
+        info.scopeBegin = scopeBegin;
+        info.scopeEnd = scopeEnd;
+        info.baseType = base.baseType;
+        if (stars > 0) {
+          info.pointerLevels = base.pointerLevels + stars;
+          info.dims = base.dims;
+          info.prefixDims = base.prefixDims;
+        } else if (!suffixDims.empty()) {
+          info.pointerLevels = base.pointerLevels;
+          info.prefixDims = suffixDims.size() + base.prefixDims;
+          info.dims = suffixDims;
+          info.dims.insert(info.dims.end(), base.dims.begin(),
+                           base.dims.end());
+        } else {
+          info.pointerLevels = base.pointerLevels;
+          info.dims = base.dims;
+          info.prefixDims = base.prefixDims;
+        }
+        auto &vec = typedefs[toks[nameTok].text];
+        VlaTypedefInfo *slot = nullptr;
+        for (VlaTypedefInfo &e : vec)
+          if (e.declTok == nameTok)
+            slot = &e;
+        if (!slot) {
+          vec.push_back(std::move(info));
+          added = true;
+        } else if (slot->dims != info.dims ||
+                   slot->prefixDims != info.prefixDims ||
+                   slot->pointerLevels != info.pointerLevels) {
+          *slot = std::move(info);
+          added = true;
+        }
+        if (!ts.isPunct(cursor, ","))
+          break;
+        cursor = ts.nextSig(cursor);
+      }
+    }
+    if (!added)
+      break;
+  }
+  if (typedefs.empty())
+    return;
+
+  std::vector<VlaTypedefVarInfo> vars;
+  std::map<std::string, std::vector<size_t>> varsByName;
+  auto findVar = [&](const std::string &name, size_t pos)
+      -> VlaTypedefVarInfo * {
+    auto it = varsByName.find(name);
+    if (it == varsByName.end())
+      return nullptr;
+    VlaTypedefVarInfo *found = nullptr;
+    for (size_t idx : it->second) {
+      VlaTypedefVarInfo &cand = vars[idx];
+      if (cand.declTok >= pos)
+        continue;
+      if (cand.scopeBegin != kNPos &&
+          (pos < cand.scopeBegin ||
+           (cand.scopeEnd != kNPos && pos > cand.scopeEnd)))
+        continue;
+      found = &cand;
+    }
+    return found;
+  };
+  auto trimRange = [&](size_t &a, size_t &b) {
+    while (a < b && ts.isTrivia(a))
+      ++a;
+    while (b > a && ts.isTrivia(b - 1))
+      --b;
+  };
+  auto stripParensRange = [&](size_t &a, size_t &b) {
+    for (;;) {
+      trimRange(a, b);
+      if (a < b && ts.isPunct(a, "(")) {
+        size_t rp = ts.matchParen(a);
+        size_t last = ts.prevSig(b);
+        if (rp != kNPos && last != kNPos && rp == last) {
+          a = ts.nextSig(a);
+          b = rp;
+          continue;
+        }
+      }
+      break;
+    }
+  };
+  auto subtractOffset = [&](const std::string &base, long off) {
+    if (off == 0)
+      return base;
+    if (isSimpleIntegerLiteral(base)) {
+      long v = std::atol(base.c_str()) - off;
+      if (v < 0)
+        v = 0;
+      return std::to_string(v);
+    }
+    if (off > 0)
+      return "((" + base + ") - " + std::to_string(off) + ")";
+    return "((" + base + ") + " + std::to_string(-off) + ")";
+  };
+  auto effectiveShiftExpr = [&](VlaTypedefVarInfo *var, size_t dimIdx,
+                                size_t pos) -> std::string {
+    std::string val = "0";
+    for (const VlaTypedefDimChange &ch : var->changes)
+      if (ch.pos < pos && ch.dimIdx == dimIdx) {
+        if (!ch.shiftExpr.empty())
+          val = ch.shiftExpr;
+        else if (ch.shift != 0)
+          val = std::to_string(ch.shift);
+        else
+          val = "0";
+      }
+    return val;
+  };
+  auto effectiveBaseName = [&](VlaTypedefVarInfo *var, size_t dimIdx,
+                               size_t pos) -> std::string {
+    std::string val;
+    for (const VlaTypedefDimChange &ch : var->changes)
+      if (ch.pos < pos && ch.dimIdx == dimIdx && !ch.baseName.empty())
+        val = ch.baseName;
+    return val;
+  };
+  auto containsIdentifier = [](const std::string &expr) {
+    for (char c : expr)
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')
+        return true;
+    return false;
+  };
+  auto combineShiftExpr = [](const std::string &base, int sign,
+                             const std::string &term) -> std::string {
+    if (term.empty() || term == "0")
+      return base;
+    std::string rhs = sign < 0 ? "-(" + term + ")" : term;
+    if (base.empty() || base == "0")
+      return rhs;
+    return "((" + base + ") + (" + rhs + "))";
+  };
+  auto scaleShiftExpr = [](const std::string &expr, size_t from,
+                           size_t to) -> std::string {
+    if (from == to || expr.empty() || expr == "0")
+      return expr;
+    if (from > to && from % to == 0) {
+      size_t factor = from / to;
+      if (factor == 1)
+        return expr;
+      return "((" + expr + ") * " + std::to_string(factor) + ")";
+    }
+    if (to > from && to % from == 0) {
+      size_t factor = to / from;
+      if (factor == 1)
+        return expr;
+      return "((" + expr + ") / " + std::to_string(factor) + ")";
+    }
+    return std::string();
+  };
+  auto inferRowBound = [&](size_t from, size_t to, size_t declPos,
+                           std::string *shiftOut,
+                           std::string *baseOut) -> std::string {
+    *baseOut = std::string();
+    struct RVal {
+      bool valid = false;
+      bool isPointer = false;
+      std::string bound;
+      std::string shift;
+      std::string baseName;
+      std::string scalarExpr;
+    };
+    auto rawSlice = [&](size_t a, size_t b) -> std::string {
+      std::string out = sliceAlias(src, toks, a, b);
+      if (!out.empty())
+        return out;
+      for (size_t k = a; k < b; ++k) {
+        if (ts.isTrivia(k))
+          continue;
+        if (!out.empty())
+          out += " ";
+        out += toks[k].text;
+      }
+      return out;
+    };
+    auto boundOf = [&](VlaTypedefVarInfo *obj) -> std::string {
+      if (!obj || obj->dims.empty())
+        return std::string();
+      if (obj->pointerLevels == 0) {
+        if (obj->objectDims > 0)
+          return obj->dims[0];
+        return std::string("1");
+      }
+      if (!obj->dims[0].empty())
+        return obj->dims[0];
+      return std::string();
+    };
+    auto evalRow = [&](auto &&self, size_t a, size_t b) -> RVal {
+      RVal bad;
+      stripParensRange(a, b);
+      if (a >= b)
+        return bad;
+      std::vector<std::pair<std::pair<size_t, size_t>, int>> segs;
+      int par = 0, brk = 0, brc = 0;
+      int sign = 1;
+      size_t segStart = a;
+      for (size_t k = a; k < b; ++k) {
+        if (ts.isTrivia(k))
+          continue;
+        if (ts.isPunct(k, "(")) { ++par; continue; }
+        if (ts.isPunct(k, ")")) { if (par > 0) --par; continue; }
+        if (ts.isPunct(k, "[")) { ++brk; continue; }
+        if (ts.isPunct(k, "]")) { if (brk > 0) --brk; continue; }
+        if (ts.isPunct(k, "{")) { ++brc; continue; }
+        if (ts.isPunct(k, "}")) { if (brc > 0) --brc; continue; }
+        if (par || brk || brc)
+          continue;
+        if (ts.isPunct(k, "+") || ts.isPunct(k, "-")) {
+          if (k == segStart) {
+            if (ts.isPunct(k, "-"))
+              sign = -sign;
+            segStart = ts.nextSig(k);
+            continue;
+          }
+          segs.push_back({{segStart, k}, sign});
+          sign = ts.isPunct(k, "+") ? 1 : -1;
+          segStart = ts.nextSig(k);
+        }
+      }
+      segs.push_back({{segStart, b}, sign});
+      if (segs.size() > 1) {
+        RVal ptr;
+        std::vector<std::pair<int, std::string>> scalars;
+        int ptrCount = 0;
+        for (const auto &seg : segs) {
+          if (seg.first.first >= seg.first.second)
+            return bad;
+          RVal t = self(self, seg.first.first, seg.first.second);
+          if (!t.valid)
+            return bad;
+          if (t.isPointer) {
+            ptr = t;
+            ++ptrCount;
+          } else {
+            scalars.push_back({seg.second, t.scalarExpr});
+          }
+        }
+        if (ptrCount > 1)
+          return bad;
+        if (ptrCount == 1) {
+          for (const auto &sc : scalars)
+            ptr.shift =
+                combineShiftExpr(ptr.shift, sc.first, sc.second);
+          return ptr;
+        }
+        RVal scalar;
+        scalar.valid = true;
+        for (const auto &sc : scalars)
+          scalar.scalarExpr =
+              combineShiftExpr(scalar.scalarExpr, sc.first, sc.second);
+        return scalar;
+      }
+      if (ts.isPunct(a, "(")) {
+        size_t rp = ts.matchParen(a);
+        if (rp != kNPos && rp < b) {
+          bool hasStar = false;
+          for (size_t k = ts.nextSig(a); k < rp; k = ts.nextSig(k))
+            if (ts.isPunct(k, "*"))
+              hasStar = true;
+          if (hasStar) {
+            size_t rest = ts.nextSig(rp);
+            if (rest < b)
+              return self(self, rest, b);
+          }
+        }
+      }
+      if (ts.isPunct(a, "&")) {
+        size_t id = ts.nextSig(a);
+        if (id >= b || toks[id].kind != TokKind::Identifier)
+          return bad;
+        VlaTypedefVarInfo *obj = findVar(toks[id].text, declPos);
+        std::string base = boundOf(obj);
+        if (base.empty())
+          return bad;
+        std::string shift = "0";
+        size_t cursor = ts.nextSig(id);
+        if (cursor < b && ts.isPunct(cursor, "[")) {
+          size_t rb = ts.matchBracket(cursor);
+          if (rb == kNPos || rb >= b)
+            return bad;
+          std::string idx = rawSlice(ts.nextSig(cursor), rb);
+          if (idx.empty())
+            return bad;
+          shift = combineShiftExpr("0", 1, idx);
+          cursor = ts.nextSig(rb);
+        }
+        if (cursor != kNPos && cursor < b)
+          return bad;
+        RVal p;
+        p.valid = true;
+        p.isPointer = true;
+        p.bound = base;
+        p.shift = shift;
+        p.baseName =
+            (obj->pointerLevels > 0 && obj->pointerStart != kNPos)
+                ? effectiveBaseName(obj, obj->pointerStart, declPos)
+                : toks[id].text;
+        if (p.baseName.empty())
+          p.baseName = toks[id].text;
+        return p;
+      }
+      if (toks[a].kind == TokKind::Identifier) {
+        size_t cursor = ts.nextSig(a);
+        if (cursor != kNPos && cursor < b)
+          return bad;
+        VlaTypedefVarInfo *obj = findVar(toks[a].text, declPos);
+        std::string base = boundOf(obj);
+        if (!base.empty()) {
+          RVal p;
+          p.valid = true;
+          p.isPointer = true;
+          p.bound = base;
+          p.shift = "0";
+          p.baseName = toks[a].text;
+          if (obj->pointerLevels > 0 && obj->pointerStart != kNPos) {
+            p.shift =
+                effectiveShiftExpr(obj, obj->pointerStart, declPos);
+            std::string inherited =
+                effectiveBaseName(obj, obj->pointerStart, declPos);
+            if (!inherited.empty())
+              p.baseName = inherited;
+          }
+          return p;
+        }
+      }
+      RVal scalar;
+      scalar.valid = true;
+      scalar.scalarExpr = rawSlice(a, b);
+      if (scalar.scalarExpr.empty())
+        return bad;
+      return scalar;
+    };
+    RVal ev = evalRow(evalRow, from, to);
+    if (!ev.valid || !ev.isPointer || ev.bound.empty())
+      return std::string();
+    *shiftOut = ev.shift.empty() ? "0" : ev.shift;
+    *baseOut = ev.baseName;
+    return ev.bound;
+  };
+
+  for (size_t i = 0; i < toks.size(); ++i) {
+    if (toks[i].kind != TokKind::Identifier)
+      continue;
+    VlaTypedefInfo td;
+    if (!lookupTypedef(toks[i].text, i, &td))
+      continue;
+    if (i == td.declTok || stmtHasTypedef(i))
+      continue;
+    size_t scopeBegin = kNPos, scopeEnd = kNPos;
+    enclosingScope(i, &scopeBegin, &scopeEnd);
+    if (scopeBegin == kNPos)
+      continue;
+    size_t pv = ts.prevSig(i);
+    bool declCtx =
+        pv == kNPos || ts.isPunct(pv, ";") || ts.isPunct(pv, "{") ||
+        ts.isPunct(pv, "}") || ts.isPunct(pv, "(") ||
+        (toks[pv].kind == TokKind::Identifier &&
+         (toks[pv].text == "const" || toks[pv].text == "volatile" ||
+          toks[pv].text == "restrict" || toks[pv].text == "static" ||
+          toks[pv].text == "extern"));
+    if (!declCtx && pv != kNPos &&
+        toks[pv].kind == TokKind::Identifier) {
+      VlaTypedefInfo prevTd;
+      declCtx = lookupTypedef(toks[pv].text, pv, &prevTd);
+    }
+    if (!declCtx)
+      continue;
+    size_t prevBoundary = kNPos;
+    for (size_t k = i; k > 0;) {
+      size_t p = ts.prevSig(k);
+      if (p == kNPos)
+        break;
+      if (ts.isPunct(p, ";") || ts.isPunct(p, "{") || ts.isPunct(p, "}")) {
+        prevBoundary = p;
+        break;
+      }
+      k = p;
+    }
+    size_t startTok =
+        prevBoundary == kNPos ? ts.nextSig(0) : ts.nextSig(prevBoundary);
+    if (startTok == kNPos)
+      startTok = i;
+
+    size_t cursor = ts.nextSig(i);
+    while (cursor != kNPos && !ts.isPunct(cursor, ";")) {
+      std::string initRowShift = "0";
+      std::string initRowBase;
+      int stars = 0;
+      while (cursor != kNPos &&
+             (ts.isPunct(cursor, "*") || isQualifierTok(cursor))) {
+        if (ts.isPunct(cursor, "*"))
+          ++stars;
+        cursor = ts.nextSig(cursor);
+      }
+      if (cursor == kNPos || toks[cursor].kind != TokKind::Identifier)
+        break;
+      size_t declarator = cursor;
+      cursor = ts.nextSig(declarator);
+      std::vector<std::string> ownDims;
+      size_t ownDimCount = 0;
+      size_t declEnd = declarator;
+      while (ts.isPunct(cursor, "[")) {
+        size_t rb = ts.matchBracket(cursor);
+        if (rb == kNPos || rb == ts.nextSig(cursor))
+          break;
+        std::string ex = sliceAlias(src, toks, ts.nextSig(cursor), rb);
+        if (ex.empty()) {
+          ownDims.clear();
+          break;
+        }
+        ownDims.push_back(ex);
+        ++ownDimCount;
+        declEnd = rb;
+        cursor = ts.nextSig(rb);
+      }
+      int totalPointerLevels = stars + td.pointerLevels;
+      std::vector<std::string> dims = ownDims;
+      size_t pointerStart = kNPos;
+      if (totalPointerLevels > 0) {
+        pointerStart = dims.size();
+        for (int s = 0; s < totalPointerLevels; ++s)
+          dims.push_back(std::string());
+      }
+      dims.insert(dims.end(), td.dims.begin(), td.dims.end());
+      size_t objectDims =
+          ownDimCount + (totalPointerLevels > 0 ? 0 : td.prefixDims);
+      if (dims.empty())
+        break;
+      if (cursor != kNPos && ts.isPunct(cursor, "=")) {
+        size_t initStart = ts.nextSig(cursor);
+        size_t initEnd = toks.size();
+        int par = 0, brk = 0, brc = 0;
+        for (size_t k = initStart; k < toks.size(); ++k) {
+          if (ts.isTrivia(k))
+            continue;
+          if (ts.isPunct(k, "("))
+            ++par;
+          else if (ts.isPunct(k, ")")) {
+            if (par > 0)
+              --par;
+          } else if (ts.isPunct(k, "["))
+            ++brk;
+          else if (ts.isPunct(k, "]")) {
+            if (brk > 0)
+              --brk;
+          } else if (ts.isPunct(k, "{"))
+            ++brc;
+          else if (ts.isPunct(k, "}")) {
+            if (brc > 0)
+              --brc;
+          } else if (par == 0 && brk == 0 && brc == 0 &&
+                     (ts.isPunct(k, ",") || ts.isPunct(k, ";"))) {
+            initEnd = k;
+            break;
+          }
+        }
+        if (totalPointerLevels == 1 && pointerStart != kNPos &&
+            initStart != kNPos && initEnd > initStart) {
+          std::string initShift = "0";
+          std::string initBase;
+          std::string bound =
+              inferRowBound(initStart, initEnd, i, &initShift, &initBase);
+          if (!bound.empty()) {
+            dims[pointerStart] = bound;
+            initRowShift = initShift;
+            initRowBase = initBase;
+          }
+        }
+        cursor = initEnd == toks.size() ? kNPos : initEnd;
+      }
+      VlaTypedefVarInfo var;
+      var.name = toks[declarator].text;
+      var.baseType = td.baseType;
+      var.dims = std::move(dims);
+      var.tmpNames.assign(var.dims.size(), std::string());
+      var.declTok = declarator;
+      var.declEndTok = declEnd;
+      var.tempDeclOffset = toks[startTok].offset;
+      var.scopeBegin = scopeBegin;
+      var.scopeEnd = scopeEnd;
+      var.pointer = totalPointerLevels > 0;
+      var.pointerLevels = totalPointerLevels;
+      var.objectDims = objectDims;
+      var.pointerStart = pointerStart;
+      if (pointerStart != kNPos && !initRowShift.empty() &&
+          initRowShift != "0")
+        var.changes.push_back({0, pointerStart, var.dims[pointerStart], 0,
+                               initRowShift, initRowBase});
+      size_t vidx = vars.size();
+      vars.push_back(std::move(var));
+      varsByName[vars[vidx].name].push_back(vidx);
+      if (cursor == kNPos || !ts.isPunct(cursor, ","))
+        break;
+      cursor = ts.nextSig(cursor);
+    }
+  }
+  // Collect pointer-to-scalar declarations (`int *p;`, `char *p = ...`)
+  // so later assignments and pointer arithmetic can update their bound.
+  for (size_t i = 0; i < toks.size(); ++i) {
+    if (toks[i].kind != TokKind::Identifier)
+      continue;
+    bool isPrimaryDecl = false;
+    auto vit0 = varsByName.find(toks[i].text);
+    if (vit0 != varsByName.end())
+      for (size_t idx : vit0->second)
+        if (vars[idx].declTok == i)
+          isPrimaryDecl = true;
+    if (isPrimaryDecl)
+      continue;
+    size_t p = ts.prevSig(i);
+    while (p != kNPos && isQualifierTok(p))
+      p = ts.prevSig(p);
+    if (p == kNPos || !ts.isPunct(p, "*"))
+      continue;
+    if (!inDeclarationContext(ts, i)) {
+      size_t beforeStar = ts.prevSig(p);
+      if (beforeStar == kNPos || !ts.isPunct(beforeStar, ","))
+        continue;
+    }
+    size_t t = p;
+    for (;;) {
+      size_t q = ts.prevSig(t);
+      if (q == kNPos)
+        break;
+      if (ts.isPunct(q, "*") || isQualifierTok(q)) {
+        t = q;
+        continue;
+      }
+      if (toks[q].kind == TokKind::Identifier) {
+        t = q;
+        break;
+      }
+      break;
+    }
+    bool haveBaseType = toks[t].kind == TokKind::Identifier;
+    size_t sb = kNPos, se = kNPos;
+    enclosingScope(i, &sb, &se);
+    if (sb == kNPos)
+      continue;
+    size_t prevBoundary = kNPos;
+    for (size_t k = (haveBaseType ? t : p); k > 0;) {
+      size_t q = ts.prevSig(k);
+      if (q == kNPos)
+        break;
+      if (ts.isPunct(q, ";") || ts.isPunct(q, "{") || ts.isPunct(q, "}")) {
+        prevBoundary = q;
+        break;
+      }
+      k = q;
+    }
+    size_t startTok =
+        prevBoundary == kNPos ? ts.nextSig(0) : ts.nextSig(prevBoundary);
+    if (startTok == kNPos)
+      startTok = haveBaseType ? t : p;
+    if (!haveBaseType) {
+      if (startTok == kNPos ||
+          toks[startTok].kind != TokKind::Identifier)
+        continue;
+      t = startTok;
+    }
+    VlaTypedefVarInfo var;
+    var.name = toks[i].text;
+    var.baseType = toks[t].text;
+    var.dims = {std::string()};
+    var.tmpNames.assign(1, std::string());
+    var.declTok = i;
+    var.declEndTok = i;
+    var.tempDeclOffset = toks[startTok].offset;
+    var.scopeBegin = sb;
+    var.scopeEnd = se;
+    var.scalarPointer = true;
+    size_t vidx = vars.size();
+    vars.push_back(std::move(var));
+    varsByName[vars[vidx].name].push_back(vidx);
+  }
+  auto effectiveDim = [&](VlaTypedefVarInfo *var, size_t dimIdx, size_t pos) {
+    std::string val = dimIdx < var->dims.size() ? var->dims[dimIdx] : "";
+    for (const VlaTypedefDimChange &ch : var->changes)
+      if (ch.pos < pos && ch.dimIdx == dimIdx)
+        val = ch.expr;
+    return val;
+  };
+  auto initializerRange = [&](size_t eq, size_t *start, size_t *end) {
+    size_t initStart = ts.nextSig(eq);
+    size_t initEnd = toks.size();
+    int par = 0, brk = 0, brc = 0;
+    for (size_t k = initStart; k < toks.size(); ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (ts.isPunct(k, "("))
+        ++par;
+      else if (ts.isPunct(k, ")")) {
+        if (par > 0)
+          --par;
+      } else if (ts.isPunct(k, "["))
+        ++brk;
+      else if (ts.isPunct(k, "]")) {
+        if (brk > 0)
+          --brk;
+      } else if (ts.isPunct(k, "{"))
+        ++brc;
+      else if (ts.isPunct(k, "}")) {
+        if (brc > 0)
+          --brc;
+      } else if (par == 0 && brk == 0 && brc == 0 &&
+                 (ts.isPunct(k, ",") || ts.isPunct(k, ";"))) {
+        initEnd = k;
+        break;
+      }
+    }
+    *start = initStart;
+    *end = initEnd;
+  };
+  auto resolveElementBound = [&](size_t initStart, size_t initEnd,
+                                 const std::string &ptrType,
+                                 size_t pos,
+                                 std::string *shiftExprOut,
+                                 std::string *baseOut) -> std::string {
+    *baseOut = std::string();
+    struct PtrEval {
+      bool valid = false;
+      bool isPointer = false;
+      std::string byteExtent;
+      std::string shiftExpr = "0";
+      std::string baseName;
+      size_t pointeeSize = 0;
+      std::string scalarExpr;
+    };
+    auto rawSlice = [&](size_t a, size_t b) -> std::string {
+      std::string out = sliceAlias(src, toks, a, b);
+      if (!out.empty())
+        return out;
+      for (size_t k = a; k < b; ++k) {
+        if (ts.isTrivia(k))
+          continue;
+        if (!out.empty())
+          out += " ";
+        out += toks[k].text;
+      }
+      return out;
+    };
+    auto evalExpr = [&](auto &&self, size_t from, size_t to) -> PtrEval {
+      PtrEval bad;
+      size_t a = from, b = to;
+      stripParensRange(a, b);
+      if (a >= b)
+        return bad;
+      std::vector<std::pair<std::pair<size_t, size_t>, int>> segs;
+      int par = 0, brk = 0, brc = 0;
+      int sign = 1;
+      size_t segStart = a;
+      for (size_t k = a; k < b; ++k) {
+        if (ts.isTrivia(k))
+          continue;
+        if (ts.isPunct(k, "(")) { ++par; continue; }
+        if (ts.isPunct(k, ")")) { if (par > 0) --par; continue; }
+        if (ts.isPunct(k, "[")) { ++brk; continue; }
+        if (ts.isPunct(k, "]")) { if (brk > 0) --brk; continue; }
+        if (ts.isPunct(k, "{")) { ++brc; continue; }
+        if (ts.isPunct(k, "}")) { if (brc > 0) --brc; continue; }
+        if (par || brk || brc)
+          continue;
+        if (ts.isPunct(k, "+") || ts.isPunct(k, "-")) {
+          if (k == segStart) {
+            if (ts.isPunct(k, "-"))
+              sign = -sign;
+            segStart = ts.nextSig(k);
+            continue;
+          }
+          segs.push_back({{segStart, k}, sign});
+          sign = ts.isPunct(k, "+") ? 1 : -1;
+          segStart = ts.nextSig(k);
+        }
+      }
+      segs.push_back({{segStart, b}, sign});
+      if (segs.size() > 1) {
+        PtrEval ptr;
+        std::vector<std::pair<int, std::string>> scalars;
+        int ptrCount = 0;
+        for (const auto &seg : segs) {
+          if (seg.first.first >= seg.first.second)
+            return bad;
+          PtrEval t = self(self, seg.first.first, seg.first.second);
+          if (!t.valid)
+            return bad;
+          if (t.isPointer) {
+            ptr = t;
+            ++ptrCount;
+          } else {
+            scalars.push_back({seg.second, t.scalarExpr});
+          }
+        }
+        if (ptrCount > 1)
+          return bad;
+        if (ptrCount == 1) {
+          for (const auto &sc : scalars)
+            ptr.shiftExpr =
+                combineShiftExpr(ptr.shiftExpr, sc.first, sc.second);
+          return ptr;
+        }
+        PtrEval scalar;
+        scalar.valid = true;
+        for (const auto &sc : scalars)
+          scalar.scalarExpr =
+              combineShiftExpr(scalar.scalarExpr, sc.first, sc.second);
+        return scalar;
+      }
+      if (ts.isPunct(a, "(")) {
+        size_t rp = ts.matchParen(a);
+        if (rp != kNPos && rp < b) {
+          bool hasStar = false;
+          bool castLike = true;
+          size_t castSize = 0;
+          for (size_t k = ts.nextSig(a); k < rp; k = ts.nextSig(k)) {
+            if (ts.isPunct(k, "*")) {
+              hasStar = true;
+              continue;
+            }
+            if (toks[k].kind == TokKind::Identifier) {
+              const std::string &w = toks[k].text;
+              size_t sz = scalarSizeBytes(w);
+              if (sz)
+                castSize = sz;
+              else if (w != "unsigned" && w != "signed" &&
+                       w != "const" && w != "volatile" &&
+                       w != "restrict")
+                castLike = false;
+              continue;
+            }
+            castLike = false;
+          }
+          if (hasStar && castSize != 0 && castLike) {
+            size_t rest = ts.nextSig(rp);
+            if (rest >= b)
+              return bad;
+            PtrEval inner = self(self, rest, b);
+            if (!inner.valid || !inner.isPointer)
+              return bad;
+            std::string scaled = scaleShiftExpr(
+                inner.shiftExpr, inner.pointeeSize, castSize);
+            if (scaled.empty())
+              return bad;
+            inner.shiftExpr = scaled;
+            inner.pointeeSize = castSize;
+            return inner;
+          }
+        }
+      }
+      if (toks[a].kind == TokKind::Identifier) {
+        size_t cursor = ts.nextSig(a);
+        size_t subscripts = 0;
+        while (cursor != kNPos && cursor < b && ts.isPunct(cursor, "[")) {
+          size_t rb = ts.matchBracket(cursor);
+          if (rb == kNPos || rb >= b)
+            return bad;
+          ++subscripts;
+          cursor = ts.nextSig(rb);
+        }
+        if (cursor == kNPos || cursor >= b) {
+          VlaTypedefVarInfo *src = findVar(toks[a].text, pos);
+          if (src && !src->dims.empty()) {
+            if (subscripts >= src->dims.size())
+              return bad;
+            std::string product;
+            for (size_t d = subscripts; d < src->dims.size(); ++d) {
+              std::string part = effectiveDim(src, d, pos);
+              if (part.empty())
+                return bad;
+              if (product.empty())
+                product = part;
+              else
+                product = "(" + product + " * " + part + ")";
+            }
+            if (product.empty())
+              return bad;
+            size_t srcSize = scalarSizeBytes(src->baseType);
+            if (srcSize == 0)
+              return bad;
+            PtrEval t;
+            t.valid = true;
+            t.isPointer = true;
+            t.pointeeSize = srcSize;
+            t.byteExtent =
+                srcSize == 1 ? product
+                             : "((" + product + ") * " +
+                                   std::to_string(srcSize) + ")";
+            t.shiftExpr =
+                src->scalarPointer ? effectiveShiftExpr(src, 0, pos) : "0";
+            if (src->scalarPointer) {
+              t.baseName = effectiveBaseName(src, 0, pos);
+              if (t.baseName.empty())
+                t.baseName = toks[a].text;
+            } else {
+              t.baseName = toks[a].text;
+            }
+            return t;
+          }
+        }
+      }
+      PtrEval scalar;
+      scalar.valid = true;
+      scalar.scalarExpr = rawSlice(a, b);
+      if (scalar.scalarExpr.empty())
+        return bad;
+      return scalar;
+    };
+    PtrEval ev = evalExpr(evalExpr, initStart, initEnd);
+    if (!ev.valid || !ev.isPointer || ev.pointeeSize == 0)
+      return std::string();
+    size_t dstSize = scalarSizeBytes(ptrType);
+    if (dstSize == 0)
+      dstSize = 1;
+    std::string finalShift =
+        scaleShiftExpr(ev.shiftExpr, ev.pointeeSize, dstSize);
+    if (finalShift.empty())
+      return std::string();
+    *shiftExprOut = finalShift.empty() ? "0" : finalShift;
+    *baseOut = ev.baseName;
+    if (dstSize == 1)
+      return ev.byteExtent;
+    return "((" + ev.byteExtent + ") / " + std::to_string(dstSize) + ")";
+  };
+  // Assignment and pointer-step events keep dynamic bounds current and
+  // invalidate a VLA typedef extent when a pointer is rebound elsewhere.
+  auto rangeText = [&](size_t a, size_t b) -> std::string {
+    std::string out = sliceAlias(src, toks, a, b);
+    if (!out.empty())
+      return out;
+    for (size_t k = a; k < b; ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (!out.empty())
+        out += " ";
+      out += toks[k].text;
+    }
+    return out;
+  };
+  for (size_t k = 0; k < toks.size(); ++k) {
+    bool isAssign = ts.isPunct(k, "=");
+    bool isAdd = ts.isPunct(k, "+=");
+    bool isSub = ts.isPunct(k, "-=");
+    if (!isAssign && !isAdd && !isSub)
+      continue;
+    size_t lhs = ts.prevSig(k);
+    if (lhs == kNPos || toks[lhs].kind != TokKind::Identifier)
+      continue;
+    VlaTypedefVarInfo *var = findVar(toks[lhs].text, lhs + 1);
+    if (!var)
+      continue;
+    if (!var->scalarPointer && var->pointerLevels == 0)
+      continue;
+    if (isAssign) {
+      size_t initStart = kNPos, initEnd = kNPos;
+      initializerRange(k, &initStart, &initEnd);
+      if (var->scalarPointer) {
+        std::string boundShift = "0";
+        std::string boundBase;
+        std::string bound = resolveElementBound(
+            initStart, initEnd, var->baseType, lhs, &boundShift, &boundBase);
+        var->changes.push_back(
+            {k, 0, bound, 0,
+             bound.empty() ? std::string() : boundShift, boundBase});
+      } else if (var->pointerStart != kNPos) {
+        std::string boundShift = "0";
+        std::string boundBase;
+        std::string bound =
+            inferRowBound(initStart, initEnd, lhs, &boundShift, &boundBase);
+        var->changes.push_back(
+            {k, var->pointerStart, bound, 0,
+             bound.empty() ? std::string() : boundShift, boundBase});
+      }
+    } else {
+      size_t rhsStart = kNPos, rhsEnd = kNPos;
+      initializerRange(k, &rhsStart, &rhsEnd);
+      std::string rhs = rangeText(rhsStart, rhsEnd);
+      if (rhs.empty())
+        continue;
+      size_t dimIdx = var->scalarPointer ? 0 : var->pointerStart;
+      if (dimIdx == kNPos || dimIdx >= var->dims.size())
+        continue;
+      std::string cur = effectiveDim(var, dimIdx, lhs);
+      if (!cur.empty()) {
+        std::string curShift = effectiveShiftExpr(var, dimIdx, lhs);
+        std::string nextShift =
+            combineShiftExpr(curShift, isSub ? -1 : 1, rhs);
+        var->changes.push_back(
+            {k, dimIdx, cur, 0, nextShift,
+             effectiveBaseName(var, dimIdx, lhs)});
+      }
+    }
+  }
+  for (size_t k = 0; k < toks.size(); ++k) {
+    bool isInc = ts.isPunct(k, "++");
+    bool isDec = ts.isPunct(k, "--");
+    if (!isInc && !isDec)
+      continue;
+    size_t nameTok = kNPos;
+    size_t prev = ts.prevSig(k);
+    size_t next = ts.nextSig(k);
+    if (prev != kNPos && toks[prev].kind == TokKind::Identifier)
+      nameTok = prev;
+    else if (next != kNPos && toks[next].kind == TokKind::Identifier)
+      nameTok = next;
+    if (nameTok == kNPos)
+      continue;
+    VlaTypedefVarInfo *var = findVar(toks[nameTok].text, nameTok + 1);
+    if (!var || (!var->scalarPointer && var->pointerLevels == 0))
+      continue;
+    size_t dimIdx = var->scalarPointer ? 0 : var->pointerStart;
+    if (dimIdx == kNPos || dimIdx >= var->dims.size())
+      continue;
+    std::string cur = effectiveDim(var, dimIdx, k);
+    if (cur.empty())
+      continue;
+    std::string curShift = effectiveShiftExpr(var, dimIdx, k);
+    std::string nextShift =
+        combineShiftExpr(curShift, isInc ? 1 : -1, "1");
+    var->changes.push_back(
+        {k, dimIdx, cur, 0, nextShift,
+         effectiveBaseName(var, dimIdx, k)});
+  }
+  if (vars.empty())
+    return;
+  // A non-typedef declaration of the same name shadows the VLA typedef
+  // object from its block onward; never wrap the shadowing declaration or
+  // its accesses with the outer alias's extent.
+  struct ShadowDecl {
+    size_t declTok;
+    size_t scopeBegin;
+    size_t scopeEnd;
+  };
+  std::map<std::string, std::vector<ShadowDecl>> shadows;
+  for (size_t i = 0; i < toks.size(); ++i) {
+    if (toks[i].kind != TokKind::Identifier)
+      continue;
+    auto vit = varsByName.find(toks[i].text);
+    if (vit == varsByName.end())
+      continue;
+    bool isVlaDecl = false;
+    for (size_t idx : vit->second)
+      if (vars[idx].declTok == i) {
+        isVlaDecl = true;
+        break;
+      }
+    if (isVlaDecl)
+      continue;
+    if (!hasDeclarationPrefix(ts, i))
+      continue;
+    size_t prefixTok = ts.prevSig(i);
+    if (prefixTok != kNPos && ts.isPunct(prefixTok, "*") &&
+        !inDeclarationContext(ts, i))
+      continue;
+    size_t sb = kNPos, se = kNPos;
+    enclosingScope(i, &sb, &se);
+    if (sb == kNPos)
+      continue;
+    shadows[toks[i].text].push_back({i, sb, se});
+  }
+
+  std::map<size_t, std::string> tempDecls;
+  size_t tempCounter = 0;
+  auto addSite = [&](size_t idxTok, size_t closeTok,
+                     const std::string &count, const std::string &name,
+                     const std::string &displacementExpr = std::string(),
+                     bool subtractIndex = false) {
+    size_t idxBegin = toks[idxTok].offset;
+    size_t closeOff = toks[closeTok].offset;
+    if (idxBegin >= closeOff)
+      return;
+    outSites.push_back(CheckedBoundsSite{
+        idxBegin, closeOff, closeOff, count, name, 0, displacementExpr,
+        subtractIndex});
+  };
+  for (size_t i = 0; i < toks.size(); ++i) {
+    if (toks[i].kind != TokKind::Identifier)
+      continue;
+    auto vit = varsByName.find(toks[i].text);
+    if (vit == varsByName.end())
+      continue;
+    VlaTypedefVarInfo *var = nullptr;
+    for (size_t idx : vit->second) {
+      VlaTypedefVarInfo &cand = vars[idx];
+      if (cand.declTok >= i)
+        continue;
+      if (cand.scopeBegin != kNPos &&
+          (i < cand.scopeBegin ||
+           (cand.scopeEnd != kNPos && i > cand.scopeEnd)))
+        continue;
+      var = &cand;
+    }
+    if (!var)
+      continue;
+    if (i <= var->declEndTok)
+      continue; // the declarator and its own brackets
+    bool shadowed = false;
+    auto sit = shadows.find(toks[i].text);
+    if (sit != shadows.end())
+      for (const ShadowDecl &sh : sit->second) {
+        if (sh.declTok > i || sh.declTok <= var->declTok)
+          continue;
+        if (i >= sh.scopeBegin &&
+            (sh.scopeEnd == kNPos || i <= sh.scopeEnd)) {
+          shadowed = true;
+          break;
+        }
+      }
+    if (shadowed)
+      continue;
+
+    auto wrapParens = [&](size_t &es, size_t &ee) {
+      for (;;) {
+        size_t ps = ts.prevSig(es), ne = ts.nextSig(ee);
+        if (ps == kNPos || ne == kNPos || !ts.isPunct(ps, "(") ||
+            !ts.isPunct(ne, ")") || ts.matchParen(ps) != ne)
+          break;
+        es = ps;
+        ee = ne;
+      }
+    };
+    size_t es = i, ee = i;
+    wrapParens(es, ee);
+    bool derefForm = false;
+    bool addressForm = false;
+    bool addressOfSubscript = false;
+    size_t cursor = kNPos;
+    size_t after = ts.nextSig(ee);
+    if (after != kNPos && ts.isPunct(after, "[")) {
+      cursor = after;
+      size_t amp = ts.prevSig(es);
+      if (amp != kNPos && ts.isPunct(amp, "&"))
+        addressOfSubscript = true;
+    } else {
+      size_t star = ts.prevSig(es);
+      if (star != kNPos && ts.isPunct(star, "*")) {
+        es = star;
+        wrapParens(es, ee);
+        after = ts.nextSig(ee);
+        if (after != kNPos && ts.isPunct(after, "[")) {
+          derefForm = true;
+          cursor = after;
+        }
+      } else if (star != kNPos && ts.isPunct(star, "&")) {
+        es = star;
+        wrapParens(es, ee);
+        after = ts.nextSig(ee);
+        if (after != kNPos && ts.isPunct(after, "[")) {
+          addressForm = true;
+          cursor = after;
+        }
+      }
+    }
+    auto countFor = [&](const std::string &expr) -> std::string {
+      if (isSimpleIntegerLiteral(expr))
+        return expr;
+      auto tit = var->tempByExpr.find(expr);
+      if (tit != var->tempByExpr.end())
+        return tit->second;
+      std::string tname = "__cplus_vla_td_count_" +
+                          std::to_string(tempCounter++) + "_" + var->name;
+      var->tempByExpr[expr] = tname;
+      tempDecls[var->tempDeclOffset] +=
+          "size_t " + tname + " = (size_t)(" + expr + "); ";
+      return tname;
+    };
+    auto totalDims = [&]() -> std::string {
+      std::string total;
+      for (size_t d = 0; d < var->dims.size(); ++d) {
+        std::string part = effectiveDim(var, d, i);
+        if (part.empty())
+          continue;
+        if (total.empty())
+          total = part;
+        else
+          total = "(" + total + " * " + part + ")";
+      }
+      return total;
+    };
+    auto guardDisplacement = [&](size_t activeDim) -> std::string {
+      std::string shift = effectiveShiftExpr(var, activeDim, i);
+      if (!containsIdentifier(shift))
+        return shift;
+      std::string base = effectiveBaseName(var, activeDim, i);
+      if (base.empty())
+        return shift;
+      if (var->scalarPointer) {
+        std::string ptrType = var->baseType.empty() ? "char" : var->baseType;
+        return "((" + var->name + ") - ((" + ptrType + " *)" + base +
+               "))";
+      }
+      std::string rowBytes;
+      size_t firstRowDim =
+          var->pointerStart == kNPos ? 0 : var->pointerStart + 1;
+      for (size_t d = firstRowDim; d < var->dims.size(); ++d) {
+        std::string part = effectiveDim(var, d, i);
+        if (part.empty())
+          continue;
+        if (rowBytes.empty())
+          rowBytes = part;
+        else
+          rowBytes = "(" + rowBytes + " * " + part + ")";
+      }
+      size_t elemSize = scalarSizeBytes(var->baseType);
+      if (rowBytes.empty() || elemSize == 0)
+        return shift;
+      if (elemSize != 1)
+        rowBytes = "(" + rowBytes + " * " + std::to_string(elemSize) + ")";
+      return "(((char *)(" + var->name + ") - (char *)(" + base +
+             ")) / (" + rowBytes + "))";
+    };
+    if (!ts.isPunct(cursor, "[")) {
+      size_t lp = kNPos, star = kNPos;
+      for (size_t k = es; k > 0;) {
+        size_t p = ts.prevSig(k);
+        if (p == kNPos)
+          break;
+        if (ts.isPunct(p, "*")) {
+          size_t cand = ts.nextSig(p);
+          if (ts.isPunct(cand, "(")) {
+            size_t rp = ts.matchParen(cand);
+            if (rp != kNPos && rp >= ee) {
+              star = p;
+              lp = cand;
+              break;
+            }
+          }
+        }
+        k = p;
+      }
+      if (lp != kNPos && star != kNPos &&
+          !ts.isPunct(ts.prevSig(star), "&")) {
+        size_t innerA = ts.nextSig(lp);
+        size_t innerB = ts.matchParen(lp);
+        struct Seg {
+          size_t start;
+          size_t end;
+          int sign;
+        };
+        std::vector<Seg> segs;
+        size_t segStart = innerA;
+        int nextSign = 1;
+        int par = 0, brk = 0, brc = 0;
+        for (size_t k = innerA; k < innerB; ++k) {
+          if (ts.isTrivia(k))
+            continue;
+          if (ts.isPunct(k, "(")) { ++par; continue; }
+          if (ts.isPunct(k, ")")) { if (par > 0) --par; continue; }
+          if (ts.isPunct(k, "[")) { ++brk; continue; }
+          if (ts.isPunct(k, "]")) { if (brk > 0) --brk; continue; }
+          if (ts.isPunct(k, "{")) { ++brc; continue; }
+          if (ts.isPunct(k, "}")) { if (brc > 0) --brc; continue; }
+          if (par || brk || brc)
+            continue;
+          if ((ts.isPunct(k, "+") || ts.isPunct(k, "-")) &&
+              k != segStart) {
+            segs.push_back({segStart, k, nextSign});
+            nextSign = ts.isPunct(k, "-") ? -1 : 1;
+            segStart = ts.nextSig(k);
+          }
+        }
+        segs.push_back({segStart, innerB, nextSign});
+        size_t baseSeg = kNPos;
+        for (size_t si = 0; si < segs.size(); ++si)
+          if (i >= segs[si].start && i < segs[si].end)
+            baseSeg = si;
+        bool rowPtr = !var->scalarPointer && var->pointerStart != kNPos &&
+                      var->pointerLevels > 0;
+        size_t activeDim = rowPtr ? var->pointerStart : 0;
+        std::string total =
+            rowPtr ? effectiveDim(var, activeDim, i) : totalDims();
+        if (baseSeg != kNPos && !total.empty()) {
+          if (baseSeg == 0 && segs.size() > 1) {
+            if (segs[1].sign < 0) {
+              addSite(segs[1].start, segs[1].end, countFor(total), var->name,
+                      guardDisplacement(activeDim), true);
+            } else {
+              addSite(segs[1].start, segs.back().end, countFor(total),
+                      var->name, guardDisplacement(activeDim));
+            }
+          } else if (baseSeg == segs.size() - 1 && segs.size() > 1) {
+            size_t gs = segs.front().start;
+            if (segs.front().sign < 0)
+              gs = ts.prevSig(gs);
+            size_t ge = segs[segs.size() - 2].end;
+            addSite(gs, ge, countFor(total), var->name,
+                    guardDisplacement(activeDim));
+          }
+        }
+        size_t outer = ts.nextSig(innerB);
+        while (outer != kNPos && ts.isPunct(outer, ")"))
+          outer = ts.nextSig(outer);
+        size_t outerDim = rowPtr ? var->pointerStart + 1 : 1;
+        while (ts.isPunct(outer, "[")) {
+          size_t rb = ts.matchBracket(outer);
+          if (rb == kNPos || rb == ts.nextSig(outer))
+            break;
+          if (outerDim < var->dims.size()) {
+            std::string expr = effectiveDim(var, outerDim, i);
+            if (!expr.empty())
+              addSite(ts.nextSig(outer), rb, countFor(expr), var->name,
+                      guardDisplacement(outerDim));
+          }
+          outer = ts.nextSig(rb);
+          ++outerDim;
+        }
+      }
+      continue;
+    }
+    size_t dimIdx = derefForm ? 1 : 0;
+    if (addressForm) {
+      size_t rb = ts.matchBracket(cursor);
+      if (rb != kNPos && rb != ts.nextSig(cursor))
+        addSite(ts.nextSig(cursor), rb, "1", var->name);
+      cursor = rb == kNPos ? kNPos : ts.nextSig(rb);
+      addressForm = false;
+    }
+    size_t lastRb = kNPos;
+    size_t innerSubs = 0;
+    long firstInnerIdx = -1;
+    auto consumeChain = [&](size_t &cur) {
+      while (ts.isPunct(cur, "[")) {
+        size_t rb = ts.matchBracket(cur);
+        if (rb == kNPos || rb == ts.nextSig(cur))
+          break;
+        if (innerSubs == 0) {
+          size_t ib = ts.nextSig(cur);
+          if (ib != kNPos && ib < rb && toks[ib].kind == TokKind::Number) {
+            char *ep = nullptr;
+            long v = std::strtol(toks[ib].text.c_str(), &ep, 0);
+            if (ep && *ep == '\0')
+              firstInnerIdx = v;
+          }
+        }
+        if (dimIdx < var->dims.size()) {
+          std::string expr = effectiveDim(var, dimIdx, i);
+          if (!expr.empty())
+            addSite(ts.nextSig(cur), rb, countFor(expr), var->name,
+                    guardDisplacement(dimIdx));
+        }
+        lastRb = rb;
+        ++innerSubs;
+        cur = ts.nextSig(rb);
+        ++dimIdx;
+      }
+    };
+    consumeChain(cursor);
+    if (addressOfSubscript && lastRb != kNPos) {
+      size_t amp = ts.prevSig(es);
+      if (amp != kNPos && ts.isPunct(amp, "&") &&
+          ts.isPunct(ts.nextSig(lastRb), ")")) {
+        size_t ps = amp, pe = lastRb;
+        for (;;) {
+          size_t p = ts.prevSig(ps), n = ts.nextSig(pe);
+          if (p == kNPos || n == kNPos || !ts.isPunct(p, "(") ||
+              !ts.isPunct(n, ")") || ts.matchParen(p) != n)
+            break;
+          ps = p;
+          pe = n;
+        }
+        size_t outer = ts.nextSig(pe);
+        if (outer != kNPos && ts.isPunct(outer, "[")) {
+          size_t rb2 = ts.matchBracket(outer);
+          if (rb2 != kNPos && rb2 != ts.nextSig(outer)) {
+            std::string base = effectiveDim(var, 0, i);
+            if (!base.empty()) {
+              std::string row =
+                  (innerSubs == 1 && firstInnerIdx >= 0)
+                      ? subtractOffset(base, firstInnerIdx)
+                      : base;
+              if (!row.empty())
+                addSite(ts.nextSig(outer), rb2, countFor(row), var->name);
+            }
+            cursor = ts.nextSig(rb2);
+            dimIdx = innerSubs;
+            innerSubs = 0;
+            firstInnerIdx = -1;
+            consumeChain(cursor);
+          }
+        }
+      }
+    }
+  }
+  for (const auto &kv : tempDecls)
+    outEdits.push_back({kv.first, 0, 0, kv.second, 0});
+}
+} // namespace
+
 std::string instrumentDynamicArrayBounds(
     const std::string &source,
     const std::map<std::string, size_t> &arrayLengths) {
@@ -10890,10 +12368,14 @@ std::string instrumentDynamicArrayBounds(
   // interior pointers) from the lowered C; these are emitted by the same
   // CheckedBoundsSite path as AST-recorded sites.
   collectAliasBoundsSites(source, arrayLengths, vlaCounts, bounds);
+  std::vector<CheckedBoundsSite> vlaTdSites;
+  std::vector<SafetyInsertion> vlaTdEdits;
+  collectVlaTypedefBounds(source, vlaTdSites, vlaTdEdits);
+  const bool haveVlaTypedef = !vlaTdSites.empty();
   if (arrayLengths.empty() && arith.empty() && bounds.empty() &&
       checkedPointerSites().empty() && checkedAllocSites().empty() &&
       checkedFreeSites().empty() && nonnullSites.empty() && !needZeroDecl &&
-      !haveVla)
+      !haveVla && !haveVlaTypedef)
     return source;
 
   // Enum initializers must be integer constant expressions.  A checked helper
@@ -11058,6 +12540,52 @@ std::string instrumentDynamicArrayBounds(
                             "), (size_t)(" + vi->second + "), \"" +
                                 toks[i].text + "\")",
                             0});
+    }
+  }
+
+  // VLA typedef objects and their aliases (issue #961).  The bound is a
+  // runtime count temp bound at each declaration, so a native variably
+  // modified typedef is guarded exactly like the lowered plain VLA form.
+  if (!vlaTdSites.empty()) {
+    insertions.insert(insertions.end(), vlaTdEdits.begin(), vlaTdEdits.end());
+    for (const CheckedBoundsSite &site : vlaTdSites) {
+      if (site.indexBegin >= site.close ||
+          guardedIndexOffsets.count(site.indexBegin))
+        continue;
+      guardedIndexOffsets.insert(site.indexBegin);
+      std::string disp = !site.displacementExpr.empty()
+                             ? site.displacementExpr
+                             : (site.displacement != 0
+                                    ? std::to_string(site.displacement)
+                                    : std::string());
+      if (disp.empty() || disp == "0") {
+        insertions.push_back({site.indexBegin, kNPos, 0,
+                              "__cplus_bounds_check((size_t)(", 0});
+        insertions.push_back({site.close, kNPos, 2,
+                              "), (size_t)(" + site.count + "), \"" +
+                                  site.name + "\")",
+                              0});
+      } else if (site.subtractIndex) {
+        insertions.push_back(
+            {site.indexBegin, kNPos, 0,
+             "(-((long)__cplus_bounds_check((size_t)((" + disp +
+                 ")-((long)(",
+             0});
+        insertions.push_back({site.close, kNPos, 2,
+                              "))), (size_t)(" + site.count + "), \"" +
+                                  site.name + "\") - (" + disp + ")))",
+                              0});
+      } else {
+        insertions.push_back(
+            {site.indexBegin, kNPos, 0,
+             "((long)__cplus_bounds_check((size_t)((", 0});
+        insertions.push_back({site.close, kNPos, 2,
+                              ")+(" + disp + ")), (size_t)(" + site.count +
+                                  "), \"" + site.name + "\") - (" + disp +
+                                  "))",
+                              0});
+      }
+      haveBounds = true;
     }
   }
 

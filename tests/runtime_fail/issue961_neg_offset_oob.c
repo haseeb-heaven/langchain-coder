@@ -1,0 +1,10 @@
+int main(int argc, char **argv) {
+  (void)argv;
+  int n = 4;
+  typedef int Vec[n];
+  Vec v;
+  int *p = (int *)v - 1;
+  int i = argc - 1;
+  p[i] = 99;
+  return 0;
+}
