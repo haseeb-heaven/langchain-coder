@@ -11704,37 +11704,67 @@ static void collectVlaTypedefBounds(
       return total;
     };
     if (!ts.isPunct(cursor, "[")) {
-      size_t plus = ts.nextSig(ee);
-      if (plus != kNPos &&
-          (ts.isPunct(plus, "+") || ts.isPunct(plus, "-"))) {
-        size_t lp = ts.prevSig(es);
-        size_t star = lp == kNPos ? kNPos : ts.prevSig(lp);
-        if (lp != kNPos && ts.isPunct(lp, "(") && star != kNPos &&
-            ts.isPunct(star, "*")) {
-          size_t idxTok = ts.nextSig(plus);
-          size_t closeTok =
-              idxTok == kNPos ? kNPos : ts.nextSig(idxTok);
-          std::string total = totalDims();
-          if (idxTok != kNPos && closeTok != kNPos &&
-              toks[idxTok].kind == TokKind::Identifier && !total.empty())
-            addSite(idxTok, closeTok, countFor(total), var->name);
-        }
-      } else {
-        size_t plusBefore = ts.prevSig(es);
-        if (ts.isPunct(plusBefore, "+")) {
-          size_t op = ts.prevSig(plusBefore);
-          if (op != kNPos &&
-              (toks[op].kind == TokKind::Identifier ||
-               toks[op].kind == TokKind::Number)) {
-            size_t lp = ts.prevSig(op);
-            size_t star = lp == kNPos ? kNPos : ts.prevSig(lp);
-            if (lp != kNPos && ts.isPunct(lp, "(") && star != kNPos &&
-                ts.isPunct(star, "*")) {
-              size_t closeTok = ts.nextSig(op);
-              std::string total = totalDims();
-              if (closeTok != kNPos && !total.empty())
-                addSite(op, closeTok, countFor(total), var->name);
+      size_t lp = kNPos, star = kNPos;
+      for (size_t k = es; k > 0;) {
+        size_t p = ts.prevSig(k);
+        if (p == kNPos)
+          break;
+        if (ts.isPunct(p, "*")) {
+          size_t cand = ts.nextSig(p);
+          if (ts.isPunct(cand, "(")) {
+            size_t rp = ts.matchParen(cand);
+            if (rp != kNPos && rp >= ee) {
+              star = p;
+              lp = cand;
+              break;
             }
+          }
+        }
+        k = p;
+      }
+      if (lp != kNPos && star != kNPos &&
+          !ts.isPunct(ts.prevSig(star), "&")) {
+        size_t innerA = ts.nextSig(lp);
+        size_t innerB = ts.matchParen(lp);
+        struct Seg {
+          size_t start;
+          size_t end;
+        };
+        std::vector<Seg> segs;
+        size_t segStart = innerA;
+        int par = 0, brk = 0, brc = 0;
+        for (size_t k = innerA; k < innerB; ++k) {
+          if (ts.isTrivia(k))
+            continue;
+          if (ts.isPunct(k, "(")) { ++par; continue; }
+          if (ts.isPunct(k, ")")) { if (par > 0) --par; continue; }
+          if (ts.isPunct(k, "[")) { ++brk; continue; }
+          if (ts.isPunct(k, "]")) { if (brk > 0) --brk; continue; }
+          if (ts.isPunct(k, "{")) { ++brc; continue; }
+          if (ts.isPunct(k, "}")) { if (brc > 0) --brc; continue; }
+          if (par || brk || brc)
+            continue;
+          if ((ts.isPunct(k, "+") || ts.isPunct(k, "-")) &&
+              k != segStart) {
+            segs.push_back({segStart, k});
+            segStart = ts.nextSig(k);
+          }
+        }
+        segs.push_back({segStart, innerB});
+        size_t baseSeg = kNPos;
+        for (size_t si = 0; si < segs.size(); ++si)
+          if (i >= segs[si].start && i < segs[si].end)
+            baseSeg = si;
+        std::string total = totalDims();
+        if (baseSeg != kNPos && !total.empty()) {
+          if (baseSeg == 0 && segs.size() > 1) {
+            size_t gs = segs[1].start;
+            size_t ge = segs.back().end;
+            addSite(gs, ge, countFor(total), var->name);
+          } else if (baseSeg == segs.size() - 1 && segs.size() > 1) {
+            size_t gs = segs.front().start;
+            size_t ge = segs[segs.size() - 2].end;
+            addSite(gs, ge, countFor(total), var->name);
           }
         }
       }
