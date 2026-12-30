@@ -748,6 +748,19 @@ if matches "issue_989"; then
   fi
 fi
 
+# --- core language and type system extensions ------------------------------
+
+if matches "core_language"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/core_language.sh" \
+      >"$OUT/core_language.suite.log" 2>&1; then
+    pass "core_language"
+  else
+    cat "$OUT/core_language.suite.log" >&2
+    fail "core_language" "see tests/out/core_language.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
