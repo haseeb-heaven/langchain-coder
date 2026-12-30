@@ -264,6 +264,38 @@ else
   fail "host-timeout-contains-loop" "build failed"
 fi
 
+# --- filesystem API: capability denial and preopened directory -------------
+fs_cap_name="filesystem_capability"
+fs_cap_src="$ROOT/tests/wasm/cases/$fs_cap_name.cp"
+fs_cap_exp="$ROOT/tests/wasm/cases/$fs_cap_name.expected"
+if "$CPLUS" --target=wasm32-wasi "$fs_cap_src" -o "$OUT/wasm/$fs_cap_name.wasm" >"$OUT/$fs_cap_name.build" 2>&1; then
+  "$NODE" "$RUNNER" "$OUT/wasm/$fs_cap_name.wasm" >"$OUT/$fs_cap_name.stdout" 2>"$OUT/$fs_cap_name.stderr"; fs_rc=$?
+  if [ "$fs_rc" = 0 ] && cmp -s "$OUT/$fs_cap_name.stdout" "$fs_cap_exp"; then
+    pass "$fs_cap_name"
+  else
+    fail "$fs_cap_name" "exit $fs_rc or stdout mismatch"
+  fi
+else
+  fail "$fs_cap_name" "wasm build failed"
+fi
+
+fs_pre_name="filesystem_preopen"
+fs_pre_src="$ROOT/tests/wasm/cases/$fs_pre_name.cp"
+fs_pre_exp="$ROOT/tests/wasm/cases/$fs_pre_name.expected"
+fs_pre_host="$OUT/wasm/preopen_host"
+rm -rf "$fs_pre_host"
+mkdir -p "$fs_pre_host"
+if "$CPLUS" --target=wasm32-wasi "$fs_pre_src" -o "$OUT/wasm/$fs_pre_name.wasm" >"$OUT/$fs_pre_name.build" 2>&1; then
+  "$NODE" "$RUNNER" "--preopen=$fs_pre_host:/work" "$OUT/wasm/$fs_pre_name.wasm" >"$OUT/$fs_pre_name.stdout" 2>"$OUT/$fs_pre_name.stderr"; fs_rc=$?
+  if [ "$fs_rc" = 0 ] && cmp -s "$OUT/$fs_pre_name.stdout" "$fs_pre_exp"; then
+    pass "$fs_pre_name"
+  else
+    fail "$fs_pre_name" "exit $fs_rc or stdout mismatch"
+  fi
+else
+  fail "$fs_pre_name" "wasm build failed"
+fi
+
 echo
 echo "WASI conformance summary: PASS=$PASS FAIL=$FAIL UNSUPPORTED=$UNSUPPORTED INFRA=$INFRA"
 if [ -n "$FAILED" ]; then
