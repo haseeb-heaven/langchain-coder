@@ -774,6 +774,19 @@ if matches "fmt"; then
   fi
 fi
 
+# --- make-style dependency generation (-MMD/-MF/-MT) -----------------------
+
+if matches "deps"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/deps_test.sh" \
+      >"$OUT/deps.suite.log" 2>&1; then
+    pass "deps"
+  else
+    cat "$OUT/deps.suite.log" >&2
+    fail "deps" "see tests/out/deps.suite.log"
+  fi
+fi
+
 # --- gcc-style compiler driver compatibility -------------------------------
 
 if matches "cli_compat"; then

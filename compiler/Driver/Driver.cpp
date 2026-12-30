@@ -2509,6 +2509,82 @@ static std::vector<std::string> backendArgs(const DriverOptions &opts) {
   return args;
 }
 
+/// Default dependency file for `-c -o <path>`: the object path with `.d`.
+static std::string defaultDepPath(const std::string &objectPath) {
+  size_t slash = objectPath.find_last_of("/\\");
+  size_t dot = objectPath.find_last_of('.');
+  if (dot != std::string::npos &&
+      (slash == std::string::npos || dot > slash))
+    return objectPath.substr(0, dot) + ".d";
+  return objectPath + ".d";
+}
+
+/// The backend's `-MMD` record names the lowered temporary C file and the
+/// lowered temporary copies of C+ `.hp` headers. Rewrite those paths to the
+/// original sources so the generated rule depends on the files the user
+/// edits, not on temp files that no longer exist.
+static bool rewriteDepFile(
+    const std::string &depPath, const std::string &tempC,
+    const std::string &input,
+    const std::map<std::string, std::string> &processedHeaders,
+    std::string *err) {
+  std::ifstream in(depPath, std::ios::binary);
+  if (!in) {
+    *err = "cannot read generated dependency file";
+    return false;
+  }
+  std::ostringstream buf;
+  buf << in.rdbuf();
+  std::string text = buf.str();
+  in.close();
+  auto replaceAll = [&text](const std::string &needle,
+                            const std::string &replacement) {
+    if (needle.empty())
+      return false;
+    bool any = false;
+    size_t pos = 0;
+    while ((pos = text.find(needle, pos)) != std::string::npos) {
+      text.replace(pos, needle.size(), replacement);
+      pos += replacement.size();
+      any = true;
+    }
+    return any;
+  };
+  // Header temp copies first: their paths are distinct random names.
+  for (const auto &kv : processedHeaders) {
+    if (kv.first.empty() || kv.second.empty())
+      continue;
+    replaceAll(kv.second, kv.first);
+    llvm::SmallString<256> absHeader;
+    if (llvm::sys::fs::current_path(absHeader))
+      absHeader.clear();
+    llvm::sys::path::append(absHeader,
+                            llvm::sys::path::filename(kv.second));
+    replaceAll(std::string(absHeader.str()), kv.first);
+  }
+  std::string tempBase = llvm::sys::path::filename(tempC).str();
+  llvm::SmallString<256> absTemp;
+  if (llvm::sys::fs::current_path(absTemp))
+    absTemp.clear();
+  llvm::sys::path::append(absTemp, tempBase);
+  bool replaced = false;
+  for (const std::string &needle :
+       {tempC, tempBase, std::string(absTemp.str())})
+    if (replaceAll(needle, input))
+      replaced = true;
+  if (!replaced) {
+    *err = "dependency record does not name the lowered source";
+    return false;
+  }
+  std::ofstream out(depPath, std::ios::binary | std::ios::trunc);
+  out << text;
+  if (!out) {
+    *err = "cannot write dependency file";
+    return false;
+  }
+  return true;
+}
+
 int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
               llvm::raw_ostream &errs) {
   g_logEnabled = opts.logging;
@@ -3305,6 +3381,30 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       if (!wasmSysroot.empty())
         args.push_back("-ffile-prefix-map=" + wasmSysroot + "=wasi-sysroot");
     }
+    std::string depOutput;
+    if (opts.generateDeps) {
+      depOutput = opts.depFile;
+      if (depOutput.empty()) {
+        if (opts.compileOnly && !opts.assemblyOnly && !fileOutput.empty()) {
+          depOutput = defaultDepPath(fileOutput);
+        } else {
+          errs << "error: -MMD requires -MF <file> unless -c -o <object> is "
+                  "used\n";
+          return json.finish(1, os);
+        }
+      }
+      args.push_back("-MMD");
+      args.push_back("-MF");
+      args.push_back(depOutput);
+      // The backend compiles a temporary object, so name the rule's target
+      // explicitly: -MT if given, else the requested output, else the input.
+      std::string depRuleTarget =
+          !opts.depTarget.empty()
+              ? opts.depTarget
+              : (!fileOutput.empty() ? fileOutput : input);
+      args.push_back("-MT");
+      args.push_back(depRuleTarget);
+    }
     args.push_back(tempPath.str().str());
 
     if (opts.verbose) {
@@ -3318,6 +3418,15 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     if (rc != 0) {
       DRIVER_LOG(CLOG_ERROR, "compile failed: %s rc=%d", input.c_str(), rc);
       return json.finish(rc, os);
+    }
+    if (opts.generateDeps) {
+      std::string derr;
+      if (!rewriteDepFile(depOutput, tempPath.str().str(), input,
+                          processedHeaders, &derr)) {
+        errs << "error: cannot write dependency file '" << depOutput
+             << "': " << derr << "\n";
+        return json.finish(1, os);
+      }
     }
     if (opts.mode == Mode::Safe && opts.compileOnly && !opts.assemblyOnly &&
         !fileOutput.empty() && outputCanHostSidecar(fileOutput)) {
