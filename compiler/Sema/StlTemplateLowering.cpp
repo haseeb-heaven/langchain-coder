@@ -272,7 +272,12 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
             "  int remove_back(void) { size_t n = this->size(); if (n == 0u) return 0; return this->erase(n - 1u) == 0 ? 1 : 0; }\n"
             "  int remove_front(void) { if (this->size() == 0u) return 0; return this->erase(0u) == 0 ? 1 : 0; }\n"
             "  void clear(void) { if (this->data == (" + tag + "_state*)0) return; size_t i = " + tag + "_size(this->data); while (i > 0u) { --i; " + tag + "_elem_release(" + tag + "_at(this->data, i)); } " + tag + "_clear(this->data); }\n"
-            "  void drop(void) { this->clear(); " + tag + "_release(this->data); this->data = (" + tag + "_state*)0; this->magic = 0u; }\n"
+            "  size_t capacity(void) { return " + tag + "_capacity(this->data); }\n"
+      "  int reserve(size_t want) { return " + tag + "_reserve(this->data, want); }\n"
+      "  int resize(size_t n, " + element + " value) { while (" + tag + "_size(this->data) > n) (void)this->pop(); while (" + tag + "_size(this->data) < n) { if (this->push(value) != 0) return -1; } return 0; }\n"
+      "  int emplace_back(" + element + " value) { return this->push(value); }\n"
+      "  int swap(" + tag + " *other) { " + tag + "_state *t; if (other == (" + tag + "*)0) return -1; t = this->data; this->data = other->data; other->data = t; return 0; }\n"
+      "  void drop(void) { this->clear(); " + tag + "_release(this->data); this->data = (" + tag + "_state*)0; this->magic = 0u; }\n"
             "};\n";
   } else {
     code +=
@@ -313,6 +318,11 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
       "  int contains(" + element + " value) { return " + tag + "_contains(this->data, value); }\n"
       "  long find(" + element + " value) { return " + tag + "_find(this->data, value); }\n"
       "  void clear(void) { " + tag + "_clear(this->data); }\n"
+      "  size_t capacity(void) { return " + tag + "_capacity(this->data); }\n"
+      "  int reserve(size_t want) { return " + tag + "_reserve(this->data, want); }\n"
+      "  int resize(size_t n, " + element + " value) { while (" + tag + "_size(this->data) > n) (void)this->pop(); while (" + tag + "_size(this->data) < n) { if (this->push(value) != 0) return -1; } return 0; }\n"
+      "  int emplace_back(" + element + " value) { return this->push(value); }\n"
+      "  int swap(" + tag + " *other) { " + tag + "_state *t; if (other == (" + tag + "*)0) return -1; t = this->data; this->data = other->data; other->data = t; return 0; }\n"
       "  void drop(void) { " + tag + "_release(this->data); this->data = (" + tag + "_state*)0; this->magic = 0u; }\n"
       "};\n";
   }
@@ -1228,6 +1238,10 @@ std::string renderCtlSequence(const std::vector<Token> &tokens, size_t begin,
             "  " + type + " dequeue(void) { return this->pop(); }\n";
   if (container.top)
     code += "  " + type + " top(void) { return " + (container.name == "stack" ? "this->last()" : tag + "_impl_at(this->data, 0u)") + "; }\n";
+  code += "  int swap(" + tag + " *other) { " + tag + "_state *t; if (other == (" + tag + "*)0) return -1; t = this->data; this->data = other->data; other->data = t; return 0; }\n";
+  if (!container.keyed && !container.adaptor && (container.fixed < 0 || container.bounded))
+    code += "  int resize(size_t n, " + type + " value) { while (" + tag + "_impl_size(this->data) > n) " + tag + "_impl_pop(this->data); while (" + tag + "_impl_size(this->data) < n) { if (" + tag + "_impl_push(this->data, value) != 0) return -1; } return 0; }\n"
+            "  int emplace_back(" + type + " value) { return this->push(value); }\n";
   if (container.name == "priority_queue")
     code += "  " + type + " max(void) { return this->top(); }\n";
   code += "};\n";
@@ -1261,10 +1275,10 @@ std::string renderBorrowedView(const std::vector<Token> &tokens, size_t begin,
   }
   std::string tag = "__cplus_stl_" + name + "_" + identifier(type);
   std::string code = "class " + tag + " {\n  " +
-      (stringView ? "const char *data;\n  size_t length;" : type + " *data;\n  size_t length;") +
+      (stringView ? "const char *elements;\n  size_t length;" : type + " *elements;\n  size_t length;") +
       "\n  " + tag + "(" + (stringView ? "const char *text" : type + " *values, size_t count") +
-      ") { " + (stringView ? "this->data = text; this->length = text == (const char*)0 ? 0u : strlen(text);" :
-                              "this->data = values; this->length = values == (" + type + "*)0 ? 0u : count;") + " }\n"
+      ") { " + (stringView ? "this->elements = text; this->length = text == (const char*)0 ? 0u : strlen(text);" :
+                              "this->elements = values; this->length = values == (" + type + "*)0 ? 0u : count;") + " }\n"
       "  size_t size(void) { return this->length; }\n"
       "  size_t len(void) { return this->length; }\n"
       "  size_t length(void) { return this->length; }\n"
@@ -1272,31 +1286,33 @@ std::string renderBorrowedView(const std::vector<Token> &tokens, size_t begin,
       "  bool is_empty(void) { return this->length == 0u; }\n"
       "  int is_full(void) { return 0; }\n";
   if (stringView) {
-    code += "  char at(size_t index) { cplus_stl_require(index < this->length, \"view index out of bounds\"); return this->data[index]; }\n"
+    code += "  char at(size_t index) { cplus_stl_require(index < this->length, \"view index out of bounds\"); return this->elements[index]; }\n"
             "  char get(size_t index) { return this->at(index); }\n"
             "  char first(void) { return this->at(0u); }\n"
             "  char last(void) { return this->at(this->length - 1u); }\n"
             "  char front(void) { return this->at(0u); }\n"
             "  char back(void) { return this->at(this->length - 1u); }\n"
             "  char peek(void) { return this->at(0u); }\n"
-            "  long find(const char *text) { size_t i; size_t n; if (text == (const char*)0) return -1; n = strlen(text); if (n > this->length) return -1; for (i = 0u; i + n <= this->length; ++i) { if (memcmp(this->data + i, text, n) == 0) return (long)i; } return -1; }\n"
+            "  long find(const char *text) { size_t i; size_t n; if (text == (const char*)0) return -1; n = strlen(text); if (n > this->length) return -1; for (i = 0u; i + n <= this->length; ++i) { if (memcmp(this->elements + i, text, n) == 0) return (long)i; } return -1; }\n"
             "  int contains(const char *text) { return this->find(text) >= 0; }\n"
-            "  int starts_with(const char *text) { size_t n; if (text == (const char*)0) return 0; n = strlen(text); if (n > this->length) return 0; return memcmp(this->data, text, n) == 0; }\n"
-            "  int ends_with(const char *text) { size_t n; if (text == (const char*)0) return 0; n = strlen(text); if (n > this->length) return 0; return memcmp(this->data + this->length - n, text, n) == 0; }\n"
-            "  const char *c_str(void) { return this->data == (const char*)0 ? \"\" : this->data; }\n";
+            "  int starts_with(const char *text) { size_t n; if (text == (const char*)0) return 0; n = strlen(text); if (n > this->length) return 0; return memcmp(this->elements, text, n) == 0; }\n"
+            "  int ends_with(const char *text) { size_t n; if (text == (const char*)0) return 0; n = strlen(text); if (n > this->length) return 0; return memcmp(this->elements + this->length - n, text, n) == 0; }\n"
+            "  const char *c_str(void) { return this->elements == (const char*)0 ? \"\" : this->elements; }\n"
+            "  const char *data(void) { return this->elements; }\n";
   } else {
-    code += "  " + type + " at(size_t index) { cplus_stl_require(index < this->length, \"view index out of bounds\"); return this->data[index]; }\n"
+    code += "  " + type + " at(size_t index) { cplus_stl_require(index < this->length, \"view index out of bounds\"); return this->elements[index]; }\n"
             "  " + type + " get(size_t index) { return this->at(index); }\n"
-            "  void set(size_t index, " + type + " value) { cplus_stl_require(index < this->length, \"view index out of bounds\"); this->data[index] = value; }\n"
+            "  void set(size_t index, " + type + " value) { cplus_stl_require(index < this->length, \"view index out of bounds\"); this->elements[index] = value; }\n"
             "  " + type + " first(void) { return this->at(0u); }\n"
             "  " + type + " last(void) { return this->at(this->length - 1u); }\n"
             "  " + type + " front(void) { return this->at(0u); }\n"
             "  " + type + " back(void) { return this->at(this->length - 1u); }\n"
             "  " + type + " peek(void) { return this->at(0u); }\n"
-            "  long find(" + type + " value) { size_t i; for (i = 0u; i < this->length; ++i) { if (this->data[i] == value) return (long)i; } return -1; }\n"
-            "  int contains(" + type + " value) { return this->find(value) >= 0; }\n";
+            "  long find(" + type + " value) { size_t i; for (i = 0u; i < this->length; ++i) { if (this->elements[i] == value) return (long)i; } return -1; }\n"
+            "  int contains(" + type + " value) { return this->find(value) >= 0; }\n"
+            "  " + type + " *data(void) { return this->elements; }\n";
   }
-  code += "  void drop(void) { this->data = (" +
+  code += "  void drop(void) { this->elements = (" +
       (stringView ? "const char*" : type + "*") + ")0; this->length = 0u; }\n};\n";
   appendGenerated(generated, std::move(code));
   return tag;

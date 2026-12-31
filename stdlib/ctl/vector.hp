@@ -193,6 +193,20 @@ extern size_t cplus_ctl_vector_next_cap(size_t current_cap);
     }                                                                            \
     return (int)removed;                                                         \
   }                                                                              \
+  static size_t TAG##_rt_capacity(TAG##_state *s) {                              \
+    TAG##_node *n;                                                               \
+    size_t cap = 0u;                                                             \
+    if (s == (TAG##_state*)0 || s->released) return 0u;                          \
+    for (n = s->head; n != (TAG##_node*)0; n = n->next) cap += n->capacity;      \
+    return cap;                                                                  \
+  }                                                                              \
+  static int TAG##_rt_reserve(TAG##_state *s, size_t want) {                     \
+    if (s == (TAG##_state*)0 || s->released) return -1;                          \
+    while (TAG##_rt_capacity(s) < want) {                                        \
+      if (TAG##_rt_grow(s) != 0) return -1;                                      \
+    }                                                                            \
+    return 0;                                                                    \
+  }                                                                              \
   static void TAG##_rt_clear(TAG##_state *s) {                                   \
     TAG##_node *n;                                                               \
     if (s == (TAG##_state*)0) return;                                            \
