@@ -1,5 +1,74 @@
 # Changelog
 
+## v0.5.0-alpha
+
+**Why the minor bump.** Adds a first-class browser WebAssembly target (`--target=wasm32-emscripten`), a wider core language surface (scoped enums, `static_assert`, `using` aliases, `decltype`, static class members, explicit/deleted constructors), modern filesystem/process/time/random APIs and generic utility types in the standard library, and length-delimited native string printing.
+
+**What this release does not claim.** The Linux `/v1/run` OS-enforced sandbox and the browser Worker scheduling boundary are unchanged from `v0.4.0-alpha`; on macOS the API's "honest local mode" still has no filesystem or network isolation. On `wasm32-emscripten`, threads link but are rejected at runtime. Browser/WebGPU coverage depends on the toolchain and a headless browser being present; it is not a universal guarantee.
+
+### Language
+- **Core language additions (#1012)**: scoped enums (`enum class`), `static_assert`, `using` type aliases, `decltype`, static class data members, deleted and explicit constructors, class-by-value returns, and in-class `static_assert`.
+- **Template fixes (#997, #1012)**: recursive function-template calls resolve to the instantiated function; the struct tag is preserved when deducing from a struct value; template-to-template calls inside instantiated bodies resolve; member templates, bool substitution, pointer/struct deduction and self pointers are supported; unsupported default template arguments are named in the diagnostic.
+- **Frontend and `auto` fixes (#888, #889, #914, #915, #930, #936)**: `try`/`throw` identifier handling, `#if 0` lowering leakage and UTF-8 BOM fixed; default arguments evaluate in the declaring scope; `auto` infers array extents and class types from `.hp`-returned classes; `defer` lowers only in statement keyword position.
+- **Resource and thread-borrow rules (#998)**: implicit resource copies through conditional/comma expressions are rejected; assignment lvalues are excluded from the copy scan; stack borrows passed to `thread_start`/`thrd_create` are rejected.
+
+### Targets
+- **`--target=wasm32-emscripten` is a first-class target (#1015)**: `emcc` compiles the lowered C and `em++` links the SDL3 and `emdawnwebgpu` ports against a C+ runtime built per link for the Emscripten sysroot. `--print-targets` and `--print-target-capabilities` report the target; missing or too-old Emscripten or missing ports are diagnosed before lowering.
+- **C+ WebGPU header (#1015)**: `stdlib/webgpu.hp` exposes `webgpu.h` with an RAII instance facade, callback plumbing and string-view helpers.
+- **Desktop graphics correctness (#1016)**: missing SDL3 headers fail with a clear diagnostic; `gfx_nuklear`/`gfx_microui` are inert when closed (no NULL dereference); the audio demo writes a valid PCM WAV header; `gui_methods` links STB.
+- **SDK header namespace (#1013)**: `<cplus/...>` angle includes map onto the installed `include/cplus` tree and vendored third-party headers; Homebrew system SDK prefixes are probed so `<cplus/gfx_sdl3.hp>` and friends compile out of the box.
+- **WASI filesystem capability guards (#1003)**: the filesystem API refuses operations outside preopened directories and covers the WASI capability-denial path.
+
+### Stdlib
+- **Filesystem API (#1003, #1001)**: `File`, `Directory`, `DirectoryIterator`, `Path`, `FileMetadata`; binary-safe `string::append_bytes`; directory iteration and `path_is_symlink` / `path_permissions` / `path_set_permissions` / `path_modified_time` helpers; hardened path normalization, recursive copy/remove guards, symlink-prefix refusal and temp-root cleanup.
+- **Process, environment, pipe and signal APIs (#1004)**: RAII `Signal` over `sigaction`, plus `Environment`, `Process` and `Pipe` handles with standard error records.
+- **Time and deterministic randomness (#1006)**: `Duration` (unsigned 64-bit nanoseconds, saturating arithmetic), `DateTime` (Unix epoch + explicit UTC offset, `to_utc`/`to_local`, `format()`), `Stopwatch` (monotonic clock), and inline-state `xoshiro256**` `Random` seeded via SplitMix64 with unbiased bounded sampling and in-place Fisher–Yates shuffle (explicitly not cryptographic).
+- **Native string formatting in `print`/`println` (#1000)**: a length-delimited `CPLUS_PRINT_SLICE` formatter kind registers `string` and `string_view` through the formatter extension hook, preserving embedded NUL bytes and never reading past the stored length; escaped `{{`/`}}` braces are supported and the rewriter prints `c_str`/`size` classes through the same path.
+- **Generic utility types (#1011)**: `Optional<T>`, `Result<T,E>`, `Variant<T1,T2>`, `Pair<T1,T2>`, `Reference<T>`, `FunctionReference<R,A>` and `swap_values<T>`; the existing concrete `optional_*`/`result_*`/`variant_*` APIs stay unchanged, inactive payload fields are zeroed so an owning payload drops once, and variadic packs remain a documented lowering limit.
+- **Allocation and wrapper hardening (#797, #804, #808, #469)**: `datastack<T>`, `pool<T>` and arena allocation APIs; self-contained C+ wrapper headers; 21 runtime helpers made internal; allocation-failure `realloc` paths and string-alias refusal.
+- **Examples (#1009)**: user-facing examples use C+ strings, RAII file wrappers and `{}` printing instead of `const char *` helpers.
+
+### Safety and compiler fixes
+- **Bounds and analyzer**: decayed fixed-size array members bounds-checked (#991); runtime checks for dynamic subscripts into array members (#988); VLA typedef aliases, heap step aliases and `_Generic` controlling expressions (#975); analyzer ordering, call-argument dereference and heap pointer arithmetic (#913); VLA typedef accesses (#958); bounds soundness hole and one-past false rejections closed (#893); constant folding and pointer guards (#860); Safe-mode instrumentation for bit-fields, vector elements and bit-field `auto` (#887).
+- **Class and runtime correctness**: construct and destroy class-typed members (#990); `print()`/`print_fmt()` dispatch without `typeof` on bit-fields (#985); `print()`/`scan()` bounds and decimal parsing (#978); `print()` method-call lowering and `realloc` rebind bounds (#976); `try`-modified locals kept live across `longjmp` at `-O2`/`-O3` (#977); print-buffer depth and size-overflow guards (#825); TLS reclaim, scan validation and OOM unlock (#846).
+- **Ownership, provenance, concurrency**: per-thread slot and host alias soundness (#974); `_Thread_local` treated per-thread in data-race checks (#960); concurrency defects and pointer-copy race (#935); provenance for struct value copies and struct fields (#892, #865); declaration-keyed release state (#864); `goto` RAII cleanup and non-throwing fnptr aliases (#866); throws from `catch` skipping owners and `longjmp` across `try` frames (#853); unverified externs with `_Atomic` pointer aggregates (#854); strict fail-closed coverage gap (#868); loop-leak CFG and realloc initializer gaps (#800); unresolved cross-TU pointer writes fail closed (#795); stricter ownership summaries (#871); dynamic escape, aliasing, leak, race and exception-helper gaps (#465); deeper helper summaries and STRICT cross-statement borrow aliasing (#475); token-level out-parameter escape check (#473); defect-campaign fixes (#822, #782, #796, #801).
+- **Parsing and rewrites**: multi-word template arguments, class default arguments and chained method calls (#912); object-like macro token-paste visibility and unevaluated `sizeof` bounds (#983); variadic/token-pasting macro VIS-1 bypass and `malloc(n * sizeof *p)` rewrite (#973); attribute prototypes fail closed and local throw expressions are not rethrows (#957); `CPLUS-NONNULL` null-constant detection tightened (#872); `defer` placement (#915).
+- **Driver fixes**: six confirmed driver defects (#933, fixes #918, #919, #920, #921, #927, #928); stale outputs removed when a build fails (#847); delimiter-nesting limit before parser-stack overflow (#911); object files linked when given as sole inputs (#894); default-argument declaration scope (#889).
+- **Playground safety parity**: same-call borrow check, local-address returns and thread fail-closed behavior in the browser path (#798); frontend traps healed and embedded NUL bytes rejected (#907, #895, #896).
+
+### Tooling
+- **`c+ fmt` source formatter (#994)**: token-preserving layout formatting with `--check`, `-i` and stdin; only whitespace is rewritten (tokens emitted verbatim and in order), preprocessor directives and multi-line comments/strings are copied verbatim.
+- **Make-style dependency generation (#994)**: `-MMD`, `-MD`, `-MF`, `-MT`; the driver rewrites lowered temporary paths back to the original C+ input and header paths; `-c -o <object>` defaults to `<object>.d`.
+- **API and editor tooling**: OpenAPI-backed artifact metadata by default with caller-bound retrieval and opt-in inline bytes (#463); per-caller compile/execution limits and in-instance job cap (#461); WASM guest-memory cap with exhaustion reporting (#464); TextMate/VS Code and Sublime grammars with drift check (#457); tree-sitter grammar, Zed extension and Neovim plugin (#462).
+- **Website/playground**: step-through code visualizer (#484); searchable showcase catalogue with 62 apps/games (#459, #468, #489, #490); browser-playable Doom and CLI port cards (#456); WASM bundle rebuilt and checked by `build.sh --check`.
+- **Release plumbing**: release-assets workflow checks out the repository before attaching assets (#455); relocatable macOS SDK with bundled dylibs and provenance (#467); macOS arm64 CI pinned to `macos-15` (#458).
+
+### Tests
+- **Unified verification matrix (#999)**: `tests/verify/run_verification.py` runs 18 verification dimensions mapped in `dimensions.json` to existing suites and fixtures, with the fail-closed status vocabulary (`PASS`/`FAIL`/`UNSUPPORTED`/`NOT_TESTED`/`UNAVAILABLE`/`INFRA_ERROR`) and JSON/Markdown reports; `run_performance_smoke.py` checks the exact `bounds_sum` output and records wall time as an observation only.
+- **Target and header coverage (#1015, #1016, #1013)**: `tests/wasm-emscripten` builds one probe per graphics/GUI header and runs DOM-free probes under Node; `browser-render.sh` reads back rendered canvas pixels in headless Chrome; desktop graphics gate; compile-only sweep of the public `<cplus/...>` namespace.
+- **Feature coverage**: filesystem and WASI capability tests (#1003, #1001); process/environment/pipe/signal tests (#1004); time/random tests (#1006); native string formatting and embedded-NUL tests (#1000); `fmt` and `deps` suites wired into `tests/run_tests.sh` (#994); class/resource/template regressions (#1012, #1011, #997, #998).
+- **Newer suites wired into `tests/run_tests.sh`**: `version_json`, `fmt`, `deps`, `cli_compat`, `clean_stderr`, `function_visibility`; regression and hardening runners (#469, #465, #460, #471, #485, #801, #867, #868).
+- **Release verification**: `tests/release_verify/run.sh <extracted-sdk>` validates a shipped SDK without a source tree; `tests/release_verify/simulate-release.sh` mirrors the release workflow for one target.
+
+### Documentation
+- README, SDK/API docs, safety models, specifications and limitation pages were refreshed alongside the code.
+- **Version**: the language/SDK version is now `0.5.0-alpha` (`CMakeLists.txt` `0.5.0`, `compiler/LangFeatures.h` `kLanguageVersion`, CLI `--version`, website download links, README, packaging derived from CMake).
+
+### Verification
+Measured on macOS arm64 (Apple Silicon, clang 23.1.8 from Homebrew LLVM) from `develop` at `539316cc4` plus this version-bump commit, built with `nice -n 10 cmake --build build --target c+ --parallel 2`:
+
+- `./build/c+ --version` → `C+ 0.5.0-alpha`, exit 0; `--version --format=json` reports `cplus.version/1` with `compiler_version`/`language_version` `0.5.0-alpha`.
+- `CPLUS_BIN="$PWD/build/c+" sh tests/run_tests.sh` → **558 passed, 0 failed, 0 documented gaps**.
+- `CPLUS_BIN="$PWD/build/c+" sh tests/core/run.sh` → **163 passed, 0 failed**.
+- `CPLUS_BIN="$PWD/build/c+" sh tests/cli/diagnostics_json_test.sh` → **PASS**.
+- `CPLUS_BIN="$PWD/build/c+" bash tests/compiler/abi_gate/run.sh` → **PASS (13 suites)**.
+- `sh tests/crt/unit/run_unit_tests.sh` → **107 passed, 0 failed**.
+- `sh tests/libc/run_libc_tests.sh` → **118 passed, 0 failed**.
+- Website suite: `node website/tests/playground.test.mjs` (17 passed), `catalog.test.mjs`, `visualizer.test.mjs`, `compiler-wasm.test.mjs`, `compiler-wasm-sandbox.test.mjs` all exit 0; `./website/playground/cplus-wasm/build.sh --check` → `bundle is current`.
+- macOS relocatable package: `cmake --install build --prefix stage`, copy `libcplus_hardened.a`/`libcplus_safecrt.a`, `sh packaging/package-macos.sh stage dist macos-arm64 v0.5.0-alpha` → `dist/cplus-v0.5.0-alpha-macos-arm64.tar.gz` (87M, 524 members) and `.zip` (88M); relocated `bin/c+ --version` runs and every @rpath entry ships in `lib/`.
+- `sh tests/release_verify/run.sh /tmp/cplus-rel` on the extracted tarball → **RELEASE_VERIFY 15 15 0**.
+- `sh scripts/release_gate.sh dist v0.5.0-alpha` on this machine exits 3 as expected: the local asset set is macOS arm64 only, and the Linux tarballs, `.deb` and `.pkg.tar.zst` are produced by the release workflow on their runners. The tag workflow must see exit 0 before publishing.
+
 ## v0.4.0-alpha
 
 **Why the minor bump.** `0.4.0-alpha` (not `0.3.4-alpha`) marks two interface-level additions since `v0.3.3-alpha`: a new first-class compilation target (`--target=wasm32-wasi`, with its own toolchain discovery, capability report and conformance suite) and a driver whose command line follows gcc conventions (flags and inputs in any order, `-c`, `-o`, `-fsyntax-only`, plus `c+ verify`).

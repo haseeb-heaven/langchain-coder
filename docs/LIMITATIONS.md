@@ -1,6 +1,6 @@
 # Limitations and honest status (cross-platform)
 
-> **Experimental alpha — not production-ready.** C+ 0.4.0-alpha provides
+> **Experimental alpha — not production-ready.** C+ 0.5.0-alpha provides
 > compiler- and runtime-assisted checks for supported patterns, but it is
 > **not memory-safe in every situation**. Do not represent it as
 > production-grade memory safety.

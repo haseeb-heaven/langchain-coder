@@ -41,9 +41,9 @@ In plain terms: if you know C, you already know how most C+ code reads. You writ
 
 Runnable examples for every item in the table are further down in [C+ & Safe-C Examples](#-c--safe-c-examples).
 
-## 🆕 New alpha release (`v0.4.0-alpha`) - try it out
+## 🆕 New alpha release (`v0.5.0-alpha`) - try it out
 
-**C+ 0.4.0-alpha** bundles the `c+` compiler toolchain and the full C+ SDK in every release archive on the [GitHub Release page](https://github.com/haseeb-heaven/c-plus/releases/tag/v0.4.0-alpha) · [CHANGELOG.md](CHANGELOG.md).
+**C+ 0.5.0-alpha** bundles the `c+` compiler toolchain and the full C+ SDK in every release archive on the [GitHub Release page](https://github.com/haseeb-heaven/c-plus/releases/tag/v0.5.0-alpha) · [CHANGELOG.md](CHANGELOG.md).
 
 - C source and C ABI preserved (`--strict` / `--legacy-c`).
 - Standard C stdlibs work unmodified; C++-syntax Modern C+ is supported.
@@ -52,13 +52,13 @@ Runnable examples for every item in the table are further down in [C+ & Safe-C E
 - Linux `.deb` and `.pkg.tar.zst` + `PKGBUILD`, built from the same installed stage.
 
 ```sh
-tar -xzf cplus-v0.4.0-alpha-macos-arm64.tar.gz
+tar -xzf cplus-v0.5.0-alpha-macos-arm64.tar.gz
 export PATH="$PWD/bin:$PATH"
-c+ --version   # C+ 0.4.0-alpha
+c+ --version   # C+ 0.5.0-alpha
 
 # Debian / Arch users can install the packaged tree instead:
-#   sudo dpkg -i cplus_0.4.0-alpha_amd64.deb
-#   sudo pacman -U cplus-0.4.0_alpha-x86_64.pkg.tar.zst
+#   sudo dpkg -i cplus_0.5.0-alpha_amd64.deb
+#   sudo pacman -U cplus-0.5.0_alpha-x86_64.pkg.tar.zst
 ```
 
 Using C+ from a project of your own — install, `find_package(cplus CONFIG)` or
