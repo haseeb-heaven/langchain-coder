@@ -1,0 +1,2 @@
+scene3d count=2 child=1 depth=1 scale=1.0
+scene3d root=1 scale_y=1.0
