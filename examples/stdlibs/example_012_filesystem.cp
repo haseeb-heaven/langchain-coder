@@ -11,9 +11,15 @@
 #include <string.h>
 #include "stdlib/filesystem.hp"
 
+#if defined(__APPLE__)
+#define CPLUS_EXAMPLE_ROOT "/private/tmp/cplus_example_012"
+#else
+#define CPLUS_EXAMPLE_ROOT "/tmp/cplus_example_012"
+#endif
+
 int main(void) {
     error err = error();
-    const char *root = "/tmp/cplus_example_012";
+    const char *root = CPLUS_EXAMPLE_ROOT;
 
     Directory directory = Directory(root);
     if (directory.exists())
@@ -21,7 +27,7 @@ int main(void) {
     err.clear();
     directory.create_all(&err);
 
-    File file = File("/tmp/cplus_example_012/hello.txt");
+    File file = File(CPLUS_EXAMPLE_ROOT "/hello.txt");
     file.create(&err);
     file.write("Hello from C+", &err);
     file.append("\nsecond line", &err);
@@ -31,7 +37,7 @@ int main(void) {
     println("Exists: {}", file.exists());
     println("Content: {}", content.c_str());
 
-    Path path = Path("/tmp/cplus_example_012/hello.txt");
+    Path path = Path(CPLUS_EXAMPLE_ROOT "/hello.txt");
     string name = path.filename();
     string stem = path.stem();
     string extension = path.extension();
@@ -39,11 +45,11 @@ int main(void) {
     println("Path: name={} stem={} extension={} parent={}", name.c_str(),
             stem.c_str(), extension.c_str(), parent.c_str());
 
-    if (file.copy_to("/tmp/cplus_example_012/backup.txt", &err) == STDLIB_OK) {
+    if (file.copy_to(CPLUS_EXAMPLE_ROOT "/backup.txt", &err) == STDLIB_OK) {
         println("Copied: {}", err.ok());
     }
-    File backup = File("/tmp/cplus_example_012/backup.txt");
-    backup.rename_to("/tmp/cplus_example_012/renamed.txt", &err);
+    File backup = File(CPLUS_EXAMPLE_ROOT "/backup.txt");
+    backup.rename_to(CPLUS_EXAMPLE_ROOT "/renamed.txt", &err);
 
     PathList files = directory.list_files(&err);
     println("Files: {}", files.size());
@@ -51,7 +57,7 @@ int main(void) {
     string firstName = first.filename();
     println("First file: {}", firstName.c_str());
 
-    Path documents = Path("/tmp/cplus_example_012");
+    Path documents = Path(CPLUS_EXAMPLE_ROOT);
     Path joined = documents.join("renamed.txt");
     println("Joined exists: {}", joined.exists());
 
