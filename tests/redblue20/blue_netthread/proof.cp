@@ -132,7 +132,7 @@ static int c_net_invalid_port(unsigned long long p) {
 
 /* ------------------------------------------------- NET: owned handles ---- */
 static int c_net_owned(unsigned long long p) {
-    error e = error();
+    Error e = Error();
     int port, cli;
     struct sockaddr_in addr;
     connection cn;
@@ -236,7 +236,7 @@ static int c_net_fd_leak(unsigned long long p) {
 
 /* ------------------------------------------------- HTTP: invalid URL ---- */
 static int c_http_invalid_url(unsigned long long p) {
-    error e = error();
+    Error e = Error();
     http_client hc = http_client(&e);
     char buf[32];
     const char *url;
@@ -265,8 +265,8 @@ static int c_http_invalid_url(unsigned long long p) {
 
 /* ------------------------------------------------ HTTP: invalid header --- */
 static int c_http_invalid_hdr(unsigned long long p) {
-    error e = error();
-    error e2 = error();
+    Error e = Error();
+    Error e2 = Error();
     http_headers hh = http_headers();
     http_client hc = http_client(&e2);
     http_headers *np = (http_headers *)0;
@@ -365,7 +365,7 @@ static int c_sync_join(unsigned long long p) {
 
 /* ----------------------------------- SYNC: RAII double-join refusal ------ */
 static int c_sync_join_raii(unsigned long long p) {
-    error e = error();
+    Error e = Error();
     thread th = thread();
     void *out = (void *)0;
     (void)p;
@@ -451,7 +451,7 @@ static int c_sync_nodeadlock(unsigned long long p) {
     int res = 0;
     int wr;
     struct timespec deadline;
-    error e = error();
+    Error e = Error();
     thread rt = thread();
     (void)p;
     g_dl_flag = 0;

@@ -66,7 +66,7 @@ static int check_println(const char *cap_path) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int failures = 0;
     char tmpl[256];
     char in_path[320];

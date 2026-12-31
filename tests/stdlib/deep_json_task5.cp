@@ -45,7 +45,7 @@ static void t5_skip(const char *tag, const char *reason) {
 
 /* Assert a document rejected the text with a well-formed INVALID error. */
 static void t5_probe_bad(const char *tag, const char *text) {
-    error err = error();
+    Error err = Error();
     json doc = json(text, &err);
     int ok;
     ok = doc.valid() == 0;
@@ -60,7 +60,7 @@ static void t5_probe_bad(const char *tag, const char *text) {
 /* Assert get_double on member "n" of a one-member document yields ~expected. */
 static void t5_probe_double(const char *tag, const char *text, double expected,
                             double tol) {
-    error err = error();
+    Error err = Error();
     json doc = json(text, &err);
     int ok = doc.valid() == 1;
     if (ok) {
@@ -76,7 +76,7 @@ static void t5_probe_double(const char *tag, const char *text, double expected,
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
 
     /* ---- J1: empty and whitespace-only input --------------------------- */
     t5_probe_bad("json_empty_input", "");
@@ -162,14 +162,14 @@ int main(void) {
             double dv = 0.0;
             const char * CPLUS_NULLABLE sv = (const char *)0;
             char *dump;
-            ok = ok && mid_n.get_int(&iv, (error *)0) == STDLIB_OK && iv == 7;
-            ok = ok && mid_n.get_double(&dv, (error *)0) == STDLIB_OK &&
+            ok = ok && mid_n.get_int(&iv, (Error *)0) == STDLIB_OK && iv == 7;
+            ok = ok && mid_n.get_double(&dv, (Error *)0) == STDLIB_OK &&
                        fabs(dv - 7.0) < 1e-12;
-            ok = ok && mid_b.get_bool(&bv, (error *)0) == STDLIB_OK && bv == 1;
-            ok = ok && mid_s.get_string(&sv, (error *)0) == STDLIB_OK &&
+            ok = ok && mid_b.get_bool(&bv, (Error *)0) == STDLIB_OK && bv == 1;
+            ok = ok && mid_s.get_string(&sv, (Error *)0) == STDLIB_OK &&
                        sv != (const char *)0 && strcmp(sv, "x") == 0;
             /* Wrong type with a NULL error pointer must refuse, not crash. */
-            ok = ok && mid_b.get_int(&iv, (error *)0) == STDLIB_FAIL;
+            ok = ok && mid_b.get_int(&iv, (Error *)0) == STDLIB_FAIL;
             /* write(NULL length) is accepted by yyjson. */
             dump = mid_root.write((size_t *)0);
             ok = ok && dump != (char *)0;
@@ -195,10 +195,10 @@ int main(void) {
         int ok = bld.valid() == 1;
         char *dump;
         if (ok) {
-            ok = ok && bld.add_int("i", 5, (error *)0) == STDLIB_OK;
-            ok = ok && bld.add_double("d", 0.5, (error *)0) == STDLIB_OK;
-            ok = ok && bld.add_bool("b", 1, (error *)0) == STDLIB_OK;
-            ok = ok && bld.add_string("s", "v", (error *)0) == STDLIB_OK;
+            ok = ok && bld.add_int("i", 5, (Error *)0) == STDLIB_OK;
+            ok = ok && bld.add_double("d", 0.5, (Error *)0) == STDLIB_OK;
+            ok = ok && bld.add_bool("b", 1, (Error *)0) == STDLIB_OK;
+            ok = ok && bld.add_string("s", "v", (Error *)0) == STDLIB_OK;
             dump = bld.write((size_t *)0);
             ok = ok && dump != (char *)0;
             json_free(dump);
@@ -243,10 +243,10 @@ int main(void) {
         int ok = dropped_bld.valid() == 1;
         dropped_bld.drop();
         ok = ok && dropped_bld.valid() == 0;
-        ok = ok && dropped_bld.add_int("k", 1, (error *)0) == STDLIB_FAIL;
-        ok = ok && dropped_bld.add_double("k", 1.0, (error *)0) == STDLIB_FAIL;
-        ok = ok && dropped_bld.add_bool("k", 1, (error *)0) == STDLIB_FAIL;
-        ok = ok && dropped_bld.add_string("k", "v", (error *)0) == STDLIB_FAIL;
+        ok = ok && dropped_bld.add_int("k", 1, (Error *)0) == STDLIB_FAIL;
+        ok = ok && dropped_bld.add_double("k", 1.0, (Error *)0) == STDLIB_FAIL;
+        ok = ok && dropped_bld.add_bool("k", 1, (Error *)0) == STDLIB_FAIL;
+        ok = ok && dropped_bld.add_string("k", "v", (Error *)0) == STDLIB_FAIL;
         ok = ok && dropped_bld.write((size_t *)0) == (char *)0;
         t5_check("json_dropped_builder_triple", ok);
     }

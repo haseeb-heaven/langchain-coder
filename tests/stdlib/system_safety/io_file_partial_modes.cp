@@ -35,7 +35,7 @@ static int ifpm_absent(const char *path) {
 }
 
 int main(void) {
-    error ifpm_err = error();
+    Error ifpm_err = Error();
     char ifpm_pidtag[24];
     char ifpm_ro[96];
     char ifpm_wo[96];

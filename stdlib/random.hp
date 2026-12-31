@@ -100,7 +100,7 @@ class Random {
     }
 
     /* Uniform inclusive integer in [minimum, maximum]. */
-    long long integer(long long minimum, long long maximum, error *err) {
+    long long integer(long long minimum, long long maximum, Error *err) {
         unsigned long long span;
         error_reset(err);
         if (minimum > maximum) {
@@ -116,7 +116,7 @@ class Random {
     }
 
     /* Uniform double in [minimum, maximum). */
-    double real(double minimum, double maximum, error *err) {
+    double real(double minimum, double maximum, Error *err) {
         double unit;
         double value;
         error_reset(err);
@@ -144,7 +144,7 @@ class Random {
     }
 
     /* Fisher-Yates shuffle of `count` elements of `element_size` bytes. */
-    int shuffle(void *base, size_t count, size_t element_size, error *err) {
+    int shuffle(void *base, size_t count, size_t element_size, Error *err) {
         unsigned char *bytes;
         size_t index;
         error_reset(err);

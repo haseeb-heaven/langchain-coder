@@ -355,7 +355,7 @@ std::string renderDataStackApi(const std::vector<Token> &tokens, size_t begin,
       "  int initialized;\n"
       "  " + tag + "() { this->initialized = 0; this->last_ptr = (unsigned char*)0; }\n"
       "  int open(size_t reserve) {\n"
-      "    error e = error();\n"
+      "    Error e = Error();\n"
       "    if (this->initialized != 0) return -1;\n"
       "    if (stdlib_datastack_init_vm(&this->impl, reserve == 0u ? (size_t)1048576u : reserve, &e) != STDLIB_OK) return -1;\n"
       "    this->initialized = 1;\n"
@@ -363,7 +363,7 @@ std::string renderDataStackApi(const std::vector<Token> &tokens, size_t begin,
       "  }\n"
       "  int init(size_t reserve) { return this->open(reserve); }\n"
       "  " + type + "* allocate(void) {\n"
-      "    error e = error();\n"
+      "    Error e = Error();\n"
       "    unsigned char *prev_top;\n"
       "    unsigned char *prev_last;\n"
       "    unsigned char *raw;\n"
@@ -397,7 +397,7 @@ std::string renderDataStackApi(const std::vector<Token> &tokens, size_t begin,
       "  size_t capacity(void) { return this->initialized != 0 ? this->impl.capacity : 0u; }\n"
       "  size_t used(void) { return this->initialized != 0 ? (size_t)(this->impl.top - this->impl.base) : 0u; }\n"
       "  void drop(void) {\n"
-      "    error e = error();\n"
+      "    Error e = Error();\n"
       "    if (this->initialized != 0) { stdlib_datastack_destroy(&this->impl, &e); this->initialized = 0; }\n"
       "    this->last_ptr = (unsigned char*)0;\n"
       "  }\n"
@@ -431,7 +431,7 @@ std::string renderPoolApi(const std::vector<Token> &tokens, size_t begin,
       "  size_t max_live;\n"
       "  " + tag + "() { this->initialized = 0; this->max_live = 0u; }\n"
       "  int open(size_t max_slots) {\n"
-      "    error e = error();\n"
+      "    Error e = Error();\n"
       "    if (this->initialized != 0) return -1;\n"
       "    if (stdlib_mem_pool_init(&this->impl, sizeof(" + type + "), 16u, &e) != STDLIB_OK) return -1;\n"
       "    this->max_live = max_slots;\n"
@@ -440,20 +440,20 @@ std::string renderPoolApi(const std::vector<Token> &tokens, size_t begin,
       "  }\n"
       "  int init(size_t max_slots) { return this->open(max_slots); }\n"
       "  " + type + "* allocate(void) {\n"
-      "    error e = error();\n"
+      "    Error e = Error();\n"
       "    if (this->initialized == 0 && this->open(0u) != 0) return (" + type + "*)0;\n"
       "    if (this->max_live != 0 && this->impl.live >= this->max_live) return (" + type + "*)0;\n"
       "    return (" + type + "*)stdlib_mem_pool_alloc(&this->impl, &e);\n"
       "  }\n"
       "  int deallocate(" + type + "* ptr) {\n"
-      "    error e = error();\n"
+      "    Error e = Error();\n"
       "    if (this->initialized == 0) return -1;\n"
       "    stdlib_mem_pool_release(&this->impl, (void*)ptr, &e);\n"
       "    return e.failed_now() ? -1 : 0;\n"
       "  }\n"
       "  size_t live(void) { return this->initialized != 0 ? this->impl.live : 0u; }\n"
       "  void drop(void) {\n"
-      "    error e = error();\n"
+      "    Error e = Error();\n"
       "    if (this->initialized != 0) { stdlib_mem_pool_destroy(&this->impl, &e); this->initialized = 0; }\n"
       "  }\n"
       "};\n";
@@ -769,8 +769,8 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
     std::string storedLookup = (flat || hashed)
         ? ("it = " + tree + "_find(self, q); if (" + iterator + "_done(&it)) return (const char*)0; return " + iterator + "_ref(&it)->key;")
         : ("n = (" + node + "*)" + tree + "_find_node(self, q); if (n == (" + node + "*)0) return (const char*)0; return n->value.key;");
-    code += "static const char *" + tag + "_key_copy(const char *text) { error e = error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(keyPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
-            "static void " + tag + "_key_free(const char *text) { error e = error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(keyPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
+    code += "static const char *" + tag + "_key_copy(const char *text) { Error e = Error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(keyPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
+            "static void " + tag + "_key_free(const char *text) { Error e = Error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(keyPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
             "static const char *" + tag + "_key_stored(" + tree + " *self, const char *key) { " + entry + " q = {key, " + zero + "}; " + iterator + " it; " + (flat || hashed ? "" : node + " *n; ") + storedLookup + " }\n"
             "static void " + tag + "_key_free_all(" + tree + " *self) { " + iterator + " it; if (self == (" + tree + "*)0) return; for (it = " + tree + "_begin(self); !" + iterator + "_done(&it); " + iterator + "_next(&it)) " + tag + "_key_free(" + iterator + "_ref(&it)->key); }\n";
     keyCopyDecl = "const char *previousKey = " + tag + "_key_stored(&this->data, key); const char *keyOwned = " + tag + "_key_copy(key); if (keyOwned == (const char*)0) { cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } ";
@@ -798,7 +798,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
           "  int policy;\n"
           "  int released;\n"
           "  unsigned magic;\n"
-          "  " + tag + "() { error e = error(); cplus_stl_mark mark = {0}; __builtin_memset(&this->data, 0, sizeof(this->data)); __builtin_memset(&this->owner, 0, sizeof(this->owner)); this->policy = " + policyCRef(policy) + "; this->released = 0; this->magic = 0x43504C53u; mark = cplus_stl_enter(this->policy, &e); if (mark.policy < 0 || cplus_stl_owner_init(&this->owner, this->policy, mark, &e) != STDLIB_OK) { if (mark.policy >= 0) cplus_stl_leave(this->policy, mark, &e); this->released = 1; } else { cplus_stl_ctl_current = this->policy; this->data = " + tree + "_init(" + (hashed ? entry + "_hash, " : "") + entry + "_compare); cplus_stl_ctl_current = -1; } }\n"
+          "  " + tag + "() { Error e = Error(); cplus_stl_mark mark = {0}; __builtin_memset(&this->data, 0, sizeof(this->data)); __builtin_memset(&this->owner, 0, sizeof(this->owner)); this->policy = " + policyCRef(policy) + "; this->released = 0; this->magic = 0x43504C53u; mark = cplus_stl_enter(this->policy, &e); if (mark.policy < 0 || cplus_stl_owner_init(&this->owner, this->policy, mark, &e) != STDLIB_OK) { if (mark.policy >= 0) cplus_stl_leave(this->policy, mark, &e); this->released = 1; } else { cplus_stl_ctl_current = this->policy; this->data = " + tree + "_init(" + (hashed ? entry + "_hash, " : "") + entry + "_compare); cplus_stl_ctl_current = -1; } }\n"
           "  size_t size(void) { return this->released ? 0u : this->data.size; }\n"
           "  size_t len(void) { return this->released ? 0u : this->data.size; }\n"
           "  size_t length(void) { return this->released ? 0u : this->data.size; }\n"
@@ -866,7 +866,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
             "  size_t values(" + value + " *out, size_t capacity) { if (this->released || out == (" + value + "*)0 || capacity == 0u) return 0u; " + iterator + " it; it = " + tree + "_begin(&this->data); size_t n = 0u; while (!" + iterator + "_done(&it) && n < capacity) { if (out->magic != 0u && out->magic != 0x43504C53u) break; " + storage + " src = " + iterator + "_ref(&it)->value; if (src == (" + storage + ")0) break; " + storage + " cloned = " + value + "_rt_deep_clone_in(src, " + policyCRef(vecValuePolicy) + "); if (cloned == (" + storage + ")0) break; if (out->magic == 0x43504C53u && out->data != (" + storage + ")0) " + value + "_rt_deep_release(out->data); out->data = cloned; out->magic = 0x43504C53u; ++out; " + iterator + "_next(&it); ++n; } return n; }\n";
   else
     code += "  size_t values(" + value + " *out, size_t capacity) { if (this->released || out == (" + value + "*)0 || capacity == 0u) return 0u; " + iterator + " it; it = " + tree + "_begin(&this->data); size_t n = 0u; while (!" + iterator + "_done(&it) && n < capacity) { *out = " + iterator + "_ref(&it)->value; ++out; " + iterator + "_next(&it); ++n; } return n; }\n";
-  code += "  void drop(void) { error e = error(); if (this->released) return; this->released = 1; " + (keyPolicy.empty() ? std::string() : tag + "_key_free_all(&this->data); ") + "cplus_stl_ctl_current = this->policy; " + tree + "_free(&this->data); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&this->owner, &e); }\n"
+  code += "  void drop(void) { Error e = Error(); if (this->released) return; this->released = 1; " + (keyPolicy.empty() ? std::string() : tag + "_key_free_all(&this->data); ") + "cplus_stl_ctl_current = this->policy; " + tree + "_free(&this->data); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&this->owner, &e); }\n"
           "};\n";
   if (std::find(generated.begin(), generated.end(), code) == generated.end())
     generated.push_back(std::move(code));
@@ -1102,12 +1102,12 @@ std::string renderCtlSequence(const std::vector<Token> &tokens, size_t begin,
   }
   code += "typedef struct " + tag + "_state { " + ctl + " value; cplus_stl_owner owner; int policy; int released; } " + tag + "_state;\n";
   if (!elementPolicy.empty())
-    code += "static const char *" + tag + "_elem_copy(const char *text) { error e = error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(elementPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
-            "static void " + tag + "_elem_free(const char *text) { error e = error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(elementPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
+    code += "static const char *" + tag + "_elem_copy(const char *text) { Error e = Error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(elementPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
+            "static void " + tag + "_elem_free(const char *text) { Error e = Error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(elementPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
             "static int " + tag + "_elem_equal(const char *a, const char *b) { if (a == b) return 1; if (a == (const char*)0 || b == (const char*)0) return 0; return strcmp(a, b) == 0; }\n"
             "static int " + tag + "_elem_same(" + type + " *a, " + type + " *b) { return " + tag + "_elem_equal(*a, *b); }\n"
             "static void " + tag + "_elem_free_all(" + tag + "_state *s) { " + it + " it; if (s == (" + tag + "_state*)0) return; for (it = " + ctl + "_begin(&s->value); !" + it + "_done(&it); " + it + "_next(&it)) " + tag + "_elem_free(*" + it + "_ref(&it)); }\n";
-  code += "static " + tag + "_state *" + tag + "_create(void) { error e = error(); cplus_stl_mark mark = {0}; " + tag + "_state *s; mark = cplus_stl_enter(" + policyCRef(policy) + ", &e); if (mark.policy < 0) return (" + tag + "_state*)0; s = (" + tag + "_state*)cplus_stl_alloc(" + policyCRef(policy) + ", sizeof(" + tag + "_state), (size_t)_Alignof(" + tag + "_state), &e); if (s == (" + tag + "_state*)0) { cplus_stl_leave(" + policyCRef(policy) + ", mark, &e); return s; } memset(s, 0, sizeof(*s)); s->policy = " + policyCRef(policy) + "; if (cplus_stl_owner_init(&s->owner, " + policyCRef(policy) + ", mark, &e) != STDLIB_OK) return (" + tag + "_state*)0; cplus_stl_ctl_current = s->policy; s->value = " + ctl + "_init(" + (container.compare && !container.compareInit ? "" : init) + "); " + (container.compare ? "s->value.compare = " + tag + "_compare; " : "") + (elementPolicy.empty() ? std::string() : "s->value.equal = " + tag + "_elem_same; ") + "cplus_stl_ctl_current = -1; return s; }\n";
+  code += "static " + tag + "_state *" + tag + "_create(void) { Error e = Error(); cplus_stl_mark mark = {0}; " + tag + "_state *s; mark = cplus_stl_enter(" + policyCRef(policy) + ", &e); if (mark.policy < 0) return (" + tag + "_state*)0; s = (" + tag + "_state*)cplus_stl_alloc(" + policyCRef(policy) + ", sizeof(" + tag + "_state), (size_t)_Alignof(" + tag + "_state), &e); if (s == (" + tag + "_state*)0) { cplus_stl_leave(" + policyCRef(policy) + ", mark, &e); return s; } memset(s, 0, sizeof(*s)); s->policy = " + policyCRef(policy) + "; if (cplus_stl_owner_init(&s->owner, " + policyCRef(policy) + ", mark, &e) != STDLIB_OK) return (" + tag + "_state*)0; cplus_stl_ctl_current = s->policy; s->value = " + ctl + "_init(" + (container.compare && !container.compareInit ? "" : init) + "); " + (container.compare ? "s->value.compare = " + tag + "_compare; " : "") + (elementPolicy.empty() ? std::string() : "s->value.equal = " + tag + "_elem_same; ") + "cplus_stl_ctl_current = -1; return s; }\n";
   code += "static size_t " + tag + "_impl_size(" + tag + "_state *s) { return s == (" + tag + "_state*)0 ? 0u : " + size + "; }\n";
   if (access.empty()) {
     code += "static " + type + " " + tag + "_impl_at(" + tag + "_state *s, size_t index) { " + it + " it; size_t i = 0u; cplus_stl_require(s != (" + tag + "_state*)0 && index < " + tag + "_impl_size(s), \"STL container index out of bounds\"); it = " + ctl + "_begin(&s->value); while (i < index) { " + it + "_next(&it); ++i; } return *" + it + "_ref(&it); }\n";
@@ -1149,7 +1149,7 @@ std::string renderCtlSequence(const std::vector<Token> &tokens, size_t begin,
       code += "static int " + tag + "_impl_remove(" + tag + "_state *s, " + type + " value) { long index; int removed = 0; while ((index = " + tag + "_impl_find(s, value)) >= 0) { if (" + tag + "_impl_erase(s, (size_t)index) != 0) break; ++removed; } return removed; }\n";
   }
   code += "static void " + tag + "_impl_clear(" + tag + "_state *s) { if (s == (" + tag + "_state*)0) return; " + (elementPolicy.empty() ? std::string() : tag + "_elem_free_all(s); ") + "cplus_stl_ctl_current = s->policy; " + clear + "; cplus_stl_ctl_current = -1; }\n";
-  code += "static void " + tag + "_impl_release(" + tag + "_state *s) { error e = error(); if (s == (" + tag + "_state*)0 || s->released) return; s->released = 1; " + (elementPolicy.empty() ? std::string() : tag + "_elem_free_all(s); ") + "cplus_stl_ctl_current = s->policy; " + ctl + "_free(&s->value); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&s->owner, &e); }\n";
+  code += "static void " + tag + "_impl_release(" + tag + "_state *s) { Error e = Error(); if (s == (" + tag + "_state*)0 || s->released) return; s->released = 1; " + (elementPolicy.empty() ? std::string() : tag + "_elem_free_all(s); ") + "cplus_stl_ctl_current = s->policy; " + ctl + "_free(&s->value); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&s->owner, &e); }\n";
   if (container.frontPush) {
     code += "static int " + tag + "_impl_push_front(" + tag + "_state *s, " + type + " value) { if (s == (" + tag + "_state*)0) return -1; if (cplus_stl_owner_extend(&s->owner) != STDLIB_OK) return -1; cplus_stl_ctl_current = s->policy; " + pushFront + "; cplus_stl_ctl_current = -1; return 0; }\n";
     code += "static " + type + " " + tag + "_impl_pop_front(" + tag + "_state *s) { " + type + " zero = {0}; if (s == (" + tag + "_state*)0 || " + tag + "_impl_size(s) == 0u) return zero; zero = " + valueFront + "; cplus_stl_ctl_current = s->policy; " + popFront + "; cplus_stl_ctl_current = -1; return zero; }\n";

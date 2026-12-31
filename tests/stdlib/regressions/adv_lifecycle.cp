@@ -201,7 +201,7 @@ static void adv_file_cycles(void) {
     for (i = 0; i < ADV_CYCLES; i++) {
         int ok = 1;
         {
-            error adv_fe = error();
+            Error adv_fe = Error();
             file adv_f = file_temp(&adv_fe);
             if (!adv_f.is_open() || !adv_fe.ok())
                 ok = 0;
@@ -230,7 +230,7 @@ static void adv_file_cycles(void) {
 
     {
         /* invalid handle: every operation is a recoverable failure */
-        error adv_be = error();
+        Error adv_be = Error();
         file adv_bad = file(NULL, NULL);
         char rb[2];
         int ok = adv_bad.is_open() == 0;
@@ -285,7 +285,7 @@ static void adv_thread_cycles(void) {
     for (i = 0; i < ADV_CYCLES; i++) {
         int ok = 1;
         {
-            error adv_te = error();
+            Error adv_te = Error();
             thread adv_t = thread();
             void *adv_res = NULL;
             if (adv_t.start(adv_thr_worker, NULL, &adv_te) != STDLIB_OK ||

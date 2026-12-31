@@ -43,7 +43,7 @@ static int fail_here(const char *label) {
 
 int main(void) {
     unsigned long long digest = 1469598103934665603ULL;
-    error err = error();
+    Error err = Error();
     file f = file_temp(&err);
     char buf[CHUNK];
     char text[CHUNK + 1];

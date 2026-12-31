@@ -94,7 +94,7 @@ static void test_duration(void) {
 }
 
 static void test_datetime(void) {
-    error err = error();
+    Error err = Error();
     DateTime epoch = DateTime_from_unix_seconds(0);
     check(epoch.is_valid() == 1, "datetime epoch valid");
     check(epoch.to_unix_seconds() == 0, "datetime epoch seconds");

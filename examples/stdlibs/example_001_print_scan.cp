@@ -12,7 +12,7 @@ int main(void) {
     scan(a);
     println("scan read: {}", a);
 
-    error err;
+    Error err;
     int b = 0;
     if (read_int(&b, &err) == STDLIB_OK) {
         println("read_int read: {}", b);

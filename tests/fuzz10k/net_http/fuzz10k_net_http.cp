@@ -222,7 +222,7 @@ static void family_null_arg(int id, int fd, Rng *r) {
         snprintf(name, sizeof(name), "null_%04d", id);
         child_report(fd, id, "http_sink_write", name, "REFUSED", sent_ok, ok, 1);
     } else {
-        error e = error();
+        Error e = Error();
         http_client client = http_client(&e);
         int rc, ok, sent_ok, mode;
         const char *url = "http://127.0.0.1:1/offline";
@@ -556,7 +556,7 @@ static void family_header_line(int id, int fd, Rng *r) {
         ":", ""
     };
     http_headers hh = http_headers();
-    error e = error();
+    Error e = Error();
     const char *line;
     size_t len;
     int rc, ok, sent_ok, is_null = (rnd(r) % 7u == 0u);
@@ -602,7 +602,7 @@ static void family_header_line(int id, int fd, Rng *r) {
 
 /* ---------------- F8: invalid / borrowed descriptors ----------------- */
 static void family_net_invalid(int id, int fd, Rng *r) {
-    error e = error();
+    Error e = Error();
     int fdval, mode, expect_cat = STDLIB_CATEGORY_OK, got, ok, sent_ok;
     char name[32];
     const char *api;
@@ -803,7 +803,7 @@ static void stream_case(int id, int fd, Rng *r, const HttpCase *tbl, int ntbl,
     size_t cap, got_n, expect_n;
     int sp[2], got, ok, sent_ok;
     connection cx;
-    error e = error();
+    Error e = Error();
     char name[40];
 
     fill(g_msg, sizeof(g_msg));
@@ -864,7 +864,7 @@ static void family_invalid_method(int id, int fd, Rng *r) {
     Rng mr;
     int sp[2], got, ok, sent_ok, with_len;
     connection cx;
-    error e = error();
+    Error e = Error();
     char name[40];
 
     rng_init(&mr, scenario_seed(id) ^ 0xA5A5A5A5A5A5A5A5ULL);
@@ -959,7 +959,7 @@ static void run_scenario(int id, int fd) {
  * fork_child calls fn(arg, fd); arg is unused for the control child. */
 static void run_control(int unused, int fd) {
     (void)unused;
-    error e = error();
+    Error e = Error();
     http g = http(&e);
     CURLU *u = curl_url();
     CURLUcode rc = CURLUE_BAD_HANDLE;

@@ -5,7 +5,7 @@
 #include "stdlib/http.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     http global = http(&err);
     if (!global.valid()) {
         print("curl failed", err.what());

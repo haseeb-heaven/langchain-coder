@@ -20,11 +20,11 @@
 /* Thread data stack: one VM reservation, bump pointer, no per-object heap. */
 typedef stdlib_datastack goose_stack;
 
-static goose_stack *goose_stack_current(error *err) {
+static goose_stack *goose_stack_current(Error *err) {
     return stdlib_thread_datastack(err);
 }
 
-static void *goose_alloc(goose_stack *s, size_t bytes, error *err) {
+static void *goose_alloc(goose_stack *s, size_t bytes, Error *err) {
     return stdlib_datastack_alloc(s, bytes, 16u, err);
 }
 
@@ -53,15 +53,15 @@ class goose_scope {
 /* Dynamic arena: grows in blocks, reset reclaims all blocks at once. */
 typedef stdlib_arena goose_arena;
 
-static int goose_arena_open(goose_arena *a, size_t initial, error *err) {
+static int goose_arena_open(goose_arena *a, size_t initial, Error *err) {
     return stdlib_arena_init(a, initial, err);
 }
 
-static void *goose_arena_take(goose_arena *a, size_t bytes, error *err) {
+static void *goose_arena_take(goose_arena *a, size_t bytes, Error *err) {
     return stdlib_arena_alloc(a, bytes, 16u, err);
 }
 
-static void goose_arena_rewind(goose_arena *a, error *err) {
+static void goose_arena_rewind(goose_arena *a, Error *err) {
     stdlib_arena_do_reset(a, err);
 }
 
@@ -70,19 +70,19 @@ typedef stdlib_slot_pool goose_pool;
 typedef stdlib_slot_ref goose_ref;
 
 static int goose_pool_open(goose_pool *p, size_t slot_size, size_t slots,
-                           error *err) {
+                           Error *err) {
     return stdlib_slot_pool_init(p, slot_size, slots, err);
 }
 
-static int goose_pool_take(goose_pool *p, goose_ref *out, error *err) {
+static int goose_pool_take(goose_pool *p, goose_ref *out, Error *err) {
     return stdlib_slot_pool_alloc_ref(p, out, err);
 }
 
-static void *goose_ref_get(goose_ref *r, error *err) {
+static void *goose_ref_get(goose_ref *r, Error *err) {
     return stdlib_slot_ref_get(r, err);
 }
 
-static void goose_ref_release(goose_ref *r, error *err) {
+static void goose_ref_release(goose_ref *r, Error *err) {
     stdlib_slot_ref_free(r, err);
 }
 

@@ -213,7 +213,7 @@ static int ts_self_join_rc;
 static int ts_self_joinable_after;
 
 static void *ts_selfjoin_worker(void *arg) {
-    error sj_err = error();
+    Error sj_err = Error();
     (void)arg;
     while (__atomic_load_n(&ts_self_go, __ATOMIC_ACQUIRE) == 0)
         sched_yield();
@@ -284,7 +284,7 @@ static void *ts_inverted_second(void *arg) {
 static void ts_child_lock_ordered(void) {
     thread co_t1 = thread();
     thread co_t2 = thread();
-    error co_err = error();
+    Error co_err = Error();
     pthread_mutex_init(&ts_dl_a, NULL);
     pthread_mutex_init(&ts_dl_b, NULL);
     (void)!co_t1.start(ts_ordered_worker, NULL, &co_err);
@@ -297,7 +297,7 @@ static void ts_child_lock_ordered(void) {
 static void ts_child_lock_inversion(void) {
     thread ci_t1 = thread();
     thread ci_t2 = thread();
-    error ci_err = error();
+    Error ci_err = Error();
     pthread_mutex_init(&ts_dl_a, NULL);
     pthread_mutex_init(&ts_dl_b, NULL);
     ts_dl_a_taken = 0;
@@ -312,7 +312,7 @@ static void ts_child_lock_inversion(void) {
 }
 
 int main(void) {
-    error ts_err = error();
+    Error ts_err = Error();
     int i;
     long expected_counter;
     long expected_checksum;
@@ -402,7 +402,7 @@ int main(void) {
     /* ---- 4. invalid thread lifecycle ------------------------------------- */
     {
         thread ts_s4_t = thread();
-        error ts_s4_err = error();
+        Error ts_s4_err = Error();
         int rc;
 
         ts_check("ts_s4_zero_thread", !ts_s4_t.is_joinable());
@@ -437,7 +437,7 @@ int main(void) {
     /* ---- 4b. join() failure path keeps the resource joinable ------------- */
     {
         thread ts_4b_t = thread();
-        error ts_4b_err = error();
+        Error ts_4b_err = Error();
         int ts_4b_rc;
         int ts_4b_spin;
 
@@ -467,7 +467,7 @@ int main(void) {
     {
         condvar ts_s5_bad_cv;
         thread ts_s5_bad_t = thread();
-        error ts_s5_err = error();
+        Error ts_s5_err = Error();
         int rc;
 
         stdlib_telemetry_set_enabled(1);
@@ -493,7 +493,7 @@ int main(void) {
         mutex ts_s6_m = mutex();
         condvar ts_s6_bad_cv;
         thread ts_s6_t = thread();
-        error ts_s6_err = error();
+        Error ts_s6_err = Error();
         int rc_signal;
         int rc_wait;
         int rc_join;
@@ -524,7 +524,7 @@ int main(void) {
         thread ts_s7_w1 = thread();
         thread ts_s7_w2 = thread();
         thread ts_s7_w3 = thread();
-        error ts_s7_err = error();
+        Error ts_s7_err = Error();
         int ts_s7_started = 0;
         int ts_s7_rc0;
         int ts_s7_rc1;

@@ -24,7 +24,7 @@ static void report(const char *header, const char *method, int ok) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int failures = 0;
     int ok;
     char tmpl[256];

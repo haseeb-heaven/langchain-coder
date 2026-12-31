@@ -34,7 +34,7 @@ static inline size_t cplus_ctl_set_hash_bytes(const void *data, size_t len) {
     int released;                                                              \
   } TAG##_set;                                                                 \
   static inline TAG##_set *TAG##_create(void) {                                \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     cplus_stl_mark mark = cplus_stl_enter(POLICY, &e);                         \
     TAG##_set *s;                                                              \
     if (mark.policy < 0) return (TAG##_set*)0;                                 \
@@ -58,7 +58,7 @@ static inline size_t cplus_ctl_set_hash_bytes(const void *data, size_t len) {
     return 0;                                                                  \
   }                                                                            \
   static inline int TAG##_insert(TAG##_set *s, T value) {                      \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     if (s == (TAG##_set*)0 || s->released) return -1;                          \
     if (TAG##_contains(s, value)) return 0;                                    \
     if (s->len == s->cap) {                                                    \
@@ -103,7 +103,7 @@ static inline size_t cplus_ctl_set_hash_bytes(const void *data, size_t len) {
     if (s && !s->released) s->len = 0u;                                        \
   }                                                                            \
   static inline void TAG##_destroy(TAG##_set *s) {                             \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     cplus_stl_owner owner;                                                     \
     if (s == (TAG##_set*)0 || s->released) return;                             \
     s->released = 1; s->items = (T*)0; s->len = 0u; s->cap = 0u;               \

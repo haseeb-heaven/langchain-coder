@@ -540,7 +540,7 @@ static void t34_release(void) {
 /* stdlib/error.hp : error class methods ----------------------------------- */
 
 static void t35_error_ctor(void) {
-    error e_e = error();
+    Error e_e = Error();
     char e_c = 'x';
     int ok;
     __builtin_memcpy(&e_c, e_e.what(), 1);
@@ -551,7 +551,7 @@ static void t35_error_ctor(void) {
 }
 
 static void t36_error_ok(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     ok = (e_e.ok() == 1);
     e_e.set(CPLUS_EXIT_BOUNDS, "ok-test");
@@ -562,7 +562,7 @@ static void t36_error_ok(void) {
 }
 
 static void t37_error_failed_now(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     ok = (e_e.failed_now() == 0);
     e_e.set(CPLUS_EXIT_BOUNDS, "failed-test");
@@ -573,7 +573,7 @@ static void t37_error_failed_now(void) {
 }
 
 static void t38_error_code(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     e_e.set(CPLUS_EXIT_BOUNDS, "code-test");
     ok = (e_e.code() == (int)CPLUS_EXIT_BOUNDS);
@@ -583,7 +583,7 @@ static void t38_error_code(void) {
 }
 
 static void t39_error_what(void) {
-    error e_e = error();
+    Error e_e = Error();
     char e_c = 'x';
     int ok;
     e_e.set(CPLUS_EXIT_BOUNDS, "hello-what");
@@ -595,7 +595,7 @@ static void t39_error_what(void) {
 }
 
 static void t40_error_category(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     ok = (e_e.category() == STDLIB_CATEGORY_OK);
     e_e.set_category(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_TYPE_CONFUSION, "cat-test");
@@ -604,7 +604,7 @@ static void t40_error_category(void) {
 }
 
 static void t41_error_clear(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     e_e.set_category(STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_USE_AFTER_FREE, "clr");
     ok = (e_e.failed_now() == 1);
@@ -616,7 +616,7 @@ static void t41_error_clear(void) {
 }
 
 static void t42_error_set(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     e_e.set(CPLUS_EXIT_RESOURCE, "set-msg");
     ok = (e_e.failed_now() == 1 && e_e.code() == (int)CPLUS_EXIT_RESOURCE &&
@@ -626,7 +626,7 @@ static void t42_error_set(void) {
 }
 
 static void t43_error_set_category(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     e_e.set_category(STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_USE_AFTER_FREE, "lc");
     ok = (e_e.category() == STDLIB_CATEGORY_LIFECYCLE &&
@@ -636,7 +636,7 @@ static void t43_error_set_category(void) {
 }
 
 static void t44_error_reset(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     e_e.set(CPLUS_EXIT_BOUNDS, "reset-test");
     error_reset(&e_e);
@@ -646,7 +646,7 @@ static void t44_error_reset(void) {
 }
 
 static void t45_error_fail(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     error_fail(&e_e, CPLUS_EXIT_BOUNDS, "bf");
     ok = (e_e.category() == STDLIB_CATEGORY_BOUNDS &&
@@ -665,7 +665,7 @@ static void t45_error_fail(void) {
 }
 
 static void t46_error_fail_cat(void) {
-    error e_e = error();
+    Error e_e = Error();
     int ok;
     error_fail_cat(&e_e, STDLIB_CATEGORY_UTF8, CPLUS_EXIT_TYPE_CONFUSION, "uc");
     ok = (e_e.category() == STDLIB_CATEGORY_UTF8 &&

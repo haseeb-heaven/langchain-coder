@@ -76,7 +76,7 @@ public:
     /* Install `handler` with sigaction.  sa_flags stays 0 (no SA_RESTART), so
      * blocked system calls may return EINTR and must be retried by callers;
      * the stdlib Process/Pipe wrappers do retry. */
-    int install(signal_handler handler, error *err) {
+    int install(signal_handler handler, Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_SIGNAL
         struct sigaction action;
@@ -113,7 +113,7 @@ public:
     }
 
     /* Ignore the signal (SIG_IGN).  Restored by restore()/drop(). */
-    int ignore(error *err) {
+    int ignore(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_SIGNAL
         struct sigaction action;
@@ -145,7 +145,7 @@ public:
 
     /* Restore the disposition that was in place before install/ignore.
      * Idempotent: a signal that was never installed reports success. */
-    int restore(error *err) {
+    int restore(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_SIGNAL
         if (!this->handler_installed)
@@ -166,7 +166,7 @@ public:
     }
 
     /* Add the signal to the calling thread's blocked mask. */
-    int block(error *err) {
+    int block(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_SIGNAL
         sigset_t set = {0};
@@ -191,7 +191,7 @@ public:
     }
 
     /* Remove the signal from the calling thread's blocked mask. */
-    int unblock(error *err) {
+    int unblock(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_SIGNAL
         sigset_t set = {0};
@@ -230,7 +230,7 @@ public:
     }
 
     /* Deliver the signal to the calling thread. */
-    int raise(error *err) {
+    int raise(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_SIGNAL
         if (this->number <= 0) {

@@ -21,7 +21,7 @@ static void ck(const char *header, const char *method, int ok) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     sdl core = sdl((unsigned)(SDL_INIT_VIDEO | SDL_INIT_EVENTS), &err);
     if (!core.valid())
         return 90;

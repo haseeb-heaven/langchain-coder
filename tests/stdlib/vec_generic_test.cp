@@ -36,12 +36,12 @@ static void *count_arena_alloc(void *ctx, size_t n, size_t a) {
     return stdlib_arena_op_alloc(ctx, n, a);
 }
 static void *count_ds_alloc(void *ctx, size_t n, size_t a) {
-    error e = error_ctor();
+    Error e = Error_ctor();
     ++alloc_ops;
     return stdlib_datastack_alloc((stdlib_datastack *)ctx, n, a, &e);
 }
 static void count_ds_release(void *ctx, void *p, size_t n) {
-    error e = error_ctor();
+    Error e = Error_ctor();
     stdlib_datastack_release((stdlib_datastack *)ctx, p, n, &e);
 }
 
@@ -51,7 +51,7 @@ static int heap_delta(const stdlib_telemetry_stats *a,
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_telemetry_stats before, after;
     stdlib_arena arena;
     stdlib_datastack stack;

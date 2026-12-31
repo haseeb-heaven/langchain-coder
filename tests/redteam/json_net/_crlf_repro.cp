@@ -6,7 +6,7 @@
 #include "stdlib/http.hp"
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     http_headers hh = http_headers();
     const char *line = "X-Adversarial: ok\r\nX-Injected: yes";
     int rc;

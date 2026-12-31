@@ -5,7 +5,7 @@
 #include "stdlib/http.hp"
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     http g = http(&e);
     int v = g.valid();
     g.drop();

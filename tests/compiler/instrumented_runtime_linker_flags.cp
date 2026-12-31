@@ -6,7 +6,7 @@
  * below also proves that compile-affecting pass-through flags survive the
  * linker-flag filter.  The program is deliberately never linked or run. */
 #ifndef CPLUS_IRLF_DEFINE_SEEN
-#error "pass-through -D flag was dropped from the compile"
+#Error "pass-through -D flag was dropped from the compile"
 #endif
 
 #include <stdio.h>

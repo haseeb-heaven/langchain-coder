@@ -74,7 +74,7 @@ static void jy_upstream_err(const char *tag, const char *text, int code,
 /* ---- wrapper malformed-input checks ------------------------------------ */
 
 static void jy_bad(const char *tag, const char *text) {
-    error err = error();
+    Error err = Error();
     json doc = json(text, &err);
     int ok = doc.valid() == 0 && err.failed_now() == 1 &&
              err.category() == STDLIB_CATEGORY_INVALID &&
@@ -86,7 +86,7 @@ static void jy_bad(const char *tag, const char *text) {
 
 static void jy_budget_bad(const char *tag, const char *text, size_t len,
                           size_t depth, int category) {
-    error err = error();
+    Error err = Error();
     json doc = json_parse_budget(text, len, depth, &err);
     int ok = doc.valid() == 0 && err.failed_now() == 1 &&
              err.category() == category && strlen(err.what()) > 0;
@@ -106,7 +106,7 @@ static void jy_build_nested(char *out, int levels) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
 
     /* ---- 1. Upstream error-code surface (test_err_code.c) --------------- */
     {
@@ -158,7 +158,7 @@ int main(void) {
         char prefix[16];
         for (l = 1; l < full; l++) {
             unsigned int k;
-            error perr = error();
+            Error perr = Error();
             json pdoc;
             for (k = 0; k < (unsigned int)l; k++)
                 prefix[k] = valid[k];
@@ -170,7 +170,7 @@ int main(void) {
         }
         jy_check("jy_all_truncated_prefixes", ok);
         {
-            error full_err = error();
+            Error full_err = Error();
             json full_doc = json(valid, &full_err);
             jy_check("jy_valid_read_metrics",
                      full_doc.valid() == 1 && full_doc.read_size() > 0 &&
@@ -183,7 +183,7 @@ int main(void) {
     {
         char nested64[JY_NESTED64_LEN];
         char nested65[JY_NESTED65_LEN];
-        error depth_err = error();
+        Error depth_err = Error();
         json within;
         jy_build_nested(nested64, 64);
         jy_build_nested(nested65, 65);
@@ -196,7 +196,7 @@ int main(void) {
         jy_budget_bad("jy_depth_over_budget", nested65, strlen(nested65), 64,
                       STDLIB_CATEGORY_RANGE);
         {
-            error over_err = error();
+            Error over_err = Error();
             json over = json_parse_budget(nested65, strlen(nested65), 64, &over_err);
             jy_check("jy_depth_message",
                      over.valid() == 0 && over_err.code() == (int)CPLUS_EXIT_BOUNDS &&
@@ -209,7 +209,7 @@ int main(void) {
     {
         const char *in_string = "{\"s\":\"[[[[[[[\"}";
         const char *escaped = "{\"s\":\"a\\\"[[[[\"}";
-        error se = error();
+        Error se = Error();
         json sd = json_parse_budget(in_string, strlen(in_string), 1, &se);
         jy_check("jy_depth_ignores_strings", sd.valid() == 1);
         sd.drop();
@@ -220,7 +220,7 @@ int main(void) {
 
     /* ---- 4. Explicit length / size budget (upstream NULL/0/SIZE_MAX) ----- */
     {
-        error le = error();
+        Error le = Error();
         json ld = json_parse_budget("1234567890", 4, 8, &le);
         int iv = -1;
         int ok = ld.valid() == 1;
@@ -244,13 +244,13 @@ int main(void) {
         jy_build_nested(deep_ok, 1024);
         jy_build_nested(deep_over, JY_DEFAULT_MAX_DEPTH + 1);
         {
-            error de = error();
+            Error de = Error();
             json dd = json(deep_ok, &de);
             jy_check("jy_default_allows_1024", dd.valid() == 1);
             dd.drop();
         }
         {
-            error de = error();
+            Error de = Error();
             json dd = json(deep_over, &de);
             jy_check("jy_default_rejects_over_deep",
                      dd.valid() == 0 && de.category() == STDLIB_CATEGORY_RANGE &&
@@ -264,7 +264,7 @@ int main(void) {
         char large[JY_LARGE_LEN];
         size_t pos = 0;
         int i;
-        error large_err = error();
+        Error large_err = Error();
         json large_doc;
         large[pos++] = '[';
         for (i = 0; i < 8192; i++) {

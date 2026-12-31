@@ -5,7 +5,7 @@
 #include "stdlib/datastack.hp"
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_set_error_callback((stdlib_error_callback)0);
 
     stdlib_datastack ds;

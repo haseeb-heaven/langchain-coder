@@ -40,7 +40,7 @@ static void record_signal(int signo) {
 static void * CPLUS_NULLABLE big_pipe_writer(void *arg) {
     char buffer[256];
     Pipe *target = (Pipe *)arg;
-    error write_err = error();
+    Error write_err = Error();
     int total = 200000;
     int sent = 0;
     int i;
@@ -59,7 +59,7 @@ static void * CPLUS_NULLABLE big_pipe_writer(void *arg) {
 }
 
 static void test_environment(void) {
-    error env_err = error();
+    Error env_err = Error();
     Environment env = Environment();
     string key = string("CPLUS_TEST_PROCESS_ENV");
     string first_value = string("first");
@@ -128,7 +128,7 @@ static void test_environment(void) {
 }
 
 static void test_process(void) {
-    error process_err = error();
+    Error process_err = Error();
     {
         Process invalid = Process(NULL);
         check("proc.invalid-not-valid", invalid.is_valid() == 0);
@@ -322,7 +322,7 @@ static void test_process(void) {
 }
 
 static void test_pipe(void) {
-    error pipe_err = error();
+    Error pipe_err = Error();
     {
         Pipe channel = Pipe();
         char buffer[64];
@@ -396,7 +396,7 @@ static void test_pipe(void) {
         unsigned long long expected = 0;
         int expected_ok = 1;
         char chunk[256];
-        error thread_err = error();
+        Error thread_err = Error();
         check("pipe.bulk-open", bulk.open(&pipe_err) == STDLIB_OK);
         {
             thread writer = thread();
@@ -432,7 +432,7 @@ static void test_pipe(void) {
 }
 
 static void test_signal(void) {
-    error signal_err = error();
+    Error signal_err = Error();
     {
         Signal usr1 = Signal(SIGUSR1);
         captured_signal = 0;

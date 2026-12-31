@@ -4,7 +4,7 @@
 #include "stdlib/filesystem.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     Directory work = Directory("/work");
     int exists = work.exists();
     File file = File("/work/preopen.txt");

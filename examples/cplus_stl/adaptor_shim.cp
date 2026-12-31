@@ -26,7 +26,7 @@ void adapt_leave(adapt_ctx *previous) {
 
 void *adapt_take(size_t bytes) {
     adapt_ctx *c = adapt_active;
-    error allocation_error = error();
+    Error allocation_error = Error();
     unsigned char *raw;
     size_t want, total, requested;
     int spill = 0;
@@ -104,7 +104,7 @@ static int adapt_int_less(int *left, int *right) {
 }
 
 static adaptor_handle *adapt_handle_create(int policy, size_t capacity, int kind) {
-    error allocation_error = error();
+    Error allocation_error = Error();
     stdlib_datastack *ds = stdlib_thread_datastack(&allocation_error);
     adaptor_handle *handle;
     if (ds == (stdlib_datastack *)0)

@@ -16,7 +16,7 @@ static void on_audio(ma_device *device, void *output, const void *input,
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     unsigned char wav[256];
     unsigned len = 0;
     unsigned i;

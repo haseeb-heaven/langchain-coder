@@ -37,7 +37,7 @@ static __thread cplus_stl_string_region *cplus_stl_string_current;
 
 static inline void *cplus_stl_string_calloc(size_t count, size_t size) {
     cplus_stl_string_region *region = cplus_stl_string_current;
-    error e = error();
+    Error e = Error();
     if (region == (cplus_stl_string_region*)0 || size == 0u) return (void*)0;
     if (count > (size_t)-1 / size) return (void*)0;
     size_t bytes = count * size;
@@ -49,7 +49,7 @@ static inline void *cplus_stl_string_calloc(size_t count, size_t size) {
 
 static inline void *cplus_stl_string_realloc(void *ptr, size_t bytes) {
     cplus_stl_string_region *region = cplus_stl_string_current;
-    error e = error();
+    Error e = Error();
     if (region == (cplus_stl_string_region*)0 || region->bytes == 0u)
         return (void*)0;
     void *out = stdlib_datastack_realloc(&region->stack, ptr, region->bytes,
@@ -60,7 +60,7 @@ static inline void *cplus_stl_string_realloc(void *ptr, size_t bytes) {
 
 static inline void cplus_stl_string_dealloc(void *ptr) {
     cplus_stl_string_region *region = cplus_stl_string_current;
-    error e = error();
+    Error e = Error();
     if (region != (cplus_stl_string_region*)0 && ptr != (void*)0) {
         stdlib_datastack_release(&region->stack, ptr,
                                  stdlib_datastack_slot(region->bytes), &e);
@@ -95,7 +95,7 @@ static inline void cplus_stl_string_release(cplus_stl_string_state *state);
 
 static inline cplus_stl_string_state *cplus_stl_string_create(int policy,
                                                                const char *text) {
-    error e = error();
+    Error e = Error();
     cplus_stl_mark mark = {0};
     cplus_stl_string_state *state;
     mark = cplus_stl_enter(policy, &e);
@@ -131,7 +131,7 @@ static inline cplus_stl_string_state *cplus_stl_string_create(int policy,
 
 static inline cplus_stl_string_state *cplus_stl_string_create_owned(
     int policy, const char *text) {
-    error e = error();
+    Error e = Error();
     cplus_stl_string_state *state;
     state = (cplus_stl_string_state*)cplus_ctl_policy_alloc(
         policy, sizeof(*state), (size_t)_Alignof(cplus_stl_string_state), &e);
@@ -158,7 +158,7 @@ static inline cplus_stl_string_state *cplus_stl_string_create_owned(
 }
 
 static inline void cplus_stl_string_release(cplus_stl_string_state *state) {
-    error e = error();
+    Error e = Error();
     if (state == (cplus_stl_string_state*)0 || state->released) return;
     state->released = 1;
     state->magic = 0u;
@@ -377,7 +377,7 @@ static inline const char *cplus_stl_split_at(cplus_stl_split_result *r, size_t i
 
 static inline void *cplus_stl_string_split_alloc(cplus_stl_string_region *region,
                                                 size_t count, size_t size) {
-    error e = error();
+    Error e = Error();
     void *out;
     if (region == (cplus_stl_string_region*)0 || size == 0u) return (void*)0;
     if (count > (size_t)-1 / size) return (void*)0;
@@ -480,7 +480,7 @@ static inline const char *cplus_stl_string_c_str(cplus_stl_string_state *state) 
 
 static inline cplus_stl_string_state *cplus_stl_string_adopt(
     cplus_stl_string_state *state, int policy) {
-    error e = error();
+    Error e = Error();
     cplus_stl_string_state *adopted;
     cplus_stl_string_state saved;
     if (state == (cplus_stl_string_state*)0 || state->released) return (cplus_stl_string_state*)0;

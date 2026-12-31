@@ -29,7 +29,7 @@ extern size_t cplus_ctl_vector_next_cap(size_t current_cap);
     int released;                                                                \
   } TAG##_state;                                                                 \
   static TAG##_state *TAG##_rt_create_in(int policy) {                           \
-    error e = error();                                                           \
+    Error e = Error();                                                           \
     cplus_stl_mark mark = {0};                                                   \
     TAG##_state *s;                                                              \
     mark = cplus_stl_enter(policy, &e);                                          \
@@ -47,7 +47,7 @@ extern size_t cplus_ctl_vector_next_cap(size_t current_cap);
     return s;                                                                    \
   }                                                                              \
   static TAG##_state *TAG##_rt_create_owned_in(int policy) {                     \
-    error e = error();                                                           \
+    Error e = Error();                                                           \
     TAG##_state *s;                                                              \
     s = (TAG##_state*)cplus_ctl_policy_alloc(                                    \
         policy, sizeof(TAG##_state), (size_t)_Alignof(TAG##_state), &e);         \
@@ -75,7 +75,7 @@ extern size_t cplus_ctl_vector_next_cap(size_t current_cap);
     TAG##_node *n;                                                               \
     cplus_stl_mark_node *saved_marks;                                            \
     int has_owner;                                                               \
-    error e = error();                                                           \
+    Error e = Error();                                                           \
     if (s == (TAG##_state*)0 || s->released) return -1;                          \
     if (s->tail != (TAG##_node*)0 && s->tail->capacity > (size_t)-1 / 2u) return -1;\
     cap = s->tail == (TAG##_node*)0 ? 4u : s->tail->capacity * 2u;               \
@@ -201,7 +201,7 @@ extern size_t cplus_ctl_vector_next_cap(size_t current_cap);
     s->total = 0u;                                                               \
   }                                                                              \
   static void TAG##_rt_release(TAG##_state *s) {                                 \
-    error e = error();                                                           \
+    Error e = Error();                                                           \
     if (s == (TAG##_state*)0 || s->released) return;                             \
     s->released = 1;                                                             \
     s->head = (TAG##_node*)0; s->tail = (TAG##_node*)0; s->total = 0u;           \

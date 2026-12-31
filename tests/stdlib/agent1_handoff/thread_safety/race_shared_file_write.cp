@@ -25,7 +25,7 @@ static void *fw_worker(void *arg) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     file fw_shared = file_borrow(stdout);
     fw_ctx fw_state;
     fw_state.out = &fw_shared;

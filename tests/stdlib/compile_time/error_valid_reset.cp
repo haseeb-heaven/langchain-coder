@@ -5,7 +5,7 @@
 #include "stdlib/error.hp"
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     e.set(CPLUS_EXIT_BOUNDS, "bad");
 
     e.clear();

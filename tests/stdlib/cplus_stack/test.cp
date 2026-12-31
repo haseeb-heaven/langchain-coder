@@ -5,7 +5,7 @@
 struct item { int id; int hp; };
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     goose_stack *ds = goose_stack_current(&e);
     goose_arena arena;
     goose_pool pool;

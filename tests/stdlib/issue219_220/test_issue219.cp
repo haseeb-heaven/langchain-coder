@@ -27,7 +27,7 @@ static void ck(int cond, const char *tag) {
 /* ---- Part B: slot_pool grown generations ------------------------------- */
 
 static void test_slot_pool_generations(void) {
-    error e = error();
+    Error e = Error();
     stdlib_slot_pool sp;
     stdlib_slot_ref a;
     stdlib_slot_ref b;
@@ -82,7 +82,7 @@ static void test_slot_pool_generations(void) {
 /* ---- Part A: mem_pool slot/header alignment ---------------------------- */
 
 static void test_pool_alignment(size_t slot_size) {
-    error e = error();
+    Error e = Error();
     stdlib_mem_pool p;
     void *slots[8];
     unsigned char *bytes[8];

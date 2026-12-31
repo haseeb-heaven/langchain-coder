@@ -46,14 +46,14 @@ typedef struct CplusStlSeqHeader { size_t requested; } CplusStlSeqHeader;
 #define CPLUS_STL_SEQ_PREFIX ((size_t)16)
 
 static inline stdlib_datastack *cplus_stl_seq_stack(void) {
-    error allocation_error = error();
+    Error allocation_error = Error();
     return stdlib_thread_datastack(&allocation_error);
 }
 
 static inline void *cplus_stl_seq_take(size_t bytes) {
     CplusStlSeqHeader header;
     void *raw;
-    error allocation_error = error();
+    Error allocation_error = Error();
     raw = stdlib_datastack_alloc(cplus_stl_seq_stack(),
                                  bytes + CPLUS_STL_SEQ_PREFIX, 16u,
                                  &allocation_error);

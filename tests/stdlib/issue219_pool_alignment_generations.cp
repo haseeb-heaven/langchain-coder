@@ -22,7 +22,7 @@ static int aligned(const void *p) {
 
 int main(void) {
     static const size_t sizes[] = {1u, 5u, 12u, 13u, 24u};
-    error e = error();
+    Error e = Error();
     stdlib_mem_pool pool;
     stdlib_slot_pool sp;
     stdlib_slot_ref refs[12];

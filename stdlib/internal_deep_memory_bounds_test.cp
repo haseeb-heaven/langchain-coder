@@ -33,7 +33,7 @@ static void mb_check(const char *tag, int cond) {
 }
 
 /* Verify an error record matches the expected failed/category/code triple. */
-static void mb_err(const char *tag, error *e, int failed, int category,
+static void mb_err(const char *tag, Error *e, int failed, int category,
                    int code) {
     int ok = e->failed_now() == failed;
     if (failed) {
@@ -55,7 +55,7 @@ static void mb_counting_callback(int category, cplus_exit_code code,
 }
 
 /* Fill a tracked block with a byte using the guarded API and a fresh token. */
-static int mb_fill_tracked(void *p, size_t cap, int value, error *e) {
+static int mb_fill_tracked(void *p, size_t cap, int value, Error *e) {
     return stdlib_mem_set(p, 0, value, cap, stdlib_mem_token(p), e);
 }
 
@@ -80,7 +80,7 @@ static int mb_all_byte(const unsigned char *p, size_t n, unsigned char v) {
 /* ---- queries ------------------------------------------------------------ */
 
 static void mb_queries(void) {
-    error e = error();
+    Error e = Error();
     size_t cnt = 99;
     void *CPLUS_NULLABLE p = stdlib_alloc(32);
     void *arr = stdlib_calloc(8, 4);
@@ -122,7 +122,7 @@ static void mb_queries(void) {
 /* ---- empty / zero size -------------------------------------------------- */
 
 static void mb_zero_size(void) {
-    error e = error();
+    Error e = Error();
     unsigned char zdst[8];
     unsigned char zsrc[8];
     size_t i;
@@ -170,7 +170,7 @@ static void mb_zero_size(void) {
 /* ---- exact fit / one-over / NULL / untracked ---------------------------- */
 
 static void mb_bounds_and_null(void) {
-    error e = error();
+    Error e = Error();
     unsigned char *dst = (unsigned char *)stdlib_alloc(16);
     unsigned char *src = (unsigned char *)stdlib_alloc(16);
     unsigned char *small = (unsigned char *)stdlib_alloc(8);
@@ -262,7 +262,7 @@ static void mb_bounds_and_null(void) {
 /* ---- interior pointer via explicit (base, offset) ----------------------- */
 
 static void mb_interior(void) {
-    error e = error();
+    Error e = Error();
     unsigned char *p = (unsigned char *)stdlib_alloc(64);
     unsigned char *q = (unsigned char *)stdlib_alloc(16);
     size_t i;
@@ -309,7 +309,7 @@ static void mb_interior(void) {
 /* ---- generation tokens and borrow/own semantics ------------------------- */
 
 static void mb_generation_and_ownership(void) {
-    error e = error();
+    Error e = Error();
     void *CPLUS_NULLABLE p = stdlib_alloc(16);
     void *CPLUS_NULLABLE q = (void *)0;
     void *CPLUS_NULLABLE bad = (void *)0;
@@ -365,7 +365,7 @@ static void mb_generation_and_ownership(void) {
 /* ---- repeated cleanup --------------------------------------------------- */
 
 static void mb_cleanup(void) {
-    error e = error();
+    Error e = Error();
     stdlib_telemetry_stats before;
     stdlib_telemetry_stats after;
     void *CPLUS_NULLABLE p = stdlib_alloc(8);
@@ -398,7 +398,7 @@ static void mb_cleanup(void) {
  * step.  The result vector must be byte-for-byte identical whether the error
  * callback/telemetry logging is off or on. */
 static void mb_parity_scenario(int enable_logging, long *out, int n) {
-    error e = error();
+    Error e = Error();
     unsigned char *d;
     unsigned char *s;
     int k = 0;

@@ -18,7 +18,7 @@
 #endif
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     const char *root = CPLUS_EXAMPLE_ROOT;
 
     Directory directory = Directory(root);

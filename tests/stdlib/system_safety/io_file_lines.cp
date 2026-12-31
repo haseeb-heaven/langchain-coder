@@ -43,7 +43,7 @@ static FILE *ifln_stream(const char *bytes, size_t n) {
 }
 
 int main(void) {
-    error ifln_err = error();
+    Error ifln_err = Error();
     char ifln_buf[16];
     int ifln_st = 0;
     FILE *ifln_raw;

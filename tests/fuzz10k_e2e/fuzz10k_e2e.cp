@@ -40,7 +40,7 @@ static uint64_t mix(uint64_t x) {
 
 /* code: 0 OK, 1 CRASH, 2 CORRUPT, 3 UNEXPECTED_OK, 4 TIMEOUT */
 static int child(uint64_t id, shared *sh) {
-    error e = error();
+    Error e = Error();
     stdlib_set_error_callback((stdlib_error_callback)0);
     uint64_t s = mix(id + 1u);
     int alloc_kind = (int)(s & 3u);

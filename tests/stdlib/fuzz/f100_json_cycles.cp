@@ -53,7 +53,7 @@ static unsigned long long f092_mix(unsigned long long d, unsigned long long v) {
 }
 
 int main(void) {
-    error f092_err = error();
+    Error f092_err = Error();
     unsigned long long f092_state = F092_SEED;
     unsigned long long f092_digest = 1469598103934665603ULL;
     char f092_hex[32];

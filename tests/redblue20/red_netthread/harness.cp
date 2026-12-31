@@ -233,7 +233,7 @@ static void attack_net_borrow012(struct case_spec *s, struct case_result *r) {
     int after;
     connection cb = connection_borrow(fd);
     listener lb = listener_borrow(fd);
-    error e = error();
+    Error e = Error();
     char buf[16];
     int rr, ww, bp;
     connection ac = lb.accept();
@@ -262,7 +262,7 @@ static void attack_net_borrow012(struct case_spec *s, struct case_result *r) {
 static void attack_net_borrow_stale(struct case_spec *s, struct case_result *r) {
     int fds[2];
     connection cb;
-    error e = error();
+    Error e = Error();
     char buf[32];
     int rr, ww, peer_ok;
     (void)s;
@@ -333,7 +333,7 @@ static void attack_net_double_drop(struct case_spec *s, struct case_result *r) {
 
 static void attack_net_invalid_io(struct case_spec *s, struct case_result *r) {
     int variant = (int)(s->a % 6ULL);
-    error e = error();
+    Error e = Error();
     char buf[32];
     int rc, cat;
     connection io_conn = connection(-1);
@@ -366,7 +366,7 @@ static void attack_net_invalid_io(struct case_spec *s, struct case_result *r) {
 static void attack_net_write_loop(struct case_spec *s, struct case_result *r) {
     int fds[2];
     connection wl_conn;
-    error e = error();
+    Error e = Error();
     char src[256];
     char dst[256];
     int rc0, rc, n, ok;
@@ -528,7 +528,7 @@ static void attack_sink_boundary(struct case_spec *s, struct case_result *r) {
 static void attack_http_bad_url(struct case_spec *s, struct case_result *r) {
     const char *url;
     int variant = (int)(s->a % 10ULL);
-    error e = error();
+    Error e = Error();
     char buf[128];
     http_client bad_hc = http_client(&e);
     if (variant == 0) url = "";
@@ -561,7 +561,7 @@ static void attack_http_bad_url(struct case_spec *s, struct case_result *r) {
 
 static void attack_http_null_args(struct case_spec *s, struct case_result *r) {
     int variant = (int)(s->a % 5ULL);
-    error e = error();
+    Error e = Error();
     char buf[64];
     http_client null_hc = http_client(&e);
     int rc;
@@ -591,7 +591,7 @@ static void attack_http_null_args(struct case_spec *s, struct case_result *r) {
 }
 
 static void attack_http_double_drop(struct case_spec *s, struct case_result *r) {
-    error e = error();
+    Error e = Error();
     http hg = http(&e);
     http_headers hh = http_headers();
     http_client hc = http_client(&e);
@@ -620,7 +620,7 @@ static void attack_http_double_drop(struct case_spec *s, struct case_result *r) 
 }
 
 static void attack_http_headers(struct case_spec *s, struct case_result *r) {
-    error e = error();
+    Error e = Error();
     http_headers hh = http_headers();
     int variant = (int)(s->a % 4ULL);
     int rc;
@@ -665,7 +665,7 @@ static void to_errorcheck(mutex *m) {
 }
 
 static void attack_thread_double_join(struct case_spec *s, struct case_result *r) {
-    error e = error();
+    Error e = Error();
     thread tw = thread();
     void *out = (void *)0;
     void *want = (void *)(uintptr_t)(s->a & 0xFFFFULL);
@@ -690,7 +690,7 @@ static void attack_thread_double_join(struct case_spec *s, struct case_result *r
 }
 
 static void attack_thread_start_invalid(struct case_spec *s, struct case_result *r) {
-    error e = error();
+    Error e = Error();
     thread tw = thread();
     void *out = (void *)0;
     int r0, r1, r2, r3, r4;
@@ -825,7 +825,7 @@ static void attack_thread_mutex_cycle(struct case_spec *s, struct case_result *r
 /* ========================================================================= */
 
 static void attack_async_loop_mode(struct case_spec *s, struct case_result *r) {
-    error e = error();
+    Error e = Error();
     loop lp = loop(&e);
     int mode = (int)(s->a % 9ULL) - 4; /* -4 .. 4 */
     int rc;
@@ -852,7 +852,7 @@ static void attack_async_loop_mode(struct case_spec *s, struct case_result *r) {
 }
 
 static void attack_async_loop_drop(struct case_spec *s, struct case_result *r) {
-    error e = error();
+    Error e = Error();
     loop lp = loop(&e);
     int rc;
     (void)s;
@@ -877,7 +877,7 @@ static void noop_timer_cb(uv_timer_t *h) {
 }
 
 static void attack_async_timer(struct case_spec *s, struct case_result *r) {
-    error e = error();
+    Error e = Error();
     loop lp = loop(&e);
     timer bad = timer((uv_loop_t *)0, &e);
     timer tm = timer(lp.native(), &e);
@@ -904,7 +904,7 @@ static void attack_async_timer(struct case_spec *s, struct case_result *r) {
 }
 
 static void attack_async_read_file(struct case_spec *s, struct case_result *r) {
-    error e = error();
+    Error e = Error();
     loop lp = loop(&e);
     char buf[64];
     long long n;
@@ -1054,7 +1054,7 @@ static void attack_sync_concurrent_exhaust(struct case_spec *s,
         enum { N = 4 };
         cplus_mtx_t m;
         race_arg a;
-        error e = error();
+        Error e = Error();
         thread rt0 = thread();
         thread rt1 = thread();
         thread rt2 = thread();

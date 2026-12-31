@@ -102,7 +102,7 @@ static int nsc_poll_in(int fd, int ms) {
 
 /* One full local TCP exchange.  Returns 1 on success, 0 on any failure. */
 static int nsc_one_cycle(void) {
-    error nsc_cycle_err = error();
+    Error nsc_cycle_err = Error();
     listener nsc_cycle_srv = listener(0);
     int nsc_cycle_port = nsc_cycle_srv.bound_port();
     int nsc_cycle_peer = -1;

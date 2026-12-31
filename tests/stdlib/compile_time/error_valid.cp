@@ -5,7 +5,7 @@
 #include "stdlib/error.hp"
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     if (!e.ok() || e.failed_now() != 0)
         return 1;
     if (e.code() != (int)CPLUS_EXIT_OK || e.category() != STDLIB_CATEGORY_OK)

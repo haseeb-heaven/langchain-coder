@@ -106,7 +106,7 @@ static int f086_replay(unsigned long long state, int n) {
 int main(void) {
     mutex f086_m = mutex();
     f086_ctx f086_shared;
-    error f086_err = error();
+    Error f086_err = Error();
     /* Class-typed arrays are NOT constructed by the C+ lowering (local class
      * arrays lower to raw C arrays with no ctor calls), so each thread handle
      * is an individually named owning local reached through a pointer table. */

@@ -21,7 +21,7 @@ static void check(int cond) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_slot_pool sp;
     stdlib_slot_ref refs[6];
     {

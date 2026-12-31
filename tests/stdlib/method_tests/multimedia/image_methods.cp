@@ -19,7 +19,7 @@ static void ck(const char *header, const char *method, int ok) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     unsigned char src[36];
     int x;
     int y;

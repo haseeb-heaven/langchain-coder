@@ -105,7 +105,7 @@ static inline scene3d_transform scene3d_transform_identity(void) {
  * pool allocators alike and is failure-atomic: on -1 nothing is published. */
 static inline int scene3d_grow(void **items_out, size_t *cap, size_t want,
                                size_t elem_size, const stdlib_allocator *a,
-                               error *err) {
+                               Error *err) {
     size_t newcap;
     size_t bytes;
     size_t oldbytes;
@@ -174,7 +174,7 @@ static inline size_t scene3d_find_index(const scene3d_scene *s,
 /* ---- lifecycle ----------------------------------------------------------- */
 
 static inline int scene3d_init(scene3d_scene *s, const stdlib_allocator *a,
-                               error *err) {
+                               Error *err) {
     scene3d_node *root;
     error_reset(err);
     if (s == (scene3d_scene *)0)
@@ -292,7 +292,7 @@ static inline size_t scene3d_node_child_at(const scene3d_scene *s,
 /* ---- add / remove / reparent -------------------------------------------- */
 
 static inline size_t scene3d_node_add(scene3d_scene *s, size_t parent,
-                                      const char *name, error *err) {
+                                      const char *name, Error *err) {
     size_t index;
     scene3d_node *node;
     error_reset(err);
@@ -345,7 +345,7 @@ static inline size_t scene3d_node_add(scene3d_scene *s, size_t parent,
 }
 
 static inline int scene3d_collect_rec(const scene3d_scene *s, size_t start,
-                                      scene3d_index_array *out, error *err) {
+                                      scene3d_index_array *out, Error *err) {
     size_t i;
     if (scene3d_grow((void **)&out->items, &out->cap, out->count + 1u,
                      sizeof(size_t), s->alloc, err) != STDLIB_OK)
@@ -362,7 +362,7 @@ static inline int scene3d_collect_rec(const scene3d_scene *s, size_t start,
 }
 
 static inline int scene3d_node_remove(scene3d_scene *s, size_t index,
-                                      error *err) {
+                                      Error *err) {
     scene3d_index_array removed;
     size_t parent, i, n;
     error_reset(err);
@@ -440,7 +440,7 @@ static inline void scene3d_set_depth_rec(scene3d_scene *s, size_t index,
 }
 
 static inline int scene3d_node_reparent(scene3d_scene *s, size_t index,
-                                        size_t new_parent, error *err) {
+                                        size_t new_parent, Error *err) {
     size_t walk, new_depth, height;
     scene3d_node *p;
     error_reset(err);
@@ -504,7 +504,7 @@ static inline int scene3d_node_reparent(scene3d_scene *s, size_t index,
 
 static inline int scene3d_node_transform_set(scene3d_scene *s, size_t index,
                                              const scene3d_transform *t,
-                                             error *err) {
+                                             Error *err) {
     error_reset(err);
     if (!scene3d_live(s, index) || t == (const scene3d_transform *)0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -518,7 +518,7 @@ static inline int scene3d_node_transform_set(scene3d_scene *s, size_t index,
 static inline int scene3d_node_transform_get(const scene3d_scene *s,
                                              size_t index,
                                              scene3d_transform *out,
-                                             error *err) {
+                                             Error *err) {
     error_reset(err);
     if (!scene3d_live(s, index) || out == (scene3d_transform *)0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -530,7 +530,7 @@ static inline int scene3d_node_transform_get(const scene3d_scene *s,
 }
 
 static inline int scene3d_node_set_visible(scene3d_scene *s, size_t index,
-                                           int visible, error *err) {
+                                           int visible, Error *err) {
     error_reset(err);
     if (!scene3d_live(s, index))
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -573,7 +573,7 @@ static inline int scene3d_visit_preorder(const scene3d_scene *s, size_t node,
  * smaller than the subtree) *out_count is set to 0 and no out slot is used. */
 static inline int scene3d_traverse(const scene3d_scene *s, size_t start,
                                    size_t *out, size_t out_cap,
-                                   size_t *out_count, error *err) {
+                                   size_t *out_count, Error *err) {
     size_t used = 0;
     error_reset(err);
     if (s == (const scene3d_scene *)0 || out == (size_t *)0 ||
@@ -592,7 +592,7 @@ static inline int scene3d_traverse(const scene3d_scene *s, size_t start,
     }
     if (scene3d_visit_preorder(s, start, out, out_cap, &used) != STDLIB_OK) {
         *out_count = 0;
-        if (err != (error *)0)
+        if (err != (Error *)0)
             error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                            "scene3d_traverse: output buffer too small");
         return STDLIB_FAIL;
@@ -602,7 +602,7 @@ static inline int scene3d_traverse(const scene3d_scene *s, size_t start,
 }
 
 static inline size_t scene3d_find(const scene3d_scene *s, const char *name,
-                                  error *err) {
+                                  Error *err) {
     size_t found;
     error_reset(err);
     if (s == (const scene3d_scene *)0 || !scene3d_name_ok(name)) {

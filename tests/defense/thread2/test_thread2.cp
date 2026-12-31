@@ -65,7 +65,7 @@ static void *worker_ret(void *arg) {
 /* Each returns 0 on expected behaviour, non-zero when a defect is observed. */
 
 static int c_mutex_basic(unsigned long long p) {
-    error m_err = error();
+    Error m_err = Error();
     mutex m_m = mutex();
     unsigned long long i, n = 1u + (p & 3u);
     if (!m_m.is_valid())
@@ -98,7 +98,7 @@ static int c_mutex_zero(unsigned long long p) {
 }
 
 static int c_mutex_double_unlock(unsigned long long p) {
-    error du_err = error();
+    Error du_err = Error();
     mutex du_m = mutex();
     (void)du_err;
     if (!du_m.is_valid())
@@ -121,7 +121,7 @@ static int c_mutex_double_unlock(unsigned long long p) {
 }
 
 static int c_cond_basic(unsigned long long p) {
-    error cv_err = error();
+    Error cv_err = Error();
     condvar cv_c = condvar();
     mutex cv_m = mutex();
     (void)cv_err;
@@ -138,7 +138,7 @@ static int c_cond_basic(unsigned long long p) {
 }
 
 static int c_cond_wait(unsigned long long p) {
-    error cw_err = error();
+    Error cw_err = Error();
     condvar cw_c = condvar();
     mutex cw_m = mutex();
     int rc;
@@ -173,7 +173,7 @@ static int c_cond_wait(unsigned long long p) {
 }
 
 static int c_thread_start_join(unsigned long long p) {
-    error t_err = error();
+    Error t_err = Error();
     thread t_th = thread();
     void * CPLUS_NULLABLE t_res = (void * CPLUS_NULLABLE)0;
     unsigned long long i, n = 1u + (p & 3u);
@@ -196,7 +196,7 @@ static int c_thread_start_join(unsigned long long p) {
 }
 
 static int c_thread_badstart(unsigned long long p) {
-    error bs_err = error();
+    Error bs_err = Error();
     thread bs_th = thread();
     (void)p;
     if (bs_th.start((void *(*)(void *))0, (void *)0, &bs_err) != STDLIB_FAIL)
@@ -211,7 +211,7 @@ static int c_thread_badstart(unsigned long long p) {
 }
 
 static int c_timer_lifecycle(unsigned long long p) {
-    error tl_err = error();
+    Error tl_err = Error();
     loop tl_l = loop(&tl_err);
     (void)p;
     if (!tl_l.valid())
@@ -233,7 +233,7 @@ static int c_timer_lifecycle(unsigned long long p) {
 
 /* FIXED DEFECT A1: invalid uv_run mode must be refused. */
 static int c_async_invalid_mode(unsigned long long p) {
-    error a1_err = error();
+    Error a1_err = Error();
     loop a1_l = loop(&a1_err);
     int bad = 999 + (int)(p % 7u);
     if (!a1_l.valid())
@@ -262,7 +262,7 @@ static int c_async_invalid_mode(unsigned long long p) {
 static void a2_noop_cb(uv_timer_t *h) { (void)h; }
 
 static int c_async_close_retry(unsigned long long p) {
-    error a2_err = error();
+    Error a2_err = Error();
     loop a2_l = loop(&a2_err);
     (void)p;
     if (!a2_l.valid())
@@ -280,7 +280,7 @@ static int c_async_close_retry(unsigned long long p) {
 }
 
 static int c_lifetime_valid(unsigned long long p) {
-    error lf_err = error();
+    Error lf_err = Error();
     lifetime_owner lf_o;
     lifetime_borrow lf_b;
     char lf_src[8], lf_dst[8];
@@ -322,7 +322,7 @@ static int c_lifetime_valid(unsigned long long p) {
 }
 
 static int c_lifetime_double_release(unsigned long long p) {
-    error dr_err = error();
+    Error dr_err = Error();
     lifetime_owner dr_o;
     memset(&dr_o, 0, sizeof(dr_o));
     (void)p;
@@ -340,7 +340,7 @@ static int c_lifetime_double_release(unsigned long long p) {
 }
 
 static int c_lifetime_transfer(unsigned long long p) {
-    error tr_err = error();
+    Error tr_err = Error();
     lifetime_owner tr_a, tr_b, tr_c;
     lifetime_borrow tr_old, tr_new;
     memset(&tr_a, 0, sizeof(tr_a));
@@ -371,7 +371,7 @@ static int c_lifetime_transfer(unsigned long long p) {
 }
 
 static int c_lifetime_recycle(unsigned long long p) {
-    error rc_err = error();
+    Error rc_err = Error();
     lifetime_owner rc_o;
     char rc_buf[4];
     lifetime_borrow rc_b;

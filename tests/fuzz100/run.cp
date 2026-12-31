@@ -259,7 +259,7 @@ static void upper_inplace(char *s) {
 /* ------------------------------------------------------------------ */
 
 static char *read_whole_file(const char *path) {
-    error e = error();
+    Error e = Error();
     file f = file(path, "r");
     if (!f.is_open())
         return xstrdup("");
@@ -282,7 +282,7 @@ static char *read_whole_file(const char *path) {
 }
 
 static void write_whole_file(const char *path, const char *text) {
-    error e = error();
+    Error e = Error();
     file f = file(path, "w");
     if (!f.is_open())
         return;

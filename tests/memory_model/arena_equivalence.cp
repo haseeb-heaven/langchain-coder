@@ -72,7 +72,7 @@ static void ar_check(const char *name, int cond) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_set_error_callback((stdlib_error_callback)0);
 
     stdlib_arena a;

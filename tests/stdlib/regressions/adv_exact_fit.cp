@@ -38,7 +38,7 @@ static void ef_check(const char *tag, int cond) {
     print(tag, cond ? 1 : 0);
 }
 
-static int ef_err_is(error *e, int failed, int category, int code) {
+static int ef_err_is(Error *e, int failed, int category, int code) {
     int ok;
     if (!failed) {
         ok = e->failed_now() == 0 &&
@@ -155,7 +155,7 @@ static void ef_str_case(const char *prefix, const char *text, size_t n) {
 /* ---- file.hp: read_line() buffer boundaries over a controlled temp file -- */
 
 static void ef_file_lines(void) {
-    error e = error();
+    Error e = Error();
     file ef_f = file_temp(&e);
     const char *data = "ab\nabc\nabcd\nabcd\nz\n";
     char buf[8];

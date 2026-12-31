@@ -46,7 +46,7 @@
     } while (0)
 
 int main(void) {
-    error t2_error = error();
+    Error t2_error = Error();
     int t2_status;
     int t2_ok;
     int t2_checks = 0;

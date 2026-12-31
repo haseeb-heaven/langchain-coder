@@ -38,7 +38,7 @@ static void ifel_pattern(char *dst, size_t n) {
 }
 
 int main(void) {
-    error ifel_err = error();
+    Error ifel_err = Error();
     char ifel_pidtag[24];
     char ifel_path[96];
     char ifel_buf[256];

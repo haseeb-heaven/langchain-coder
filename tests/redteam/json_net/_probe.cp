@@ -7,7 +7,7 @@
 #include "stdlib/json.hp"
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     char *buf = (char *)malloc(1000000);
     size_t d;
     /* nested arrays 20000 deep */

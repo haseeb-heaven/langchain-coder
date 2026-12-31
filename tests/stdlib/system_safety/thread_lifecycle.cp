@@ -62,7 +62,7 @@ static void *lc_noop_worker(void *arg) {
 }
 
 int main(void) {
-    error lc_err = error();
+    Error lc_err = Error();
     int fd_start;
     int fd_end;
     stdlib_telemetry_stats tm_before;

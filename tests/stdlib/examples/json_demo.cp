@@ -7,7 +7,7 @@
 static const char * CPLUS_NULLABLE g_null_cstr = (const char * CPLUS_NULLABLE)0;
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     const char *text =
         "{\"project\":\"cplus\",\"stars\":5,\"tags\":[\"safe\",\"small\"]}";
     json doc = json(text, &err);

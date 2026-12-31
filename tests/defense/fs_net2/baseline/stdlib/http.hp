@@ -17,7 +17,7 @@
 class http {
     int initialized;
 
-    http(error *err) {
+    http(Error *err) {
         do {
             error_reset(err);
             this->initialized = 0;
@@ -62,7 +62,7 @@ class http_headers {
     }
 
     /* Copies the line, so the caller keeps ownership of its string. */
-    int add(const char *line, error *err) {
+    int add(const char *line, Error *err) {
         struct curl_slist *fresh;
         error_reset(err);
         if (line == NULL) {
@@ -143,7 +143,7 @@ class http_client {
      * die before the request is performed. */
     struct curl_slist *header_copy;
 
-    http_client(error *err) {
+    http_client(Error *err) {
         error_reset(err);
         this->handle = curl_easy_init();
         this->header_copy = NULL;
@@ -155,7 +155,7 @@ class http_client {
         return this->handle != NULL;
     }
 
-    int set_timeout(long seconds, error *err) {
+    int set_timeout(long seconds, Error *err) {
         error_reset(err);
         if (this->handle == NULL || seconds < 0) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -170,7 +170,7 @@ class http_client {
         return STDLIB_OK;
     }
 
-    int follow_redirects(int enabled, error *err) {
+    int follow_redirects(int enabled, Error *err) {
         error_reset(err);
         if (this->handle == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "http_client::follow_redirects: invalid client");
@@ -184,7 +184,7 @@ class http_client {
         return STDLIB_OK;
     }
 
-    int set_headers(http_headers *headers, error *err) {
+    int set_headers(http_headers *headers, Error *err) {
         struct curl_slist *copy = NULL;
         struct curl_slist *line;
         error_reset(err);
@@ -225,7 +225,7 @@ class http_client {
 
     /* Shared body of get/post: writes at most size-1 response bytes. */
     int request(const char *url, const char *body, char *buf, size_t size,
-                error *err) {
+                Error *err) {
         http_sink sink;
         CURLcode rc;
         error_reset(err);
@@ -268,12 +268,12 @@ class http_client {
         return STDLIB_OK;
     }
 
-    int get(const char *url, char *buf, size_t size, error *err) {
+    int get(const char *url, char *buf, size_t size, Error *err) {
         return http_client_request(this, url, NULL, buf, size, err);
     }
 
     int post(const char *url, const char *body, char *buf, size_t size,
-             error *err) {
+             Error *err) {
         return http_client_request(this, url, body, buf, size, err);
     }
 

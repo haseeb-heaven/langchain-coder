@@ -110,7 +110,7 @@ int main(void) {
     char dst[512];
     char dirtmpl[320];
     char hex[32];
-    error ioerr = error();
+    Error ioerr = Error();
     int baseline_tmp;
     int baseline_fd;
     int fd_supported;

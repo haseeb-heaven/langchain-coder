@@ -5,7 +5,7 @@
 #include "stdlib/image.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     unsigned char src[36]; /* 4*3*3 */
     int x;
     int y;

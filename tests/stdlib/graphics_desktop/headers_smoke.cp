@@ -22,7 +22,7 @@ int main(void) {
         fail++;
     println("GAMEENG", fail == 0 ? 1 : 0);
 
-    error err = error();
+    Error err = Error();
     scene3d_scene scene;
     int inited = scene3d_init(&scene, (const stdlib_allocator *)0, &err);
     if (inited != STDLIB_OK)

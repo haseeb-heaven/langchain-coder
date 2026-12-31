@@ -27,7 +27,7 @@ static inline int native_run_to(const char *cmd, const char *out, const char *er
 /* Read a whole text file into buf (up to cap-1 bytes), NUL terminated.
  * Returns byte count, or -1 on failure. */
 static inline long native_read(const char *path, char *buf, size_t cap) {
-    error e = error();
+    Error e = Error();
     file f = file(path, "r");
     size_t total = 0;
     int st;
@@ -52,7 +52,7 @@ static inline long native_read(const char *path, char *buf, size_t cap) {
 
 /* Write text to a file, truncating existing content. Returns 0 or -1. */
 static inline int native_write(const char *path, const char *text) {
-    error e = error();
+    Error e = Error();
     file f = file(path, "w");
     if (!f.is_open()) return -1;
     if (f.write_bytes(text, strlen(text), &e) != STDLIB_OK) return -1;

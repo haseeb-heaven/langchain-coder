@@ -95,7 +95,7 @@ static int partial_round(int round, int len, int cap, int chunk) {
     char buf[256];
     char ack = 0;
     struct pollfd pfd;
-    error eof_err = error();
+    Error eof_err = Error();
 
     if (cap > (int)sizeof(buf))
         cap = (int)sizeof(buf);
@@ -206,7 +206,7 @@ static int big_write_round(void) {
     int k;
     long total = 0;
     char ack = 0;
-    error werr = error();
+    Error werr = Error();
     char *data = (char *)malloc((size_t)BIG_WRITE);
 
     if (data == NULL)
@@ -265,7 +265,7 @@ static int big_write_round(void) {
 int main(void) {
     char hex[32];
     char buf[16];
-    error bad = error();
+    Error bad = Error();
     int fd_before;
     int fd_after;
     int fd_supported;

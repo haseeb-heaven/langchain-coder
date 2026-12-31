@@ -38,7 +38,7 @@ static inline int fs_is_dir(const char *path) {
 }
 
 /* Byte size, or -1 with the error record set. */
-static inline long long fs_size(const char *path, error *err) {
+static inline long long fs_size(const char *path, Error *err) {
     struct stat info;
     error_reset(err);
     if (path == NULL) {
@@ -53,7 +53,7 @@ static inline long long fs_size(const char *path, error *err) {
     return (long long)info.st_size;
 }
 
-static inline int fs_remove(const char *path, error *err) {
+static inline int fs_remove(const char *path, Error *err) {
     error_reset(err);
     if (path == NULL) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -67,7 +67,7 @@ static inline int fs_remove(const char *path, error *err) {
     return STDLIB_OK;
 }
 
-static inline int fs_rename(const char *from, const char *to, error *err) {
+static inline int fs_rename(const char *from, const char *to, Error *err) {
     error_reset(err);
     if (from == NULL || to == NULL) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -81,7 +81,7 @@ static inline int fs_rename(const char *from, const char *to, error *err) {
     return STDLIB_OK;
 }
 
-static inline int fs_mkdir(const char *path, error *err) {
+static inline int fs_mkdir(const char *path, Error *err) {
     error_reset(err);
     if (path == NULL) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -97,7 +97,7 @@ static inline int fs_mkdir(const char *path, error *err) {
 
 /* Create a unique temporary directory from a mutable template ending in
  * "XXXXXX" (e.g. "/tmp/cplus_dir_XXXXXX"). */
-static inline int fs_mkdtemp(char *tmpl, size_t size, error *err) {
+static inline int fs_mkdtemp(char *tmpl, size_t size, Error *err) {
     size_t len;
     error_reset(err);
     if (tmpl == NULL || size < 7) {
@@ -137,7 +137,7 @@ static inline int path_is_symlink(const char *path) {
 /* Permission bits of a path, masked to the 07777 bits (rwx + sticky/setgid/
  * setuid).  Returns STDLIB_OK, STDLIB_FAIL with the error record set. */
 static inline int path_permissions(const char *path, unsigned int *mode,
-                                   error *err) {
+                                   Error *err) {
     struct stat info;
     error_reset(err);
     if (path == NULL || mode == NULL) {
@@ -154,7 +154,7 @@ static inline int path_permissions(const char *path, unsigned int *mode,
 }
 
 static inline int path_set_permissions(const char *path, unsigned int mode,
-                                       error *err) {
+                                       Error *err) {
     error_reset(err);
     if (path == NULL) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -171,7 +171,7 @@ static inline int path_set_permissions(const char *path, unsigned int mode,
 /* Last modification time in seconds since the epoch (as long long, which is
  * at least as wide as time_t on every supported target). */
 static inline int path_modified_time(const char *path, long long *seconds,
-                                     error *err) {
+                                     Error *err) {
     struct stat info;
     error_reset(err);
     if (path == NULL || seconds == NULL) {
@@ -204,7 +204,7 @@ class directory {
 
     /* STDLIB_OK with the next entry name copied into name, STDLIB_EOF when
      * the directory ends, STDLIB_FAIL with err filled on an error. */
-    int next_entry(char *name, size_t capacity, error *err) {
+    int next_entry(char *name, size_t capacity, Error *err) {
         struct dirent *entry;
         size_t length;
         error_reset(err);
@@ -238,7 +238,7 @@ class directory {
         return STDLIB_OK;
     }
 
-    int close(error *err) {
+    int close(Error *err) {
         error_reset(err);
         if (this->handle == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_IO,

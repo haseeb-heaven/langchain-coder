@@ -6,7 +6,7 @@
 #include "stdlib/scene3d.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     stdlib_allocator heap = stdlib_heap_allocator();
     scene3d_scene sc;
     scene3d_transform t;
