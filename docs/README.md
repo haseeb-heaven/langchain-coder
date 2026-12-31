@@ -32,6 +32,7 @@ library layer: a checked, additive C API that keeps the ordinary C ABI.
 | Allocators / ownership | [stdlib/MEMORY_ALLOCATORS.md](stdlib/MEMORY_ALLOCATORS.md) |
 | Filesystem API (`File`, `Directory`, `Path`) | [stdlib/CPLUS_FILESYSTEM_API.md](stdlib/CPLUS_FILESYSTEM_API.md) |
 | Text, regex, validation and serialization | [stdlib/REGEX.md](stdlib/REGEX.md), [stdlib/VALIDATION.md](stdlib/VALIDATION.md), [stdlib/SERIALIZATION.md](stdlib/SERIALIZATION.md) |
+| Strings and string views | [stdlib/STRING.md](stdlib/STRING.md) |
 | ABI preservation | [ABI_SAFE_LAYER.md](ABI_SAFE_LAYER.md), [abi/](abi/), [abi/ABI_GATE.md](abi/ABI_GATE.md), [abi/STRICT_C_ABI_BOUNDARY.md](abi/STRICT_C_ABI_BOUNDARY.md) |
 | Security evidence | [security/](security/) — start with `RED_BLUE_20_FINAL.md` |
 | Limitations and honest scope | [LIMITATIONS.md](LIMITATIONS.md), [THREAT_MODEL.md](THREAT_MODEL.md) |
