@@ -726,10 +726,59 @@ private:
            (vd && sharedHostLocals_.count(vd) != 0);
   }
 
+  // True when the storage designated by a symbolic location is atomic.
+  // The root may itself be _Atomic (a plain global) or the path may select an
+  // _Atomic member of a global struct/union or an _Atomic array element
+  // (`s.x`, `arr[]`, `s.arr[][1]`): walk the record/array path so atomic
+  // fields are not misclassified as plain shared accesses.
   bool locationIsAtomic(const std::string &loc) const {
-    std::string root = loc.substr(0, loc.find_first_of(".&["));
+    size_t cut = loc.find_first_of(".&[");
+    std::string root = loc.substr(0, cut);
     auto it = globals_.find(root);
-    return it != globals_.end() && isAtomicVar(it->second);
+    if (it == globals_.end())
+      return false;
+    QualType t = it->second->getType();
+    if (t.isNull() || t->isAtomicType())
+      return !t.isNull();
+    size_t pos = cut;
+    while (pos != std::string::npos && pos < loc.size()) {
+      char step = loc[pos];
+      if (step == '.') {
+        size_t start = pos + 1;
+        size_t end = loc.find_first_of(".&[", start);
+        std::string field =
+            loc.substr(start, end == std::string::npos ? end : end - start);
+        const RecordType *rt = t->getAs<RecordType>();
+        if (!rt)
+          return false;
+        const FieldDecl *found = nullptr;
+        for (const FieldDecl *f : rt->getDecl()->fields())
+          if (f->getNameAsString() == field) {
+            found = f;
+            break;
+          }
+        if (!found)
+          return false;
+        t = found->getType();
+        pos = end;
+      } else if (step == '[') {
+        size_t close = loc.find(']', pos);
+        if (close == std::string::npos)
+          return false;
+        const ArrayType *at = t->getAsArrayTypeUnsafe();
+        if (!at)
+          return false;
+        t = at->getElementType();
+        pos = close + 1;
+      } else {
+        return false;
+      }
+      if (t.isNull())
+        return false;
+      if (t->isAtomicType())
+        return true;
+    }
+    return false;
   }
 
   static const Expr *stripParenCasts(const Expr *e) {

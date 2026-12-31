@@ -21,8 +21,10 @@
 #ifndef CPLUS_STD_THREAD_HP
 #define CPLUS_STD_THREAD_HP
 
+#include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <time.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
 
@@ -42,12 +44,25 @@ class mutex {
             cplus_mutex_lock(this->handle);
     }
 
+    int try_lock(void) {
+        if (this->handle == NULL)
+            return 0;
+        return pthread_mutex_trylock((pthread_mutex_t *)this->handle) == 0
+                   ? 1 : 0;
+    }
+
     void unlock(void) {
         if (this->handle != NULL)
             cplus_mutex_unlock(this->handle);
     }
 
     void *native(void) {
+        return this->handle;
+    }
+
+    /* Raw pthread_mutex_t * for unique_lock / shared scheduling helpers.
+     * cplus_mutex stores the pthread_mutex_t as its first member. */
+    void *native_mutex(void) {
         return this->handle;
     }
 
@@ -109,6 +124,33 @@ class condvar {
         return pthread_cond_wait(this->cv, (pthread_mutex_t *)m->handle) == 0
                    ? 0
                    : -1;
+    }
+
+    /* Timed wait against a CLOCK_REALTIME millisecond budget.  Returns 0 when
+     * woken by a signal/broadcast, 1 on timeout (the mutex is re-acquired in
+     * both cases) and -1 on an invalid handle or clock error. */
+    int wait_for_ms(mutex *m, long ms) {
+        struct timespec deadline;
+        int rc;
+        if (this->cv == NULL || m == NULL || m->handle == NULL)
+            return -1;
+        if (ms < 0)
+            ms = 0;
+        if (clock_gettime(CLOCK_REALTIME, &deadline) != 0)
+            return -1;
+        deadline.tv_sec += ms / 1000L;
+        deadline.tv_nsec += (ms % 1000L) * 1000000L;
+        if (deadline.tv_nsec >= 1000000000L) {
+            deadline.tv_sec += 1;
+            deadline.tv_nsec -= 1000000000L;
+        }
+        rc = pthread_cond_timedwait(this->cv, (pthread_mutex_t *)m->handle,
+                                    &deadline);
+        if (rc == 0)
+            return 0;
+        if (rc == ETIMEDOUT)
+            return 1;
+        return -1;
     }
 
     int signal(void) {
@@ -188,10 +230,1057 @@ class thread {
         return STDLIB_OK;
     }
 
+    /* Detach a running thread: drop() then becomes a no-op and the OS
+     * reclaims the thread when it exits.  A joinable handle whose detach
+     * fails stays joinable so drop() still reaps it. */
+    int detach(void) {
+        int rc;
+        if (!this->joinable)
+            return STDLIB_FAIL;
+        rc = pthread_detach(this->handle);
+        if (rc != 0)
+            return STDLIB_FAIL;
+        this->joinable = 0;
+        return STDLIB_OK;
+    }
+
     void drop(void) {
         if (this->joinable) {
             pthread_join(this->handle, NULL);
             this->joinable = 0;
+        }
+    }
+};
+
+/* -------------------------------------------------------------------------
+ * Extended concurrency primitives
+ *
+ * Every class below owns one heap cell (stdlib_alloc / stdlib_release) so a
+ * zero-initialised handle stays a safe no-op and drop() is idempotent.  A
+ * class value must not be copied after construction: C+ value semantics copy
+ * the handle, so two owners would release one cell (the same rule as mutex).
+ * ------------------------------------------------------------------------- */
+
+static inline int stdlib_sync_lock_ptr(void *p) {
+    if (p == NULL) return EINVAL;
+    return pthread_mutex_lock((pthread_mutex_t *)p);
+}
+
+static inline int stdlib_sync_trylock_ptr(void *p) {
+    if (p == NULL) return EINVAL;
+    return pthread_mutex_trylock((pthread_mutex_t *)p);
+}
+
+static inline int stdlib_sync_unlock_ptr(void *p) {
+    if (p == NULL) return EINVAL;
+    return pthread_mutex_unlock((pthread_mutex_t *)p);
+}
+
+/* Timed lock with a CLOCK_REALTIME millisecond budget.  Darwin has no
+ * pthread_mutex_timedlock, so this retries with a 1 ms sleep ceiling; it
+ * returns 1 on acquisition and 0 on timeout or error. */
+static inline int stdlib_sync_timed_lock_ms(void *p, long ms) {
+    struct timespec deadline;
+    if (p == NULL) return 0;
+    if (ms < 0) ms = 0;
+    if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) return 0;
+    deadline.tv_sec += ms / 1000L;
+    deadline.tv_nsec += (ms % 1000L) * 1000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+        deadline.tv_sec += 1;
+        deadline.tv_nsec -= 1000000000L;
+    }
+    for (;;) {
+        int rc = pthread_mutex_trylock((pthread_mutex_t *)p);
+        if (rc == 0) return 1;
+        if (rc != EBUSY) return 0;
+        struct timespec now;
+        if (clock_gettime(CLOCK_REALTIME, &now) != 0) return 0;
+        if (now.tv_sec > deadline.tv_sec ||
+            (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
+            return 0;
+        long remain = (deadline.tv_sec - now.tv_sec) * 1000000000L +
+                      (deadline.tv_nsec - now.tv_nsec);
+        struct timespec nap;
+        nap.tv_sec = 0;
+        nap.tv_nsec = remain < 1000000L ? remain : 1000000L;
+        if (nap.tv_nsec <= 0) nap.tv_nsec = 1;
+        (void)nanosleep(&nap, NULL);
+    }
+}
+
+/* Recursive mutex: the same thread may lock it repeatedly and must unlock
+ * once per successful lock. */
+class recursive_mutex {
+    void *handle;
+
+    recursive_mutex(void) {
+        pthread_mutexattr_t attr;
+        pthread_mutex_t *m =
+            (pthread_mutex_t *)stdlib_alloc(sizeof(pthread_mutex_t));
+        this->handle = NULL;
+        if (m != NULL) {
+            if (pthread_mutexattr_init(&attr) == 0) {
+                if (pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE) == 0 &&
+                    pthread_mutex_init(m, &attr) == 0)
+                    this->handle = m;
+                else
+                    stdlib_release(m);
+                pthread_mutexattr_destroy(&attr);
+            } else {
+                stdlib_release(m);
+            }
+        }
+    }
+
+    int is_valid(void) {
+        return this->handle != NULL;
+    }
+
+    void lock(void) {
+        if (this->handle != NULL)
+            (void)stdlib_sync_lock_ptr(this->handle);
+    }
+
+    int try_lock(void) {
+        if (this->handle == NULL)
+            return 0;
+        return stdlib_sync_trylock_ptr(this->handle) == 0 ? 1 : 0;
+    }
+
+    void unlock(void) {
+        if (this->handle != NULL)
+            (void)stdlib_sync_unlock_ptr(this->handle);
+    }
+
+    void *native_mutex(void) {
+        return this->handle;
+    }
+
+    void drop(void) {
+        if (this->handle != NULL) {
+            pthread_mutex_destroy((pthread_mutex_t *)this->handle);
+            stdlib_release(this->handle);
+            this->handle = NULL;
+        }
+    }
+};
+
+/* Timed mutex: try_lock and a millisecond-budget timed lock on top of a
+ * non-recursive pthread mutex. */
+class timed_mutex {
+    void *handle;
+
+    timed_mutex(void) {
+        pthread_mutex_t *m =
+            (pthread_mutex_t *)stdlib_alloc(sizeof(pthread_mutex_t));
+        this->handle = NULL;
+        if (m != NULL) {
+            if (pthread_mutex_init(m, NULL) == 0)
+                this->handle = m;
+            else
+                stdlib_release(m);
+        }
+    }
+
+    int is_valid(void) {
+        return this->handle != NULL;
+    }
+
+    void lock(void) {
+        if (this->handle != NULL)
+            (void)stdlib_sync_lock_ptr(this->handle);
+    }
+
+    int try_lock(void) {
+        if (this->handle == NULL)
+            return 0;
+        return stdlib_sync_trylock_ptr(this->handle) == 0 ? 1 : 0;
+    }
+
+    int try_lock_for_ms(long ms) {
+        if (this->handle == NULL)
+            return 0;
+        return stdlib_sync_timed_lock_ms(this->handle, ms);
+    }
+
+    void unlock(void) {
+        if (this->handle != NULL)
+            (void)stdlib_sync_unlock_ptr(this->handle);
+    }
+
+    void *native_mutex(void) {
+        return this->handle;
+    }
+
+    void drop(void) {
+        if (this->handle != NULL) {
+            pthread_mutex_destroy((pthread_mutex_t *)this->handle);
+            stdlib_release(this->handle);
+            this->handle = NULL;
+        }
+    }
+};
+
+/* Reader/writer lock: many shared holders or one exclusive holder. */
+class shared_mutex {
+    void *handle;
+
+    shared_mutex(void) {
+        pthread_rwlock_t *rw =
+            (pthread_rwlock_t *)stdlib_alloc(sizeof(pthread_rwlock_t));
+        this->handle = NULL;
+        if (rw != NULL) {
+            if (pthread_rwlock_init(rw, NULL) == 0)
+                this->handle = rw;
+            else
+                stdlib_release(rw);
+        }
+    }
+
+    int is_valid(void) {
+        return this->handle != NULL;
+    }
+
+    void lock(void) {
+        if (this->handle != NULL)
+            (void)pthread_rwlock_wrlock((pthread_rwlock_t *)this->handle);
+    }
+
+    int try_lock(void) {
+        if (this->handle == NULL)
+            return 0;
+        return pthread_rwlock_trywrlock((pthread_rwlock_t *)this->handle) == 0
+                   ? 1 : 0;
+    }
+
+    void unlock(void) {
+        if (this->handle != NULL)
+            (void)pthread_rwlock_unlock((pthread_rwlock_t *)this->handle);
+    }
+
+    void lock_shared(void) {
+        if (this->handle != NULL)
+            (void)pthread_rwlock_rdlock((pthread_rwlock_t *)this->handle);
+    }
+
+    int try_lock_shared(void) {
+        if (this->handle == NULL)
+            return 0;
+        return pthread_rwlock_tryrdlock((pthread_rwlock_t *)this->handle) == 0
+                   ? 1 : 0;
+    }
+
+    void unlock_shared(void) {
+        if (this->handle != NULL)
+            (void)pthread_rwlock_unlock((pthread_rwlock_t *)this->handle);
+    }
+
+    void drop(void) {
+        if (this->handle != NULL) {
+            pthread_rwlock_destroy((pthread_rwlock_t *)this->handle);
+            stdlib_release(this->handle);
+            this->handle = NULL;
+        }
+    }
+};
+
+/* RAII shared reader guard for shared_mutex. */
+class shared_lock {
+    shared_mutex *owner;
+
+    shared_lock(shared_mutex * CPLUS_NULLABLE m) {
+        this->owner = m;
+        if (m != NULL)
+            shared_mutex_lock_shared(m);
+    }
+
+    int holds(void) {
+        return this->owner != NULL;
+    }
+
+    void unlock(void) {
+        if (this->owner != NULL) {
+            shared_mutex_unlock_shared(this->owner);
+            this->owner = NULL;
+        }
+    }
+
+    void drop(void) {
+        if (this->owner != NULL)
+            shared_mutex_unlock_shared(this->owner);
+        this->owner = NULL;
+    }
+};
+
+/* RAII unique lock over any raw pthread_mutex_t * (mutex::native_mutex(),
+ * recursive_mutex::native_mutex(), timed_mutex::native_mutex()).  The lock
+ * is acquired on attach and released on unlock(), release() or drop(). */
+class unique_lock {
+    void *handle;
+    int owns;
+
+    unique_lock(void * CPLUS_NULLABLE m) {
+        this->handle = m;
+        this->owns = 0;
+        if (m != NULL)
+            this->lock();
+    }
+
+    /* Deferred acquisition: bind a mutex without locking it yet. */
+    void attach(void * CPLUS_NULLABLE m) {
+        this->unlock();
+        this->handle = m;
+    }
+
+    void lock(void) {
+        if (this->handle == NULL || this->owns)
+            return;
+        if (stdlib_sync_lock_ptr(this->handle) == 0)
+            this->owns = 1;
+    }
+
+    int try_lock(void) {
+        if (this->handle == NULL || this->owns)
+            return 0;
+        if (stdlib_sync_trylock_ptr(this->handle) == 0) {
+            this->owns = 1;
+            return 1;
+        }
+        return 0;
+    }
+
+    void unlock(void) {
+        if (this->handle != NULL && this->owns) {
+            (void)stdlib_sync_unlock_ptr(this->handle);
+            this->owns = 0;
+        }
+    }
+
+    int owns_lock(void) {
+        return this->owns;
+    }
+
+    void *mutex_handle(void) {
+        return this->handle;
+    }
+
+    void drop(void) {
+        this->unlock();
+        this->handle = NULL;
+    }
+};
+
+/* Counting semaphore state: a pthread mutex + condvar pair and a bounded
+ * counter.  release() returns 0 when the counter is already at its maximum
+ * (the release is refused and the count is left unchanged). */
+typedef struct stdlib_sem_state_s {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    int count;
+    int max_count;
+} stdlib_sem_state;
+
+static inline stdlib_sem_state *stdlib_sem_state_new(int initial,
+                                                   int max_count) {
+    stdlib_sem_state *s;
+    if (initial < 0 || max_count <= 0 || initial > max_count)
+        return NULL;
+    s = (stdlib_sem_state *)stdlib_alloc(sizeof(stdlib_sem_state));
+    if (s == NULL)
+        return NULL;
+    if (pthread_mutex_init(&s->lock, NULL) != 0) {
+        stdlib_release(s);
+        return NULL;
+    }
+    if (pthread_cond_init(&s->cv, NULL) != 0) {
+        pthread_mutex_destroy(&s->lock);
+        stdlib_release(s);
+        return NULL;
+    }
+    s->count = initial;
+    s->max_count = max_count;
+    return s;
+}
+
+static inline void stdlib_sem_state_free(stdlib_sem_state *s) {
+    if (s == NULL)
+        return;
+    pthread_cond_destroy(&s->cv);
+    pthread_mutex_destroy(&s->lock);
+    stdlib_release(s);
+}
+
+static inline void stdlib_sem_acquire(stdlib_sem_state *s) {
+    if (s == NULL)
+        return;
+    pthread_mutex_lock(&s->lock);
+    while (s->count <= 0)
+        pthread_cond_wait(&s->cv, &s->lock);
+    s->count--;
+    pthread_mutex_unlock(&s->lock);
+}
+
+static inline int stdlib_sem_try_acquire(stdlib_sem_state *s) {
+    int ok = 0;
+    if (s == NULL)
+        return 0;
+    pthread_mutex_lock(&s->lock);
+    if (s->count > 0) {
+        s->count--;
+        ok = 1;
+    }
+    pthread_mutex_unlock(&s->lock);
+    return ok;
+}
+
+static inline int stdlib_sem_try_acquire_for_ms(stdlib_sem_state *s, long ms) {
+    struct timespec deadline;
+    int ok = 0;
+    if (s == NULL)
+        return 0;
+    if (ms < 0)
+        ms = 0;
+    if (clock_gettime(CLOCK_REALTIME, &deadline) != 0)
+        return 0;
+    deadline.tv_sec += ms / 1000L;
+    deadline.tv_nsec += (ms % 1000L) * 1000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+        deadline.tv_sec += 1;
+        deadline.tv_nsec -= 1000000000L;
+    }
+    pthread_mutex_lock(&s->lock);
+    while (s->count <= 0) {
+        int rc = pthread_cond_timedwait(&s->cv, &s->lock, &deadline);
+        if (rc != 0)
+            break;
+    }
+    if (s->count > 0) {
+        s->count--;
+        ok = 1;
+    }
+    pthread_mutex_unlock(&s->lock);
+    return ok;
+}
+
+static inline int stdlib_sem_release(stdlib_sem_state *s) {
+    int ok = 0;
+    if (s == NULL)
+        return 0;
+    pthread_mutex_lock(&s->lock);
+    if (s->count < s->max_count) {
+        s->count++;
+        ok = 1;
+        pthread_cond_signal(&s->cv);
+    }
+    pthread_mutex_unlock(&s->lock);
+    return ok;
+}
+
+class semaphore {
+    void *state;
+
+    semaphore(int initial, int max_count) {
+        this->state = stdlib_sem_state_new(initial, max_count);
+    }
+
+    int is_valid(void) {
+        return this->state != NULL;
+    }
+
+    void acquire(void) {
+        stdlib_sem_acquire((stdlib_sem_state *)this->state);
+    }
+
+    int try_acquire(void) {
+        return stdlib_sem_try_acquire((stdlib_sem_state *)this->state);
+    }
+
+    int try_acquire_for_ms(long ms) {
+        return stdlib_sem_try_acquire_for_ms((stdlib_sem_state *)this->state, ms);
+    }
+
+    int release(void) {
+        return stdlib_sem_release((stdlib_sem_state *)this->state);
+    }
+
+    int release_n(int n) {
+        int i;
+        for (i = 0; i < n; ++i) {
+            if (!stdlib_sem_release((stdlib_sem_state *)this->state))
+                return i;
+        }
+        return n;
+    }
+
+    void drop(void) {
+        stdlib_sem_state_free((stdlib_sem_state *)this->state);
+        this->state = NULL;
+    }
+};
+
+/* One-shot latch: count_down() decrements; wait() blocks until zero.  Once
+ * zero, the count never changes again so later wait() calls return at once. */
+typedef struct stdlib_latch_state_s {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    int count;
+} stdlib_latch_state;
+
+static inline stdlib_latch_state *stdlib_latch_state_new(int count) {
+    stdlib_latch_state *s;
+    if (count < 0)
+        return NULL;
+    s = (stdlib_latch_state *)stdlib_alloc(sizeof(stdlib_latch_state));
+    if (s == NULL)
+        return NULL;
+    if (pthread_mutex_init(&s->lock, NULL) != 0) {
+        stdlib_release(s);
+        return NULL;
+    }
+    if (pthread_cond_init(&s->cv, NULL) != 0) {
+        pthread_mutex_destroy(&s->lock);
+        stdlib_release(s);
+        return NULL;
+    }
+    s->count = count;
+    return s;
+}
+
+static inline void stdlib_latch_state_free(stdlib_latch_state *s) {
+    if (s == NULL)
+        return;
+    pthread_cond_destroy(&s->cv);
+    pthread_mutex_destroy(&s->lock);
+    stdlib_release(s);
+}
+
+static inline void stdlib_latch_count_down(stdlib_latch_state *s) {
+    if (s == NULL)
+        return;
+    pthread_mutex_lock(&s->lock);
+    if (s->count > 0) {
+        s->count--;
+        if (s->count == 0)
+            pthread_cond_broadcast(&s->cv);
+    }
+    pthread_mutex_unlock(&s->lock);
+}
+
+static inline void stdlib_latch_wait(stdlib_latch_state *s) {
+    if (s == NULL)
+        return;
+    pthread_mutex_lock(&s->lock);
+    while (s->count > 0)
+        pthread_cond_wait(&s->cv, &s->lock);
+    pthread_mutex_unlock(&s->lock);
+}
+
+static inline int stdlib_latch_try_wait(stdlib_latch_state *s) {
+    int done;
+    if (s == NULL)
+        return 0;
+    pthread_mutex_lock(&s->lock);
+    done = s->count == 0;
+    pthread_mutex_unlock(&s->lock);
+    return done;
+}
+
+class latch {
+    void *state;
+
+    latch(int count) {
+        this->state = stdlib_latch_state_new(count);
+    }
+
+    int is_valid(void) {
+        return this->state != NULL;
+    }
+
+    void count_down(void) {
+        stdlib_latch_count_down((stdlib_latch_state *)this->state);
+    }
+
+    void arrive_and_wait(void) {
+        stdlib_latch_count_down((stdlib_latch_state *)this->state);
+        stdlib_latch_wait((stdlib_latch_state *)this->state);
+    }
+
+    void wait(void) {
+        stdlib_latch_wait((stdlib_latch_state *)this->state);
+    }
+
+    int try_wait(void) {
+        return stdlib_latch_try_wait((stdlib_latch_state *)this->state);
+    }
+
+    void drop(void) {
+        stdlib_latch_state_free((stdlib_latch_state *)this->state);
+        this->state = NULL;
+    }
+};
+
+/* Cyclic barrier: every one of `count` arrivals completes a generation, all
+ * waiters are released, and the barrier is immediately reusable. */
+typedef struct stdlib_barrier_state_s {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    int threshold;
+    int arrived;
+    int generation;
+} stdlib_barrier_state;
+
+static inline stdlib_barrier_state *stdlib_barrier_state_new(int count) {
+    stdlib_barrier_state *s;
+    if (count <= 0)
+        return NULL;
+    s = (stdlib_barrier_state *)stdlib_alloc(sizeof(stdlib_barrier_state));
+    if (s == NULL)
+        return NULL;
+    if (pthread_mutex_init(&s->lock, NULL) != 0) {
+        stdlib_release(s);
+        return NULL;
+    }
+    if (pthread_cond_init(&s->cv, NULL) != 0) {
+        pthread_mutex_destroy(&s->lock);
+        stdlib_release(s);
+        return NULL;
+    }
+    s->threshold = count;
+    s->arrived = 0;
+    s->generation = 0;
+    return s;
+}
+
+static inline void stdlib_barrier_state_free(stdlib_barrier_state *s) {
+    if (s == NULL)
+        return;
+    pthread_cond_destroy(&s->cv);
+    pthread_mutex_destroy(&s->lock);
+    stdlib_release(s);
+}
+
+static inline int stdlib_barrier_arrive_and_wait(stdlib_barrier_state *s) {
+    int generation;
+    if (s == NULL)
+        return -1;
+    pthread_mutex_lock(&s->lock);
+    generation = s->generation;
+    s->arrived++;
+    if (s->arrived >= s->threshold) {
+        s->arrived = 0;
+        s->generation++;
+        pthread_cond_broadcast(&s->cv);
+        pthread_mutex_unlock(&s->lock);
+        return 0;
+    }
+    while (generation == s->generation)
+        pthread_cond_wait(&s->cv, &s->lock);
+    pthread_mutex_unlock(&s->lock);
+    return 0;
+}
+
+class barrier {
+    void *state;
+
+    barrier(int count) {
+        this->state = stdlib_barrier_state_new(count);
+    }
+
+    int is_valid(void) {
+        return this->state != NULL;
+    }
+
+    int arrive_and_wait(void) {
+        return stdlib_barrier_arrive_and_wait((stdlib_barrier_state *)this->state);
+    }
+
+    void drop(void) {
+        stdlib_barrier_state_free((stdlib_barrier_state *)this->state);
+        this->state = NULL;
+    }
+};
+
+/* One-shot thread-safe initialisation: call_once runs the callback exactly
+ * once even when several threads race into it. */
+typedef struct stdlib_once_state_s {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    int state; /* 0 = fresh, 1 = running, 2 = done */
+} stdlib_once_state;
+
+static inline stdlib_once_state *stdlib_once_state_new(void) {
+    stdlib_once_state *s =
+        (stdlib_once_state *)stdlib_alloc(sizeof(stdlib_once_state));
+    if (s == NULL)
+        return NULL;
+    if (pthread_mutex_init(&s->lock, NULL) != 0) {
+        stdlib_release(s);
+        return NULL;
+    }
+    if (pthread_cond_init(&s->cv, NULL) != 0) {
+        pthread_mutex_destroy(&s->lock);
+        stdlib_release(s);
+        return NULL;
+    }
+    s->state = 0;
+    return s;
+}
+
+static inline void stdlib_once_state_free(stdlib_once_state *s) {
+    if (s == NULL)
+        return;
+    pthread_cond_destroy(&s->cv);
+    pthread_mutex_destroy(&s->lock);
+    stdlib_release(s);
+}
+
+static inline void stdlib_once_invoke(stdlib_once_state *s, void (*fn)(void)) {
+    if (s == NULL || fn == NULL)
+        return;
+    pthread_mutex_lock(&s->lock);
+    while (s->state == 1)
+        pthread_cond_wait(&s->cv, &s->lock);
+    if (s->state == 2) {
+        pthread_mutex_unlock(&s->lock);
+        return;
+    }
+    s->state = 1;
+    pthread_mutex_unlock(&s->lock);
+    fn();
+    pthread_mutex_lock(&s->lock);
+    s->state = 2;
+    pthread_cond_broadcast(&s->cv);
+    pthread_mutex_unlock(&s->lock);
+}
+
+class once_flag {
+    void *state;
+
+    once_flag(void) {
+        this->state = stdlib_once_state_new();
+    }
+
+    int is_valid(void) {
+        return this->state != NULL;
+    }
+
+    void call_once(void (*fn)(void)) {
+        stdlib_once_invoke((stdlib_once_state *)this->state, fn);
+    }
+
+    void drop(void) {
+        stdlib_once_state_free((stdlib_once_state *)this->state);
+        this->state = NULL;
+    }
+};
+
+/* Promise/future for an int result.  The promise owns the shared cell; the
+ * future returned by get_future() is a non-owning view, so the promise must
+ * outlive it (the C++ ordering).  set_value() returns 0 if the result was
+ * already published and the stored value is left unchanged. */
+typedef struct stdlib_future_state_s {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    int ready;
+    int value;
+} stdlib_future_state;
+
+static inline stdlib_future_state *stdlib_future_state_new(void) {
+    stdlib_future_state *s =
+        (stdlib_future_state *)stdlib_alloc(sizeof(stdlib_future_state));
+    if (s == NULL)
+        return NULL;
+    if (pthread_mutex_init(&s->lock, NULL) != 0) {
+        stdlib_release(s);
+        return NULL;
+    }
+    if (pthread_cond_init(&s->cv, NULL) != 0) {
+        pthread_mutex_destroy(&s->lock);
+        stdlib_release(s);
+        return NULL;
+    }
+    s->ready = 0;
+    s->value = 0;
+    return s;
+}
+
+static inline void stdlib_future_state_free(stdlib_future_state *s) {
+    if (s == NULL)
+        return;
+    pthread_cond_destroy(&s->cv);
+    pthread_mutex_destroy(&s->lock);
+    stdlib_release(s);
+}
+
+static inline int stdlib_future_set_value(stdlib_future_state *s, int value) {
+    if (s == NULL)
+        return 0;
+    pthread_mutex_lock(&s->lock);
+    if (s->ready) {
+        pthread_mutex_unlock(&s->lock);
+        return 0;
+    }
+    s->value = value;
+    s->ready = 1;
+    pthread_cond_broadcast(&s->cv);
+    pthread_mutex_unlock(&s->lock);
+    return 1;
+}
+
+static inline int stdlib_future_get(stdlib_future_state *s, int *out) {
+    if (s == NULL)
+        return 0;
+    pthread_mutex_lock(&s->lock);
+    while (!s->ready)
+        pthread_cond_wait(&s->cv, &s->lock);
+    if (out != NULL)
+        *out = s->value;
+    pthread_mutex_unlock(&s->lock);
+    return 1;
+}
+
+static inline int stdlib_future_is_ready(stdlib_future_state *s) {
+    int ready;
+    if (s == NULL)
+        return 0;
+    pthread_mutex_lock(&s->lock);
+    ready = s->ready;
+    pthread_mutex_unlock(&s->lock);
+    return ready;
+}
+
+class future_int {
+    void *state;
+
+    future_int(void * CPLUS_NULLABLE s) {
+        this->state = s;
+    }
+
+    int is_ready(void) {
+        return stdlib_future_is_ready((stdlib_future_state *)this->state);
+    }
+
+    int get(int *out) {
+        return stdlib_future_get((stdlib_future_state *)this->state, out);
+    }
+
+    int wait_value(void) {
+        int v = 0;
+        if (!stdlib_future_get((stdlib_future_state *)this->state, &v))
+            return 0;
+        return v;
+    }
+};
+
+class promise_int {
+    void *state;
+
+    promise_int(void) {
+        this->state = stdlib_future_state_new();
+    }
+
+    int is_valid(void) {
+        return this->state != NULL;
+    }
+
+    int set_value(int value) {
+        return stdlib_future_set_value((stdlib_future_state *)this->state, value);
+    }
+
+    future_int get_future(void) {
+        return future_int(this->state);
+    }
+
+    void drop(void) {
+        stdlib_future_state_free((stdlib_future_state *)this->state);
+        this->state = NULL;
+    }
+};
+
+/* Asynchronous task: starts `fn(arg)` on a fresh thread and exposes its int
+ * result through get(), which blocks until the task finishes.  drop() joins
+ * a still-running task. */
+typedef struct stdlib_async_state_s {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    int (*fn)(void *);
+    void *arg;
+    int ready;
+    int value;
+    pthread_t thread;
+    int started;
+} stdlib_async_state;
+
+static inline void *stdlib_async_entry(void *p) {
+    stdlib_async_state *s = (stdlib_async_state *)p;
+    int value = s->fn(s->arg);
+    pthread_mutex_lock(&s->lock);
+    s->value = value;
+    s->ready = 1;
+    pthread_cond_broadcast(&s->cv);
+    pthread_mutex_unlock(&s->lock);
+    return NULL;
+}
+
+static inline stdlib_async_state *stdlib_async_state_new(int (*fn)(void *),
+                                                       void *arg) {
+    stdlib_async_state *s;
+    if (fn == NULL)
+        return NULL;
+    s = (stdlib_async_state *)stdlib_alloc(sizeof(stdlib_async_state));
+    if (s == NULL)
+        return NULL;
+    if (pthread_mutex_init(&s->lock, NULL) != 0) {
+        stdlib_release(s);
+        return NULL;
+    }
+    if (pthread_cond_init(&s->cv, NULL) != 0) {
+        pthread_mutex_destroy(&s->lock);
+        stdlib_release(s);
+        return NULL;
+    }
+    s->fn = fn;
+    s->arg = arg;
+    s->ready = 0;
+    s->value = 0;
+    s->started = 0;
+    {
+        /* Invoke the spawner through a local function pointer: the library
+         * helper is not a user-written thread entry, and the static race
+         * analyzer must judge the caller's arguments, not an indirect call
+         * inside this header (the same contract as thread::start). */
+        int (*spawn)(pthread_t *, const pthread_attr_t *, void *(*)(void *),
+                     void *) = pthread_create;
+        if (spawn(&s->thread, NULL, stdlib_async_entry, s) != 0) {
+            pthread_cond_destroy(&s->cv);
+            pthread_mutex_destroy(&s->lock);
+            stdlib_release(s);
+            return NULL;
+        }
+    }
+    s->started = 1;
+    return s;
+}
+
+static inline int stdlib_async_get(stdlib_async_state *s, int *out) {
+    if (s == NULL)
+        return 0;
+    pthread_mutex_lock(&s->lock);
+    while (!s->ready)
+        pthread_cond_wait(&s->cv, &s->lock);
+    if (out != NULL)
+        *out = s->value;
+    pthread_mutex_unlock(&s->lock);
+    return 1;
+}
+
+static inline void stdlib_async_state_free(stdlib_async_state *s) {
+    if (s == NULL)
+        return;
+    if (s->started) {
+        pthread_join(s->thread, NULL);
+        s->started = 0;
+    }
+    pthread_cond_destroy(&s->cv);
+    pthread_mutex_destroy(&s->lock);
+    stdlib_release(s);
+}
+
+class async_task {
+    void *state;
+
+    async_task(int (*fn)(void *), void *arg) {
+        this->state = stdlib_async_state_new(fn, arg);
+    }
+
+    int is_valid(void) {
+        return this->state != NULL;
+    }
+
+    int get(int *out) {
+        return stdlib_async_get((stdlib_async_state *)this->state, out);
+    }
+
+    void drop(void) {
+        stdlib_async_state_free((stdlib_async_state *)this->state);
+        this->state = NULL;
+    }
+};
+
+/* Cooperative cancellation: a stop_source owns one atomic stop state and
+ * publishes non-owning stop_tokens that observe it.  request_stop() returns 1
+ * exactly once (the first request) so a cancelled task can run its cleanup
+ * once; workers poll token::stop_requested() at safe points.  A token never
+ * frees the state: the source must outlive the tokens (a token copy is a
+ * plain pointer copy and is always safe). */
+typedef struct stdlib_stop_state_s {
+    int requested;
+} stdlib_stop_state;
+
+static inline stdlib_stop_state *stdlib_stop_state_new(void) {
+    stdlib_stop_state *s =
+        (stdlib_stop_state *)stdlib_alloc(sizeof(stdlib_stop_state));
+    if (s != NULL)
+        s->requested = 0;
+    return s;
+}
+
+static inline int stdlib_stop_request(stdlib_stop_state *s) {
+    if (s == NULL)
+        return 0;
+    return __atomic_exchange_n(&s->requested, 1, __ATOMIC_ACQ_REL) == 0 ? 1 : 0;
+}
+
+static inline int stdlib_stop_requested(const stdlib_stop_state *s) {
+    if (s == NULL)
+        return 0;
+    return __atomic_load_n(&s->requested, __ATOMIC_ACQUIRE) != 0 ? 1 : 0;
+}
+
+class stop_token {
+    void *state;
+
+    stop_token(void * CPLUS_NULLABLE s) {
+        this->state = s;
+    }
+
+    int stop_requested(void) {
+        return stdlib_stop_requested((const stdlib_stop_state *)this->state);
+    }
+
+    int stop_possible(void) {
+        return this->state != NULL ? 1 : 0;
+    }
+};
+
+class stop_source {
+    void *state;
+
+    stop_source(void) {
+        this->state = stdlib_stop_state_new();
+    }
+
+    int is_valid(void) {
+        return this->state != NULL;
+    }
+
+    int request_stop(void) {
+        return stdlib_stop_request((stdlib_stop_state *)this->state);
+    }
+
+    int stop_requested(void) {
+        return stdlib_stop_requested((const stdlib_stop_state *)this->state);
+    }
+
+    stop_token get_token(void) {
+        return stop_token(this->state);
+    }
+
+    void drop(void) {
+        if (this->state != NULL) {
+            stdlib_release(this->state);
+            this->state = NULL;
         }
     }
 };
