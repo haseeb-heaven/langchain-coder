@@ -11,11 +11,11 @@ reported as `value` in the message.
 
 error err = error();
 if (validate_email("email", input, &err) != STDLIB_OK)
-    println("invalid:", err.what());
+    println("invalid:", err.message());
 
 int port = 0;
 if (validate_config_int("port", "8080", 1, 65535, &port, &err) != STDLIB_OK)
-    println(err.what());
+    println(err.message());
 ```
 
 ## Free functions
@@ -57,7 +57,7 @@ and are treated as ordinary characters.
 
 ## Structured input: `validator`
 
-`validator(error *status)` collects the first failing field of a record:
+`validator(Error *status)` collects the first failing field of a record:
 
 ```cpp
 validator record = validator(&err);
@@ -69,7 +69,7 @@ record.email("email", email);
 record.path("file", file);
 record.choice("mode", mode_text, modes, mode_count, &mode);
 if (!record.valid())
-    println(record.first_field_name(), err.what());
+    println(record.first_field_name(), err.message());
 ```
 
 Once a check fails, `valid()` is `0`, `first_field_name()` names the first

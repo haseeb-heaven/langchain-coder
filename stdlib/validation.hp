@@ -54,7 +54,7 @@ static inline const char *stdlib_validation_label(const char *field) {
     return field != NULL ? field : "value";
 }
 
-static inline void stdlib_validation_fail(error *err, int category,
+static inline void stdlib_validation_fail(Error *err, int category,
                                           cplus_exit_code code,
                                           const char *field,
                                           const char *reason) {
@@ -101,7 +101,7 @@ static inline int stdlib_validation_equals_ignore_case(const char *left,
 /* A required field must be present and non-empty.  Whitespace is data here;
  * combine with validate_string() when a minimum length is needed. */
 static inline int validate_required(const char *field, const char *value,
-                                    error *err) {
+                                    Error *err) {
     error_reset(err);
     if (value == NULL || stdlib_validation_byte(value, 0) == '\0') {
         stdlib_validation_fail(err, STDLIB_CATEGORY_INVALID,
@@ -116,7 +116,7 @@ static inline int validate_required(const char *field, const char *value,
  * greater than maximum is an invalid argument. */
 static inline int validate_string(const char *field, const char *value,
                                   size_t minimum, size_t maximum,
-                                  error *err) {
+                                  Error *err) {
     size_t length;
     error_reset(err);
     if (value == NULL) {
@@ -147,7 +147,7 @@ static inline int validate_string(const char *field, const char *value,
 
 /* Strict UTF-8 (RFC 3629) check over the whole NUL-terminated value. */
 static inline int validate_utf8(const char *field, const char *value,
-                                error *err) {
+                                Error *err) {
     error_reset(err);
     if (value == NULL) {
         stdlib_validation_fail(err, STDLIB_CATEGORY_INVALID,
@@ -167,7 +167,7 @@ static inline int validate_utf8(const char *field, const char *value,
 /* ---- numeric ranges ----------------------------------------------------- */
 
 static inline int validate_int_range(const char *field, int value,
-                                     int minimum, int maximum, error *err) {
+                                     int minimum, int maximum, Error *err) {
     error_reset(err);
     if (minimum > maximum) {
         stdlib_validation_fail(err, STDLIB_CATEGORY_INVALID,
@@ -185,7 +185,7 @@ static inline int validate_int_range(const char *field, int value,
 
 static inline int validate_double_range(const char *field, double value,
                                         double minimum, double maximum,
-                                        error *err) {
+                                        Error *err) {
     error_reset(err);
     if (value != value || minimum > maximum) {
         stdlib_validation_fail(err, STDLIB_CATEGORY_INVALID,
@@ -281,7 +281,7 @@ static inline int stdlib_validation_email_domain_ok(const char *value,
 }
 
 static inline int validate_email(const char *field, const char *value,
-                                 error *err) {
+                                 Error *err) {
     size_t length;
     size_t at = 0;
     size_t index;
@@ -337,7 +337,7 @@ static inline int validate_email(const char *field, const char *value,
 /* ---- paths -------------------------------------------------------------- */
 
 static inline int validate_path(const char *field, const char *value,
-                                error *err) {
+                                Error *err) {
     size_t length;
     size_t index;
     error_reset(err);
@@ -406,7 +406,7 @@ static inline int validate_path(const char *field, const char *value,
 /* ---- configuration values ---------------------------------------------- */
 
 static inline int validate_config_bool(const char *field, const char *value,
-                                       int *out, error *err) {
+                                       int *out, Error *err) {
     error_reset(err);
     if (value == NULL) {
         stdlib_validation_fail(err, STDLIB_CATEGORY_INVALID,
@@ -438,7 +438,7 @@ static inline int validate_config_bool(const char *field, const char *value,
 
 static inline int validate_config_int(const char *field, const char *value,
                                       int minimum, int maximum, int *out,
-                                      error *err) {
+                                      Error *err) {
     size_t begin_index;
     size_t end_index;
     size_t position;
@@ -557,7 +557,7 @@ static inline int validate_config_int(const char *field, const char *value,
 
 static inline int validate_config_double(const char *field, const char *value,
                                          double minimum, double maximum,
-                                         double *out, error *err) {
+                                         double *out, Error *err) {
     char text[STDLIB_ERROR_SIZE];
     char *parse_end = NULL;
     size_t begin_index = 0;
@@ -629,7 +629,7 @@ static inline int validate_config_double(const char *field, const char *value,
 static inline int validate_config_choice(const char *field, const char *value,
                                          const char *const *allowed,
                                          size_t allowed_count, const char **out,
-                                         error *err) {
+                                         Error *err) {
     size_t index;
     error_reset(err);
     if (value == NULL) {
@@ -665,11 +665,11 @@ static inline int validate_config_choice(const char *field, const char *value,
  * failing on that same error, so callers can validate fields in sequence and
  * report one stable field/message pair. */
 class validator {
-    error *status;
+    Error *status;
     const char *first_field;
     int failed;
 
-    validator(error *target) {
+    validator(Error *target) {
         this->status = target;
         this->first_field = NULL;
         this->failed = 0;

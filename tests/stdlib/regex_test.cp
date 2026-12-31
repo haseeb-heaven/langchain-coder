@@ -14,10 +14,10 @@ static void ck(int cond, const char *tag) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     Regex bad = Regex("(", &e);
     ck(bad.valid() == 0, "invalid_pattern");
-    ck(e.failed_now() == 1, "invalid_pattern_error");
+    ck(e.has_error() == 1, "invalid_pattern_error");
     ck(e.category() == STDLIB_CATEGORY_INVALID, "invalid_pattern_category");
     bad.matches("x");
     {
@@ -43,7 +43,7 @@ int main(void) {
         ck(re.find("xx abc-123 yy", 4, &begin, &end, &e) == 1, "find_offset_skip");
         ck(begin == 4 && end == 10, "find_offset_skip_range");
         ck(re.find("abc-123", 20, &begin, &end, &e) == -1, "find_start_past_end");
-        ck(e.failed_now() == 1, "find_start_past_end_error");
+        ck(e.has_error() == 1, "find_start_past_end_error");
         ck(re.find((const char *)0, 0, &begin, &end, &e) == -1, "find_null_input");
     }
 

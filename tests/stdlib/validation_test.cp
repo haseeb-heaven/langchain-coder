@@ -14,7 +14,7 @@ static void ck(int cond, const char *tag) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     int flag = 7;
     int number = 0;
     double real = 0.0;
@@ -24,7 +24,7 @@ int main(void) {
     ck(validate_required("name", "haseeb", &e) == STDLIB_OK, "required_ok");
     ck(validate_required("name", "", &e) == STDLIB_FAIL, "required_empty");
     ck(validate_required("name", (const char *)0, &e) == STDLIB_FAIL, "required_null");
-    ck(e.failed_now() == 1, "required_error");
+    ck(e.has_error() == 1, "required_error");
     ck(validate_string("name", "hello", 1, 8, &e) == STDLIB_OK, "string_ok");
     ck(validate_string("name", "hello", 6, 8, &e) == STDLIB_FAIL, "string_too_short");
     ck(validate_string("name", "hello", 1, 3, &e) == STDLIB_FAIL, "string_too_long");

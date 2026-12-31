@@ -62,7 +62,7 @@
 /* Take ownership of a yyjson-allocated serialized buffer and move its bytes
  * into `out`.  Frees `text` on every path. */
 static inline int serialization_commit(char *text, size_t length, string *out,
-                                       error *err) {
+                                       Error *err) {
     string result;
     if (text == NULL) {
         error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
@@ -94,7 +94,7 @@ static inline int serialization_commit(char *text, size_t length, string *out,
 
 /* Serialize a borrowed view (from json::root() or member()) to `out`. */
 static inline int serialization_write_view(json_view *view, string *out,
-                                           error *err) {
+                                           Error *err) {
     size_t length = 0;
     char *text;
     error_reset(err);
@@ -115,7 +115,7 @@ static inline int serialization_write_view(json_view *view, string *out,
 /* Serialize a json_builder document to `out`; the builder keeps ownership of
  * its document and can keep being mutated. */
 static inline int serialization_write_builder(json_builder *builder,
-                                              string *out, error *err) {
+                                              string *out, Error *err) {
     size_t length = 0;
     char *text;
     error_reset(err);
@@ -136,7 +136,7 @@ static inline int serialization_write_builder(json_builder *builder,
 /* Parse `source` (borrowed, NUL-terminated JSON text with json.hp's depth and
  * length budgets) and re-emit the normalized document into `out`. */
 static inline int serialization_encode(const char *source, string *out,
-                                       error *err) {
+                                       Error *err) {
     json doc;
     json_view root;
     int status;
@@ -160,7 +160,7 @@ static inline int serialization_encode(const char *source, string *out,
 /* Parse the JSON document in `path` under the same budgets and emit the
  * normalized text into `out`. */
 static inline int serialization_encode_file(const char *path, string *out,
-                                            error *err) {
+                                            Error *err) {
     json doc;
     json_view root;
     int status;
@@ -185,7 +185,7 @@ static inline int serialization_encode_file(const char *path, string *out,
  *   {"version":1,"payload":<normalized payload>}
  * An invalid payload is refused before any output is produced. */
 static inline int serialization_write_versioned(const char *payload,
-                                                string *out, error *err) {
+                                                string *out, Error *err) {
     string normalized;
     string result;
     char header[64];
@@ -242,7 +242,7 @@ static inline int serialization_write_versioned(const char *payload,
  * The result is the normalized payload, owned by `out`.  A wrong version,
  * a missing payload or any extra envelope key is an error, never ignored. */
 static inline int serialization_read_versioned(const char *text, string *out,
-                                               error *err) {
+                                               Error *err) {
     json doc;
     json_view root;
     json_view version_view;

@@ -15,7 +15,7 @@ static void ck(int cond, const char *tag) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
 
     {
         json_builder builder = json_builder();
@@ -41,7 +41,7 @@ int main(void) {
     {
         string out = string("keep");
         ck(serialization_encode("{", &out, &e) == STDLIB_FAIL, "encode_malformed");
-        ck(e.failed_now() == 1, "encode_malformed_error");
+        ck(e.has_error() == 1, "encode_malformed_error");
         ck(out.equals("keep"), "encode_malformed_atomic");
         out.drop();
     }

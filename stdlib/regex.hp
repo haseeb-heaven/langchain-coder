@@ -102,7 +102,7 @@ class Regex {
     int ready;
     size_t group_count;  /* captured groups, 1..REGEX_MAX_GROUPS */
 
-    Regex(const char *pattern, error *err) {
+    Regex(const char *pattern, Error *err) {
         char message[STDLIB_ERROR_SIZE];
         size_t pattern_length;
         int status;
@@ -156,7 +156,7 @@ class Regex {
      * unanchored search; anchor with ^...$ for a whole-string match), 0 when
      * it does not match, and 0 for a NULL or over-budget input. */
     int matches(const char *input) {
-        error local = error();
+        Error local = Error();
         size_t begin = 0;
         size_t end = 0;
         return this->find(input, 0, &begin, &end, &local) == 1 ? 1 : 0;
@@ -169,7 +169,7 @@ class Regex {
      * input or an over-budget input.  A zero-length match is a match
      * (begin == end). */
     int find(const char *input, size_t start, size_t *begin, size_t *end,
-             error *err) {
+             Error *err) {
         regmatch_t groups[REGEX_MAX_GROUPS];
         size_t input_length;
         int flags = 0;
@@ -231,7 +231,7 @@ class Regex {
      * replacement always terminates; the result is bounded by
      * REGEX_MAX_OUTPUT_LENGTH. */
     int replace(const char *input, const char *replacement, string *out,
-                error *err) {
+                Error *err) {
         regmatch_t groups[REGEX_MAX_GROUPS];
         size_t input_length;
         size_t position = 0;
