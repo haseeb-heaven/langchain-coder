@@ -5,9 +5,10 @@
  * header is included here; SDL3 and Nuklear headers stay in the backend
  * translation unit, so the C+ analyser never parses third-party UI headers.
  *
- * Build third_party/nuklear/nuklear_impl.c once and stdlib/nuklear/
- * nuklear_gui_backend.c once, then link both with SDL3. See examples/
- * nuklear_gui for a complete working demo with a real framebuffer capture.
+ * Build third_party/nuklear/nuklear_impl.c, third_party/stb/stb_impl.c and
+ * stdlib/nuklear/nuklear_gui_backend.c once, then link all three with SDL3
+ * (`pkg-config --cflags --libs sdl3`). tests/stdlib/gfx_nuklear/run.sh is the
+ * headless smoke test for this header.
  */
 #ifndef CPLUS_STD_GFX_NUKLEAR_HP
 #define CPLUS_STD_GFX_NUKLEAR_HP
@@ -30,17 +31,29 @@ class nuklear_gui {
         return this->backend != (void *)0;
     }
 
-    int poll(int *quit) { return ng_poll(this->backend, quit); }
+    int poll(int *quit) {
+        if (this->backend == (void *)0)
+            return 0;
+        return ng_poll(this->backend, quit);
+    }
 
     void frame(int proof, int *clicks, float *value, int *check, char *name,
                int cap, const char *shot_path) {
+        if (this->backend == (void *)0 || clicks == (int *)0 ||
+            value == (float *)0 || check == (int *)0 || name == (char *)0 ||
+            cap <= 0)
+            return;
         ng_ui(this->backend, this->frames, clicks, value, check, name, cap);
         ng_render(this->backend, shot_path);
         this->frames++;
     }
 
     int frame_count(void) { return this->frames; }
-    int event_count(void) { return ng_events_seen(this->backend); }
+    int event_count(void) {
+        if (this->backend == (void *)0)
+            return 0;
+        return ng_events_seen(this->backend);
+    }
 
     void drop(void) {
         ng_drop(this->backend);
