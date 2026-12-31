@@ -1,8 +1,9 @@
 # C+ naming and API audit (stdlib)
 
-Scope: every public header under `stdlib/` — `stdlib/*.hp` (69),
-`stdlib/ctl/*.hp` (11), `stdlib/cplus_stl/*.hp` (15), `stdlib/stl/*.hp` (15);
-110 headers in total. Baseline: `develop` at `e2ab400f` plus the changes in this
+Scope: every public header under `stdlib/` — 110 headers at the audit
+baseline, 118 after the iterator/algorithm (#996), filesystem (#1003),
+process/signal (#1004) and random API merges; the newer headers use the same
+`Error` type after migration. Baseline: `develop` at `e2ab400f` plus the changes in this
 branch. The rules being audited are in
 [STDLIB_API_CONVENTIONS.md](STDLIB_API_CONVENTIONS.md); the migration steps are
 in [CPLUS_API_MIGRATION.md](CPLUS_API_MIGRATION.md).
@@ -33,8 +34,9 @@ was checked against the C ABI and existing callers before a change was made.
 | Data interchange (JSON) | 1 | 3 | 3 | 2 | `err`/`buf`/`fp` renamed; `error` -> `Error` call-site migration |
 | **Total** | **110** | **119** | **85** | **238** | |
 
-Random numbers: no public header under `stdlib/` provides a random-number API,
-so there is nothing to audit in that area (UNSUPPORTED in this tree).
+Random numbers: `stdlib/random.hp` adds the `Random` class and splitmix
+helpers; its `error *err` parameters were migrated to `Error` with the rest
+of the branch.
 
 ## 2. Implemented changes
 
