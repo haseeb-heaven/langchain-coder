@@ -33,7 +33,7 @@
     ]
   },
   "sdkHeaders": {
-    "aggregate": "fb7357e865b1534dc549d763f17c462e875e573b8d999a25da7f6b1187716da8",
+    "aggregate": "44af37bc4c8758048d2b06ba3a3d244d609a7aea8c6aea5a4162471467c6540a",
     "files": 187,
     "roots": [
       "stdlib",
@@ -44,7 +44,7 @@
   "outputs": {
     "cplus-frontend.js": "e032edc7a73061f05779ea99fda9a5323bb72b9aac45f9d11bdc8347d8f7fcb4",
     "cplus-frontend.v43.wasm": "811654a9f4ff767ed833678dc580fca23ad2bd4fa4ff3d91a4858880b0d13d80",
-    "cplus-sdk.js": "efbe26be45f8b15e9f468e8a18e37f3a698ad157debcb39841f965ccb8d3f1a9"
+    "cplus-sdk.js": "4b7708cff392a6823f6ffb5702e974cec13015ea3df313fdbd7c5955c9223c15"
   },
   "pinned": {
     "vendor/browsercc/clang.wasm": "d574339640a9764544f405d4b5ae79ef7d05e49725b416fba74f5b15c00f8ee5",
