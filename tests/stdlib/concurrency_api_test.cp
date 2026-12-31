@@ -722,7 +722,7 @@ static void *detach_worker(void *arg) {
 
 static void test_thread_detach(void) {
     thread t = thread();
-    error err = error();
+    Error err = Error();
     atomic_int32 started = atomic_int32();
     struct detach_job job;
     int spins = 0;

@@ -85,7 +85,7 @@ UNSAFE = [
     ("unsafe_thread_start_stack_borrow",
      "#include \"cplus/cplus.h\"\n#include \"stdlib/thread.hp\"\n"
      "static void *w(void *p){ int *v = (int *)p; *v = 1; return 0; }\n"
-     "int main(void){ error e = error(); int local = 0; thread t = thread(); "
+     "int main(void){ Error e = Error(); int local = 0; thread t = thread(); "
      "t.start(w, &local, &e); t.join(0, &e); return local; }\n",
      "stack borrow passed to thread: 'local'"),
 ]
