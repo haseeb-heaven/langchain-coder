@@ -12,7 +12,7 @@
     "clang 24.0.0git",
     "node v26.15.1"
   ],
-  "wasmTag": "v44",
+  "wasmTag": "v43",
   "loweringFrontend": {
     "sources": {
       "website/playground/cplus-wasm/src/frontend.cpp": "709c86710d8dee4f00f8ffa0f7c8b0addba9b3048595200b7729024610ea4846",
@@ -33,8 +33,8 @@
     ]
   },
   "sdkHeaders": {
-    "aggregate": "342c9a18ee1db71b5a36be524e08a9c3d3bb685f06e3cf063b43ea360b5d9546",
-    "files": 185,
+    "aggregate": "24f8a516797c8c61ba4e2a01adb30c8540a08019541466c7d836801f9c7e8ebe",
+    "files": 182,
     "roots": [
       "stdlib",
       "runtime/include",
@@ -42,9 +42,9 @@
     ]
   },
   "outputs": {
-    "cplus-frontend.js": "f2814a6a70b616324fdd9caee2344d7a5330c5ba7d48bd03630e85a05418164f",
-    "cplus-frontend.v44.wasm": "969d28e34d703c61502b1dc5ea3a979a937f8108fc694c8b5bd3472eec09192d",
-    "cplus-sdk.js": "2a05c5b76f3dde27708961d846e9107a86b448b173a8130322d166f862ee41e5"
+    "cplus-frontend.js": "3dd633bcd9b70f88f58f1983bdb51fe5f7d5585f232bb6e124b445f62318b4ab",
+    "cplus-frontend.v43.wasm": "969d28e34d703c61502b1dc5ea3a979a937f8108fc694c8b5bd3472eec09192d",
+    "cplus-sdk.js": "9e969d1e15a537d81ffb9497ca169077f674101ab65b4fcc4920b9829aaabf9e"
   },
   "pinned": {
     "vendor/browsercc/clang.wasm": "d574339640a9764544f405d4b5ae79ef7d05e49725b416fba74f5b15c00f8ee5",
