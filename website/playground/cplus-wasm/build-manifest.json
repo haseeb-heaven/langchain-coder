@@ -18,9 +18,9 @@
       "website/playground/cplus-wasm/src/frontend.cpp": "709c86710d8dee4f00f8ffa0f7c8b0addba9b3048595200b7729024610ea4846",
       "compiler/Diagnostics.cpp": "33354709bcd68f2a8f205b455d6d507b7cc3b67345c173ba76244fc5955400cf",
       "compiler/Sema/CPlusLexer.cpp": "dcd7ded5131c89572f717d3fa6c45264be0d7688ddd86f37aa9e8ec70bb0f239",
-      "compiler/Sema/CPlusRewriter.cpp": "00be541f35b91b95922f2dce4d1db996bdee9c9e63ec549d025a44336c366be8",
-      "compiler/Sema/StlTemplateLowering.cpp": "3b2b04d9f366a67ad32fac6d29ce1c46604a16531719b2bad93168fcb0fcd959",
-      "compiler/Sema/RaiiLowering.cpp": "a271da81a53d6305cb35d8c7be230743a06008b071e38b7e09b161cde91a81f4",
+      "compiler/Sema/CPlusRewriter.cpp": "2a929d80976a6f54d904ce8f0fd0eafd01250fb57bdb018237be86ec5165f320",
+      "compiler/Sema/StlTemplateLowering.cpp": "195a11caf5e9cebd547391c7c5eacb37fa651c11f183f78187fed770a178fdbb",
+      "compiler/Sema/RaiiLowering.cpp": "2396e06f46980ee0c63c94559e5357b44111286698eb23ea709d5c022f5c1c71",
       "compiler/Sema/StaticBoundsCheck.cpp": "eff478b56256ccd72a2d03047e2a007dcaa08a77f2d648ca8ab156550f7b1556",
       "compiler/Sema/NonNullCheck.cpp": "29b85a12fbab3e2e0362606dd0b6895e479639f135c6b229343f207f6e0a5134",
       "compiler/Sema/SourceLifetimeCheck.cpp": "ae1474c03477f7cce677700c5711ba5f7f1d9c3d24d4cee999677abf6f8b2616",
@@ -33,8 +33,8 @@
     ]
   },
   "sdkHeaders": {
-    "aggregate": "44d1224394946d32936e9747a684f8121fd9492dbe25a7eb024b87f24e6c283c",
-    "files": 183,
+    "aggregate": "110f35338ac18d2588bc086d9ce5a198f87d93d34b3cd3289c2cae62542d3a4c",
+    "files": 189,
     "roots": [
       "stdlib",
       "runtime/include",
@@ -42,9 +42,9 @@
     ]
   },
   "outputs": {
-    "cplus-frontend.js": "eb7415fafd2f7c6ad6bbe61a916314e8a022a2f62582c0972097cd74ff93fdf1",
-    "cplus-frontend.v43.wasm": "60376438b39a900b5c3a1f08dbdb478e354cde6737bf97fdf7215eb2878fa7d4",
-    "cplus-sdk.js": "7abe0016a8061a13ff401f4255a098795e16889109de43db93eae7a61ef5685b"
+    "cplus-frontend.js": "e032edc7a73061f05779ea99fda9a5323bb72b9aac45f9d11bdc8347d8f7fcb4",
+    "cplus-frontend.v43.wasm": "81f09466d87a9f1d2029bff57304fa5c2a803945ec51cf1b181f268c010587f9",
+    "cplus-sdk.js": "bab5bd0193dbba8490e11b3c13802bf8f135d7d4ce75a4c264b6bdb17047d32d"
   },
   "pinned": {
     "vendor/browsercc/clang.wasm": "d574339640a9764544f405d4b5ae79ef7d05e49725b416fba74f5b15c00f8ee5",
