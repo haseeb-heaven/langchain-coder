@@ -116,7 +116,7 @@ public:
 
     /* Copy the value of `name` into `out`.  STDLIB_FAIL with the error record
      * set when the variable is unset or `out` cannot grow. */
-    int get(string *name, string *out, error *err) {
+    int get(string *name, string *out, Error *err) {
         const char *key;
         const char *value;
         error_reset(err);
@@ -146,7 +146,7 @@ public:
         return STDLIB_OK;
     }
 
-    int set(string *name, string *value, error *err) {
+    int set(string *name, string *value, Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         const char *key;
@@ -178,7 +178,7 @@ public:
 #endif
     }
 
-    int unset(string *name, error *err) {
+    int unset(string *name, Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         const char *key;
@@ -289,7 +289,7 @@ public:
     /* Replace the argument vector.  The array holds the program arguments
      * WITHOUT argv[0]: the executable itself is always argv[0].  Entries are
      * copied, so the caller may release its array and strings afterwards. */
-    int set_arguments(int count, const char **arguments, error *err) {
+    int set_arguments(int count, const char **arguments, Error *err) {
         char **fresh;
         error_reset(err);
         if (this->child_started) {
@@ -356,7 +356,7 @@ public:
 
     /* Change the child's working directory before exec.  The path is copied;
      * NULL or an empty path is rejected. */
-    int set_working_directory(const char *directory, error *err) {
+    int set_working_directory(const char *directory, Error *err) {
         char *copy;
         error_reset(err);
         if (this->child_started) {
@@ -381,7 +381,7 @@ public:
         return STDLIB_OK;
     }
 
-    int start(error *err) {
+    int start(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         int error_pipe[2];
@@ -497,7 +497,7 @@ public:
 
     /* Block until the child exits and record its exit status.  Interrupted
      * waits are retried, never reported as a failure. */
-    int wait(error *err) {
+    int wait(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         int status = 0;
@@ -537,7 +537,7 @@ public:
 
     /* Bounded wait: returns 1 when the child has exited, 0 when the timeout
      * expired while it is still running, and STDLIB_FAIL on an error. */
-    int wait_for(int timeout_ms, error *err) {
+    int wait_for(int timeout_ms, Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         struct timespec start_time;
@@ -602,7 +602,7 @@ public:
     }
 
     /* Send SIGTERM to the child.  Does not wait: call wait() to reap it. */
-    int terminate(error *err) {
+    int terminate(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         if (!this->child_started || this->child_pid <= 0) {
@@ -626,7 +626,7 @@ public:
     }
 
     /* Send an arbitrary signal to the child. */
-    int send_signal(int signal_number, error *err) {
+    int send_signal(int signal_number, Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         if (!this->child_started || this->child_pid <= 0) {
@@ -776,7 +776,7 @@ public:
         return this->read_descriptor >= 0 || this->write_descriptor >= 0;
     }
 
-    int open(error *err) {
+    int open(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         int fds[2];
@@ -809,7 +809,7 @@ public:
 
     /* Read up to `capacity` bytes; 0 means end-of-file, STDLIB_FAIL an error.
      * A zero-capacity read makes no progress and returns 0. */
-    int read(char *buffer, size_t capacity, error *err) {
+    int read(char *buffer, size_t capacity, Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         ssize_t got;
@@ -852,7 +852,7 @@ public:
      * that closed its end is reported as a broken pipe; the caller should
      * ignore SIGPIPE (Signal) so the write returns EPIPE instead of killing
      * the process. */
-    int write(const char *data, size_t length, error *err) {
+    int write(const char *data, size_t length, Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         size_t sent;
@@ -899,7 +899,7 @@ public:
 #endif
     }
 
-    int close_write(error *err) {
+    int close_write(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         int result = STDLIB_OK;
@@ -917,7 +917,7 @@ public:
 #endif
     }
 
-    int close_read(error *err) {
+    int close_read(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         int result = STDLIB_OK;
@@ -935,7 +935,7 @@ public:
 #endif
     }
 
-    int close(error *err) {
+    int close(Error *err) {
         error_reset(err);
 #if CPLUS_STDLIB_POSIX_PROCESS
         int result = STDLIB_OK;

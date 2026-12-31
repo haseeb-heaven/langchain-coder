@@ -4,7 +4,7 @@
 #include "stdlib/filesystem.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     Directory root = Directory(".");
     int exists = root.exists();
     File file = File("denied.txt");

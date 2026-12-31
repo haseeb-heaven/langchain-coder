@@ -280,7 +280,7 @@ static inline string filesystem_parent_string(const char *path) {
  * getcwd().  Returns "" on error with `err` set (allocation failure
  * included). */
 static inline string filesystem_absolute_string(const char *path,
-                                                error *err) {
+                                                Error *err) {
     char directory[CPLUS_FILESYSTEM_PATH_MAX];
     string joined;
     error_reset(err);
@@ -324,7 +324,7 @@ static inline string filesystem_absolute_string(const char *path,
  * not an ancestor of `path`. */
 static inline string filesystem_relative_string(const char *path,
                                                 const char *base,
-                                                error *err) {
+                                                Error *err) {
     string base_normalized;
     string self_normalized;
     string result_text = string("");
@@ -488,7 +488,7 @@ class Path {
         return result;
     }
 
-    Path absolute(error *err) {
+    Path absolute(Error *err) {
         string absolute_text =
             filesystem_absolute_string(this->text.c_str(), err);
         Path result = Path("");
@@ -496,7 +496,7 @@ class Path {
         return result;
     }
 
-    Path relative_to(const char *base, error *err) {
+    Path relative_to(const char *base, Error *err) {
         string relative_text =
             filesystem_relative_string(this->text.c_str(), base, err);
         Path result = Path("");
@@ -609,7 +609,7 @@ class PathList {
 
 /* ---- directory listing helpers ------------------------------------------ */
 
-static inline PathList filesystem_list_directory(const char *path, error *err) {
+static inline PathList filesystem_list_directory(const char *path, Error *err) {
     PathList result = PathList();
     DIR *handle;
     error_reset(err);
@@ -653,7 +653,7 @@ static inline PathList filesystem_list_directory(const char *path, error *err) {
 /* want_directories: 1 lists directories, 0 lists regular files. */
 static inline PathList filesystem_list_filtered(const char *path,
                                                 int want_directories,
-                                                error *err) {
+                                                Error *err) {
     PathList all = filesystem_list_directory(path, err);
     PathList result = PathList();
     size_t index;
@@ -740,7 +740,7 @@ static inline int filesystem_copy_entry_name(char *destination,
 /* Create every missing directory component of `path`.  Existing components
  * must be real directories (lstat, so a symlink is refused rather than
  * followed). */
-static inline int filesystem_create_all(const char *path, error *err) {
+static inline int filesystem_create_all(const char *path, Error *err) {
     char *buffer;
     size_t length;
     size_t end;
@@ -806,7 +806,7 @@ static inline int filesystem_create_all(const char *path, error *err) {
 
 /* Recursively copy a directory tree without following symlinks. */
 static inline int filesystem_copy_tree(const char *source,
-                                       const char *destination, error *err) {
+                                       const char *destination, Error *err) {
     DIR *handle;
     int failed = 0;
     struct stat info;
@@ -939,11 +939,11 @@ static inline int filesystem_copy_tree(const char *source,
  * would otherwise recurse into the newly created copy forever. */
 static inline int filesystem_copy_tree_checked(const char *source,
                                                const char *destination,
-                                               error *err) {
+                                               Error *err) {
     string source_absolute;
     string destination_absolute;
     size_t prefix_length;
-    error *check_error = err;
+    Error *check_error = err;
     source_absolute = filesystem_absolute_string(source, check_error);
     if (!source_absolute.valid()) {
         error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
@@ -978,7 +978,7 @@ static inline int filesystem_copy_tree_checked(const char *source,
 
 /* Remove a file or directory tree.  lstat() decides the entry type, so a
  * symlink is unlinked itself and never followed. */
-static inline int filesystem_remove_tree(const char *path, error *err) {
+static inline int filesystem_remove_tree(const char *path, Error *err) {
     struct stat info;
     if (lstat(path, &info) != 0) {
         filesystem_error_from_errno(err, "Directory::remove_all: cannot stat",
@@ -1054,7 +1054,7 @@ static inline int filesystem_remove_tree(const char *path, error *err) {
  * normalized path is a symbolic link (or not a directory).  lstat is used so
  * a link is seen as a link rather than followed by the kernel. */
 static inline int filesystem_require_safe_prefix(const char *path,
-                                                 error *err) {
+                                                 Error *err) {
     size_t length;
     size_t index;
     char *buffer;
@@ -1109,7 +1109,7 @@ static inline int filesystem_require_safe_prefix(const char *path,
 }
 
 static inline int filesystem_remove_tree_checked(const char *path,
-                                                 error *err) {
+                                                 Error *err) {
     string normalized;
     const char *clean_path;
     error_reset(err);
@@ -1171,7 +1171,7 @@ class DirectoryIterator {
     string current;
     int has_current;
 
-    DirectoryIterator(const char *path, error *err) {
+    DirectoryIterator(const char *path, Error *err) {
         this->handle = NULL;
         this->base = string(path == NULL ? "" : path);
         this->current = string("");
@@ -1191,7 +1191,7 @@ class DirectoryIterator {
         }
     }
 
-    int advance(error *err) {
+    int advance(Error *err) {
         this->has_current = 0;
         if (this->handle == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_IO,
@@ -1232,7 +1232,7 @@ class DirectoryIterator {
     }
 
     /* Advance to the next entry: 1 valid, 0 end of directory, -1 error. */
-    int next(error *err) {
+    int next(Error *err) {
         error_reset(err);
         return this->advance(err);
     }
@@ -1301,7 +1301,7 @@ class Directory {
         return filesystem_is_directory_path(this->path_text.c_str());
     }
 
-    int create(error *err) {
+    int create(Error *err) {
         error_reset(err);
         if (this->path_text.len() == 0u) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -1317,13 +1317,13 @@ class Directory {
         return STDLIB_OK;
     }
 
-    int create_all(error *err) {
+    int create_all(Error *err) {
         return filesystem_create_all(this->path_text.c_str(), err);
     }
 
     /* 1 when the directory has no entries besides "." and "..", 0 when it
      * has entries, -1 on error with `err` set. */
-    int is_empty(error *err) {
+    int is_empty(Error *err) {
         DIR *handle;
         int result = 1;
         error_reset(err);
@@ -1363,15 +1363,15 @@ class Directory {
     }
 
     /* Sorted full paths of every entry (excluding "." and ".."). */
-    PathList list(error *err) {
+    PathList list(Error *err) {
         return filesystem_list_directory(this->path_text.c_str(), err);
     }
 
-    PathList list_files(error *err) {
+    PathList list_files(Error *err) {
         return filesystem_list_filtered(this->path_text.c_str(), 0, err);
     }
 
-    PathList list_directories(error *err) {
+    PathList list_directories(Error *err) {
         return filesystem_list_filtered(this->path_text.c_str(), 1, err);
     }
 
@@ -1382,11 +1382,11 @@ class Directory {
         return result;
     }
 
-    DirectoryIterator iterator(error *err) {
+    DirectoryIterator iterator(Error *err) {
         return DirectoryIterator(this->path_text.c_str(), err);
     }
 
-    int rename_to(const char *destination, error *err) {
+    int rename_to(const char *destination, Error *err) {
         error_reset(err);
         if (destination == NULL || filesystem_byte_at(destination, 0) == '\0') {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -1409,13 +1409,13 @@ class Directory {
         return STDLIB_OK;
     }
 
-    int copy_to(const char *destination, error *err) {
+    int copy_to(const char *destination, Error *err) {
         return filesystem_copy_tree_checked(this->path_text.c_str(),
                                             destination, err);
     }
 
     /* Remove an empty directory. */
-    int remove(error *err) {
+    int remove(Error *err) {
         error_reset(err);
         if (this->path_text.len() == 0u) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -1433,7 +1433,7 @@ class Directory {
 
     /* Recursively remove the directory.  Symlinks are unlinked, never
      * followed.  The root directory "/" is refused. */
-    int remove_all(error *err) {
+    int remove_all(Error *err) {
         return filesystem_remove_tree_checked(this->path_text.c_str(), err);
     }
 

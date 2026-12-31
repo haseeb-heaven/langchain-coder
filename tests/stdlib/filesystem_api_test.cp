@@ -31,7 +31,7 @@ static void check(int cond, const char *name) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     const char *root = CPLUS_TEST_ROOT "";
     Directory base = Directory(root);
     /* clean up from previous runs */
