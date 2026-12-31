@@ -224,7 +224,7 @@ int main(void) {
     map<int, vector<int, stack>, arena> by_id;
     by_id.set(7, row);
 
-    unordered_map<const char *, vector<int>, data_stack> by_name;
+    unordered_map<string<arena>, vector<int>, data_stack> by_name;
     vector<int> pair;
     pair.push(101);
     by_name.set("pair", pair);
