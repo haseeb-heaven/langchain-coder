@@ -97,7 +97,7 @@ existence queries return `0` and `absolute()` returns an error.
 | `Path join(const char *other)` | Joins with one separator. An absolute `other` replaces the base (documented rule). |
 | `Path normalize()` | Collapses repeated separators, removes `.`, resolves `..` without ever crossing root; a relative path reduced to nothing becomes `.`, and leading `..` is preserved. No symlink resolution. |
 | `Path absolute(error *err)` | Normalized absolute path; relative input is joined to `getcwd()`. |
-| `Path relative_to(const char *base, error *err)` | Lexical relative path when `base` is an ancestor at a component boundary; the result never escapes `base`. `base` not being an ancestor sets an `INVALID` error. Equal paths return `"."`. |
+| `Path relative_to(const char *base, error *err)` | Lexical relative path when `base` is an ancestor at a component boundary; the result never escapes `base`. `base` not being an ancestor (or mixing absolute self with relative base `.`) sets an `INVALID` error. Equal paths return `"."`. |
 | `void drop()` | Releases the owned string. |
 
 ## `Directory`
@@ -116,7 +116,7 @@ existence queries return `0` and `absolute()` returns an error.
 | `int rename_to(const char *destination, error *err)` | Renames and updates the stored path on success. |
 | `int copy_to(const char *destination, error *err)` | Recursive copy without following symlinks; refuses a destination equal to or inside the source. |
 | `int remove(error *err)` | Removes an empty directory (`rmdir`). |
-| `int remove_all(error *err)` | Recursive removal; refuses `"/"`, `"."` and `".."`; symlinks are unlinked, never followed. |
+| `int remove_all(error *err)` | Recursive removal on the lexically normalized path; refuses `"/"`, `"."`, `".."` and any path reached through an intermediate symbolic-link component. Symlinks encountered inside the tree are unlinked, never followed. Note: on macOS `/tmp` is a symlink to `/private/tmp`, so use `/private/tmp/...` (or a real path) for recursive removal. |
 | `void drop()` | Releases the owned string. |
 
 `PathList` is an owning growable list allocated through the checked allocator:
@@ -153,7 +153,7 @@ helper factory returning the same snapshot.
 | Partial reads/writes | `File::read` returns the byte count actually read; `write_bytes`/`write_all` loop until every byte is written or an error is reported. |
 | Error record | Every failure sets `err` with a stable category and a message containing the operation, path and `strerror(errno)` when applicable. `err.clear()` resets it between checks. |
 | Allocation failure | Checked-allocator failures return `NULL`/`-1` and are reported as `STDLIB_CATEGORY_MEMORY` / `CPLUS_EXIT_RESOURCE`; no abort is introduced by this layer. |
-| Path traversal | `normalize()` resolves `..` without crossing root; `relative_to()` refuses any base that is not a component-boundary ancestor; `join()` treats an absolute child as a replacement rather than attaching it. |
+| Path traversal | `normalize()` resolves `..` without crossing root; `remove_all()` and `copy_to()` act only on normalized paths, `remove_all()` checks every intermediate prefix with `lstat` and refuses symbolic-link components, and `relative_to()` refuses any base that is not a component-boundary ancestor; `join()` treats an absolute child as a replacement rather than attaching it. |
 | Symlinks | Recursive copy copies a symlink as a symlink on native POSIX (WASI returns an explicit unsupported error); `remove_all` uses `lstat` and unlinks links without following them. Existence/metadata queries use `stat` and describe the symlink target. |
 | Resource cleanup | `File`, `DirectoryIterator`, `Path`, `PathList` release their handles/buffers in `drop()`; explicit `drop()` is idempotent and automatic scope-exit cleanup uses the same method. |
 | C ABI | No standard C struct, union or pointer layout changes; the legacy `file` class and `fs.hp` helpers keep their existing signatures. |
@@ -178,7 +178,7 @@ symbols the runtime may not provide.
 
 ## Tests
 
-- `tests/stdlib/filesystem_api_test.cp` — 112 checks covering existing and
+- `tests/stdlib/filesystem_api_test.cp` — 126 checks covering existing and
   missing directories, empty directories, nested creation, listing and
   file/directory distinction, path joining/parents/extensions/absolute and
   relative paths, invalid paths, permission errors, binary files with NUL
