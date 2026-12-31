@@ -13,21 +13,21 @@ typedef struct custom_alloc_ctx {
 
 static void *custom_alloc(void *ctx, size_t size, size_t align) {
     custom_alloc_ctx *c = (custom_alloc_ctx *)ctx;
-    error e = error();
+    Error e = Error();
     (void)align;
     return stdlib_mem_pool_alloc(&c->pool, &e);
 }
 
 static void custom_release(void *ctx, void *ptr, size_t size) {
     custom_alloc_ctx *c = (custom_alloc_ctx *)ctx;
-    error e = error();
+    Error e = Error();
     (void)size;
     c->release_calls++;
     stdlib_mem_pool_release(&c->pool, ptr, &e);
 }
 
 static int test_custom_realloc_fallback(void) {
-    error e = error();
+    Error e = Error();
     custom_alloc_ctx ctx;
     stdlib_allocator a;
     void *p;
@@ -55,7 +55,7 @@ static int test_custom_realloc_fallback(void) {
 }
 
 static int test_pool_realloc_invalid_old_no_copy(void) {
-    error e = error();
+    Error e = Error();
     stdlib_mem_pool pool;
     stdlib_allocator a;
     void *q;

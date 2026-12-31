@@ -15,14 +15,14 @@ typedef struct norelease_ctx {
 
 static void *norelease_alloc(void *ctx, size_t size, size_t align) {
     norelease_ctx *c = (norelease_ctx *)ctx;
-    error e = error();
+    Error e = Error();
     (void)align;
     c->alloc_calls++;
     return stdlib_mem_pool_alloc(&c->pool, &e);
 }
 
 static int test_custom_realloc_missing_release(void) {
-    error e = error();
+    Error e = Error();
     norelease_ctx ctx;
     stdlib_allocator a;
     void *p;
@@ -58,7 +58,7 @@ static int test_custom_realloc_missing_release(void) {
 }
 
 static int test_datastack_realloc_null(void) {
-    error e = error();
+    Error e = Error();
     stdlib_datastack ds;
     unsigned char *p;
     if (stdlib_datastack_init(&ds, 4096u, &e) != STDLIB_OK) {
