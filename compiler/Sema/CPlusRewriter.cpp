@@ -228,6 +228,20 @@ struct MethodInfo {
   ParamDefaults params;
 };
 
+
+/// A `static` data member declared inside a class.  C struct members cannot
+/// carry storage class, so the storage is emitted at file scope as
+/// `Class_member` and the out-of-line definition is rewritten to it.
+struct StaticField {
+  std::string name;
+  size_t typeStart = 0;
+  size_t typeEnd = 0; ///< inclusive end of the type tokens
+  size_t nameIdx = 0;
+  size_t semi = 0;
+  bool hasInitializer = false;
+  std::string init;
+};
+
 struct ClassInfo {
   std::string name;
   size_t keyword = 0;
@@ -238,12 +252,23 @@ struct ClassInfo {
   std::vector<MethodInfo> methods;
   std::set<std::string> methodNames;
   std::set<std::string> deletedMethods;
+  /// Arity of each `T(...) = delete;` constructor that is not a copy
+  /// constructor.  Deletion is keyed by signature rather than the class name
+  /// so a deleted copy constructor does not reject every constructor call.
+  std::set<size_t> deletedCtorArities;
+  bool deletedCopyCtor = false;
   /// STL-policy fields: field name -> lowered container type.
   std::map<std::string, std::string> fieldClasses;
   /// Field default initializers: field name -> initializer expression.
   std::vector<std::pair<std::string, std::string>> fieldInits;
   /// Class-typed fields: (field type, field name).
   std::vector<std::pair<std::string, std::string>> classMembers;
+  /// `static` data members, kept out of the lowered struct layout.
+  std::vector<StaticField> staticFields;
+  std::set<std::string> staticFieldNames;
+  /// In-class `static_assert` / `_Static_assert` declarations, emitted inside
+  /// the lowered struct body instead of being mistaken for a method.
+  std::vector<std::pair<size_t, size_t>> staticAsserts;
   bool hasCtor = false;
   bool hasDrop = false;
   bool syntheticCtor = false;
@@ -282,6 +307,18 @@ struct ResourceInfo {
   size_t nameIdx = 0;
   size_t bodyOpen = 0;
   size_t bodyClose = 0;
+};
+
+/// A C++-style scoped enumeration: `enum class E { A = 1, B };`.  The
+/// enumerators are emitted with an `E_` prefix so they stay out of the
+/// enclosing namespace, and qualified uses `E::A` are lowered to `E_A`.
+struct EnumClassInfo {
+  std::string name;
+  size_t keyword = 0;
+  size_t nameIdx = 0;
+  size_t bodyOpen = 0;
+  size_t bodyClose = 0;
+  std::set<std::string> enumerators;
 };
 
 /// A variable binding with its lexical lifetime expressed in token indices.
@@ -559,6 +596,15 @@ private:
 
   void collectDeclarations() {
     for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isIdent(i, "enum")) {
+        EnumClassInfo e;
+        if (parseEnumClass(i, &e)) {
+          enumClassNames_.insert(e.name);
+          enumClasses_.push_back(std::move(e));
+          i = enumClasses_.back().bodyClose;
+          continue;
+        }
+      }
       if (ts.isIdent(i, kw::kResource)) {
         ResourceInfo r;
         if (parseResource(i, &r)) {
@@ -625,6 +671,26 @@ private:
     for (const auto &c : classes_)
       if (c.hasCtor)
         classNamesWithCtor_.insert(c.name);
+    for (const ResourceInfo &r : resources_)
+      if (!hasDeclaredDropFunction(r.name))
+        diags_.error("resource type '" + r.name +
+                         "' has no destructor; declare 'void " + r.name +
+                         "_drop(" + r.name + " *self)'",
+                     filename_, ts[r.nameIdx].line, ts[r.nameIdx].column);
+  }
+
+  /// True when a `T_drop` function is declared or defined in this
+  /// translation unit.
+  bool hasDeclaredDropFunction(const std::string &type) const {
+    const std::string drop = type + "_drop";
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts.isTrivia(i) || ts[i].kind != TokKind::Identifier ||
+          ts[i].text != drop)
+        continue;
+      if (ts.isPunct(ts.nextSig(i), "("))
+        return true;
+    }
+    return false;
   }
 
   /// Parse a field declaration range as `ClassType name` when its type is a
@@ -827,6 +893,60 @@ private:
     return true;
   }
 
+  /// Parse `enum class E [: int] { A, B = 2 };` (also accepts `enum struct`).
+  bool parseEnumClass(size_t i, EnumClassInfo *out) {
+    size_t cls = ts.nextSig(i);
+    if (!ts.isIdent(cls, "class") && !ts.isIdent(cls, "struct"))
+      return false;
+    size_t name = ts.nextSig(cls);
+    if (name >= ts.size() || ts[name].kind != TokKind::Identifier)
+      return false;
+    size_t open = ts.nextSig(name);
+    if (ts.isPunct(open, ":")) {
+      size_t k = ts.nextSig(open);
+      while (k < ts.size() && !ts.isPunct(k, "{") && !ts.isPunct(k, ";"))
+        k = ts.nextSig(k);
+      open = k;
+    }
+    if (!ts.isPunct(open, "{"))
+      return false;
+    size_t close = ts.matchBrace(open);
+    if (close == kNPos)
+      return false;
+    out->keyword = i;
+    out->nameIdx = name;
+    out->name = ts[name].text;
+    out->bodyOpen = open;
+    out->bodyClose = close;
+    int depth = 0;
+    bool expectName = true;
+    for (size_t k = open + 1; k < close; ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{")) {
+        ++depth;
+        continue;
+      }
+      if (ts.isPunct(k, ")") || ts.isPunct(k, "]") || ts.isPunct(k, "}")) {
+        --depth;
+        continue;
+      }
+      if (depth != 0)
+        continue;
+      if (ts.isPunct(k, ",")) {
+        expectName = true;
+        continue;
+      }
+      if (expectName && ts[k].kind == TokKind::Identifier) {
+        out->enumerators.insert(ts[k].text);
+        expectName = false;
+      } else if (ts.isPunct(k, "=")) {
+        expectName = false;
+      }
+    }
+    return true;
+  }
+
   bool parseClass(size_t i, ClassInfo *c) {
     size_t s = ts.nextSig(i);
     if (s >= ts.size() || ts[s].kind != TokKind::Identifier)
@@ -880,6 +1000,10 @@ private:
           break;
         }
       }
+      const bool memberStatic = ts.isIdent(p, "static");
+      const bool memberExplicit = ts.isIdent(p, "explicit");
+      const size_t memberDeclStart =
+          memberExplicit ? ts.nextSig(p) : p;
 
       if (brace == kNPos && semi == kNPos) {
         diags_.error("malformed class member in class '" + c->name + "'",
@@ -888,6 +1012,14 @@ private:
       }
 
       if (semi != kNPos && (brace == kNPos || semi < brace)) {
+        // In-class static assertion: keep it in the struct body.
+        if ((ts.isIdent(p, "static_assert") ||
+             ts.isIdent(p, "_Static_assert")) &&
+            ts.isPunct(ts.nextSig(p), "(")) {
+          c->staticAsserts.emplace_back(p, semi);
+          p = semi + 1;
+          continue;
+        }
         // A member declaration without a body.  It is either a field or an
         // in-class method declaration that may be defined out-of-line later.
         size_t nameIdx = lparen == kNPos ? kNPos : ts.prevSig(lparen);
@@ -900,8 +1032,14 @@ private:
             !hasTokenBetween(p, lparen, "[") &&
             !hasTokenBetween(p, lparen, "{");
         if (methodDecl) {
+          if (ts.isPunct(ts.prevSig(nameIdx), "~")) {
+            diags_.error("C+ has no '~T()' destructor; declare "
+                         "'void drop(void)' or 'void T_drop(T *self)'",
+                         filename_, ts[p].line, ts[p].column);
+            return true;
+          }
           MethodInfo m;
-          m.itemStart = p;
+          m.itemStart = memberDeclStart;
           m.nameIdx = nameIdx;
           m.lparen = lparen;
           m.rparen = rparen;
@@ -942,10 +1080,76 @@ private:
               (dropParams.empty() || dropParams == "void") &&
               (dropRet.empty() || dropRet == "void"))
             c->hasDrop = true;
-          if (m.deleted)
-            c->deletedMethods.insert(m.name);
+          if (m.deleted) {
+            if (m.name == c->name) {
+              const size_t arity = paramArity(m.lparen, m.rparen);
+              bool copyCtor = arity == 1;
+              if (copyCtor) {
+                bool namesClass = false;
+                for (size_t k = m.lparen + 1; k < m.rparen; ++k)
+                  if (ts.isIdent(k, c->name.c_str()))
+                    namesClass = true;
+                copyCtor = namesClass;
+              }
+              if (copyCtor)
+                c->deletedCopyCtor = true;
+              else
+                c->deletedCtorArities.insert(arity);
+            } else {
+              c->deletedMethods.insert(m.name);
+            }
+          }
           c->methodNames.insert(m.name);
           c->methods.push_back(m);
+          p = semi + 1;
+          continue;
+        }
+
+        // Static data member: carries no per-object storage and would be an
+        // invalid storage class inside the lowered C struct.  Remember it so
+        // the storage can be emitted at file scope as Class_member.
+        if (memberStatic) {
+          size_t fieldEq = kNPos;
+          int fpar = 0, fbrk = 0, fbrc = 0;
+          for (size_t k = p; k < semi; ++k) {
+            if (ts.isPunct(k, "(")) ++fpar;
+            else if (ts.isPunct(k, ")")) --fpar;
+            else if (ts.isPunct(k, "[")) ++fbrk;
+            else if (ts.isPunct(k, "]")) --fbrk;
+            else if (ts.isPunct(k, "{")) ++fbrc;
+            else if (ts.isPunct(k, "}")) --fbrc;
+            else if (ts.isPunct(k, "=") && fpar == 0 && fbrk == 0 &&
+                     fbrc == 0) {
+              fieldEq = k;
+              break;
+            }
+          }
+          if (fpar != 0 || fbrk != 0) {
+            diags_.error("unsupported static member in class '" + c->name +
+                             "'",
+                         filename_, ts[p].line, ts[p].column);
+            return true;
+          }
+          size_t nameIdx = fieldEq == kNPos ? ts.prevSig(semi)
+                                            : ts.prevSig(fieldEq);
+          if (nameIdx == kNPos || nameIdx <= p ||
+              ts[nameIdx].kind != TokKind::Identifier) {
+            diags_.error("unsupported static member in class '" + c->name +
+                             "'",
+                         filename_, ts[p].line, ts[p].column);
+            return true;
+          }
+          StaticField sf;
+          sf.name = ts[nameIdx].text;
+          sf.typeStart = ts.nextSig(p);
+          sf.typeEnd = ts.prevSig(nameIdx);
+          sf.nameIdx = nameIdx;
+          sf.semi = semi;
+          sf.hasInitializer = fieldEq != kNPos;
+          if (sf.hasInitializer)
+            sf.init = joinTokens(ts, fieldEq + 1, semi);
+          c->staticFieldNames.insert(sf.name);
+          c->staticFields.push_back(sf);
           p = semi + 1;
           continue;
         }
@@ -1009,8 +1213,14 @@ private:
                      filename_, ts[p].line, ts[p].column);
         return true;
       }
+      if (ts.isPunct(ts.prevSig(nameIdx), "~")) {
+        diags_.error("C+ has no '~T()' destructor; declare "
+                     "'void drop(void)' or 'void T_drop(T *self)'",
+                     filename_, ts[p].line, ts[p].column);
+        return true;
+      }
       MethodInfo m;
-      m.itemStart = p;
+      m.itemStart = memberDeclStart;
       m.nameIdx = nameIdx;
       m.lparen = lparen;
       m.rparen = rparen;
@@ -1114,7 +1324,7 @@ private:
     for (const auto &c : classes_) {
       std::set<size_t> arities;
       for (const auto &m : c.methods)
-        if (m.name == c.name)
+        if (m.name == c.name && !m.deleted)
           arities.insert(paramArity(m.lparen, m.rparen));
       if (arities.empty() && c.syntheticCtor)
         arities.insert(0);
@@ -2795,6 +3005,26 @@ private:
     return true;
   }
 
+  /// `return p;` where `p` is a class parameter lowered to a borrowed pointer
+  /// must copy the pointee, not return the pointer.
+  bool tryEmitByRefReturn(size_t i) {
+    if (!ts.isIdent(i, "return"))
+      return false;
+    size_t name = ts.nextSig(i);
+    if (name >= ts.size() || ts[name].kind != TokKind::Identifier ||
+        !isByRefVar(ts[name].text, name))
+      return false;
+    size_t semi = ts.nextSig(name);
+    if (!ts.isPunct(semi, ";"))
+      return false;
+    emit("return *");
+    emitToken(name);
+    emit(";");
+    skipTo_ = semi;
+    changed_ = true;
+    return true;
+  }
+
   bool tryEmitDefaultCall(size_t i) {
     auto it = defaultsByName_.find(ts[i].text);
     if (it == defaultsByName_.end())
@@ -3167,7 +3397,8 @@ private:
       }
       if (tryEmitRangeFor(i) || tryEmitContainerPrint(i) ||
           tryEmitContainerIndex(i) || tryEmitDefaultDefinition(i) ||
-          tryEmitDefaultCall(i) || tryEmitByRefCall(i)) {
+          tryEmitDefaultCall(i) || tryEmitByRefCall(i) ||
+          tryEmitByRefReturn(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3175,6 +3406,17 @@ private:
       if (size_t oi = outOfLineAt(i); oi != kNPos) {
         emitOutOfLine(outOfLine_[oi]);
         i = outOfLine_[oi].bodyClose;
+        size_t semi = ts.nextSig(i);
+        if (ts.isPunct(semi, ";"))
+          i = semi;
+        size_t next = ts.nextSig(i);
+        if (next < ts.size())
+          emit(lineDirective(filename_, ts[next].line));
+        continue;
+      }
+      if (size_t ei = enumClassAt(i); ei != kNPos) {
+        emitEnumClass(enumClasses_[ei]);
+        i = enumClasses_[ei].bodyClose;
         size_t semi = ts.nextSig(i);
         if (ts.isPunct(semi, ";"))
           i = semi;
@@ -3220,7 +3462,9 @@ private:
       if (tryEmitTemplateSpec(i) || tryEmitCountof(i) || tryEmitIfDecl(i) ||
           tryEmitOctal(i) || tryEmitCtorCall(i) ||
           tryEmitClassDeclInit(i) || tryEmitArrayLen(i) ||
-          tryEmitMethodCall(i) || tryEmitByRefField(i)) {
+          tryEmitMethodCall(i) || tryEmitByRefField(i) ||
+          tryEmitStaticAssert(i) || tryEmitUsingAlias(i) ||
+          tryEmitEnumAccess(i) || tryEmitQualifiedStatic(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3424,8 +3668,47 @@ private:
         emit(";");
       emit("\n");
     }
+    for (const auto &sa : c.staticAsserts) {
+      if (ts.isIdent(sa.first, "static_assert")) {
+        size_t lp = ts.nextSig(sa.first);
+        size_t rp = ts.matchParen(lp);
+        int depth = 0;
+        bool comma = false;
+        for (size_t k = lp + 1; k < rp; ++k) {
+          if (ts.isTrivia(k))
+            continue;
+          if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{"))
+            ++depth;
+          else if (ts.isPunct(k, ")") || ts.isPunct(k, "]") ||
+                   ts.isPunct(k, "}"))
+            --depth;
+          else if (depth == 0 && ts.isPunct(k, ","))
+            comma = true;
+        }
+        emit("_Static_assert");
+        for (size_t k = lp; k < rp; ++k)
+          emitToken(k);
+        if (!comma)
+          emit(", \"\"");
+        emit(");\n");
+      } else {
+        for (size_t i = sa.first; i <= sa.second; ++i)
+          emitToken(i);
+        emit("\n");
+      }
+    }
     emit("};\n");
     emit("typedef struct " + c.name + " " + c.name + ";\n");
+    for (const auto &sf : c.staticFields) {
+      const std::string type = joinTokens(ts, sf.typeStart, sf.typeEnd + 1);
+      if (sf.hasInitializer) {
+        if (headerMode_)
+          emit("static ");
+        emit(type + " " + c.name + "_" + sf.name + " = " + sf.init + ";\n");
+      } else {
+        emit("extern " + type + " " + c.name + "_" + sf.name + ";\n");
+      }
+    }
     if (c.hasDrop) {
       emitMemberLinkage(c.name);
       emit("void " + c.name + "_drop(" + c.name + " *self);\n");
@@ -3433,6 +3716,8 @@ private:
     // Forward-declare methods so constructors and methods can call members
     // declared later in the class body without implicit-declaration errors.
     for (const auto &m : c.methods) {
+      if (m.deleted)
+        continue;
       if (c.hasDrop && m.name == "drop")
         continue;
       if (m.name != c.name && methodReturnType(m).empty())
@@ -3565,7 +3850,7 @@ private:
     for (size_t i = open; i <= close; ++i) {
       if (tryEmitRangeFor(i) || tryEmitContainerPrint(i) ||
           tryEmitContainerIndex(i) || tryEmitDefaultCall(i) ||
-          tryEmitByRefCall(i)) {
+          tryEmitByRefCall(i) || tryEmitByRefReturn(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3578,7 +3863,9 @@ private:
       if (tryEmitCountof(i) || tryEmitIfDecl(i) || tryEmitOctal(i) ||
           tryEmitCtorCall(i) || tryEmitClassDeclInit(i) ||
           tryEmitArrayLen(i) || tryEmitMethodCall(i, selfClass) ||
-          tryEmitByRefField(i)) {
+          tryEmitByRefField(i) || tryEmitStaticAssert(i) ||
+          tryEmitUsingAlias(i) || tryEmitEnumAccess(i) ||
+          tryEmitQualifiedStatic(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3834,7 +4121,7 @@ private:
     for (size_t k = from; k < to; ++k) {
       if (tryEmitRangeFor(k) || tryEmitContainerPrint(k) ||
           tryEmitContainerIndex(k) || tryEmitDefaultCall(k) ||
-          tryEmitByRefCall(k)) {
+          tryEmitByRefCall(k) || tryEmitByRefReturn(k)) {
         k = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3846,7 +4133,9 @@ private:
       }
       if (tryEmitCountof(k) || tryEmitIfDecl(k) || tryEmitOctal(k) ||
           tryEmitCtorCall(k) || tryEmitArrayLen(k) ||
-          tryEmitMethodCall(k, selfClass) || tryEmitByRefField(k)) {
+          tryEmitMethodCall(k, selfClass) || tryEmitByRefField(k) ||
+          tryEmitStaticAssert(k) || tryEmitUsingAlias(k) ||
+          tryEmitEnumAccess(k) || tryEmitQualifiedStatic(k)) {
         k = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -4673,6 +4962,185 @@ private:
   }
 
   /// C2y `_Countof(expr)` is an alias for the C+ countof() helper.
+  /// Lower `static_assert(cond[, "message"]);` to C11 `_Static_assert`.  C11
+  /// requires the message argument, so a one-argument assertion gets an empty
+  /// one.
+  bool tryEmitStaticAssert(size_t i) {
+    if (!ts.isIdent(i, "static_assert"))
+      return false;
+    size_t lp = ts.nextSig(i);
+    if (!ts.isPunct(lp, "("))
+      return false;
+    size_t rp = ts.matchParen(lp);
+    if (rp == kNPos)
+      return false;
+    int depth = 0;
+    bool comma = false;
+    for (size_t k = lp + 1; k < rp; ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{"))
+        ++depth;
+      else if (ts.isPunct(k, ")") || ts.isPunct(k, "]") || ts.isPunct(k, "}"))
+        --depth;
+      else if (depth == 0 && ts.isPunct(k, ","))
+        comma = true;
+    }
+    emit("_Static_assert");
+    emitRange(lp, rp);
+    if (!comma)
+      emit(", \"\"");
+    emit(")");
+    skipTo_ = rp;
+    changed_ = true;
+    return true;
+  }
+
+  /// Lower a type alias `using Name = Type;` to `typedef Type Name;`.
+  bool tryEmitUsingAlias(size_t i) {
+    if (!ts.isIdent(i, "using"))
+      return false;
+    size_t name = ts.nextSig(i);
+    if (name >= ts.size() || ts[name].kind != TokKind::Identifier)
+      return false;
+    size_t eq = ts.nextSig(name);
+    if (!ts.isPunct(eq, "="))
+      return false;
+    int paren = 0, bracket = 0, brace = 0;
+    size_t semi = kNPos;
+    for (size_t k = eq + 1; k < ts.size(); ++k) {
+      if (ts.isTrivia(k))
+        continue;
+      if (ts.isPunct(k, "("))
+        ++paren;
+      else if (ts.isPunct(k, ")"))
+        --paren;
+      else if (ts.isPunct(k, "["))
+        ++bracket;
+      else if (ts.isPunct(k, "]"))
+        --bracket;
+      else if (ts.isPunct(k, "{"))
+        ++brace;
+      else if (ts.isPunct(k, "}"))
+        --brace;
+      else if (ts.isPunct(k, ";") && paren == 0 && bracket == 0 &&
+               brace == 0) {
+        semi = k;
+        break;
+      }
+    }
+    if (semi == kNPos)
+      return false;
+    emit("typedef ");
+    emitRange(eq + 1, semi);
+    emit(" ");
+    emit(ts[name].text);
+    emit(";");
+    skipTo_ = semi;
+    changed_ = true;
+    return true;
+  }
+
+  size_t enumClassAt(size_t i) const {
+    for (size_t k = 0; k < enumClasses_.size(); ++k)
+      if (enumClasses_[k].keyword == i)
+        return k;
+    return kNPos;
+  }
+
+  /// Emit a scoped enumeration as a plain C enum with prefixed enumerators and
+  /// a typedef for the enumerator type, so the name is usable without `enum`.
+  void emitEnumClass(const EnumClassInfo &e) {
+    changed_ = true;
+    emit("enum ");
+    emit(e.name);
+    emit(" {\n");
+    int depth = 0;
+    bool expectName = true;
+    for (size_t k = e.bodyOpen + 1; k < e.bodyClose; ++k) {
+      if (ts.isTrivia(k)) {
+        emitToken(k);
+        continue;
+      }
+      if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{")) {
+        ++depth;
+        emitToken(k);
+        continue;
+      }
+      if (ts.isPunct(k, ")") || ts.isPunct(k, "]") || ts.isPunct(k, "}")) {
+        --depth;
+        emitToken(k);
+        continue;
+      }
+      if (depth == 0 && expectName && ts[k].kind == TokKind::Identifier) {
+        emit(e.name + "_");
+        emitToken(k);
+        expectName = false;
+        continue;
+      }
+      if (depth == 0 && ts.isPunct(k, ","))
+        expectName = true;
+      else if (depth == 0 && expectName && ts.isPunct(k, "="))
+        expectName = false;
+      emitToken(k);
+    }
+    emit("};\n");
+    emit("typedef enum " + e.name + " " + e.name + ";\n");
+  }
+
+  /// Lower a qualified enumerator reference `E::A` for a known enum class.
+  bool tryEmitEnumAccess(size_t i) {
+    if (i >= ts.size() || ts[i].kind != TokKind::Identifier ||
+        !enumClassNames_.count(ts[i].text))
+      return false;
+    size_t colons = ts.nextSig(i);
+    if (!ts.isPunct(colons, "::"))
+      return false;
+    size_t member = ts.nextSig(colons);
+    if (member >= ts.size() || ts[member].kind != TokKind::Identifier)
+      return false;
+    const std::string enumName = ts[i].text;
+    const std::string memberName = ts[member].text;
+    for (const EnumClassInfo &e : enumClasses_) {
+      if (e.name != enumName)
+        continue;
+      if (!e.enumerators.count(memberName)) {
+        diags_.error("enumerator '" + memberName +
+                         "' is not a member of enum class '" + enumName + "'",
+                     filename_, ts[member].line, ts[member].column);
+        break;
+      }
+      break;
+    }
+    emit(enumName + "_" + memberName);
+    skipTo_ = member;
+    changed_ = true;
+    return true;
+  }
+
+  /// Lower `Class::staticField` (including the out-of-line definition
+  /// `int Class::staticField = 0;`) to the file-scope storage symbol.
+  bool tryEmitQualifiedStatic(size_t i) {
+    if (i >= ts.size() || ts[i].kind != TokKind::Identifier)
+      return false;
+    size_t ci = classNamed(ts[i].text);
+    if (ci == kNPos)
+      return false;
+    size_t colons = ts.nextSig(i);
+    if (!ts.isPunct(colons, "::"))
+      return false;
+    size_t member = ts.nextSig(colons);
+    if (member >= ts.size() || ts[member].kind != TokKind::Identifier)
+      return false;
+    const ClassInfo &c = classes_[ci];
+    if (!c.staticFieldNames.count(ts[member].text))
+      return false;
+    emit(c.name + "_" + ts[member].text);
+    skipTo_ = member;
+    changed_ = true;
+    return true;
+  }
+
   bool tryEmitCountof(size_t i) {
     if (!ts.isIdent(i, "_Countof"))
       return false;
@@ -4720,13 +5188,36 @@ private:
     if (rp == kNPos)
       return false;
     size_t ci = classNamed(ts[i].text);
-    if (ci != kNPos && classes_[ci].deletedMethods.count(ts[i].text)) {
-      diags_.error("constructor '" + ts[i].text + "()' is deleted",
-                   filename_, ts[i].line, ts[i].column);
-      emit("(" + ts[i].text + "){0}");
-      skipTo_ = rp;
-      changed_ = true;
-      return true;
+    if (ci != kNPos) {
+      const size_t arity = callArity(lp, rp);
+      if (classes_[ci].deletedCtorArities.count(arity)) {
+        diags_.error("constructor '" + ts[i].text + "()' is deleted",
+                     filename_, ts[i].line, ts[i].column);
+        emit("(" + ts[i].text + "){0}");
+        skipTo_ = rp;
+        changed_ = true;
+        return true;
+      }
+      if (classes_[ci].deletedCopyCtor && arity == 1) {
+        size_t argStart = ts.nextSig(lp);
+        if (argStart < rp && ts[argStart].kind == TokKind::Identifier) {
+          bool isClassValue =
+              classOfVar(ts[argStart].text, i) == ts[i].text;
+          size_t after = ts.nextSig(argStart);
+          if (!isClassValue && after < rp && ts.isPunct(after, "(") &&
+              ts[argStart].text == ts[i].text)
+            isClassValue = true;
+          if (isClassValue) {
+            diags_.error("copy constructor of '" + ts[i].text +
+                             "' is deleted",
+                         filename_, ts[i].line, ts[i].column);
+            emit("(" + ts[i].text + "){0}");
+            skipTo_ = rp;
+            changed_ = true;
+            return true;
+          }
+        }
+      }
     }
     if (classNamesWithCtor_.count(ts[i].text)) {
       size_t arity = callArity(lp, rp);
@@ -4805,6 +5296,9 @@ private:
     if (ci == kNPos)
       return false;
     const ClassInfo &c = classes_[ci];
+    if (c.deletedCtorArities.count(0))
+      diags_.error("constructor '" + c.name + "()' is deleted", filename_,
+                   ts[i].line, ts[i].column);
     auto ctor = ctorSymbols_.find(c.name);
     bool zeroArity = ctor != ctorSymbols_.end() && ctor->second.count(0);
     std::string zeroSymbol;
@@ -5990,6 +6484,8 @@ private:
   std::vector<std::string> classTypes_;
   std::set<std::string> resourceNames_;
   std::set<std::string> classNames_;
+  std::vector<EnumClassInfo> enumClasses_;
+  std::set<std::string> enumClassNames_;
   std::set<std::string> classNamesWithCtor_;
   std::map<std::string, std::map<size_t, std::string>> ctorSymbols_;
   std::set<std::string> externalClassNames_;
@@ -6405,6 +6901,24 @@ void maskDisabledConditionals(std::vector<Token> &toks) {
   }
 }
 
+/// Lower `decltype(expr)` to the GNU `__typeof__(expr)` the rewriter already
+/// uses for `auto`.  The lowered type has the same shape for the C scalars,
+/// pointers, arrays and structs C+ supports, so it is accepted in every type
+/// position the C backend understands.
+void rewriteDecltype(std::vector<Token> &toks) {
+  for (size_t i = 0; i < toks.size(); ++i) {
+    if (toks[i].kind != TokKind::Identifier || toks[i].text != "decltype")
+      continue;
+    size_t j = i + 1;
+    while (j < toks.size() && isTriviaToken(toks[j]))
+      ++j;
+    if (j >= toks.size() || toks[j].kind != TokKind::Punct ||
+        toks[j].text != "(")
+      continue;
+    toks[i].text = "__typeof__";
+  }
+}
+
 } // namespace
 
 RewrittenSource rewriteCPlusSource(const std::string &source,
@@ -6416,6 +6930,7 @@ RewrittenSource rewriteCPlusSource(const std::string &source,
   cplusCakeClearQualifiers();
   std::vector<Token> toks = lexCPlus(source);
   maskDisabledConditionals(toks);
+  rewriteDecltype(toks);
   lowerStlTemplates(toks, diags, filename,
                     externalClasses().count("string") == 0);
   rewritePrintFormatCalls(toks);

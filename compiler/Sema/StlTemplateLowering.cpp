@@ -1637,6 +1637,7 @@ struct FunctionTemplate {
   std::string name;
   std::vector<TemplateParam> params;
   std::vector<Token> tokens;
+  std::string ownerClass; ///< set when declared inside a class body
 };
 
 /// A `template <typename T> class|struct Name { ... };` declaration, kept as
@@ -1897,7 +1898,7 @@ static std::string deduceArgType(const std::vector<Token> &argToks,
     if (n<e && argToks[n].kind==TokKind::Identifier &&
         !memberOrCallFollows(n)) {
       auto it = vars.find(argToks[n].text);
-      if (it != vars.end()) return it->second;
+      if (it != vars.end()) return it->second + " *";
     }
     return "";
   }
@@ -2018,6 +2019,9 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
         bool havePiece = false;
         bool prevWord = false;
         auto pushPiece = [&](const std::string &text, TokKind kind) {
+          std::string piece = text;
+          if (kind == TokKind::Identifier && piece == "bool")
+            piece = "_Bool";
           bool word = (kind == TokKind::Identifier || kind == TokKind::Number);
           if (havePiece && prevWord && word) {
             Token ws = t;
@@ -2026,7 +2030,7 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
             out.push_back(ws);
           }
           Token nt = t;
-          nt.text = text;
+          nt.text = piece;
           nt.kind = kind;
           out.push_back(nt);
           havePiece = true;
@@ -2183,6 +2187,32 @@ static void declStartAtTopLevel(const std::vector<Token> &tokens, size_t begin,
   }
 }
 
+/// Name of the class whose body directly contains `at`, or empty at file
+/// scope.  A template declared in a class body is a member template and is
+/// instantiated with an explicit receiver parameter.
+static std::string enclosingClassName(const std::vector<Token> &tokens,
+                                      size_t at) {
+  int depth = 0;
+  for (size_t k = at; k > 0; --k) {
+    size_t j = k - 1;
+    if (punct(tokens, j, "}")) {
+      ++depth;
+    } else if (punct(tokens, j, "{")) {
+      if (depth > 0) { --depth; continue; }
+      size_t name = previousSig(tokens, j);
+      if (name >= tokens.size() || tokens[name].kind != TokKind::Identifier)
+        return "";
+      size_t kw = previousSig(tokens, name);
+      if (kw < tokens.size() && tokens[kw].kind == TokKind::Identifier &&
+          (tokens[kw].text == "class" || tokens[kw].text == "struct" ||
+           tokens[kw].text == "resource"))
+        return tokens[name].text;
+      return "";
+    }
+  }
+  return "";
+}
+
 static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
                                    const std::string &filename) {
   templateInstantiatedClassNames().clear();
@@ -2217,6 +2247,12 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
         return false;
       }
       size_t fnStart = next(tokens, gt+1);
+      if (fnStart < tokens.size() && tokens[fnStart].kind==TokKind::Identifier &&
+          tokens[fnStart].text=="concept") {
+        diags.error("concepts are not supported in C+", filename,
+                    tokens[i].line, tokens[i].column);
+        return false;
+      }
       if (fnStart < tokens.size() && tokens[fnStart].kind==TokKind::Identifier &&
           tokens[fnStart].text=="using") {
         diags.error("alias templates are not supported (only class/struct and function templates)", filename, tokens[i].line, tokens[i].column);
@@ -2254,6 +2290,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
         int bd=0; for(; fnEnd<tokens.size(); fnEnd++){ if(punct(tokens,fnEnd,"{")) bd++; else if(punct(tokens,fnEnd,"}")) { bd--; if(bd==0){ fnEnd++; break; } } }
       } else { fnEnd = bodyStart+1; }
       FunctionTemplate ft; ft.name=fname; ft.params=params; ft.tokens.assign(tokens.begin()+fnStart, tokens.begin()+fnEnd);
+      ft.ownerClass = enclosingClassName(tokens, i);
       templates.push_back(std::move(ft));
       i = fnEnd;
       continue;
@@ -2372,9 +2409,25 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       if (!instantiateClass(*ct, args, stream[i].line, stream[i].column)) return false;
       Token rep = stream[i];
       rep.text = classMangled[classKey(ct->name, args)];
+      // Inside the struct definition its typedef is not complete yet, so a
+      // pointer member to the instantiation needs the `struct` tag to be
+      // valid C (`Node__cpt_int *next` is incomplete until the closing });
+      // prefixing `struct` whenever a pointer follows is valid everywhere.
+      size_t afterGt = next(stream, gt + 1);
+      bool pointerUse = punct(stream, afterGt, "*");
+      Token structTok = rep;
+      structTok.kind = TokKind::Identifier;
+      structTok.text = "struct";
+      Token spaceTok = rep;
+      spaceTok.kind = TokKind::Whitespace;
+      spaceTok.text = " ";
       stream.erase(stream.begin() + static_cast<ptrdiff_t>(i),
                    stream.begin() + static_cast<ptrdiff_t>(gt) + 1);
       stream.insert(stream.begin() + static_cast<ptrdiff_t>(i), rep);
+      if (pointerUse) {
+        stream.insert(stream.begin() + static_cast<ptrdiff_t>(i), spaceTok);
+        stream.insert(stream.begin() + static_cast<ptrdiff_t>(i), structTok);
+      }
     }
     return true;
   };
@@ -2389,11 +2442,37 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       return "";
     }
     std::string mangled = mangleTemplateName(ft.name, args);
+    if (!ft.ownerClass.empty())
+      mangled = ft.ownerClass + "_" + mangled;
     if (instantiatedNames.insert(mangled).second) {
       std::map<std::string,std::string> subs;
       for (size_t p=0;p<ft.params.size();p++) subs[ft.params[p].name] = args[p];
       std::vector<Token> body = substituteTemplateTokens(ft.tokens, subs);
       replaceFunctionNameInTokens(body, ft.name, mangled);
+      if (!ft.ownerClass.empty()) {
+        for (Token &bt : body)
+          if (bt.kind == TokKind::Identifier && bt.text == "this")
+            bt.text = "self";
+        for (size_t k = 0; k < body.size(); ++k) {
+          if (body[k].kind != TokKind::Identifier || body[k].text != mangled)
+            continue;
+          size_t lp = next(body, k + 1);
+          if (!punct(body, lp, "(")) break;
+          std::string param = ft.ownerClass + " *self";
+          size_t afterLp = next(body, lp + 1);
+          if (!punct(body, afterLp, ")")) param += ", ";
+          std::vector<Token> pToks = lexCPlus(param);
+          if (!pToks.empty() && pToks.back().kind == TokKind::EndOfFile)
+            pToks.pop_back();
+          for (Token &pt : pToks) {
+            pt.line = body[lp].line;
+            pt.column = body[lp].column;
+          }
+          body.insert(body.begin() + static_cast<ptrdiff_t>(lp + 1),
+                      pToks.begin(), pToks.end());
+          break;
+        }
+      }
       if (!body.empty()) {
         // Instantiations are per translation unit; internal linkage keeps
         // two TUs that instantiate the same specialisation linkable.
@@ -2416,6 +2495,46 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
   auto processStream = [&](std::vector<Token> &stream, std::vector<Token> &result,
                            const std::map<std::string, std::string> &varTypes,
                            size_t &firstCall) -> bool {
+    auto rewriteMemberCall = [&](size_t nameIdx, size_t openParen,
+                                 const std::string &mangled,
+                                 bool hasArgs) -> bool {
+      size_t dot = previousSig(stream, nameIdx);
+      size_t recv = previousSig(stream, dot);
+      if (dot >= stream.size() || recv >= stream.size() ||
+          stream[recv].kind != TokKind::Identifier) {
+        diags.error("member template call requires an object receiver",
+                    filename, stream[nameIdx].line, stream[nameIdx].column);
+        return false;
+      }
+      bool arrow = punct(stream, dot, "->");
+      size_t recvOffset = stream[recv].offset;
+      while (!result.empty()) {
+        Token last = result.back();
+        result.pop_back();
+        if (last.offset == recvOffset && last.kind == TokKind::Identifier)
+          break;
+      }
+      Token rep = stream[nameIdx];
+      rep.text = mangled;
+      result.push_back(rep);
+      result.push_back(stream[openParen]);
+      std::string self = arrow ? stream[recv].text : ("&" + stream[recv].text);
+      std::vector<Token> chunk = lexCPlus(self);
+      if (!chunk.empty() && chunk.back().kind == TokKind::EndOfFile)
+        chunk.pop_back();
+      for (Token &ct : chunk) {
+        ct.line = stream[nameIdx].line;
+        ct.column = stream[nameIdx].column;
+      }
+      result.insert(result.end(), chunk.begin(), chunk.end());
+      if (hasArgs) {
+        Token comma = stream[nameIdx];
+        comma.kind = TokKind::Punct;
+        comma.text = ",";
+        result.push_back(comma);
+      }
+      return true;
+    };
     for (size_t i=0;i<stream.size();i++) {
       bool handled=false;
       if (stream[i].kind==TokKind::Identifier) {
@@ -2441,14 +2560,31 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
               std::string mangled = ensureInstantiation(ft, args, stream[i].line, stream[i].column);
               if (mangled.empty()) return false;
               if (firstCall == std::string::npos) firstCall = result.size();
-              Token rep = stream[i]; rep.text = mangled; result.push_back(rep);
-              i = gt; handled=true; break;
+              size_t prev1 = previousSig(stream, i);
+              bool memberCall = prev1 < stream.size() &&
+                  (punct(stream, prev1, ".") || punct(stream, prev1, "->"));
+              if (memberCall && !ft.ownerClass.empty()) {
+                bool hasArgs = !punct(stream, next(stream, lp + 1), ")");
+                if (!rewriteMemberCall(i, lp, mangled, hasArgs)) return false;
+                i = lp;
+              } else {
+                Token rep = stream[i]; rep.text = mangled; result.push_back(rep);
+                i = gt;
+              }
+              handled=true; break;
             }
           }
           if (punct(stream,la,"(")) {
             int pd=0; size_t rp=la; for(;rp<stream.size();rp++){ if(punct(stream,rp,"(")) pd++; else if(punct(stream,rp,")")) { pd--; if(pd==0) break; } }
             if (rp>=stream.size()) continue;
             auto callArgs = splitCallArgs(stream, la, rp);
+            if (callArgs.empty() && !ft.params.empty()) {
+              diags.error("cannot deduce template parameter '" +
+                              ft.params[0].name + "' of '" + ft.name +
+                              "' with no arguments",
+                          filename, stream[i].line, stream[i].column);
+              return false;
+            }
             // Parameter types, split on top-level commas only: a comma inside
             // `vector<T, data_stack>` belongs to the type, not to the list.
             std::vector<TypeNode> paramTypes;
@@ -2487,6 +2623,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
               const auto &tp = ft.params[pi];
               if (!tp.isType) { ok=false; break; }
               std::string deduced;
+              std::string conflictType;
               for (size_t ai=0; ai<paramTypes.size() && ai<callArgs.size(); ai++) {
                 if (!typeMentionsParam(paramTypes[ai], tp.name)) continue;
                 std::string at = deduceArgType(callArgs[ai], varTypes);
@@ -2500,8 +2637,19 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
                   continue;
                 }
                 std::string binding;
-                if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) { deduced = binding; break; }
-                if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
+                if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) {
+                  if (deduced.empty()) deduced = binding;
+                  else if (deduced != binding && conflictType.empty()) conflictType = binding;
+                } else if (failedParam.empty()) {
+                  failedParam = tp.name; failedType = at; failedArg = ai;
+                }
+              }
+              if (!deduced.empty() && !conflictType.empty()) {
+                diags.error("deduced conflicting types '" + deduced + "' and '" +
+                                conflictType + "' for template parameter '" +
+                                tp.name + "' of '" + ft.name + "'",
+                            filename, stream[i].line, stream[i].column);
+                return false;
               }
               if (deduced.empty()) { ok=false; break; }
               args.push_back(deduced);
@@ -2518,7 +2666,16 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
             std::string mangled = ensureInstantiation(ft, args, stream[i].line, stream[i].column);
             if (mangled.empty()) return false;
             if (firstCall == std::string::npos) firstCall = result.size();
-            Token rep = stream[i]; rep.text = mangled; result.push_back(rep);
+            size_t prev1 = previousSig(stream, i);
+            bool memberCall = prev1 < stream.size() &&
+                (punct(stream, prev1, ".") || punct(stream, prev1, "->"));
+            if (memberCall && !ft.ownerClass.empty()) {
+              bool hasArgs = !punct(stream, next(stream, la + 1), ")");
+              if (!rewriteMemberCall(i, la, mangled, hasArgs)) return false;
+              i = la;
+            } else {
+              Token rep = stream[i]; rep.text = mangled; result.push_back(rep);
+            }
             handled=true; break;
           }
         }
