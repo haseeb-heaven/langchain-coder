@@ -1,0 +1,1 @@
+FILESYSTEM_PREOPEN exists=1 create=0 create_ok=1 write=0 content=wasi-preopen len=12 entries=1 first=preopen.txt size=12 remove=0

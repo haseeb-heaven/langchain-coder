@@ -109,11 +109,17 @@ static inline int fs_mkdtemp(char *tmpl, size_t size, error *err) {
                        "fs_mkdtemp: template must end with XXXXXX");
         return STDLIB_FAIL;
     }
+#if defined(__wasi__)
+    error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_UNSUPPORTED,
+                   "fs_mkdtemp: temporary directories are unsupported on WASI");
+    return STDLIB_FAIL;
+#else
     if (mkdtemp(tmpl) == NULL) {
         error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO, strerror(errno));
         return STDLIB_FAIL;
     }
     return STDLIB_OK;
+#endif
 }
 
 #endif
