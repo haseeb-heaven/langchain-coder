@@ -18,7 +18,7 @@
       "website/playground/cplus-wasm/src/frontend.cpp": "709c86710d8dee4f00f8ffa0f7c8b0addba9b3048595200b7729024610ea4846",
       "compiler/Diagnostics.cpp": "33354709bcd68f2a8f205b455d6d507b7cc3b67345c173ba76244fc5955400cf",
       "compiler/Sema/CPlusLexer.cpp": "dcd7ded5131c89572f717d3fa6c45264be0d7688ddd86f37aa9e8ec70bb0f239",
-      "compiler/Sema/CPlusRewriter.cpp": "c1330f0c7bff4de5f9f66fb81f868c5e626a5f023c26ddf1491625019ba320bb",
+      "compiler/Sema/CPlusRewriter.cpp": "93feb6cbf86d28153c775604933c134c74e85b4c4114d102fbac50576124400a",
       "compiler/Sema/StlTemplateLowering.cpp": "195a11caf5e9cebd547391c7c5eacb37fa651c11f183f78187fed770a178fdbb",
       "compiler/Sema/RaiiLowering.cpp": "2396e06f46980ee0c63c94559e5357b44111286698eb23ea709d5c022f5c1c71",
       "compiler/Sema/StaticBoundsCheck.cpp": "eff478b56256ccd72a2d03047e2a007dcaa08a77f2d648ca8ab156550f7b1556",
@@ -33,7 +33,7 @@
     ]
   },
   "sdkHeaders": {
-    "aggregate": "44af37bc4c8758048d2b06ba3a3d244d609a7aea8c6aea5a4162471467c6540a",
+    "aggregate": "e2eeb6b71cae3694e6d4c78b1bc3d848a9851e5d00a6ca07fafe82c2eafdb46f",
     "files": 187,
     "roots": [
       "stdlib",
@@ -42,15 +42,15 @@
     ]
   },
   "outputs": {
-    "cplus-frontend.js": "e032edc7a73061f05779ea99fda9a5323bb72b9aac45f9d11bdc8347d8f7fcb4",
-    "cplus-frontend.v43.wasm": "811654a9f4ff767ed833678dc580fca23ad2bd4fa4ff3d91a4858880b0d13d80",
-    "cplus-sdk.js": "4b7708cff392a6823f6ffb5702e974cec13015ea3df313fdbd7c5955c9223c15"
+    "cplus-frontend.js": "c7a7d2a7ddf1b0f932bcf89531cb3e2457be1e17902693beaf4136a793d8099e",
+    "cplus-frontend.v43.wasm": "99e91229ad75465e9d08cbb0087f86231160978319da379c88436ee7e34fc86d",
+    "cplus-sdk.js": "8cb058450c3afe37bbb413711044426319568ef376961fe4120c7dcd67c90185"
   },
   "pinned": {
     "vendor/browsercc/clang.wasm": "d574339640a9764544f405d4b5ae79ef7d05e49725b416fba74f5b15c00f8ee5",
     "vendor/browsercc/lld.wasm": "810bb3be4eec8ad6bae60ceb7355c07bf7de8a54b5c8acb4d7a80613bd43c4bf",
     "sysroot.tar": "6d64fab3ad3495e7b7e2cf2eb009bfcfd55177d80d9e5711e3c7c949a89ba326",
-    "cplus-runtime.wasmobj": "53d4b111c8bd019fe068f3c7b584e96f8079cbbbf239935cacfde881b26989eb",
+    "cplus-runtime.wasmobj": "4367ef41fa716f7e6813b5c207ed1c84c60d108a85eb25526b02bd99d7352215",
     "mman-shim.wasmobj": "53cd9546e32889260ab84555b47e6dade9998720be096037ca40355da761fdc1",
     "safelibs-shim.wasmobj": "edaccf2c1192a85e7d3904b5e49557094a140d9318691f3cee220ae1b8b6310f",
     "datastack-tls.wasmobj": "a6d6dff66951720b5b285fc9d72c44eb5404ed6a5cb01b2d61b398db165bf8c9"

@@ -4374,6 +4374,7 @@ private:
       bool hasCStr = false;
       bool hasSeq = false;
       bool hasLen = false;
+      bool hasSize = false;
       bool byRef = false;
     };
     auto classifyPrintable = [this, i](const std::string &ident,
@@ -4403,8 +4404,21 @@ private:
       out.hasCStr = hasCStr;
       out.hasSeq = !hasCStr && (hasLen || hasSize) && hasAt;
       out.hasLen = hasLen;
+      out.hasSize = hasSize;
       out.byRef = isByRefVar(ident, i);
       return true;
+    };
+    /* A class with c_str() and a stored length prints through a length-
+     * delimited slice, so embedded NUL bytes survive and the formatter never
+     * scans for a terminator. */
+    auto printableExpr = [](const PrintableInfo &info,
+                            const std::string &recv) -> std::string {
+      if (info.hasCStr && (info.hasLen || info.hasSize)) {
+        return "cplus_print_slice_make(" + info.cls + "_c_str(" + recv + "), " +
+               info.cls + "_" + (info.hasLen ? "len" : "size") + "(" + recv +
+               "))";
+      }
+      return info.cls + "_c_str(" + recv + ")";
     };
     auto emitSeqLoop = [this](const PrintableInfo &info,
                               const std::string &varName,
@@ -4494,8 +4508,8 @@ private:
                     std::string recv = infos[sIdx].byRef
                                            ? ts[firstSig].text
                                            : ("&" + ts[firstSig].text);
-                    emit("print_fmt(\"{}\", " + infos[sIdx].cls + "_c_str(" +
-                         recv + ")); ");
+                    emit("print_fmt(\"{}\", " +
+                         printableExpr(infos[sIdx], recv) + "); ");
                   } else {
                     emit("print_fmt(\"{}\", ");
                     emitRange(spans[sIdx].first, spans[sIdx].second);
@@ -4543,7 +4557,7 @@ private:
             classifyPrintable(ts[firstSig].text, info) && info.hasCStr) {
           std::string recv =
               info.byRef ? ts[firstSig].text : ("&" + ts[firstSig].text);
-          emit(info.cls + "_c_str(" + recv + ")");
+          emit(printableExpr(info, recv));
         } else {
           emitRange(s0, s1);
         }
@@ -4566,8 +4580,8 @@ private:
         ts[i].text == "println" || ts[i].text == "println_fmt";
 
     if (info.hasCStr) {
-      emit(std::string(withNewline ? "println(" : "print(") + info.cls +
-           "_c_str(" + recv + "))");
+      emit(std::string(withNewline ? "println(" : "print(") +
+           printableExpr(info, recv) + ")");
       skipTo_ = rp;
       changed_ = true;
       return true;
@@ -6646,6 +6660,13 @@ static void rewritePrintFormatCalls(std::vector<Token> &toks) {
       if (c == '\\' && pos + 1 < body.size()) {
         newFmt.push_back(c);
         newFmt.push_back(body[pos + 1]);
+        ++pos;
+        continue;
+      }
+      if ((c == '{' || c == '}') && pos + 1 < body.size() &&
+          body[pos + 1] == c) {
+        newFmt.push_back(c);
+        newFmt.push_back(c);
         ++pos;
         continue;
       }

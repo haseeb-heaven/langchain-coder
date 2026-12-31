@@ -1,0 +1,17 @@
+Hello, Heaven
+Name: Heaven
+trimmed=trimmed
+copied=Heaven
+first=Heaven
+last=Heaven
+view=Heaven
+plain Heaven 7
+empty=[]
+long=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx len=200
+utf=héllo ✓
+prim -1 7 5 9 3 4
+real 1.5 2.25 bool true
+char 65 str literal
+escaped {} and {42}
+bitfield 5 low 1
+stale=[]
