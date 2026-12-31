@@ -16,9 +16,9 @@ static void write_text(const char *path, const char *text) {
 }
 
 int main(void) {
-    error err = error();
-    file_watcher watcher = file_watcher();
-    file_watcher file_scoped = file_watcher();
+    Error err = Error();
+    FileWatcher watcher = FileWatcher();
+    FileWatcher file_scoped = FileWatcher();
     char directory[] = "/tmp/cplus_watch_test_XXXXXX";
     char first[512];
     char second[512];
@@ -62,7 +62,7 @@ int main(void) {
     status = watcher.refresh(&err);
     printf("queued %d %zu\n", status, watcher.pending());
     status = watcher.next_change(&kind, tiny, sizeof(tiny), &err);
-    printf("tiny %d %d %zu\n", status, err.failed_now(), watcher.pending());
+    printf("tiny %d %d %zu\n", status, err.has_error(), watcher.pending());
     status = watcher.next_change(NULL, name, sizeof(name), &err);
     printf("null-kind %d\n", status);
     status = watcher.next_change(&kind, name, sizeof(name), &err);
@@ -102,13 +102,13 @@ int main(void) {
 
     /* Error contracts. */
     status = watcher.watch_path("/nonexistent/cplus/watch/path", &err);
-    printf("missing %d %d\n", status, err.failed_now());
+    printf("missing %d %d\n", status, err.has_error());
     status = watcher.watch_path(NULL, &err);
     printf("null %d\n", status);
     watcher.drop();
     printf("dropped %d %zu\n", watcher.active(), watcher.pending());
     status = watcher.refresh(&err);
-    printf("inactive-refresh %d %d\n", status, err.failed_now());
+    printf("inactive-refresh %d %d\n", status, err.has_error());
     printf("inactive-path %d\n", watcher.watched_path() == NULL);
 
     file_scoped.drop();
@@ -136,7 +136,7 @@ int main(void) {
         file_watch_snapshot_release(&snapshot);
     }
     {
-        file_watcher helper_watcher = file_watcher();
+        FileWatcher helper_watcher = FileWatcher();
         status = helper_watcher.append_change(FILE_WATCH_ADDED, "helper", &err);
         printf("helper-append %d %zu\n", status, helper_watcher.pending());
         helper_watcher.release_state();

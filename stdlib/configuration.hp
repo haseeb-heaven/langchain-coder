@@ -1,6 +1,6 @@
 /* C+ standard library: configuration files (INI-style key/value text).
  *
- * A configuration is a case-sensitive key/value store loaded from text or a
+ * A Configuration is a case-sensitive key/value store loaded from text or a
  * file, with typed accessors and an optional environment override:
  *
  *   [server]
@@ -119,7 +119,7 @@ static inline const char *configuration_store_find(const configuration_store *st
  * store is unchanged and `err` says so. */
 static inline int configuration_store_set(configuration_store *store,
                                           const char *key, const char *value,
-                                          error *err) {
+                                          Error *err) {
     char *fresh_key;
     char *fresh_value;
     long index;
@@ -173,7 +173,7 @@ static inline int configuration_store_set(configuration_store *store,
 }
 
 static inline int configuration_store_remove(configuration_store *store,
-                                             const char *key, error *err) {
+                                             const char *key, Error *err) {
     long index;
     error_reset(err);
     index = configuration_store_find_index(store, key);
@@ -208,10 +208,10 @@ static inline void configuration_trim_span(const char *start, const char *end,
     *out_end = end;
 }
 
-static inline int configuration_line_error(error *err, int line_number,
+static inline int configuration_line_error(Error *err, int line_number,
                                            const char *message) {
     char text[STDLIB_ERROR_SIZE];
-    snprintf(text, sizeof(text), "configuration: line %d: %s", line_number,
+    snprintf(text, sizeof(text), "Configuration: line %d: %s", line_number,
              message);
     error_fail(err, CPLUS_EXIT_CONVERSION, text);
     return STDLIB_FAIL;
@@ -221,7 +221,7 @@ static inline int configuration_line_error(error *err, int line_number,
  * line number on malformed input, leaving no partial entries behind (the
  * caller parses into a scratch store and merges only on success). */
 static inline int configuration_store_parse(configuration_store *store,
-                                            const char *text, error *err) {
+                                            const char *text, Error *err) {
     const char *cursor = text;
     char section[256];
     int line_number = 0;
@@ -349,7 +349,7 @@ static inline int configuration_store_parse(configuration_store *store,
 /* Move every entry of `source` into `destination`; `source` is emptied. */
 static inline int configuration_store_merge(configuration_store *destination,
                                             configuration_store *source,
-                                            error *err) {
+                                            Error *err) {
     size_t index;
     for (index = 0; index < source->count; index++) {
         if (configuration_store_set(destination, source->entries[index].key,
@@ -386,21 +386,21 @@ static inline int configuration_text_equals_ignore_case(const char *left,
     }
 }
 
-class configuration {
+class Configuration {
     configuration_store store;
 
-    configuration(void) {
+    Configuration(void) {
         this->store.entries = (configuration_entry *)0;
         this->store.count = 0;
         this->store.capacity = 0;
     }
 
     /* Set one key to a copy of `value` (an empty value when NULL). */
-    int set(const char *key, const char *value, error *err) {
+    int set(const char *key, const char *value, Error *err) {
         error_reset(err);
         if (key == NULL || strlen(key) == 0) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "configuration::set: empty key");
+                           "Configuration::set: empty key");
             return STDLIB_FAIL;
         }
         return configuration_store_set(&this->store, key,
@@ -408,11 +408,11 @@ class configuration {
     }
 
     /* Remove one key; removing a missing key succeeds. */
-    int remove_key(const char *key, error *err) {
+    int remove_key(const char *key, Error *err) {
         error_reset(err);
         if (key == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "configuration::remove_key: null key");
+                           "Configuration::remove_key: null key");
             return STDLIB_FAIL;
         }
         return configuration_store_remove(&this->store, key, err);
@@ -437,19 +437,19 @@ class configuration {
 
     /* Copy the value (or the fallback) into an owned C+ string. */
     int get_string(const char *key, const char *fallback, string *out,
-                   error *err) {
+                   Error *err) {
         const char *value;
         error_reset(err);
         if (out == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "configuration::get_string: null destination");
+                           "Configuration::get_string: null destination");
             return STDLIB_FAIL;
         }
         value = this->get_text(key, fallback != NULL ? fallback : "");
         out->clear();
         if (out->append(value) != 0) {
             error_fail(err, CPLUS_EXIT_RESOURCE,
-                       "configuration::get_string: out of memory");
+                       "Configuration::get_string: out of memory");
             return STDLIB_FAIL;
         }
         return STDLIB_OK;
@@ -458,14 +458,14 @@ class configuration {
     /* Base-10 integer with optional sign.  Returns the fallback when the key
      * is absent; a present but malformed value is STDLIB_FAIL. */
     int get_integer(const char *key, long long fallback, long long *out,
-                    error *err) {
+                    Error *err) {
         const char *text;
         char *end_digit = (char *)0;
         long long parsed;
         error_reset(err);
         if (out == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "configuration::get_integer: null destination");
+                           "Configuration::get_integer: null destination");
             return STDLIB_FAIL;
         }
         text = this->get_text(key, NULL);
@@ -480,7 +480,7 @@ class configuration {
         if (end_digit == text || end_digit == NULL || *end_digit != '\0' ||
             errno == ERANGE) {
             error_fail(err, CPLUS_EXIT_CONVERSION,
-                       "configuration::get_integer: value is not an integer");
+                       "Configuration::get_integer: value is not an integer");
             return STDLIB_FAIL;
         }
         *out = parsed;
@@ -489,14 +489,14 @@ class configuration {
 
     /* Decimal floating-point number.  Same fallback / malformed contract as
      * get_integer. */
-    int get_number(const char *key, double fallback, double *out, error *err) {
+    int get_number(const char *key, double fallback, double *out, Error *err) {
         const char *text;
         char *end_digit = (char *)0;
         double parsed;
         error_reset(err);
         if (out == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "configuration::get_number: null destination");
+                           "Configuration::get_number: null destination");
             return STDLIB_FAIL;
         }
         text = this->get_text(key, NULL);
@@ -511,7 +511,7 @@ class configuration {
         if (end_digit == text || end_digit == NULL || *end_digit != '\0' ||
             errno == ERANGE) {
             error_fail(err, CPLUS_EXIT_CONVERSION,
-                       "configuration::get_number: value is not a number");
+                       "Configuration::get_number: value is not a number");
             return STDLIB_FAIL;
         }
         *out = parsed;
@@ -519,12 +519,12 @@ class configuration {
     }
 
     /* true/false, yes/no, on/off or 1/0, case-insensitive. */
-    int get_boolean(const char *key, int fallback, int *out, error *err) {
+    int get_boolean(const char *key, int fallback, int *out, Error *err) {
         const char *text;
         error_reset(err);
         if (out == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "configuration::get_boolean: null destination");
+                           "Configuration::get_boolean: null destination");
             return STDLIB_FAIL;
         }
         text = this->get_text(key, NULL);
@@ -547,19 +547,19 @@ class configuration {
             return STDLIB_OK;
         }
         error_fail(err, CPLUS_EXIT_CONVERSION,
-                   "configuration::get_boolean: value is not a boolean");
+                   "Configuration::get_boolean: value is not a boolean");
         return STDLIB_FAIL;
     }
 
     /* Merge INI-style text into this configuration.  Failure-atomic: on a
      * malformed line nothing is changed. */
-    int load_text(const char *text, error *err) {
+    int load_text(const char *text, Error *err) {
         configuration_store scratch;
         int status;
         error_reset(err);
         if (text == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "configuration::load_text: null text");
+                           "Configuration::load_text: null text");
             return STDLIB_FAIL;
         }
         configuration_store_init(&scratch);
@@ -575,7 +575,7 @@ class configuration {
 
     /* Read and parse a file.  Files larger than CONFIGURATION_FILE_LIMIT are
      * refused; a missing or unreadable file reports CPLUS_EXIT_IO. */
-    int load_file(const char *path, error *err) {
+    int load_file(const char *path, Error *err) {
         FILE *source;
         char *buffer;
         size_t length = 0;
@@ -584,20 +584,20 @@ class configuration {
         error_reset(err);
         if (path == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "configuration::load_file: null path");
+                           "Configuration::load_file: null path");
             return STDLIB_FAIL;
         }
         source = fopen(path, "rb");
         if (source == NULL) {
             error_fail(err, CPLUS_EXIT_IO,
-                       "configuration::load_file: cannot open file");
+                       "Configuration::load_file: cannot open file");
             return STDLIB_FAIL;
         }
         buffer = (char *)stdlib_alloc(capacity);
         if (buffer == NULL) {
             fclose(source);
             error_fail(err, CPLUS_EXIT_RESOURCE,
-                       "configuration::load_file: out of memory");
+                       "Configuration::load_file: out of memory");
             return STDLIB_FAIL;
         }
         for (;;) {
@@ -609,7 +609,7 @@ class configuration {
                     fclose(source);
                     stdlib_release((void *)buffer);
                     error_fail(err, CPLUS_EXIT_BOUNDS,
-                               "configuration::load_file: file exceeds limit");
+                               "Configuration::load_file: file exceeds limit");
                     return STDLIB_FAIL;
                 }
                 grown = (char *)stdlib_alloc(next);
@@ -617,7 +617,7 @@ class configuration {
                     fclose(source);
                     stdlib_release((void *)buffer);
                     error_fail(err, CPLUS_EXIT_RESOURCE,
-                               "configuration::load_file: out of memory");
+                               "Configuration::load_file: out of memory");
                     return STDLIB_FAIL;
                 }
                 memcpy(grown, buffer, length);
@@ -632,7 +632,7 @@ class configuration {
                     fclose(source);
                     stdlib_release((void *)buffer);
                     error_fail(err, CPLUS_EXIT_IO,
-                               "configuration::load_file: read failed");
+                               "Configuration::load_file: read failed");
                     return STDLIB_FAIL;
                 }
                 break;
@@ -648,14 +648,14 @@ class configuration {
     /* Replace values from the process environment.  See the header comment
      * for the variable naming rule.  Returns the number of keys overridden
      * through `applied` when it is not NULL. */
-    int apply_environment(const char *prefix, int *applied, error *err) {
+    int apply_environment(const char *prefix, int *applied, Error *err) {
         size_t index;
         int count = 0;
         size_t prefix_length = prefix != NULL ? strlen(prefix) : 0;
         error_reset(err);
         if (prefix_length > 0 && prefix_length + 1u >= 128u) {
             error_fail(err, CPLUS_EXIT_BOUNDS,
-                       "configuration::apply_environment: prefix too long");
+                       "Configuration::apply_environment: prefix too long");
             return STDLIB_FAIL;
         }
         for (index = 0; index < this->store.count; index++) {
@@ -673,7 +673,7 @@ class configuration {
                 char character = key[key_index];
                 if (position + 2u >= CONFIGURATION_ENV_NAME_SIZE) {
                     error_fail(err, CPLUS_EXIT_BOUNDS,
-                               "configuration::apply_environment: variable name too long");
+                               "Configuration::apply_environment: variable name too long");
                     return STDLIB_FAIL;
                 }
                 if (character >= 'a' && character <= 'z')

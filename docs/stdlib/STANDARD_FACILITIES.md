@@ -17,7 +17,7 @@ the checked stdlib allocator.
 
 ## UUID (`stdlib/uuid.hp`)
 
-`class uuid` holds the 16 RFC 9562 bytes. The default constructor is the nil
+`class UUID` holds the 16 RFC 9562 bytes. The default constructor is the nil
 UUID.
 
 - `parse(text, err)` accepts the canonical 8-4-4-4-12 text in either hex case,
@@ -99,7 +99,7 @@ Values are data only: they are never evaluated, expanded or executed.
 
 ## FileWatcher (`stdlib/file_watcher.hp`)
 
-`class file_watcher` watches one file or one directory (its direct children,
+`class FileWatcher` watches one file or one directory (its direct children,
 not recursive). `watch_path` takes the initial snapshot and queues nothing.
 
 - `refresh(err)` compares the current state with the last snapshot and queues
@@ -129,7 +129,7 @@ directories. On Windows `watch_path` reports `CPLUS_EXIT_UNSUPPORTED`.
 
 ## MemoryMappedFile (`stdlib/memory_mapped_file.hp`)
 
-`class memory_mapped_file` maps a regular file with `mmap`.
+`class MemoryMappedFile` maps a regular file with `mmap`.
 
 - `open_readonly(path, err)` maps `PROT_READ` / `MAP_PRIVATE`;
   `open_readwrite(path, err)` maps `PROT_READ | PROT_WRITE` / `MAP_SHARED`.

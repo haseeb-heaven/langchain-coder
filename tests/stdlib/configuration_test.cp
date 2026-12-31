@@ -27,9 +27,9 @@ static const char *sample =
     "timeout = -5\n";
 
 int main(void) {
-    error err = error();
-    configuration config = configuration();
-    configuration loaded = configuration();
+    Error err = Error();
+    Configuration config = Configuration();
+    Configuration loaded = Configuration();
     string owned = string("");
     const char *text;
     long long integer_value = 0;
@@ -43,7 +43,7 @@ int main(void) {
     FILE *handle;
 
     status = config.load_text(sample, &err);
-    printf("load %d %d %zu\n", status, err.failed_now(), config.count());
+    printf("load %d %d %zu\n", status, err.has_error(), config.count());
     printf("text %s %s %s\n", config.get_text("name", "fallback"),
            config.get_text("server.host", "fallback"),
            config.get_text("log.level", "fallback"));
@@ -61,7 +61,7 @@ int main(void) {
     status = config.get_integer("server.absent", 42, &integer_value, &err);
     printf("fallback %d %lld\n", status, integer_value);
     status = config.get_integer("name", 7, &integer_value, &err);
-    printf("bad-integer %d %d %lld\n", status, err.failed_now(), integer_value);
+    printf("bad-integer %d %d %lld\n", status, err.has_error(), integer_value);
     printf("integer-null %d\n", config.get_integer("server.port", 0, NULL, &err));
 
     status = config.get_number("server.ratio", 1.0, &number_value, &err);
@@ -69,14 +69,14 @@ int main(void) {
     status = config.get_number("server.absent", 1.5, &number_value, &err);
     printf("number-fallback %d %.1f\n", status, number_value);
     status = config.get_number("name", 1.0, &number_value, &err);
-    printf("bad-number %d %d\n", status, err.failed_now());
+    printf("bad-number %d %d\n", status, err.has_error());
 
     status = config.get_boolean("debug", 0, &boolean_value, &err);
     printf("bool-yes %d %d\n", status, boolean_value);
     status = config.get_boolean("server.enabled", 0, &boolean_value, &err);
     printf("bool-on %d %d\n", status, boolean_value);
     status = config.get_boolean("log.level", 1, &boolean_value, &err);
-    printf("bad-bool %d %d\n", status, err.failed_now());
+    printf("bad-bool %d %d\n", status, err.has_error());
     printf("bool-fallback %d\n", config.get_boolean("absent", 1, &boolean_value, &err));
 
     status = config.get_string("server.host", "none", &owned, &err);
@@ -98,20 +98,20 @@ int main(void) {
     /* Removing a key and removing a missing key. */
     status = config.remove_key("server.port", &err);
     printf("remove %d %d %d %zu\n", status, config.has_key("server.port"),
-           err.failed_now(), config.count());
+           err.has_error(), config.count());
     status = config.remove_key("never.there", &err);
-    printf("remove-missing %d %d\n", status, err.failed_now());
+    printf("remove-missing %d %d\n", status, err.has_error());
     status = config.remove_key(NULL, &err);
     printf("remove-null %d\n", status);
 
     /* A malformed load changes nothing. */
     status = config.load_text("good = 1\n[unterminated\n", &err);
-    printf("bad-load %d %d %zu %s\n", status, err.failed_now(), config.count(),
+    printf("bad-load %d %d %zu %s\n", status, err.has_error(), config.count(),
            config.get_text("good", "absent"));
     status = config.load_text("no-equals-line\n", &err);
-    printf("bad-line %d %s\n", status, err.what());
+    printf("bad-line %d %s\n", status, err.message());
     status = config.load_text(" = value\n", &err);
-    printf("empty-key %d %d\n", status, err.failed_now());
+    printf("empty-key %d %d\n", status, err.has_error());
     status = config.load_text(NULL, &err);
     printf("null-text %d\n", status);
 
@@ -150,10 +150,10 @@ int main(void) {
     fprintf(handle, "[app]\nstarted = true\ncount = 3\n");
     fclose(handle);
     status = loaded.load_file(path, &err);
-    printf("file %d %d %s\n", status, err.failed_now(),
+    printf("file %d %d %s\n", status, err.has_error(),
            loaded.get_text("app.count", "none"));
     status = loaded.load_file("/nonexistent/cplus/path.conf", &err);
-    printf("file-missing %d %d\n", status, err.failed_now());
+    printf("file-missing %d %d\n", status, err.has_error());
     status = loaded.load_file(NULL, &err);
     printf("file-null %d\n", status);
     unlink(path);

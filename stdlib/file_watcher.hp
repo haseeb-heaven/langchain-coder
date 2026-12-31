@@ -1,11 +1,11 @@
 /* C+ standard library: file watcher (portable stat-snapshot polling).
  *
- * A file_watcher records the state of one file or one directory (its direct
+ * A FileWatcher records the state of one file or one directory (its direct
  * children, not recursive) and compares it with the state on the next
  * `refresh`.  Each difference is queued as a change that the caller reads
  * with `next_change`:
  *
- *   file_watcher watcher = file_watcher();
+ *   FileWatcher watcher = FileWatcher();
  *   watcher.watch_path("/some/dir", &err);   // snapshot, no changes queued
  *   watcher.refresh(&err);                   // queue changes since the snapshot
  *   while (watcher.next_change(&kind, name, sizeof(name), &err) == STDLIB_OK)
@@ -51,29 +51,29 @@
 #ifdef _WIN32
 #define FILE_WATCHER_SUPPORTED 0
 
-class file_watcher {
+class FileWatcher {
     int active_flag;
 
-    file_watcher(void) {
+    FileWatcher(void) {
         this->active_flag = 0;
     }
 
-    int watch_path(const char *path, error *err) {
+    int watch_path(const char *path, Error *err) {
         error_reset(err);
         if (path == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "file_watcher::watch_path: null path");
+                           "FileWatcher::watch_path: null path");
             return STDLIB_FAIL;
         }
         error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                   "file_watcher: not supported on this platform");
+                   "FileWatcher: not supported on this platform");
         return STDLIB_FAIL;
     }
 
-    int refresh(error *err) {
+    int refresh(Error *err) {
         error_reset(err);
         error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                   "file_watcher: not supported on this platform");
+                   "FileWatcher: not supported on this platform");
         return STDLIB_FAIL;
     }
 
@@ -81,13 +81,13 @@ class file_watcher {
         return 0;
     }
 
-    int next_change(int *kind, char *name, size_t name_size, error *err) {
+    int next_change(int *kind, char *name, size_t name_size, Error *err) {
         error_reset(err);
         (void)kind;
         (void)name;
         (void)name_size;
         error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                   "file_watcher: not supported on this platform");
+                   "FileWatcher: not supported on this platform");
         return STDLIB_FAIL;
     }
 
@@ -176,19 +176,19 @@ static inline void file_watch_snapshot_release(file_watch_snapshot *snapshot) {
 static inline int file_watch_snapshot_add(file_watch_snapshot *snapshot,
                                           const char *name,
                                           long long modified_nanoseconds,
-                                          long long size, error *err) {
+                                          long long size, Error *err) {
     char *copy;
     if (snapshot->count == snapshot->capacity) {
         size_t next = snapshot->capacity == 0 ? 16u : snapshot->capacity * 2u;
         file_watch_entry *grown;
         if (next < snapshot->capacity ||
             next > STDLIB_ALLOC_LIMIT / sizeof(file_watch_entry)) {
-            error_fail(err, CPLUS_EXIT_BOUNDS, "file_watcher: too many entries");
+            error_fail(err, CPLUS_EXIT_BOUNDS, "FileWatcher: too many entries");
             return STDLIB_FAIL;
         }
         grown = (file_watch_entry *)stdlib_alloc(next * sizeof(file_watch_entry));
         if (grown == NULL) {
-            error_fail(err, CPLUS_EXIT_RESOURCE, "file_watcher: out of memory");
+            error_fail(err, CPLUS_EXIT_RESOURCE, "FileWatcher: out of memory");
             return STDLIB_FAIL;
         }
         if (snapshot->entries != NULL) {
@@ -201,7 +201,7 @@ static inline int file_watch_snapshot_add(file_watch_snapshot *snapshot,
     }
     copy = file_watch_duplicate_name(name);
     if (copy == NULL) {
-        error_fail(err, CPLUS_EXIT_RESOURCE, "file_watcher: out of memory");
+        error_fail(err, CPLUS_EXIT_RESOURCE, "FileWatcher: out of memory");
         return STDLIB_FAIL;
     }
     snapshot->entries[snapshot->count].name = copy;
@@ -230,11 +230,11 @@ static inline long file_watch_snapshot_find(const file_watch_snapshot *snapshot,
  * direct children of the directory (mode 2). */
 static inline int file_watch_capture(const char *path, int mode,
                                      file_watch_snapshot *snapshot,
-                                     error *err) {
+                                     Error *err) {
     struct stat info;
     if (stat(path, &info) != 0) {
         error_fail(err, CPLUS_EXIT_IO,
-                   "file_watcher: cannot stat the watched path");
+                   "FileWatcher: cannot stat the watched path");
         return STDLIB_FAIL;
     }
     if (mode == 1) {
@@ -242,7 +242,7 @@ static inline int file_watch_capture(const char *path, int mode,
         base = base != NULL ? base + 1 : path;
         if (base[0] == '\0') {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                       "file_watcher: watched file has no base name");
+                       "FileWatcher: watched file has no base name");
             return STDLIB_FAIL;
         }
         return file_watch_snapshot_add(snapshot, base,
@@ -255,7 +255,7 @@ static inline int file_watch_capture(const char *path, int mode,
         int status = STDLIB_OK;
         if (directory == NULL) {
             error_fail(err, CPLUS_EXIT_IO,
-                       "file_watcher: cannot read the watched directory");
+                       "FileWatcher: cannot read the watched directory");
             return STDLIB_FAIL;
         }
         while ((item = readdir(directory)) != NULL) {
@@ -269,7 +269,7 @@ static inline int file_watch_capture(const char *path, int mode,
                 file_watch_snapshot_release(snapshot);
                 closedir(directory);
                 error_fail(err, CPLUS_EXIT_BOUNDS,
-                           "file_watcher: path too long");
+                           "FileWatcher: path too long");
                 return STDLIB_FAIL;
             }
             if (stat(joined, &child) != 0)
@@ -291,7 +291,7 @@ static inline int file_watch_capture(const char *path, int mode,
     }
 }
 
-class file_watcher {
+class FileWatcher {
     char *path;
     int mode;
     file_watch_snapshot current;
@@ -299,7 +299,7 @@ class file_watcher {
     size_t change_count;
     size_t change_capacity;
 
-    file_watcher(void) {
+    FileWatcher(void) {
         this->path = (char *)0;
         this->mode = 0;
         this->current.entries = (file_watch_entry *)0;
@@ -310,7 +310,7 @@ class file_watcher {
         this->change_capacity = 0;
     }
 
-    int append_change(int kind, const char *name, error *err) {
+    int append_change(int kind, const char *name, Error *err) {
         char *copy;
         if (this->change_count == this->change_capacity) {
             size_t next = this->change_capacity == 0 ? 16u : this->change_capacity * 2u;
@@ -318,13 +318,13 @@ class file_watcher {
             if (next < this->change_capacity ||
                 next > STDLIB_ALLOC_LIMIT / sizeof(file_watch_change)) {
                 error_fail(err, CPLUS_EXIT_BOUNDS,
-                           "file_watcher: too many pending changes");
+                           "FileWatcher: too many pending changes");
                 return STDLIB_FAIL;
             }
             grown = (file_watch_change *)stdlib_alloc(next * sizeof(file_watch_change));
             if (grown == NULL) {
                 error_fail(err, CPLUS_EXIT_RESOURCE,
-                           "file_watcher: out of memory");
+                           "FileWatcher: out of memory");
                 return STDLIB_FAIL;
             }
             if (this->changes != NULL) {
@@ -337,7 +337,7 @@ class file_watcher {
         }
         copy = file_watch_duplicate_name(name);
         if (copy == NULL) {
-            error_fail(err, CPLUS_EXIT_RESOURCE, "file_watcher: out of memory");
+            error_fail(err, CPLUS_EXIT_RESOURCE, "FileWatcher: out of memory");
             return STDLIB_FAIL;
         }
         this->changes[this->change_count].kind = kind;
@@ -361,29 +361,29 @@ class file_watcher {
 
     /* Start watching one regular file or one directory.  Replaces any
      * previous watch.  The first snapshot queues no changes. */
-    int watch_path(const char *target, error *err) {
+    int watch_path(const char *target, Error *err) {
         struct stat info;
         char *copy;
         file_watch_snapshot fresh;
         error_reset(err);
         if (target == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "file_watcher::watch_path: null path");
+                           "FileWatcher::watch_path: null path");
             return STDLIB_FAIL;
         }
         if (stat(target, &info) != 0) {
             error_fail(err, CPLUS_EXIT_IO,
-                       "file_watcher::watch_path: cannot stat path");
+                       "FileWatcher::watch_path: cannot stat path");
             return STDLIB_FAIL;
         }
         if (!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode)) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                       "file_watcher::watch_path: not a regular file or directory");
+                       "FileWatcher::watch_path: not a regular file or directory");
             return STDLIB_FAIL;
         }
         copy = file_watch_duplicate_name(target);
         if (copy == NULL) {
-            error_fail(err, CPLUS_EXIT_RESOURCE, "file_watcher: out of memory");
+            error_fail(err, CPLUS_EXIT_RESOURCE, "FileWatcher: out of memory");
             return STDLIB_FAIL;
         }
         file_watch_snapshot_init(&fresh);
@@ -403,14 +403,14 @@ class file_watcher {
     /* Compare the watched path with the previous snapshot and queue the
      * differences.  Returns the number of changes queued by this call (0 for
      * no change) or STDLIB_FAIL on error. */
-    int refresh(error *err) {
+    int refresh(Error *err) {
         file_watch_snapshot fresh;
         size_t index;
         int added = 0;
         error_reset(err);
         if (this->mode == 0 || this->path == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_UNSUPPORTED,
-                           "file_watcher::refresh: no path is being watched");
+                           "FileWatcher::refresh: no path is being watched");
             return STDLIB_FAIL;
         }
         file_watch_snapshot_init(&fresh);
@@ -472,13 +472,13 @@ class file_watcher {
     /* Pop the oldest queued change.  Returns STDLIB_OK and fills `kind` and
      * the base file name, STDLIB_EOF when the queue is empty, or STDLIB_FAIL
      * on an invalid argument or a name that does not fit `name_size`. */
-    int next_change(int *kind, char *name, size_t name_size, error *err) {
+    int next_change(int *kind, char *name, size_t name_size, Error *err) {
         size_t length;
         size_t position;
         error_reset(err);
         if (kind == NULL || name == NULL || name_size == 0) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "file_watcher::next_change: null output");
+                           "FileWatcher::next_change: null output");
             return STDLIB_FAIL;
         }
         if (this->change_count == 0)
@@ -486,7 +486,7 @@ class file_watcher {
         length = strlen(this->changes[0].name);
         if (length + 1u > name_size) {
             error_fail(err, CPLUS_EXIT_BOUNDS,
-                       "file_watcher::next_change: name buffer too small");
+                       "FileWatcher::next_change: name buffer too small");
             return STDLIB_FAIL;
         }
         memcpy(name, this->changes[0].name, length + 1u);

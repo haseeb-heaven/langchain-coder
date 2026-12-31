@@ -25,7 +25,7 @@ remove 0 0 0 9
 remove-missing 0 0
 remove-null -1
 bad-load -1 1 9 absent
-bad-line -1 configuration: line 1: expected key = value
+bad-line -1 Configuration: line 1: expected key = value
 empty-key -1 1
 null-text -1
 env 0 2 example.org false c-plus

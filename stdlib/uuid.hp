@@ -113,19 +113,19 @@ static inline void uuid_char_set(char *out, size_t position, char value) {
     __builtin_memcpy(out + position, &value, sizeof(value));
 }
 
-class uuid {
+class UUID {
     unsigned char bytes[UUID_BYTE_SIZE];
 
-    /* A default-constructed uuid is the nil UUID (all zero bits). */
-    uuid(void) {
+    /* A default-constructed UUID is the nil UUID (all zero bits). */
+    UUID(void) {
         int index;
         for (index = 0; index < UUID_BYTE_SIZE; index++)
             this->bytes[index] = 0;
     }
 
-    /* Parse canonical text into this uuid.  On failure this uuid is left
+    /* Parse canonical text into this UUID.  On failure this UUID is left
      * exactly as it was. */
-    int parse(const char *text, error *err) {
+    int parse(const char *text, Error *err) {
         unsigned char parsed[UUID_BYTE_SIZE];
         const char *digits;
         size_t length;
@@ -135,7 +135,7 @@ class uuid {
         error_reset(err);
         if (text == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "uuid::parse: null text");
+                           "UUID::parse: null text");
             return STDLIB_FAIL;
         }
         length = strlen(text);
@@ -146,7 +146,7 @@ class uuid {
             length = 36;
         } else if (length != 36) {
             error_fail(err, CPLUS_EXIT_CONVERSION,
-                       "uuid::parse: text is not 36 characters");
+                       "UUID::parse: text is not 36 characters");
             return STDLIB_FAIL;
         }
         for (index = 0; index < UUID_BYTE_SIZE; index++) {
@@ -170,7 +170,7 @@ class uuid {
         }
         if (!valid || position != 36) {
             error_fail(err, CPLUS_EXIT_CONVERSION,
-                       "uuid::parse: malformed hexadecimal layout");
+                       "UUID::parse: malformed hexadecimal layout");
             return STDLIB_FAIL;
         }
         for (index = 0; index < UUID_BYTE_SIZE; index++)
@@ -180,21 +180,21 @@ class uuid {
 
     /* Write the canonical lowercase text.  `size` must be at least
      * UUID_TEXT_SIZE (37).  On failure `out` holds an empty string. */
-    int to_text(char *out, size_t size, error *err) {
+    int to_text(char *out, size_t size, Error *err) {
         static const char hexdigits[] = "0123456789abcdef";
         size_t position = 0;
         size_t index;
         error_reset(err);
         if (out == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "uuid::to_text: null buffer");
+                           "UUID::to_text: null buffer");
             return STDLIB_FAIL;
         }
         if (size < UUID_TEXT_SIZE) {
             if (size > 0)
                 uuid_char_set(out, 0, '\0');
             error_fail(err, CPLUS_EXIT_BOUNDS,
-                       "uuid::to_text: buffer smaller than UUID_TEXT_SIZE");
+                       "UUID::to_text: buffer smaller than UUID_TEXT_SIZE");
             return STDLIB_FAIL;
         }
         for (index = 0; index < UUID_BYTE_SIZE; index++) {
@@ -211,7 +211,7 @@ class uuid {
     /* Owned C+ string with the canonical lowercase text. */
     string text(void) {
         char buffer[UUID_TEXT_SIZE];
-        error local_error = error();
+        Error local_error = Error();
         string result = string("");
         if (this->to_text(buffer, sizeof(buffer), &local_error) == STDLIB_OK)
             result.append(buffer);
@@ -219,7 +219,7 @@ class uuid {
     }
 
     /* 1 when both UUIDs have the same 16 bytes. */
-    int equals(const uuid *other) {
+    int equals(const UUID *other) {
         if (other == NULL)
             return 0;
         return memcmp(this->bytes, other->bytes, UUID_BYTE_SIZE) == 0 ? 1 : 0;
@@ -252,16 +252,16 @@ class uuid {
     }
 
     /* Copy the 16 raw bytes to `out`; `size` must be at least 16. */
-    int to_bytes(unsigned char *out, size_t size, error *err) {
+    int to_bytes(unsigned char *out, size_t size, Error *err) {
         error_reset(err);
         if (out == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "uuid::to_bytes: null buffer");
+                           "UUID::to_bytes: null buffer");
             return STDLIB_FAIL;
         }
         if (size < UUID_BYTE_SIZE) {
             error_fail(err, CPLUS_EXIT_BOUNDS,
-                       "uuid::to_bytes: buffer smaller than UUID_BYTE_SIZE");
+                       "UUID::to_bytes: buffer smaller than UUID_BYTE_SIZE");
             return STDLIB_FAIL;
         }
         memcpy(out, this->bytes, UUID_BYTE_SIZE);
@@ -269,16 +269,16 @@ class uuid {
     }
 
     /* Take the 16 raw bytes in network (big-endian) order. */
-    int from_bytes(const unsigned char *data, size_t size, error *err) {
+    int from_bytes(const unsigned char *data, size_t size, Error *err) {
         error_reset(err);
         if (data == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "uuid::from_bytes: null data");
+                           "UUID::from_bytes: null data");
             return STDLIB_FAIL;
         }
         if (size != UUID_BYTE_SIZE) {
             error_fail(err, CPLUS_EXIT_CONVERSION,
-                       "uuid::from_bytes: size must be UUID_BYTE_SIZE");
+                       "UUID::from_bytes: size must be UUID_BYTE_SIZE");
             return STDLIB_FAIL;
         }
         memcpy(this->bytes, data, UUID_BYTE_SIZE);
@@ -300,14 +300,14 @@ class uuid {
         return (long long)milliseconds;
     }
 
-    /* Generate a random (version 4) UUID.  On failure this uuid is unchanged
+    /* Generate a random (version 4) UUID.  On failure this UUID is unchanged
      * and `err` reports CPLUS_EXIT_IO. */
-    int generate_random(error *err) {
+    int generate_random(Error *err) {
         unsigned char fresh[UUID_BYTE_SIZE];
         error_reset(err);
         if (uuid_os_random_bytes(fresh, UUID_BYTE_SIZE) != STDLIB_OK) {
             error_fail(err, CPLUS_EXIT_IO,
-                       "uuid::generate_random: no operating system entropy");
+                       "UUID::generate_random: no operating system entropy");
             return STDLIB_FAIL;
         }
         fresh[6] = (unsigned char)((fresh[6] & 0x0f) | 0x40);
@@ -319,19 +319,19 @@ class uuid {
     /* Generate a time-ordered (version 7) UUID: Unix milliseconds in the
      * first 48 bits, then random bits.  Two calls in the same millisecond
      * differ in their random tail but are not guaranteed to sort. */
-    int generate_time(error *err) {
+    int generate_time(Error *err) {
         unsigned char fresh[UUID_BYTE_SIZE];
         unsigned long long milliseconds;
         struct timespec now;
         error_reset(err);
         if (clock_gettime(CLOCK_REALTIME, &now) != 0) {
             error_fail(err, CPLUS_EXIT_IO,
-                       "uuid::generate_time: realtime clock unavailable");
+                       "UUID::generate_time: realtime clock unavailable");
             return STDLIB_FAIL;
         }
         if (uuid_os_random_bytes(fresh, UUID_BYTE_SIZE) != STDLIB_OK) {
             error_fail(err, CPLUS_EXIT_IO,
-                       "uuid::generate_time: no operating system entropy");
+                       "UUID::generate_time: no operating system entropy");
             return STDLIB_FAIL;
         }
         milliseconds = (unsigned long long)now.tv_sec * 1000ULL +
@@ -348,8 +348,8 @@ class uuid {
         return STDLIB_OK;
     }
 
-    /* Deep copy of another uuid (a null source leaves this uuid nil). */
-    void copy_from(const uuid *other) {
+    /* Deep copy of another UUID (a null source leaves this UUID nil). */
+    void copy_from(const UUID *other) {
         int index;
         if (other == NULL) {
             for (index = 0; index < UUID_BYTE_SIZE; index++)

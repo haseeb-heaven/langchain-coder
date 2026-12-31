@@ -1,11 +1,11 @@
 /* C+ standard library: read-only and read/write memory-mapped files.
  *
- * A memory_mapped_file maps a whole regular file into the process address
+ * A MemoryMappedFile maps a whole regular file into the process address
  * space with the operating system's mmap.  The view is borrowed: it lives
  * until `drop` (or the destructor) unmaps it, and no copy of the file is
  * made.
  *
- *   memory_mapped_file view = memory_mapped_file();
+ *   MemoryMappedFile view = MemoryMappedFile();
  *   view.open_readonly("data.bin", &err);
  *   const unsigned char *bytes = view.data();
  *   size_t length = view.size();
@@ -47,34 +47,34 @@
 
 #define MEMORY_MAPPED_FILE_SUPPORTED 0
 
-class memory_mapped_file {
+class MemoryMappedFile {
     int open_flag;
 
-    memory_mapped_file(void) {
+    MemoryMappedFile(void) {
         this->open_flag = 0;
     }
 
-    int open_readonly(const char *path, error *err) {
+    int open_readonly(const char *path, Error *err) {
         error_reset(err);
         if (path == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "memory_mapped_file: null path");
+                           "MemoryMappedFile: null path");
             return STDLIB_FAIL;
         }
         error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                   "memory_mapped_file: not supported on this platform");
+                   "MemoryMappedFile: not supported on this platform");
         return STDLIB_FAIL;
     }
 
-    int open_readwrite(const char *path, error *err) {
+    int open_readwrite(const char *path, Error *err) {
         error_reset(err);
         if (path == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "memory_mapped_file: null path");
+                           "MemoryMappedFile: null path");
             return STDLIB_FAIL;
         }
         error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                   "memory_mapped_file: not supported on this platform");
+                   "MemoryMappedFile: not supported on this platform");
         return STDLIB_FAIL;
     }
 
@@ -98,10 +98,10 @@ class memory_mapped_file {
         return 0;
     }
 
-    int sync(error *err) {
+    int sync(Error *err) {
         error_reset(err);
         error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                   "memory_mapped_file: not supported on this platform");
+                   "MemoryMappedFile: not supported on this platform");
         return STDLIB_FAIL;
     }
 
@@ -120,20 +120,20 @@ class memory_mapped_file {
 
 #define MEMORY_MAPPED_FILE_SUPPORTED 1
 
-class memory_mapped_file {
+class MemoryMappedFile {
     unsigned char *mapped;
     size_t mapped_size;
     int writable;
     int open_flag;
 
-    memory_mapped_file(void) {
+    MemoryMappedFile(void) {
         this->mapped = (unsigned char *)0;
         this->mapped_size = 0;
         this->writable = 0;
         this->open_flag = 0;
     }
 
-    int open_common(const char *path, int writable_mode, error *err) {
+    int open_common(const char *path, int writable_mode, Error *err) {
         int descriptor;
         struct stat info;
         size_t length;
@@ -141,36 +141,36 @@ class memory_mapped_file {
         error_reset(err);
         if (path == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
-                           "memory_mapped_file: null path");
+                           "MemoryMappedFile: null path");
             return STDLIB_FAIL;
         }
         if (this->open_flag) {
             error_fail(err, CPLUS_EXIT_OWNERSHIP,
-                       "memory_mapped_file: a file is already mapped; drop it first");
+                       "MemoryMappedFile: a file is already mapped; drop it first");
             return STDLIB_FAIL;
         }
         descriptor = open(path, writable_mode ? O_RDWR : O_RDONLY);
         if (descriptor < 0) {
             error_fail(err, CPLUS_EXIT_IO,
-                       "memory_mapped_file: cannot open file");
+                       "MemoryMappedFile: cannot open file");
             return STDLIB_FAIL;
         }
         if (fstat(descriptor, &info) != 0) {
             close(descriptor);
             error_fail(err, CPLUS_EXIT_IO,
-                       "memory_mapped_file: cannot stat file");
+                       "MemoryMappedFile: cannot stat file");
             return STDLIB_FAIL;
         }
         if (!S_ISREG(info.st_mode)) {
             close(descriptor);
             error_fail(err, CPLUS_EXIT_UNSUPPORTED,
-                       "memory_mapped_file: only regular files can be mapped");
+                       "MemoryMappedFile: only regular files can be mapped");
             return STDLIB_FAIL;
         }
         if (info.st_size < 0) {
             close(descriptor);
             error_fail(err, CPLUS_EXIT_IO,
-                       "memory_mapped_file: negative file size");
+                       "MemoryMappedFile: negative file size");
             return STDLIB_FAIL;
         }
         length = (size_t)info.st_size;
@@ -187,7 +187,7 @@ class memory_mapped_file {
                     writable_mode ? MAP_SHARED : MAP_PRIVATE, descriptor, 0);
         close(descriptor);
         if (view == MAP_FAILED) {
-            error_fail(err, CPLUS_EXIT_IO, "memory_mapped_file: mmap failed");
+            error_fail(err, CPLUS_EXIT_IO, "MemoryMappedFile: mmap failed");
             return STDLIB_FAIL;
         }
         this->mapped = (unsigned char *)view;
@@ -198,13 +198,13 @@ class memory_mapped_file {
     }
 
     /* Map an existing file read-only. */
-    int open_readonly(const char *path, error *err) {
+    int open_readonly(const char *path, Error *err) {
         return this->open_common(path, 0, err);
     }
 
     /* Map an existing file read/write (MAP_SHARED); the file is not created
      * and is never truncated or resized. */
-    int open_readwrite(const char *path, error *err) {
+    int open_readwrite(const char *path, Error *err) {
         return this->open_common(path, 1, err);
     }
 
@@ -235,17 +235,17 @@ class memory_mapped_file {
 
     /* Flush a read/write mapping to the file with msync(MS_SYNC).  A
      * read-only or empty mapping has nothing to flush and succeeds. */
-    int sync(error *err) {
+    int sync(Error *err) {
         error_reset(err);
         if (!this->open_flag) {
             error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_UNSUPPORTED,
-                           "memory_mapped_file::sync: no file is mapped");
+                           "MemoryMappedFile::sync: no file is mapped");
             return STDLIB_FAIL;
         }
         if (!this->writable || this->mapped == NULL)
             return STDLIB_OK;
         if (msync((void *)this->mapped, this->mapped_size, MS_SYNC) != 0) {
-            error_fail(err, CPLUS_EXIT_IO, "memory_mapped_file::sync: msync failed");
+            error_fail(err, CPLUS_EXIT_IO, "MemoryMappedFile::sync: msync failed");
             return STDLIB_FAIL;
         }
         return STDLIB_OK;

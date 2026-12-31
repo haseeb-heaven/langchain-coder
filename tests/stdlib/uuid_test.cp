@@ -7,10 +7,10 @@
 #include "stdlib/uuid.hp"
 
 int main(void) {
-    error err = error();
-    uuid value = uuid();
-    uuid other = uuid();
-    uuid parsed = uuid();
+    Error err = Error();
+    UUID value = UUID();
+    UUID other = UUID();
+    UUID parsed = UUID();
     char text[UUID_TEXT_SIZE];
     char small[8];
     unsigned char bytes[UUID_BYTE_SIZE];
@@ -19,7 +19,7 @@ int main(void) {
     string owned = string("");
     int status;
 
-    /* A default uuid is the nil UUID. */
+    /* A default UUID is the nil UUID. */
     printf("nil %d %d %d\n", value.is_nil(), value.version(), value.variant());
     status = value.to_text(text, sizeof(text), &err);
     printf("nil-text %d %s\n", status, text);
@@ -40,18 +40,18 @@ int main(void) {
 
     /* Malformed text is rejected and leaves the destination unchanged. */
     status = other.parse("123e4567-e89b-12d3-a456-42661417400", &err);
-    printf("short %d %d %s\n", status, err.failed_now(), err.what());
+    printf("short %d %d %s\n", status, err.has_error(), err.message());
     status = other.parse("123e4567-e89b-12d3-a456-42661417400g", &err);
-    printf("badhex %d %d\n", status, err.failed_now());
+    printf("badhex %d %d\n", status, err.has_error());
     status = other.parse("123e4567-e89b-12d3-a456426614174000", &err);
-    printf("dash %d %d\n", status, err.failed_now());
+    printf("dash %d %d\n", status, err.has_error());
     status = other.parse(NULL, &err);
-    printf("null-text %d %d\n", status, err.failed_now());
+    printf("null-text %d %d\n", status, err.has_error());
     printf("unchanged %d\n", parsed.equals(&other));
 
     /* Formatting bounds and byte access. */
     status = parsed.to_text(small, sizeof(small), &err);
-    printf("small %d %d '%s'\n", status, err.failed_now(), small);
+    printf("small %d %d '%s'\n", status, err.has_error(), small);
     status = parsed.to_text(NULL, UUID_TEXT_SIZE, &err);
     printf("null-out %d\n", status);
     status = parsed.to_bytes(bytes, sizeof(bytes), &err);

@@ -7,9 +7,9 @@
 #include "stdlib/memory_mapped_file.hp"
 
 int main(void) {
-    error err = error();
-    memory_mapped_file view = memory_mapped_file();
-    memory_mapped_file writer = memory_mapped_file();
+    Error err = Error();
+    MemoryMappedFile view = MemoryMappedFile();
+    MemoryMappedFile writer = MemoryMappedFile();
     char path[] = "/tmp/cplus_mapped_test_XXXXXX";
     char empty_path[] = "/tmp/cplus_mapped_empty_XXXXXX";
     int descriptor;
@@ -39,9 +39,9 @@ int main(void) {
            memcmp(bytes, content, content_size) == 0 ? "match" : "differ");
     printf("mutable %d\n", view.mutable_data() == NULL);
     status = view.sync(&err);
-    printf("sync-readonly %d %d\n", status, err.failed_now());
+    printf("sync-readonly %d %d\n", status, err.has_error());
     status = view.open_readonly(path, &err);
-    printf("already-open %d %d\n", status, err.failed_now());
+    printf("already-open %d %d\n", status, err.has_error());
     view.drop();
     printf("after-drop %d %zu %d\n", view.is_open(), view.size(),
            view.data() == NULL);
@@ -57,7 +57,7 @@ int main(void) {
         return 12;
     writable[0] = 'D';
     status = writer.sync(&err);
-    printf("sync-write %d %d\n", status, err.failed_now());
+    printf("sync-write %d %d\n", status, err.has_error());
     writer.drop();
 
     status = view.open_readonly(path, &err);
@@ -78,15 +78,15 @@ int main(void) {
 
     /* Error contracts. */
     status = view.open_readonly("/nonexistent/cplus/file.bin", &err);
-    printf("missing %d %d %d\n", status, err.failed_now(), view.is_open());
+    printf("missing %d %d %d\n", status, err.has_error(), view.is_open());
     status = view.open_readonly("/tmp", &err);
-    printf("directory %d %d\n", status, err.failed_now());
+    printf("directory %d %d\n", status, err.has_error());
     status = view.open_readonly(NULL, &err);
     printf("null %d\n", status);
     status = view.sync(&err);
-    printf("sync-closed %d %d\n", status, err.failed_now());
+    printf("sync-closed %d %d\n", status, err.has_error());
     status = writer.open_readwrite("/nonexistent/cplus/file.bin", &err);
-    printf("missing-write %d %d\n", status, err.failed_now());
+    printf("missing-write %d %d\n", status, err.has_error());
     writer.drop();
 
     unlink(path);

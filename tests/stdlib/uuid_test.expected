@@ -6,7 +6,7 @@ parse-text 123e4567-e89b-12d3-a456-426614174000
 upper 0 1
 braced 0 1
 text 0 123e4567-e89b-12d3-a456-426614174000
-short -1 1 uuid::parse: text is not 36 characters
+short -1 1 UUID::parse: text is not 36 characters
 badhex -1 1
 dash -1 1
 null-text -1 1
