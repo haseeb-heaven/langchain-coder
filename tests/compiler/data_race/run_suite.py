@@ -80,6 +80,14 @@ UNSAFE = [
      "int main(void){ struct scratch local = {0}; pthread_t t; "
      "pthread_create(&t,0,w,&local); pthread_join(t,0); return 0; }\n",
      "stack borrow passed to thread: 'local'"),
+    # stdlib/thread.hp: the class wrapper lowers to thread_start and must be
+    # covered by the same stack-borrow check as raw pthread_create.
+    ("unsafe_thread_start_stack_borrow",
+     "#include \"cplus/cplus.h\"\n#include \"stdlib/thread.hp\"\n"
+     "static void *w(void *p){ int *v = (int *)p; *v = 1; return 0; }\n"
+     "int main(void){ error e = error(); int local = 0; thread t = thread(); "
+     "t.start(w, &local, &e); t.join(0, &e); return local; }\n",
+     "stack borrow passed to thread: 'local'"),
 ]
 
 SAFE = [
