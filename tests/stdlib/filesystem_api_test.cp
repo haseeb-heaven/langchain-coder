@@ -374,6 +374,58 @@ int main(void) {
           "copy-inside-refused");
     err.clear();
 
+    /* Low-level helper entry points: the static coverage scanner counts
+     * every top-level inline function in the header, so exercise each helper
+     * directly as well as through the public classes. */
+    string helperNormalized = filesystem_normalize_string("a/./b/../c");
+    check(strcmp(helperNormalized.c_str(), "a/c") == 0, "helper-normalize");
+    check(filesystem_byte_at("abc", 1) == 'b', "helper-byte-at");
+    string helperName = filesystem_filename_string("/x/y/z.txt");
+    check(strcmp(helperName.c_str(), "z.txt") == 0, "helper-filename");
+    check(filesystem_is_directory_path(CPLUS_TEST_ROOT "/a") == 1,
+          "helper-is-directory");
+    check(filesystem_is_file_path(CPLUS_TEST_ROOT "/a/file.txt") == 1,
+          "helper-is-file");
+    string helperStem = filesystem_stem_string("/x/y/archive.tar.gz");
+    check(strcmp(helperStem.c_str(), "archive.tar") == 0, "helper-stem");
+    string helperExt = filesystem_extension_string("/x/y/archive.tar.gz");
+    check(strcmp(helperExt.c_str(), ".gz") == 0, "helper-extension");
+    string helperParent = filesystem_parent_string("/x/y/z");
+    check(strcmp(helperParent.c_str(), "/x/y") == 0, "helper-parent");
+
+    PathList directList = PathList();
+    check(directList.is_empty(), "pathlist-ctor-empty");
+    check(directList.push_back("b") == 0, "pathlist-push-b");
+    check(directList.push_back("a") == 0, "pathlist-push-a");
+    directList.sort();
+    Path firstSorted = directList.at(0);
+    check(strcmp(firstSorted.c_str(), "a") == 0, "pathlist-sort");
+
+    error listErr = error();
+    PathList listed = filesystem_list_directory(CPLUS_TEST_ROOT "/a", &listErr);
+    check(listErr.ok() && listed.size() > 0, "helper-list-directory");
+
+    error createAllErr = error();
+    check(filesystem_create_all(CPLUS_TEST_ROOT "/helpers/deep", &createAllErr) ==
+              STDLIB_OK,
+          "helper-create-all");
+    Directory helperDir = Directory(CPLUS_TEST_ROOT "/helpers");
+    check(helperDir.exists(), "helper-create-all-exists");
+    error removeTreeErr = error();
+    check(filesystem_remove_tree(CPLUS_TEST_ROOT "/helpers", &removeTreeErr) ==
+              STDLIB_OK,
+          "helper-remove-tree");
+    check(!helperDir.exists(), "helper-remove-tree-gone");
+
+    error iteratorErr = error();
+    DirectoryIterator rawIterator =
+        DirectoryIterator(CPLUS_TEST_ROOT "/a", &iteratorErr);
+    check(rawIterator.valid(), "iterator-ctor-valid");
+    rawIterator.drop();
+
+    FileMetadata helperMeta = filesystem_metadata(CPLUS_TEST_ROOT "/a/file.txt");
+    check(helperMeta.exists() && helperMeta.is_file(), "helper-metadata");
+
     check(base.remove_all(&err) == STDLIB_OK, "final-remove-all");
     check(!base.exists(), "final-gone");
     println("FILESYSTEM_API checks={} failures={}", checks, failures);
