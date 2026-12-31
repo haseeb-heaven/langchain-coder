@@ -331,8 +331,12 @@ plannedOutputPaths(const DriverOptions &opts,
   }
   if (!opts.output.empty())
     add(opts.output);
+  else if (opts.target == TargetKind::Wasm32Wasi)
+    add("a.wasm");
+  else if (opts.target == TargetKind::Wasm32Emscripten)
+    add("a.html");
   else
-    add(opts.target == TargetKind::Wasm32Wasi ? "a.wasm" : "a.out");
+    add("a.out");
   return paths;
 }
 
@@ -1296,8 +1300,11 @@ static Sanitizer effectiveSanitizer(const DriverOptions &opts) {
     return Sanitizer::None;
   // The pinned WASI sysroot carries no sanitizer runtime. An implicit default
   // is dropped here; an explicit request is rejected in runDriver() instead
-  // of silently building without the requested instrumentation.
-  if (opts.target == TargetKind::Wasm32Wasi && !opts.sanitizerExplicit)
+  // of silently building without the requested instrumentation. The browser
+  // target has the same contract for the same reason.
+  if ((opts.target == TargetKind::Wasm32Wasi ||
+       opts.target == TargetKind::Wasm32Emscripten) &&
+      !opts.sanitizerExplicit)
     return Sanitizer::None;
 #if defined(_WIN32)
   // The official LLVM Windows packages ship no usable UBSan runtime (the x64
@@ -2092,6 +2099,190 @@ static std::vector<std::string> wasmBackendFlags(const std::string &sysroot,
   return flags;
 }
 
+/// Emscripten toolchain for the browser target. The pinned minimum is the
+/// first release that ships both the SDL3 port and the emdawnwebgpu remote
+/// port (the WebGPU C API); an older toolchain is diagnosed up front instead
+/// of failing later inside the port machinery.
+static const int kEmscriptenMinMajor = 4;
+static const int kEmscriptenMinMinor = 0;
+static const int kEmscriptenMinPatch = 10;
+
+/// First line of `<emcc> --version`.
+static std::string emscriptenVersionBanner(const std::string &emcc) {
+  llvm::SmallString<256> outPath;
+  if (llvm::sys::fs::createTemporaryFile("cplus-emccver", ".txt", outPath))
+    return std::string();
+  TempFile guard;
+  guard.path = outPath.str().str();
+  std::vector<llvm::StringRef> argv;
+  argv.push_back(emcc);
+  argv.push_back("--version");
+  std::optional<llvm::StringRef> redirects[3] = {
+      std::nullopt, llvm::StringRef(outPath.str()), std::nullopt};
+  int rc = llvm::sys::ExecuteAndWait(
+      emcc, argv, std::nullopt,
+      llvm::ArrayRef<std::optional<llvm::StringRef>>(redirects), 0, 0);
+  if (rc != 0)
+    return std::string();
+  std::ifstream in(outPath.str().str());
+  std::string line;
+  std::getline(in, line);
+  return line;
+}
+
+/// Pull "major.minor.patch" out of an `emcc --version` banner such as
+/// `emcc (Emscripten gcc/clang-like replacement ...) 7.0.5-git`.
+static bool parseEmscriptenVersion(const std::string &banner, int *major,
+                                   int *minor, int *patch) {
+  size_t pos = banner.rfind(')');
+  std::string rest =
+      pos == std::string::npos ? banner : banner.substr(pos + 1);
+  size_t start = rest.find_first_of("0123456789");
+  if (start == std::string::npos)
+    return false;
+  int a = 0, b = 0, c = 0;
+  if (std::sscanf(rest.c_str() + start, "%d.%d.%d", &a, &b, &c) < 1)
+    return false;
+  *major = a;
+  *minor = b;
+  *patch = c;
+  return true;
+}
+
+/// Resolve `emcc` for --target=wasm32-emscripten. Order: CPLUS_EMSCRIPTEN
+/// (an emcc path or a directory containing emcc; ignored in STRICT like the
+/// other environment overrides), an active emsdk (EMSDK), PATH, and the usual
+/// install prefixes. An explicit CPLUS_EMSCRIPTEN path is returned as-is even
+/// when it is missing, so validation can name the broken path.
+static std::string findEmscriptenCompiler() {
+  if (!g_strictSafePaths) {
+    std::string env = envOr("CPLUS_EMSCRIPTEN");
+    if (!env.empty()) {
+      if (!llvm::sys::fs::is_directory(env))
+        return env;
+      for (const char *rel : {"emcc", "bin/emcc", "upstream/emscripten/emcc",
+                              "emscripten/emcc"}) {
+        std::string cand = joinPath(env, rel);
+        if (fileExists(cand))
+          return cand;
+      }
+      return joinPath(env, "emcc");
+    }
+    std::string emsdk = envOr("EMSDK");
+    if (!emsdk.empty()) {
+      for (const char *rel : {"upstream/emscripten/emcc",
+                              "emscripten/emcc", "emcc"}) {
+        std::string cand = joinPath(emsdk, rel);
+        if (fileExists(cand))
+          return cand;
+      }
+    }
+  }
+  if (auto found = llvm::sys::findProgramByName("emcc"))
+    return *found;
+  for (const char *cand : {"/opt/homebrew/bin/emcc", "/usr/local/bin/emcc",
+                           "/usr/bin/emcc"}) {
+    if (fileExists(cand))
+      return cand;
+  }
+  return std::string();
+}
+
+/// The C++ linker driver (`em++`) beside emcc. The emdawnwebgpu port and the
+/// C++ runtime it pulls in require a C++ link, so the browser target links
+/// through em++ while each translation unit is still compiled as C.
+static std::string emscriptenLinkerFor(const std::string &emcc) {
+  std::string dir = llvm::sys::path::parent_path(emcc).str();
+  if (dir.empty())
+    return std::string();
+  std::string emxx = joinPath(dir, "em++");
+  return fileExists(emxx) ? emxx : std::string();
+}
+
+/// Diagnose the toolchain version and return the banner when it is new enough
+/// to provide the SDL3 and emdawnwebgpu ports the target compiles against.
+static bool emscriptenVersionCompatible(const std::string &emcc,
+                                        std::string *versionOut,
+                                        std::string *error) {
+  std::string banner = emscriptenVersionBanner(emcc);
+  if (versionOut)
+    *versionOut = banner;
+  if (banner.empty()) {
+    if (error)
+      *error = "target wasm32-emscripten could not run '" + emcc +
+               " --version' to determine the Emscripten version";
+    return false;
+  }
+  int major = 0, minor = 0, patch = 0;
+  if (!parseEmscriptenVersion(banner, &major, &minor, &patch)) {
+    if (error)
+      *error = "target wasm32-emscripten cannot parse the Emscripten version "
+               "from '" + banner + "'";
+    return false;
+  }
+  if (major > kEmscriptenMinMajor ||
+      (major == kEmscriptenMinMajor &&
+       (minor > kEmscriptenMinMinor ||
+        (minor == kEmscriptenMinMinor && patch >= kEmscriptenMinPatch))))
+    return true;
+  if (error)
+    *error = "target wasm32-emscripten requires Emscripten >= " +
+             std::to_string(kEmscriptenMinMajor) + "." +
+             std::to_string(kEmscriptenMinMinor) + "." +
+             std::to_string(kEmscriptenMinPatch) + " (found '" + banner +
+             "'); the target links the SDL3 and emdawnwebgpu ports";
+  return false;
+}
+
+/// `emcc --show-ports` output, cached per toolchain path for this process.
+static const std::string &emscriptenPortList(const std::string &emcc) {
+  static std::map<std::string, std::string> cache;
+  auto it = cache.find(emcc);
+  if (it != cache.end())
+    return it->second;
+  std::string ports;
+  llvm::SmallString<256> outPath;
+  if (!llvm::sys::fs::createTemporaryFile("cplus-emccports", ".txt", outPath)) {
+    TempFile guard;
+    guard.path = outPath.str().str();
+    std::vector<llvm::StringRef> argv;
+    argv.push_back(emcc);
+    argv.push_back("--show-ports");
+    std::optional<llvm::StringRef> redirects[3] = {
+        std::nullopt, llvm::StringRef(outPath.str()), std::nullopt};
+    if (llvm::sys::ExecuteAndWait(
+            emcc, argv, std::nullopt,
+            llvm::ArrayRef<std::optional<llvm::StringRef>>(redirects), 0, 0) ==
+        0) {
+      std::string ignored;
+      ports = readFile(outPath.str().str(), &ignored);
+    }
+  }
+  return cache[emcc] = ports;
+}
+
+static bool emscriptenHasPort(const std::string &ports, const char *port) {
+  return ports.find(std::string("\n    ") + port + " ") != std::string::npos;
+}
+
+/// Target flags shared by every wasm32-emscripten compile and link step: the
+/// SDL3 port (windows, renderer, input, audio, Nuklear's SDL3 backend) and the
+/// emdawnwebgpu port (the WebGPU C API that stdlib/webgpu.hp wraps).
+static std::vector<std::string> emscriptenBackendFlags() {
+  std::vector<std::string> flags;
+  flags.push_back("-sUSE_SDL=3");
+  flags.push_back("--use-port=emdawnwebgpu");
+  flags.push_back("-Wno-deprecated");
+  flags.push_back("-DSTDLIB_DATASTACK_RESERVE=(512u*1024u)");
+  flags.push_back("-DCPLUS_STL_STRING_RESERVE=(64u*1024u)");
+  flags.push_back("-DSTDLIB_ARENA_RESERVE=(64u*1024u)");
+  // Emscripten's dlmalloc aligns to 8 bytes on wasm32; the checked allocator
+  // verifies that its backing blocks meet STDLIB_ALIGN_DEFAULT, so the target
+  // declares its real malloc alignment instead of the 16-byte LP64 default.
+  flags.push_back("-DSTDLIB_ALIGN_DEFAULT=8u");
+  return flags;
+}
+
 bool parseTargetName(const std::string &value, TargetKind *out,
                      std::string *error) {
   if (value == "native" || value == llvm::sys::getDefaultTargetTriple()) {
@@ -2102,11 +2293,15 @@ bool parseTargetName(const std::string &value, TargetKind *out,
     *out = TargetKind::Wasm32Wasi;
     return true;
   }
+  if (value == "wasm32-emscripten" || value == "wasm32-unknown-emscripten") {
+    *out = TargetKind::Wasm32Emscripten;
+    return true;
+  }
   if (error) {
     *error = "unsupported target '" + value +
-             "': supported targets are native and wasm32-wasi "
-             "(wasm32-unknown-unknown, wasm64, threads, SIMD and the "
-             "component model are not supported)";
+             "': supported targets are native, wasm32-wasi and "
+             "wasm32-emscripten (wasm32-unknown-unknown, wasm64, threads, "
+             "SIMD and the component model are not supported)";
   }
   return false;
 }
@@ -2192,16 +2387,97 @@ static void printWasmCapabilities(llvm::raw_ostream &os, bool json,
     os << cap.name << ": " << cap.status << " - " << cap.note << "\n";
 }
 
+static void printEmscriptenCapabilities(llvm::raw_ostream &os, bool json,
+                                        const std::string &emcc,
+                                        const std::string &emxx,
+                                        const std::string &version,
+                                        const std::string &reason,
+                                        bool sdl3, bool webgpu) {
+  const bool available = !emcc.empty() && reason.empty() && sdl3 && webgpu;
+  const std::vector<TargetCapability> caps = {
+      {"c_plus_lowering", "supported",
+       "same LLVM-free frontend as native (rewriter, RAII, STL, bounds)"},
+      {"ast_safety_analysis", "supported",
+       "runs on the lowered C before Emscripten code generation"},
+      {"ownership_analysis", "supported",
+       "same per-TU analysis and cross-TU summaries as native"},
+      {"strict_mode", "supported",
+       "fail-closed; never falls back to DEFAULT or LEGACY"},
+      {"bounds_checks", "supported", "static + dynamic instrumentation"},
+      {"null_checks", "supported", "non-null analysis and runtime checks"},
+      {"raii_move_defer", "supported", "lowered before target selection"},
+      {"checked_arithmetic", "supported", "C+ runtime compiled for emscripten"},
+      {"sdl3_port", sdl3 ? "supported" : "unavailable",
+       "Emscripten SDL3 port (-sUSE_SDL=3): windows, renderer, input, audio"},
+      {"webgpu_port", webgpu ? "supported" : "unavailable",
+       "emdawnwebgpu port (--use-port=emdawnwebgpu): webgpu.h C API in "
+       "stdlib/webgpu.hp"},
+      {"webgl", "supported",
+       "SDL3's browser renderer draws through WebGL2 on the page canvas"},
+      {"dom_apis", "supported",
+       "Emscripten provides the browser event loop, canvas and fetch APIs"},
+      {"threads", "unsupported",
+       "single-threaded browser profile; no SharedArrayBuffer/COOP-COEP "
+       "requirement"},
+      {"runtime_sanitizers", "unsupported",
+       "the Emscripten sysroot ships no sanitizer runtime"},
+      {"simd", "unsupported", "no SIMD capability is advertised or tested"},
+      {"wasm64", "unsupported", "target triple is not selectable"},
+      {"component_model", "unsupported", "no component-model support"},
+      {"filesystem", "partial",
+       "Emscripten MEMFS in memory; persistence needs IDBFS or host preopens"},
+      {"network", "partial",
+       "browser fetch/WebSocket APIs via Emscripten; raw sockets are absent"},
+  };
+  if (json) {
+    os << "{\"schema\":\"cplus.target-capabilities/1\""
+       << ",\"target\":\"wasm32-emscripten\""
+       << ",\"triple\":\"wasm32-unknown-emscripten\""
+       << ",\"status\":\"" << (available ? "supported" : "unavailable") << "\""
+       << ",\"backend\":\"" << emcc << "\""
+       << ",\"linker\":\"" << emxx << "\""
+       << ",\"version\":\"" << version << "\"";
+    if (!reason.empty())
+      os << ",\"reason\":\"" << reason << "\"";
+    os << ",\"ports\":{\"sdl3\":\"" << (sdl3 ? "available" : "unavailable")
+       << "\",\"emdawnwebgpu\":\""
+       << (webgpu ? "available" : "unavailable") << "\"}"
+       << ",\"capabilities\":{";
+    for (size_t i = 0; i < caps.size(); ++i) {
+      if (i)
+        os << ",";
+      os << "\"" << caps[i].name << "\":\"" << caps[i].status << "\"";
+    }
+    os << "}}\n";
+    return;
+  }
+  os << "target: wasm32-emscripten\n";
+  os << "triple: wasm32-unknown-emscripten\n";
+  os << "status: " << (available ? "supported" : "unavailable") << "\n";
+  os << "backend: " << (emcc.empty() ? "(not found)" : emcc) << "\n";
+  os << "linker: " << (emxx.empty() ? "(not found)" : emxx) << "\n";
+  os << "version: "
+     << (version.empty() ? "(not determined)" : version) << "\n";
+  if (!reason.empty())
+    os << "reason: " << reason << "\n";
+  for (const auto &cap : caps)
+    os << cap.name << ": " << cap.status << " - " << cap.note << "\n";
+}
+
 void printTargets(llvm::raw_ostream &os, bool json) {
   std::string host = llvm::sys::getDefaultTargetTriple();
   if (json) {
     os << "{\"schema\":\"cplus.targets/1\",\"targets\":["
        << "{\"name\":\"native\",\"triple\":\"" << host << "\"},"
-       << "{\"name\":\"wasm32-wasi\",\"triple\":\"wasm32-wasi\"}]}\n";
+       << "{\"name\":\"wasm32-wasi\",\"triple\":\"wasm32-wasi\"},"
+       << "{\"name\":\"wasm32-emscripten\","
+       << "\"triple\":\"wasm32-unknown-emscripten\"}]}\n";
     return;
   }
   os << "native      " << host << "  host C and C+ executable (default)\n";
   os << "wasm32-wasi wasm32-wasi    WASI preview1 WebAssembly module\n";
+  os << "wasm32-emscripten wasm32-unknown-emscripten  browser WebAssembly "
+        "module (Emscripten: SDL3 + WebGPU)\n";
 }
 
 bool printTargetCapabilities(const std::string &target, llvm::raw_ostream &os,
@@ -2233,6 +2509,40 @@ bool printTargetCapabilities(const std::string &target, llvm::raw_ostream &os,
     os << "strict_mode: supported\n";
     os << "runtime_sanitizers: supported (host backend, compile-and-run probed)\n";
     os << "threads: supported\n";
+    return true;
+  }
+  if (target == "wasm32-emscripten" || target == "wasm32-unknown-emscripten") {
+    std::string emcc = findEmscriptenCompiler();
+    std::string emxx =
+        emcc.empty() ? std::string() : emscriptenLinkerFor(emcc);
+    std::string version;
+    std::string reason;
+    bool sdl3 = false;
+    bool webgpu = false;
+    if (emcc.empty()) {
+      reason = "emcc not found; install Emscripten >= " +
+               std::to_string(kEmscriptenMinMajor) + "." +
+               std::to_string(kEmscriptenMinMinor) + "." +
+               std::to_string(kEmscriptenMinPatch) +
+               ", put emcc/em++ on PATH, or set CPLUS_EMSCRIPTEN";
+    } else if (!fileExists(emcc)) {
+      reason = "CPLUS_EMSCRIPTEN='" + emcc + "' does not exist";
+    } else if (!emscriptenVersionCompatible(emcc, &version, &reason)) {
+      // reason is already populated
+    } else if (emxx.empty()) {
+      reason = "em++ not found next to '" + emcc + "'";
+    } else {
+      const std::string &ports = emscriptenPortList(emcc);
+      sdl3 = emscriptenHasPort(ports, "sdl3");
+      webgpu = emscriptenHasPort(ports, "emdawnwebgpu");
+      if (!sdl3)
+        reason = "the Emscripten SDL3 port is not available in this toolchain";
+      else if (!webgpu)
+        reason = "the emdawnwebgpu port is not available in this toolchain "
+                 "(requires Emscripten >= 4.0.10)";
+    }
+    printEmscriptenCapabilities(os, json, emcc, emxx, version, reason, sdl3,
+                                webgpu);
     return true;
   }
   if (target != "wasm32-wasi")
@@ -2501,8 +2811,11 @@ static std::vector<std::string> backendArgs(const DriverOptions &opts) {
 #if !defined(_WIN32)
     // The MSVC/clang-cl target has no -pthread flag and rejects it as an
     // unused argument under the warnings-as-errors policy. wasm32-wasi is
-    // single-threaded: no threads profile is advertised.
-    if (opts.target != TargetKind::Wasm32Wasi)
+    // single-threaded: no threads profile is advertised. The browser target
+    // is single-threaded too: -pthread would demand SharedArrayBuffer and
+    // cross-origin isolation from the page.
+    if (opts.target != TargetKind::Wasm32Wasi &&
+        opts.target != TargetKind::Wasm32Emscripten)
       args.push_back("-pthread");
 #endif
     // Issue #34: these gates are unconditional in Safe mode. `-w` is consumed
@@ -2685,6 +2998,10 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   std::string clang = findClangBinary();
   if (opts.target == TargetKind::Wasm32Wasi)
     clang = findWasmClangBinary();
+  // Linker driver for targets that cannot link with the compile backend: the
+  // wasm32-emscripten link runs through em++ (the emdawnwebgpu port needs a
+  // C++ link) even though every translation unit is compiled as C by emcc.
+  std::string targetLinker;
   // Validate the sanitizer selection before doing any work. Conflicts are
   // configuration errors, so they are diagnosed for every command, including
   // `check`. Never silently ignore an option or let an unsupported combination
@@ -2744,6 +3061,74 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
               "LLVM's lld package or put wasm-ld on PATH\n";
       return 1;
     }
+  }
+  // wasm32-emscripten: validate the browser target contract, resolve emcc and
+  // em++ and check the SDL3 + emdawnwebgpu ports before any lowering.
+  if (opts.target == TargetKind::Wasm32Emscripten) {
+    if (opts.sanitizerExplicit && san != Sanitizer::None) {
+      errs << "error: runtime sanitizers are not supported for target "
+              "wasm32-emscripten: the Emscripten sysroot ships no sanitizer "
+              "runtime; remove --sanitize/--no-sanitize or use the native "
+              "target\n";
+      return 1;
+    }
+    if (opts.command == "run") {
+      errs << "error: the `run` command is not supported for target "
+              "wasm32-emscripten; build with "
+              "`c+ --target=wasm32-emscripten` and open the generated HTML "
+              "(or run the emitted .js under node)\n";
+      return 1;
+    }
+    if (opts.autoRuntime) {
+      errs << "error: --auto-runtime is not supported for target "
+              "wasm32-emscripten: the browser C+ runtime does not provide the "
+              "auto-runtime trap handler; runtime safety violations trap the "
+              "module instead\n";
+      return 1;
+    }
+    std::string emcc = findEmscriptenCompiler();
+    if (emcc.empty()) {
+      errs << "error: target wasm32-emscripten toolchain unavailable: emcc "
+              "was not found; install Emscripten >= "
+           << kEmscriptenMinMajor << "." << kEmscriptenMinMinor << "."
+           << kEmscriptenMinPatch
+           << ", put emcc/em++ on PATH, or set CPLUS_EMSCRIPTEN to the "
+              "emscripten directory\n";
+      return 1;
+    }
+    if (!fileExists(emcc)) {
+      errs << "error: target wasm32-emscripten toolchain unavailable: '" << emcc
+           << "' does not exist (set CPLUS_EMSCRIPTEN to the emscripten "
+              "directory or an emcc executable)\n";
+      return 1;
+    }
+    std::string versionErr;
+    if (!emscriptenVersionCompatible(emcc, nullptr, &versionErr)) {
+      errs << "error: " << versionErr << "\n";
+      return 1;
+    }
+    std::string emxx = emscriptenLinkerFor(emcc);
+    if (emxx.empty()) {
+      errs << "error: target wasm32-emscripten toolchain unavailable: em++ "
+              "was not found next to '"
+           << emcc << "'\n";
+      return 1;
+    }
+    const std::string &ports = emscriptenPortList(emcc);
+    if (!emscriptenHasPort(ports, "sdl3")) {
+      errs << "error: target wasm32-emscripten requires the Emscripten SDL3 "
+              "port, which this toolchain ('"
+           << emcc << "') does not list in --show-ports\n";
+      return 1;
+    }
+    if (!emscriptenHasPort(ports, "emdawnwebgpu")) {
+      errs << "error: target wasm32-emscripten requires the emdawnwebgpu port "
+              "for <webgpu/webgpu.h>, which this toolchain ('"
+           << emcc << "') does not list in --show-ports\n";
+      return 1;
+    }
+    clang = emcc;
+    targetLinker = emxx;
   }
   // Native arithmetic guards are suppressed when checkAstSafety's gate sees
   // the driver-selected Undefined sanitizer. A pass-through -fno-sanitize=
@@ -2877,9 +3262,12 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       output = defaultOutputName(inputs[0]) + ".s";
     else if (opts.compileOnly)
       output = defaultOutputName(inputs[0]) + ".o";
+    else if (opts.target == TargetKind::Wasm32Wasi)
+      output = "a.wasm";
+    else if (opts.target == TargetKind::Wasm32Emscripten)
+      output = "a.html";
     else
-      output =
-          opts.target == TargetKind::Wasm32Wasi ? "a.wasm" : "a.out";
+      output = "a.out";
   }
   if (!opts.output.empty() && inputs.size() > 1 &&
       (opts.compileOnly || opts.assemblyOnly || opts.preprocessOnly)) {
@@ -2889,6 +3277,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   std::vector<std::string> base = backendArgs(opts);
   if (opts.target == TargetKind::Wasm32Wasi)
     for (const auto &f : wasmBackendFlags(wasmSysroot, wasmAssetDir))
+      base.push_back(f);
+  if (opts.target == TargetKind::Wasm32Emscripten)
+    for (const auto &f : emscriptenBackendFlags())
       base.push_back(f);
   // `check` and `build` must feed the safety analyser the SAME gate tokens.
   // backendArgs() omits sanitizer flags for `check` (it only type-checks and
@@ -3634,7 +4025,47 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       linkArgs.push_back("-lm");
 #endif
   }
-  if (opts.target == TargetKind::Wasm32Wasi) {
+  if (opts.target == TargetKind::Wasm32Emscripten) {
+    // The pinned wasm32-wasi runtime objects use the WASI ABI and cannot be
+    // linked into an emscripten module: build the C+ runtime with emcc for
+    // this link instead. The object is a build temporary like every other
+    // backend object, so no stale runtime can be picked up later.
+    std::string runtimeSrc = runtimeSourcePath();
+    if (runtimeSrc.empty()) {
+      errs << "error: C+ runtime source not found; cannot link the "
+              "wasm32-emscripten runtime\n";
+      return json.finish(1, os);
+    }
+    llvm::SmallString<256> rtObj;
+    if (llvm::sys::fs::createTemporaryFile("cplus_runtime_emscripten", ".o",
+                                           rtObj)) {
+      errs << "error: cannot create temporary object for the "
+              "wasm32-emscripten C+ runtime\n";
+      return json.finish(1, os);
+    }
+    TempFile rtGuard;
+    rtGuard.path = rtObj.str().str();
+    guards.push_back(std::move(rtGuard));
+    std::vector<std::string> rtArgs = withoutLinkerFlags(base);
+    rtArgs.push_back("-c");
+    rtArgs.push_back("-o");
+    rtArgs.push_back(rtObj.str().str());
+    rtArgs.push_back(runtimeSrc);
+    if (opts.verbose) {
+      human << "runtime: " << clang << "\n";
+      for (const auto &a : rtArgs)
+        human << "  " << a << "\n";
+    }
+    if (runProgram(clang, rtArgs) != 0) {
+      errs << "error: failed to compile the C+ runtime for "
+              "wasm32-emscripten\n";
+      return json.finish(1, os);
+    }
+    linkArgs.push_back(rtObj.str().str());
+    // C+ headers reserve a data stack and STL arenas; a browser module must be
+    // allowed to grow its memory past the default initial size.
+    linkArgs.push_back("-sALLOW_MEMORY_GROWTH=1");
+  } else if (opts.target == TargetKind::Wasm32Wasi) {
     // wasm32-wasi links the pinned wasm runtime objects: the mmap shim (the
     // WASI sysroot has no usable mmap), the safe-libs shim when
     // `*_s` functions are lowered, and the C+ runtime itself.
@@ -3654,7 +4085,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   linkArgs.push_back(output);
 
   DRIVER_LOG(CLOG_INFO, "link %s", output.c_str());
-  int rc = runProgram(clang, linkArgs, json.enabled ? &json.backendLog : nullptr,
+  const std::string linkDriver = targetLinker.empty() ? clang : targetLinker;
+  int rc = runProgram(linkDriver, linkArgs,
+                      json.enabled ? &json.backendLog : nullptr,
                       &json.backendTruncated);
   if (rc != 0) {
     DRIVER_LOG(CLOG_ERROR, "link failed rc=%d", rc);

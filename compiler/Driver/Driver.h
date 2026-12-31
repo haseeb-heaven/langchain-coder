@@ -54,8 +54,9 @@ inline Sanitizer bothAsanUbsan() {
 
 /// Compilation targets the driver knows how to produce.
 enum class TargetKind {
-  Native,     ///< host target (default)
-  Wasm32Wasi, ///< wasm32-wasi (WASI preview1, pinned sysroot + runtime)
+  Native,           ///< host target (default)
+  Wasm32Wasi,       ///< wasm32-wasi (WASI preview1, pinned sysroot + runtime)
+  Wasm32Emscripten, ///< wasm32-emscripten (browser WebAssembly via Emscripten)
 };
 
 struct DriverOptions {

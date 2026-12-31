@@ -153,7 +153,9 @@ void printUsage(raw_ostream &os) {
   os << "  --log            enable compiler/runtime logging (off by default)\n";
   os << "  --log-level LVL  trace|debug|info|warn|error|fatal (default warn)\n";
   os << "  --print-sanitizers  print sanitizer names and backend, no build\n";
-  os << "  --target=<name>  compilation target: native (default) or wasm32-wasi\n";
+  os << "  --target=<name>  compilation target: native (default), wasm32-wasi\n";
+  os << "                   or wasm32-emscripten (browser WebAssembly: SDL3 + "
+        "WebGPU)\n";
   os << "  --print-targets  list the supported targets, no build\n";
   os << "  --print-target-capabilities[=<name>]\n";
   os << "                   print one target's capability matrix, no build\n";
@@ -274,12 +276,13 @@ int main(int argc, char **argv) {
         name = argv[++i];
       if (name.empty()) {
         errs() << "error: --print-target-capabilities requires a target name "
-                  "(native or wasm32-wasi)\n";
+                  "(native, wasm32-wasi or wasm32-emscripten)\n";
         return 1;
       }
       if (!printTargetCapabilities(name, outs(), wantsJsonFormat(argc, argv))) {
         errs() << "error: unknown target '" << name
-               << "' (supported targets: native, wasm32-wasi)\n";
+               << "' (supported targets: native, wasm32-wasi, "
+                  "wasm32-emscripten)\n";
         return 1;
       }
       return 0;
