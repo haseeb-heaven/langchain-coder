@@ -36,7 +36,7 @@ class file {
         return this->stream;
     }
 
-    int read(char *buf, size_t size, error *err) {
+    int read(char *buf, size_t size, Error *err) {
         size_t n;
         error_reset(err);
         if (buf == NULL || size == 0) {
@@ -58,7 +58,7 @@ class file {
         return STDLIB_OK;
     }
 
-    int read_line(char *buf, size_t size, error *err) {
+    int read_line(char *buf, size_t size, Error *err) {
         size_t n = 0;
         error_reset(err);
         if (buf == NULL || size == 0) {
@@ -165,7 +165,7 @@ class file {
         return fputs(text, this->stream) != EOF;
     }
 
-    int write_bytes(const char *data, size_t size, error *err) {
+    int write_bytes(const char *data, size_t size, Error *err) {
         error_reset(err);
         if (size > 0 && data == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "file::write_bytes: null buffer");
@@ -182,7 +182,7 @@ class file {
         return STDLIB_OK;
     }
 
-    int seek(long offset, int whence, error *err) {
+    int seek(long offset, int whence, Error *err) {
         error_reset(err);
         if (this->stream == NULL) {
             error_fail(err, CPLUS_EXIT_IO, "file::seek: null handle");
@@ -195,7 +195,7 @@ class file {
         return STDLIB_OK;
     }
 
-    int flush(error *err) {
+    int flush(Error *err) {
         error_reset(err);
         if (this->stream == NULL) {
             error_fail(err, CPLUS_EXIT_IO, "file::flush: null handle");
@@ -209,7 +209,7 @@ class file {
     }
 
     /* Explicit checked close; safe against double-close and borrowed handles. */
-    int close(error *err) {
+    int close(Error *err) {
         int rc = 0;
         error_reset(err);
         if (this->stream == NULL) {
@@ -247,7 +247,7 @@ static inline file file_borrow(FILE *handle) {
 /* Secure anonymous temporary file (unlinked on close/drop by tmpfile).
  * WASI may not provide tmpfile(); report an explicit unsupported error there
  * instead of introducing an unresolved symbol. */
-static inline file file_temp(error *err) {
+static inline file file_temp(Error *err) {
     file temp;
     temp.stream = NULL;
     temp.owns = 0;
@@ -281,7 +281,7 @@ static inline char filesystem_byte_at(const char *text, size_t index) {
 
 /* Record the current errno as an `error` with the operation and path in the
  * message.  Shared by File and the filesystem classes in filesystem.hp. */
-static inline void filesystem_error_from_errno(error *err, const char *operation,
+static inline void filesystem_error_from_errno(Error *err, const char *operation,
                                                const char *path) {
     char message[STDLIB_ERROR_SIZE];
     const char *reason = strerror(errno);
@@ -301,7 +301,7 @@ static inline void filesystem_error_from_errno(error *err, const char *operation
 
 /* Copy `length` bytes to an open stream, looping over partial writes. */
 static inline int filesystem_write_stream(FILE *stream, const char *data,
-                                          size_t length, error *err) {
+                                          size_t length, Error *err) {
     size_t written = 0u;
     if (length == 0u)
         return STDLIB_OK;
@@ -325,7 +325,7 @@ static inline int filesystem_write_stream(FILE *stream, const char *data,
 /* Read an open stream to end of file into `content`, preserving NUL bytes.
  * Returns STDLIB_OK or STDLIB_FAIL with `err` set. */
 static inline int filesystem_read_stream(FILE *stream, string *content,
-                                         error *err) {
+                                         Error *err) {
     char chunk[4096];
     for (;;) {
         size_t got = fread(chunk, 1u, sizeof(chunk), stream);
@@ -351,7 +351,7 @@ static inline int filesystem_read_stream(FILE *stream, string *content,
 /* Read one line (without its trailing newline, CRLF stripped) from an open
  * stream into an owning C+ string.  At end of file returns an empty string
  * with `err` clear; I/O and allocation failures set `err`. */
-static inline string filesystem_read_line_stream(FILE *stream, error *err) {
+static inline string filesystem_read_line_stream(FILE *stream, Error *err) {
     string line = string("");
     error_reset(err);
     for (;;) {
@@ -385,7 +385,7 @@ static inline string filesystem_read_line_stream(FILE *stream, error *err) {
 }
 
 /* Read a whole open stream into an owning C+ string (binary-safe). */
-static inline string filesystem_read_all_stream(FILE *stream, error *err) {
+static inline string filesystem_read_all_stream(FILE *stream, Error *err) {
     string content = string("");
     if (filesystem_read_stream(stream, &content, err) != STDLIB_OK) {
         return string("");
@@ -394,7 +394,7 @@ static inline string filesystem_read_all_stream(FILE *stream, error *err) {
 }
 
 /* Read a whole path into an owning C+ string (binary-safe). */
-static inline string filesystem_read_all_path(const char *path, error *err) {
+static inline string filesystem_read_all_path(const char *path, Error *err) {
     string content = string("");
     FILE *input;
     int status;
@@ -420,7 +420,7 @@ static inline string filesystem_read_all_path(const char *path, error *err) {
 /* Copy one regular file's bytes without following link semantics beyond the
  * paths themselves.  Same source and destination are refused. */
 static inline int filesystem_copy_file(const char *source,
-                                       const char *destination, error *err) {
+                                       const char *destination, Error *err) {
     FILE *input = NULL;
     FILE *output = NULL;
     char chunk[4096];
@@ -528,7 +528,7 @@ class File {
 
     /* Open the stored path with a stdio mode ("rb", "w+b", "ab", ...).
      * Fails if a handle is already open; close() first. */
-    int open(const char *mode, error *err) {
+    int open(const char *mode, Error *err) {
         error_reset(err);
         if (this->path_text.len() == 0u) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -558,16 +558,16 @@ class File {
 
     /* Create a new file or truncate an existing one, open for reading and
      * writing ("w+b"). */
-    int create(error *err) {
+    int create(Error *err) {
         return this->open("w+b", err);
     }
 
     /* Create a file that must not already exist ("wb+x"). */
-    int create_new(error *err) {
+    int create_new(Error *err) {
         return this->open("wb+x", err);
     }
 
-    int close(error *err) {
+    int close(Error *err) {
         int rc = 0;
         error_reset(err);
         if (this->stream == NULL) {
@@ -589,7 +589,7 @@ class File {
 
     /* Read at most `capacity` bytes.  Returns the byte count (0 at end of
      * stream, -1 on failure with `err` set). */
-    int read(char *buffer, size_t capacity, error *err) {
+    int read(char *buffer, size_t capacity, Error *err) {
         size_t got;
         error_reset(err);
         if (capacity > 0u && buffer == NULL) {
@@ -618,7 +618,7 @@ class File {
         return (int)got;
     }
 
-    int read_bytes(char *buffer, size_t capacity, error *err) {
+    int read_bytes(char *buffer, size_t capacity, Error *err) {
         return this->read(buffer, capacity, err);
     }
 
@@ -626,7 +626,7 @@ class File {
      * of file returns an empty string with `err` clear; check at_end() to
      * distinguish end of file from an empty line.  Binary data inside a line
      * is preserved. */
-    string read_line(error *err) {
+    string read_line(Error *err) {
         error_reset(err);
         if (this->stream == NULL) {
             if (this->open("rb", err) != STDLIB_OK)
@@ -638,7 +638,7 @@ class File {
     /* Read the whole file into an owning C+ string (binary-safe).  If the
      * handle is open it is flushed and rewound first; otherwise the path is
      * opened read-only for this call. */
-    string read_all(error *err) {
+    string read_all(Error *err) {
         error_reset(err);
         if (this->stream != NULL) {
             if (fflush(this->stream) != 0) {
@@ -658,7 +658,7 @@ class File {
     }
 
     /* Write NUL-terminated text to the open handle. */
-    int write(const char *text, error *err) {
+    int write(const char *text, Error *err) {
         error_reset(err);
         if (text == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -673,7 +673,7 @@ class File {
         return filesystem_write_stream(this->stream, text, strlen(text), err);
     }
 
-    int write_line(const char *text, error *err) {
+    int write_line(const char *text, Error *err) {
         error_reset(err);
         if (text == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -691,7 +691,7 @@ class File {
         return filesystem_write_stream(this->stream, "\n", 1u, err);
     }
 
-    int write_all(const char *data, size_t length, error *err) {
+    int write_all(const char *data, size_t length, Error *err) {
         error_reset(err);
         if (this->stream == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_IO,
@@ -701,7 +701,7 @@ class File {
         return filesystem_write_stream(this->stream, data, length, err);
     }
 
-    int write_bytes(const char *data, size_t length, error *err) {
+    int write_bytes(const char *data, size_t length, Error *err) {
         error_reset(err);
         if (this->stream == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_IO,
@@ -713,7 +713,7 @@ class File {
 
     /* Append text at the end of the file.  Opens the path in "ab" mode when
      * no handle is open; an open handle is flushed and positioned at end. */
-    int append(const char *text, error *err) {
+    int append(const char *text, Error *err) {
         error_reset(err);
         if (text == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -754,7 +754,7 @@ class File {
 
     /* Truncate the file to `length` bytes.  Works on the open handle or, when
      * closed, on the stored path. */
-    int truncate(size_t length, error *err) {
+    int truncate(size_t length, Error *err) {
         error_reset(err);
         if (this->path_text.len() == 0u) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -792,7 +792,7 @@ class File {
 
     /* Replace the whole file contents with `text`.  Any open handle is closed
      * first; the file is left closed on return. */
-    int replace(const char *text, error *err) {
+    int replace(const char *text, Error *err) {
         FILE *output;
         int rc;
         error_reset(err);
@@ -833,7 +833,7 @@ class File {
         return stat(this->path_text.c_str(), &info) == 0 ? 1 : 0;
     }
 
-    long long size(error *err) {
+    long long size(Error *err) {
         struct stat info;
         error_reset(err);
         if (this->path_text.len() == 0u) {
@@ -849,7 +849,7 @@ class File {
         return (long long)info.st_size;
     }
 
-    int is_empty(error *err) {
+    int is_empty(Error *err) {
         long long bytes = this->size(err);
         if (bytes < 0)
             return -1;
@@ -877,14 +877,14 @@ class File {
         return access(this->path_text.c_str(), W_OK) == 0 ? 1 : 0;
     }
 
-    int copy_to(const char *destination, error *err) {
+    int copy_to(const char *destination, Error *err) {
         error_reset(err);
         return filesystem_copy_file(this->path_text.c_str(), destination, err);
     }
 
     /* Rename the file.  Any open handle is closed first; the stored path is
      * updated to the destination on success. */
-    int rename_to(const char *destination, error *err) {
+    int rename_to(const char *destination, Error *err) {
         error_reset(err);
         if (destination == NULL || filesystem_byte_at(destination, 0u) == '\0') {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -911,7 +911,7 @@ class File {
         return STDLIB_OK;
     }
 
-    int remove(error *err) {
+    int remove(Error *err) {
         error_reset(err);
         if (this->path_text.len() == 0u) {
             error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -931,7 +931,7 @@ class File {
         return STDLIB_OK;
     }
 
-    int seek(long offset, int origin, error *err) {
+    int seek(long offset, int origin, Error *err) {
         error_reset(err);
         if (this->stream == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_IO,
@@ -946,7 +946,7 @@ class File {
         return STDLIB_OK;
     }
 
-    long long tell(error *err) {
+    long long tell(Error *err) {
         long position;
         error_reset(err);
         if (this->stream == NULL) {
@@ -963,7 +963,7 @@ class File {
         return (long long)position;
     }
 
-    int flush(error *err) {
+    int flush(Error *err) {
         error_reset(err);
         if (this->stream == NULL) {
             error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_IO,
