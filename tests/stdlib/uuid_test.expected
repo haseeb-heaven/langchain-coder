@@ -1,0 +1,28 @@
+nil 1 0 0
+nil-text 0 00000000-0000-0000-0000-000000000000
+parse 0 1 1 0
+parse-time -1
+parse-text 123e4567-e89b-12d3-a456-426614174000
+upper 0 1
+braced 0 1
+text 0 123e4567-e89b-12d3-a456-426614174000
+short -1 1 UUID::parse: text is not 36 characters
+badhex -1 1
+dash -1 1
+null-text -1 1
+unchanged 1
+small -1 1 ''
+null-out -1
+bytes 0 123e4567
+bytes-small -1
+from-bytes 0 1
+from-bytes-short -1
+copy 1 0
+hex 10 15 -1
+os-random 0
+v4 0 4 1 0
+v4-distinct 0
+v4-second 0 4
+v7 0 7 1 1
+v7-second 0 7
+distinct 1

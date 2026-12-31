@@ -1,0 +1,40 @@
+load 0 0 9
+text c-plus localhost info
+missing fallback 1
+last-wins 9090
+quoted '  spaced  '
+has 1 0 0
+integer 0 9090
+negative 0 -5
+fallback 0 42
+bad-integer -1 1 42
+integer-null -1
+number 0 2.5
+number-fallback 0 1.5
+bad-number -1 1
+bool-yes 0 1
+bool-on 0 1
+bad-bool -1 1
+bool-fallback 0
+string 0 localhost 9
+string-fallback 0 default text
+set 0 10
+iterate 10 1 1
+value-at-end 1
+remove 0 0 0 9
+remove-missing 0 0
+remove-null -1
+bad-load -1 1 9 absent
+bad-line -1 Configuration: line 1: expected key = value
+empty-key -1 1
+null-text -1
+env 0 2 example.org false c-plus
+env-plain 0 1
+clear 0 0
+after-clear 1 1
+drop 0
+empty-set -1
+file 0 0 3
+file-missing -1 1
+file-null -1
+helper duplicate 1 0 1
