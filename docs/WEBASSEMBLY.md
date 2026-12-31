@@ -531,8 +531,11 @@ or the toolchain is absent.
 
 ### 7.5 Known limits
 
-- **Threads:** the target is single-threaded; threaded programs are rejected
-  the same way as for `wasm32-wasi`.
+- **Threads:** unavailable. The target is single-threaded (no `-pthread`, no
+  SharedArrayBuffer/COOP-COEP requirement). Unlike `wasm32-wasi`, whose libc
+  header rejects `pthread_create` at compile time, the Emscripten sysroot
+  declares the pthread symbols: a threaded program builds and links but its
+  `pthread_create` fails at run time, so threading is not usable on this target.
 - **Sanitizers / `--auto-runtime`:** unavailable and rejected at the driver;
   the Emscripten sysroot has no sanitizer runtime.
 - **Browser-only execution paths:** window, renderer, Nuklear UI and WebAudio
