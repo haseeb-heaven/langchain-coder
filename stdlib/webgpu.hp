@@ -33,8 +33,12 @@
 #include <webgpu/webgpu.h>
 #endif
 
+/* No implementation header on the include path: report the missing dependency
+ * the same way every other stdlib facade does. The browser target supplies
+ * <webgpu/webgpu.h> through the emdawnwebgpu port; a native build supplies
+ * Dawn's or wgpu-native's copy. */
 #ifndef WEBGPU_H_
-#error "stdlib/webgpu.hp requires the WebGPU C API header <webgpu/webgpu.h>; build the browser target with `c+ --target=wasm32-emscripten` (emdawnwebgpu port) or put Dawn/wgpu-native on the native include path"
+#include <webgpu/webgpu.h>
 #endif
 
 /* Build a WGPUStringView over a NUL-terminated C string. A null pointer maps
