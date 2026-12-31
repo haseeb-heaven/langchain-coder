@@ -64,6 +64,26 @@ int main(void) {
     }
 
     {
+        Regex end_anchor = Regex("$", &e);
+        string out = string("");
+        ck(end_anchor.replace("ab", "-", &out, &e) == STDLIB_OK,
+           "replace_dollar_anchor");
+        ck(out.equals("ab-"), "replace_dollar_anchor_value");
+        out.drop();
+        end_anchor.drop();
+    }
+
+    {
+        Regex alternation = Regex("a|$", &e);
+        string out = string("");
+        ck(alternation.replace("ab", "-", &out, &e) == STDLIB_OK,
+           "replace_alternation_anchor");
+        ck(out.equals("-b-"), "replace_alternation_anchor_value");
+        out.drop();
+        alternation.drop();
+    }
+
+    {
         Regex dollar = Regex("a", &e);
         string out = string("");
         ck(dollar.replace("a", "$$", &out, &e) == STDLIB_OK, "replace_literal_dollar");

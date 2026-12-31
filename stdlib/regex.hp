@@ -259,6 +259,8 @@ class Regex {
         while (position <= input_length) {
             size_t copy_from;
             size_t index;
+            size_t match_begin;
+            size_t match_end;
             int flags = position > 0 ? REG_NOTBOL : 0;
             int status;
             for (index = 0; index < (size_t)REGEX_MAX_GROUPS; index++) {
@@ -290,8 +292,10 @@ class Regex {
                                "regex: match failed");
                 return STDLIB_FAIL;
             }
+            match_begin = position + (size_t)groups[0].rm_so;
+            match_end = position + (size_t)groups[0].rm_eo;
             copy_from = position;
-            while (copy_from < position + (size_t)groups[0].rm_so) {
+            while (copy_from < match_begin) {
                 char byte;
                 __builtin_memcpy(&byte, input + copy_from, 1);
                 if (result.push_back(byte) != 0) {
@@ -326,10 +330,13 @@ class Regex {
                                "regex: replacement output exceeds limit");
                 return STDLIB_FAIL;
             }
-            if (groups[0].rm_eo == groups[0].rm_so) {
-                if (position < input_length) {
+            if (match_end == match_begin) {
+                /* A zero-length match can start after `position`; emit the
+                 * byte at the match point and resume after it so already
+                 * copied text is never re-scanned. */
+                if (match_end < input_length) {
                     char byte;
-                    __builtin_memcpy(&byte, input + position, 1);
+                    __builtin_memcpy(&byte, input + match_end, 1);
                     if (result.push_back(byte) != 0) {
                         result.drop();
                         error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
@@ -338,9 +345,9 @@ class Regex {
                         return STDLIB_FAIL;
                     }
                 }
-                position += 1u;
+                position = match_end + 1u;
             } else {
-                position = (size_t)groups[0].rm_eo;
+                position = match_end;
             }
         }
         if (out->copy_from(&result) != 0) {
