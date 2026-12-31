@@ -5,7 +5,7 @@
 #include "stdlib/audio.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     audio_context ctx = audio_context(1, &err);
     if (!ctx.valid()) {
         printf("audio context=0\n");

@@ -7,7 +7,7 @@
 #include "stdlib/gui.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     sdl core = sdl(SDL_INIT_VIDEO, &err);
     if (!core.valid()) {
         printf("gui sdl=0\n");

@@ -10,7 +10,7 @@ int main(void) {
     char root[128];
     char path[192];
     char name[256];
-    error err = error();
+    Error err = Error();
     directory dir;
     int seen_alpha = 0;
     int seen_beta = 0;

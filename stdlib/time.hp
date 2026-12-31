@@ -364,7 +364,7 @@ class DateTime {
      * 512-byte internal buffer, returns an empty string and fills err.
      * %z and %Z describe the broken-down UTC time, not the stored offset;
      * read utc_offset_seconds() for the offset itself. */
-    string format(const char *pattern, error *err) {
+    string format(const char *pattern, Error *err) {
         char buffer[512];
         struct tm parts;
         error_reset(err);

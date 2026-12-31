@@ -23,7 +23,7 @@ static void check(int condition, const char *label) {
 }
 
 static void test_random(void) {
-    error err = error();
+    Error err = Error();
 
     Random gen_a = Random(42ULL);
     Random gen_b = Random(42ULL);
