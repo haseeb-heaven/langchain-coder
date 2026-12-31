@@ -352,6 +352,12 @@ static inline string filesystem_relative_string(const char *path,
         return result_text;
     }
     if (strcmp(base_normalized.c_str(), ".") == 0) {
+        if (filesystem_byte_at(self_normalized.c_str(), 0) == '/') {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "Path::relative_to: absolute path is not relative to '.'");
+            return string("");
+        }
         if (result_text.append_bytes(self_normalized.c_str(),
                                      strlen(self_normalized.c_str())) != 0) {
             error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
@@ -966,7 +972,8 @@ static inline int filesystem_copy_tree_checked(const char *source,
                        "Directory::copy_to: destination is inside the source directory");
         return STDLIB_FAIL;
     }
-    return filesystem_copy_tree(source, destination, err);
+    return filesystem_copy_tree(source_absolute.c_str(),
+                                destination_absolute.c_str(), err);
 }
 
 /* Remove a file or directory tree.  lstat() decides the entry type, so a
@@ -1043,9 +1050,68 @@ static inline int filesystem_remove_tree(const char *path, error *err) {
     return STDLIB_OK;
 }
 
+/* Refuse a recursive operation when any intermediate prefix of an already
+ * normalized path is a symbolic link (or not a directory).  lstat is used so
+ * a link is seen as a link rather than followed by the kernel. */
+static inline int filesystem_require_safe_prefix(const char *path,
+                                                 error *err) {
+    size_t length;
+    size_t index;
+    char *buffer;
+    length = strlen(path);
+    buffer = (char *)stdlib_alloc(length + 1u);
+    if (buffer == NULL) {
+        error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                       "Directory::remove_all: allocation failed");
+        return STDLIB_FAIL;
+    }
+    __builtin_memcpy(buffer, path, length + 1u);
+    for (index = 1u; index < length; index++) {
+        if (buffer[index] == '/') {
+            struct stat info;
+            char saved = buffer[index];
+            buffer[index] = '\0';
+            if (buffer[0] != '\0') {
+                if (lstat(buffer, &info) != 0) {
+                    filesystem_error_from_errno(
+                        err,
+                        "Directory::remove_all: cannot inspect path component",
+                        buffer);
+                    stdlib_release(buffer);
+                    return STDLIB_FAIL;
+                }
+                if (S_ISLNK(info.st_mode)) {
+                    char message[STDLIB_ERROR_SIZE];
+                    snprintf(message, sizeof(message),
+                             "Directory::remove_all: refusing symbolic link component '%s'",
+                             buffer);
+                    error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                                   CPLUS_EXIT_UNSUPPORTED, message);
+                    stdlib_release(buffer);
+                    return STDLIB_FAIL;
+                }
+                if (!S_ISDIR(info.st_mode)) {
+                    char message[STDLIB_ERROR_SIZE];
+                    snprintf(message, sizeof(message),
+                             "Directory::remove_all: path component '%s' is not a directory",
+                             buffer);
+                    error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                                   CPLUS_EXIT_UNSUPPORTED, message);
+                    stdlib_release(buffer);
+                    return STDLIB_FAIL;
+                }
+            }
+            buffer[index] = saved;
+        }
+    }
+    stdlib_release(buffer);
+    return STDLIB_OK;
+}
+
 static inline int filesystem_remove_tree_checked(const char *path,
                                                  error *err) {
     string normalized;
+    const char *clean_path;
     error_reset(err);
     if (path == NULL || filesystem_byte_at(path, 0) == '\0') {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
@@ -1053,14 +1119,22 @@ static inline int filesystem_remove_tree_checked(const char *path,
         return STDLIB_FAIL;
     }
     normalized = filesystem_normalize_string(path);
-    if (strcmp(normalized.c_str(), "/") == 0 ||
-        strcmp(normalized.c_str(), ".") == 0 ||
-        strcmp(normalized.c_str(), "..") == 0) {
+    clean_path = normalized.c_str();
+    if (strcmp(clean_path, "/") == 0 || strcmp(clean_path, ".") == 0 ||
+        strcmp(clean_path, "..") == 0) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "Directory::remove_all: refusing to remove root or current directory");
         return STDLIB_FAIL;
     }
-    return filesystem_remove_tree(path, err);
+    if (filesystem_byte_at(clean_path, 0) == '.' &&
+        filesystem_byte_at(clean_path, 1) == '.') {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Directory::remove_all: refusing to remove a path through '..'");
+        return STDLIB_FAIL;
+    }
+    if (filesystem_require_safe_prefix(clean_path, err) != STDLIB_OK)
+        return STDLIB_FAIL;
+    return filesystem_remove_tree(clean_path, err);
 }
 
 /* Iterator entry helpers as free functions (class methods cannot call

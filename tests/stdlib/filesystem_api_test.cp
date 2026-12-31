@@ -10,6 +10,12 @@
 #include <stdio.h>
 #include "stdlib/filesystem.hp"
 
+#if defined(__APPLE__)
+#define CPLUS_TEST_ROOT "/private/tmp/cplus_fs_full_test"
+#else
+#define CPLUS_TEST_ROOT CPLUS_TEST_ROOT ""
+#endif
+
 static int failures = 0;
 static int checks = 0;
 static void check(int cond, const char *name) {
@@ -26,7 +32,7 @@ static void check(int cond, const char *name) {
 
 int main(void) {
     error err = error();
-    const char *root = "/tmp/cplus_fs_full_test";
+    const char *root = CPLUS_TEST_ROOT "";
     Directory base = Directory(root);
     /* clean up from previous runs */
     if (base.exists()) {
@@ -39,20 +45,20 @@ int main(void) {
     check(empty == 1, "base-empty");
 
     /* nested creation */
-    Directory nested = Directory("/tmp/cplus_fs_full_test/a/b/c");
+    Directory nested = Directory(CPLUS_TEST_ROOT "/a/b/c");
     check(nested.create_all(&err) == STDLIB_OK, "nested-create-all");
     check(nested.exists(), "nested-exists");
     check(nested.create_all(&err) == STDLIB_OK, "nested-create-all-again");
     Path nestedParent = nested.parent();
-    check(strcmp(nestedParent.c_str(), "/tmp/cplus_fs_full_test/a/b") == 0, "nested-parent");
+    check(strcmp(nestedParent.c_str(), CPLUS_TEST_ROOT "/a/b") == 0, "nested-parent");
 
     /* directory listing and types */
-    File alpha = File("/tmp/cplus_fs_full_test/a/file.txt");
+    File alpha = File(CPLUS_TEST_ROOT "/a/file.txt");
     check(alpha.create(&err) == STDLIB_OK, "file-create");
     check(alpha.write("hello\nworld\n", &err) == STDLIB_OK, "file-write");
     check(alpha.flush(&err) == STDLIB_OK, "file-flush");
     check(alpha.close(&err) == STDLIB_OK, "file-close");
-    Directory aDir = Directory("/tmp/cplus_fs_full_test/a");
+    Directory aDir = Directory(CPLUS_TEST_ROOT "/a");
     PathList files = aDir.list_files(&err);
     Path fileEntry = files.at(0);
     string fileEntryName = fileEntry.filename();
@@ -81,7 +87,7 @@ int main(void) {
     it.drop();
 
     /* File read/write/append/readline/read_all */
-    File f = File("/tmp/cplus_fs_full_test/a/file.txt");
+    File f = File(CPLUS_TEST_ROOT "/a/file.txt");
     string line1 = f.read_line(&err);
     check(strcmp(line1.c_str(), "hello") == 0, "read-line-1");
     string line2 = f.read_line(&err);
@@ -93,7 +99,7 @@ int main(void) {
     check(strcmp(allText.c_str(), "hello\nworld\ntail") == 0, "read-all");
 
     /* binary preservation with NUL */
-    File bin = File("/tmp/cplus_fs_full_test/a/bin.dat");
+    File bin = File(CPLUS_TEST_ROOT "/a/bin.dat");
     check(bin.create(&err) == STDLIB_OK, "bin-create");
     char raw[5];
     raw[0] = 'A'; raw[1] = '\0'; raw[2] = 'B'; raw[3] = '\0'; raw[4] = 'C';
@@ -104,12 +110,12 @@ int main(void) {
     bin.close(&err);
 
     /* copy / rename / truncate / replace */
-    File copied = File("/tmp/cplus_fs_full_test/a/bin_copy.dat");
+    File copied = File(CPLUS_TEST_ROOT "/a/bin_copy.dat");
     check(bin.copy_to(copied.c_str(), &err) == STDLIB_OK, "file-copy-to");
     check(copied.exists(), "file-copied-exists");
     check(copied.size(&err) == 5, "file-copied-size");
-    File renamed = File("/tmp/cplus_fs_full_test/a/bin_copy.dat");
-    check(renamed.rename_to("/tmp/cplus_fs_full_test/a/bin_renamed.dat", &err) == STDLIB_OK, "file-rename-to");
+    File renamed = File(CPLUS_TEST_ROOT "/a/bin_copy.dat");
+    check(renamed.rename_to(CPLUS_TEST_ROOT "/a/bin_renamed.dat", &err) == STDLIB_OK, "file-rename-to");
     check(renamed.exists(), "file-renamed-exists");
     check(!copied.exists(), "file-old-gone");
     check(renamed.truncate(3, &err) == STDLIB_OK, "file-truncate");
@@ -121,17 +127,17 @@ int main(void) {
     check(!renamed.exists(), "file-removed-gone");
 
     /* directory copy_to and remove_all */
-    Directory sourceDir = Directory("/tmp/cplus_fs_full_test/a");
-    check(sourceDir.copy_to("/tmp/cplus_fs_full_test/a_copy", &err) == STDLIB_OK, "dir-copy-to");
-    Directory copiedDir = Directory("/tmp/cplus_fs_full_test/a_copy");
+    Directory sourceDir = Directory(CPLUS_TEST_ROOT "/a");
+    check(sourceDir.copy_to(CPLUS_TEST_ROOT "/a_copy", &err) == STDLIB_OK, "dir-copy-to");
+    Directory copiedDir = Directory(CPLUS_TEST_ROOT "/a_copy");
     check(copiedDir.exists(), "dir-copy-exists");
-    Directory copiedSubdir = Directory("/tmp/cplus_fs_full_test/a_copy/b/c");
+    Directory copiedSubdir = Directory(CPLUS_TEST_ROOT "/a_copy/b/c");
     check(copiedSubdir.exists(), "dir-copy-nested");
     check(copiedDir.remove_all(&err) == STDLIB_OK, "dir-copy-remove-all");
     check(!copiedDir.exists(), "dir-copy-removed");
 
     /* errors: missing file, invalid paths */
-    File missing = File("/tmp/cplus_fs_full_test/no_such_file.txt");
+    File missing = File(CPLUS_TEST_ROOT "/no_such_file.txt");
     check(!missing.exists(), "missing-not-exists");
     string missingRead = missing.read_all(&err);
     check(!err.ok() && missingRead.len() == 0, "missing-read-error");
@@ -139,7 +145,7 @@ int main(void) {
     check(!invalid.exists(), "empty-path-not-exists");
     Path absoluteEmpty = invalid.absolute(&err);
     check(!err.ok(), "empty-path-absolute-error");
-    File createNew = File("/tmp/cplus_fs_full_test/a/file.txt");
+    File createNew = File(CPLUS_TEST_ROOT "/a/file.txt");
     check(createNew.create_new(&err) == STDLIB_FAIL, "create-new-existing-fails");
     check(err.failed_now(), "create-new-error-set");
 
@@ -178,19 +184,19 @@ int main(void) {
     string relText = relPath.to_string();
     check(strcmp(relText.c_str(), "foo/bar.txt") == 0, "path-relative-value");
     Path notUnder = Path("/etc/passwd");
-    Path failRel = notUnder.relative_to("/tmp/cplus_fs_full_test", &err);
+    Path failRel = notUnder.relative_to(CPLUS_TEST_ROOT "", &err);
     check(!err.ok(), "path-relative-not-under");
     Path rel = Path("a/b");
     check(rel.is_relative() && !rel.is_absolute(), "path-relative-flags");
 
     /* metadata */
-    Directory metadataDir = Directory("/tmp/cplus_fs_full_test/a");
+    Directory metadataDir = Directory(CPLUS_TEST_ROOT "/a");
     FileMetadata meta = FileMetadata(metadataDir.c_str());
     check(meta.exists() && meta.is_directory() && !meta.is_file(), "metadata-dir");
-    FileMetadata metaFile = FileMetadata("/tmp/cplus_fs_full_test/a/file.txt");
+    FileMetadata metaFile = FileMetadata(CPLUS_TEST_ROOT "/a/file.txt");
     check(metaFile.exists() && metaFile.is_file() && metaFile.size() > 0, "metadata-file");
     check(metaFile.is_readable() && metaFile.is_writable(), "metadata-perms");
-    FileMetadata metaMissing = FileMetadata("/tmp/cplus_fs_full_test/nope");
+    FileMetadata metaMissing = FileMetadata(CPLUS_TEST_ROOT "/nope");
     check(!metaMissing.exists(), "metadata-missing");
 
     /* root removal refused */
@@ -200,49 +206,49 @@ int main(void) {
 
 
     /* symlink behaviour: copy preserves link, remove_all unlinks link only */
-    Directory symRoot = Directory("/tmp/cplus_fs_full_test/symroot");
+    Directory symRoot = Directory(CPLUS_TEST_ROOT "/symroot");
     check(symRoot.create_all(&err) == STDLIB_OK, "symroot-create");
-    File realFile = File("/tmp/cplus_fs_full_test/symroot/real.txt");
+    File realFile = File(CPLUS_TEST_ROOT "/symroot/real.txt");
     realFile.create(&err);
     realFile.write("target-data", &err);
     realFile.close(&err);
-    check(symlink("real.txt", "/tmp/cplus_fs_full_test/symroot/link.txt") == 0, "symlink-create");
-    FileMetadata linkMeta = FileMetadata("/tmp/cplus_fs_full_test/symroot/link.txt");
+    check(symlink("real.txt", CPLUS_TEST_ROOT "/symroot/link.txt") == 0, "symlink-create");
+    FileMetadata linkMeta = FileMetadata(CPLUS_TEST_ROOT "/symroot/link.txt");
     check(linkMeta.exists() && linkMeta.is_symbolic_link() && linkMeta.is_file(), "symlink-metadata");
-    check(symRoot.copy_to("/tmp/cplus_fs_full_test/symcopy", &err) == STDLIB_OK, "symroot-copy");
-    FileMetadata copiedLinkMeta = FileMetadata("/tmp/cplus_fs_full_test/symcopy/link.txt");
+    check(symRoot.copy_to(CPLUS_TEST_ROOT "/symcopy", &err) == STDLIB_OK, "symroot-copy");
+    FileMetadata copiedLinkMeta = FileMetadata(CPLUS_TEST_ROOT "/symcopy/link.txt");
     check(copiedLinkMeta.is_symbolic_link(), "symlink-copied-as-link");
-    File copiedLink = File("/tmp/cplus_fs_full_test/symcopy/link.txt");
+    File copiedLink = File(CPLUS_TEST_ROOT "/symcopy/link.txt");
     string linkTarget = copiedLink.read_all(&err);
     check(strcmp(linkTarget.c_str(), "target-data") == 0, "symlink-copied-content");
 
-    Directory outside = Directory("/tmp/cplus_fs_full_test/outside");
+    Directory outside = Directory(CPLUS_TEST_ROOT "/outside");
     check(outside.create_all(&err) == STDLIB_OK, "outside-create");
-    File keepFile = File("/tmp/cplus_fs_full_test/outside/keep.txt");
+    File keepFile = File(CPLUS_TEST_ROOT "/outside/keep.txt");
     keepFile.create(&err);
     keepFile.write("keep", &err);
     keepFile.close(&err);
-    Directory linkDir = Directory("/tmp/cplus_fs_full_test/link_dir");
-    check(symlink("/tmp/cplus_fs_full_test/outside", "/tmp/cplus_fs_full_test/link_dir") == 0, "symlink-dir-create");
-    Directory dirlink = Directory("/tmp/cplus_fs_full_test/link_dir");
+    Directory linkDir = Directory(CPLUS_TEST_ROOT "/link_dir");
+    check(symlink(CPLUS_TEST_ROOT "/outside", CPLUS_TEST_ROOT "/link_dir") == 0, "symlink-dir-create");
+    Directory dirlink = Directory(CPLUS_TEST_ROOT "/link_dir");
     check(dirlink.remove_all(&err) == STDLIB_OK, "symlink-dir-remove-all");
-    FileMetadata removedLinkMeta = FileMetadata("/tmp/cplus_fs_full_test/link_dir");
+    FileMetadata removedLinkMeta = FileMetadata(CPLUS_TEST_ROOT "/link_dir");
     check(removedLinkMeta.exists() == 0, "symlink-dir-removed");
-    FileMetadata keptMeta = FileMetadata("/tmp/cplus_fs_full_test/outside/keep.txt");
+    FileMetadata keptMeta = FileMetadata(CPLUS_TEST_ROOT "/outside/keep.txt");
     check(keptMeta.exists() == 1, "symlink-target-kept");
 
     /* permission error */
-    Directory readonlyDir = Directory("/tmp/cplus_fs_full_test/readonly");
+    Directory readonlyDir = Directory(CPLUS_TEST_ROOT "/readonly");
     check(readonlyDir.create_all(&err) == STDLIB_OK, "readonly-create");
-    check(chmod("/tmp/cplus_fs_full_test/readonly", 0555) == 0, "readonly-chmod");
-    File denied = File("/tmp/cplus_fs_full_test/readonly/denied.txt");
+    check(chmod(CPLUS_TEST_ROOT "/readonly", 0555) == 0, "readonly-chmod");
+    File denied = File(CPLUS_TEST_ROOT "/readonly/denied.txt");
     check(denied.create(&err) == STDLIB_FAIL, "permission-create-fails");
     check(err.failed_now(), "permission-error-set");
-    check(chmod("/tmp/cplus_fs_full_test/readonly", 0755) == 0, "readonly-restore");
+    check(chmod(CPLUS_TEST_ROOT "/readonly", 0755) == 0, "readonly-restore");
     check(readonlyDir.remove(&err) == STDLIB_OK, "empty-dir-remove");
 
     /* low-level file methods */
-    File io = File("/tmp/cplus_fs_full_test/io.txt");
+    File io = File(CPLUS_TEST_ROOT "/io.txt");
     check(io.create(&err) == STDLIB_OK, "io-create");
     check(io.write_line("alpha", &err) == STDLIB_OK, "io-write-line");
     check(io.write_all("beta", 4, &err) == STDLIB_OK, "io-write-all");
@@ -260,7 +266,7 @@ int main(void) {
     check(emptyFlag == 0, "io-not-empty");
 
     /* directory edge cases */
-    Directory missingDir = Directory("/tmp/cplus_fs_full_test/does_not_exist");
+    Directory missingDir = Directory(CPLUS_TEST_ROOT "/does_not_exist");
     int emptyErr = missingDir.is_empty(&err);
     check(emptyErr == -1 && err.failed_now(), "missing-is-empty-error");
     Path rootPath = Path("/");
@@ -284,6 +290,66 @@ int main(void) {
     string normalizedSlashText = normalizedSlash.to_string();
     check(strcmp(normalizedSlashText.c_str(), "a/b") == 0, "normalize-double-slash");
 
+    /* symlink + ".." traversal guard: the validated, normalized path must be
+     * the one operated on, and symlink components must never be followed. */
+    Directory escapeRoot = Directory(CPLUS_TEST_ROOT "/escape");
+    check(escapeRoot.create_all(&err) == STDLIB_OK, "escape-root-create");
+    Directory sandbox = Directory(CPLUS_TEST_ROOT "/escape/sandbox");
+    check(sandbox.create_all(&err) == STDLIB_OK, "escape-sandbox-create");
+    Directory sub = Directory(CPLUS_TEST_ROOT "/escape/sandbox/sub");
+    check(sub.create_all(&err) == STDLIB_OK, "escape-sub-create");
+    Directory escapeOutside = Directory(CPLUS_TEST_ROOT "/escape/sandbox/outside");
+    check(escapeOutside.create_all(&err) == STDLIB_OK, "escape-outside-create");
+    Directory outsideNested =
+        Directory(CPLUS_TEST_ROOT "/escape/sandbox/outside/nested");
+    check(outsideNested.create_all(&err) == STDLIB_OK, "escape-nested-create");
+    File escapeSentinel = File(CPLUS_TEST_ROOT "/escape/sandbox/outside/keep.txt");
+    escapeSentinel.create(&err);
+    escapeSentinel.write("keep", &err);
+    escapeSentinel.close(&err);
+    File escapeNestedSentinel =
+        File(CPLUS_TEST_ROOT "/escape/sandbox/outside/nested/keep2.txt");
+    escapeNestedSentinel.create(&err);
+    escapeNestedSentinel.write("keep2", &err);
+    escapeNestedSentinel.close(&err);
+    check(symlink("outside", CPLUS_TEST_ROOT "/escape/sandbox/sub/link") == 0,
+          "escape-link-create");
+    Directory sneaky =
+        Directory(CPLUS_TEST_ROOT "/escape/sandbox/sub/link/..");
+    sneaky.remove_all(&err);
+    FileMetadata escapeSentinelMeta =
+        FileMetadata(CPLUS_TEST_ROOT "/escape/sandbox/outside/keep.txt");
+    check(escapeSentinelMeta.exists(), "escape-outside-survives");
+    check(symlink("outside",
+                  CPLUS_TEST_ROOT "/escape/sandbox/link_to_outside") == 0,
+          "escape-prefix-link-create");
+    Directory throughLink =
+        Directory(CPLUS_TEST_ROOT "/escape/sandbox/link_to_outside/nested");
+    int throughRc = throughLink.remove_all(&err);
+    check(throughRc == STDLIB_FAIL && err.failed_now(), "escape-symlink-prefix-refused");
+    FileMetadata nestedMeta =
+        FileMetadata(CPLUS_TEST_ROOT "/escape/sandbox/outside/nested/keep2.txt");
+    check(nestedMeta.exists(), "escape-nested-target-survives");
+    err.clear();
+    Directory finalLink =
+        Directory(CPLUS_TEST_ROOT "/escape/sandbox/link_to_outside");
+    int finalLinkRc = finalLink.remove_all(&err);
+    FileMetadata linkMetaAfter =
+        FileMetadata(CPLUS_TEST_ROOT "/escape/sandbox/link_to_outside");
+    check(finalLinkRc == STDLIB_OK && linkMetaAfter.exists() == 0,
+          "escape-final-symlink-unlinked");
+    check(nestedMeta.exists(), "escape-final-link-target-survives");
+    Path absolutePath = Path("/tmp/foo");
+    err.clear();
+    Path absRelative = absolutePath.relative_to(".", &err);
+    check(!err.ok(), "relative-dot-absolute-error");
+    Path relativePath = Path("a/b");
+    err.clear();
+    Path relDot = relativePath.relative_to(".", &err);
+    string relDotText = relDot.to_string();
+    check(err.ok() && strcmp(relDotText.c_str(), "a/b") == 0,
+          "relative-dot-relative-ok");
+
     Directory dotDirectory = Directory(".");
     check(dotDirectory.remove_all(&err) == STDLIB_FAIL, "remove-dot-refused");
     err.clear();
@@ -300,11 +366,11 @@ int main(void) {
     check(err.ok(), "relative-dot-ok");
     string relativeSelfText = relativeSelf.to_string();
     check(strcmp(relativeSelfText.c_str(), "a/b") == 0, "relative-dot");
-    File freshFile = File("/tmp/cplus_fs_full_test/a/new_unique.txt");
+    File freshFile = File(CPLUS_TEST_ROOT "/a/new_unique.txt");
     check(freshFile.create_new(&err) == STDLIB_OK, "create-new-fresh");
     freshFile.close(&err);
     freshFile.remove(&err);
-    check(sourceDir.copy_to("/tmp/cplus_fs_full_test/a/inside", &err) == STDLIB_FAIL,
+    check(sourceDir.copy_to(CPLUS_TEST_ROOT "/a/inside", &err) == STDLIB_FAIL,
           "copy-inside-refused");
     err.clear();
 
