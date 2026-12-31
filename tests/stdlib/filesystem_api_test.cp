@@ -401,23 +401,23 @@ int main(void) {
     Path firstSorted = directList.at(0);
     check(strcmp(firstSorted.c_str(), "a") == 0, "pathlist-sort");
 
-    error listErr = error();
+    Error listErr = Error();
     PathList listed = filesystem_list_directory(CPLUS_TEST_ROOT "/a", &listErr);
     check(listErr.ok() && listed.size() > 0, "helper-list-directory");
 
-    error createAllErr = error();
+    Error createAllErr = Error();
     check(filesystem_create_all(CPLUS_TEST_ROOT "/helpers/deep", &createAllErr) ==
               STDLIB_OK,
           "helper-create-all");
     Directory helperDir = Directory(CPLUS_TEST_ROOT "/helpers");
     check(helperDir.exists(), "helper-create-all-exists");
-    error removeTreeErr = error();
+    Error removeTreeErr = Error();
     check(filesystem_remove_tree(CPLUS_TEST_ROOT "/helpers", &removeTreeErr) ==
               STDLIB_OK,
           "helper-remove-tree");
     check(!helperDir.exists(), "helper-remove-tree-gone");
 
-    error iteratorErr = error();
+    Error iteratorErr = Error();
     DirectoryIterator rawIterator =
         DirectoryIterator(CPLUS_TEST_ROOT "/a", &iteratorErr);
     check(rawIterator.valid(), "iterator-ctor-valid");
