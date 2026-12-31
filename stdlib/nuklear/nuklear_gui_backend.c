@@ -53,10 +53,12 @@ int ng_poll(void *p, int *quit) {
     struct NG *g = (struct NG *)p;
     SDL_Event ev;
     int n = 0;
+    if (!g || !g->ctx)
+        return 0;
     while (SDL_PollEvent(&ev)) {
         nk_sdl_handle_event(g->ctx, &ev);
-        if (ev.type == SDL_EVENT_QUIT) *quit = 1;
-        if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE) *quit = 1;
+        if (ev.type == SDL_EVENT_QUIT && quit) *quit = 1;
+        if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE && quit) *quit = 1;
         g->events_seen++;
         n++;
     }
@@ -65,7 +67,10 @@ int ng_poll(void *p, int *quit) {
 
 void ng_ui(void *p, int frame, int *clicks, float *value, int *check, char *name, int cap) {
     struct NG *g = (struct NG *)p;
-    struct nk_context *ctx = g->ctx;
+    struct nk_context *ctx;
+    if (!g || !g->ctx || !clicks || !value || !check || !name || cap <= 0)
+        return;
+    ctx = g->ctx;
     (void)frame;
     nk_input_begin(ctx); nk_input_end(ctx);
     if (nk_begin(ctx, "Nuklear demo", nk_rect(20, 20, 460, 400),
@@ -101,6 +106,7 @@ static void save_frame(struct NG *g, const char *path) {
     SDL_Surface *s = SDL_RenderReadPixels(g->renderer, NULL);
     if (s) {
         SDL_IOStream *io = SDL_IOFromFile(path, "wb");
+        /* SDL_SaveBMP_IO takes ownership of the stream when closeio is true. */
         if (io) SDL_SaveBMP_IO(s, io, 1);
         SDL_DestroySurface(s);
     }
@@ -108,6 +114,8 @@ static void save_frame(struct NG *g, const char *path) {
 
 void ng_render(void *p, const char *shot_path) {
     struct NG *g = (struct NG *)p;
+    if (!g || !g->renderer || !g->ctx)
+        return;
     SDL_SetRenderDrawColor(g->renderer, 18, 24, 38, 255);
     SDL_RenderClear(g->renderer);
     nk_sdl_render(g->ctx, NK_ANTI_ALIASING_ON);
@@ -115,7 +123,10 @@ void ng_render(void *p, const char *shot_path) {
     SDL_RenderPresent(g->renderer);
 }
 
-int ng_events_seen(const void *p) { return ((const struct NG *)p)->events_seen; }
+int ng_events_seen(const void *p) {
+    const struct NG *g = (const struct NG *)p;
+    return g ? g->events_seen : 0;
+}
 
 void ng_drop(void *p) {
     struct NG *g = (struct NG *)p;
