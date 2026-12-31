@@ -16,6 +16,11 @@
  * Headless lifecycle tests supply equivalent declarations and define this
  * macro, so no display or system SDL development files are needed. */
 #ifndef CPLUS_GFX_SDL3_SDL_DECLARED
+#if defined(__has_include)
+#if !__has_include(<SDL3/SDL.h>)
+#error "stdlib/gfx_sdl3.hp requires SDL3 development files; link with pkg-config sdl3 (e.g. brew install sdl3)"
+#endif
+#endif
 #include <SDL3/SDL.h>
 #endif
 
