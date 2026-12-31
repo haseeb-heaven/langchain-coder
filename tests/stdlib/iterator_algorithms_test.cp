@@ -58,6 +58,7 @@ int main(void) {
         }
         if (steps != 6 || sum != 40 + 2 + 2 + 8 + 6 + 4) fails++;
         if (it.get(&v) != -1) fails++;
+        if (it.value() != 0) fails++;
         if (a[0] != 40) fails++;
         a[0] = 4;
         it = iterator<int>(a, a + 6);
@@ -106,6 +107,8 @@ int main(void) {
         }
         if (sum != 4 + 6 + 8 + 2 + 2 + 4) fails++;
         if (r.get(&v) != -1) fails++;
+        if (r.address() != (int *)0) fails++;
+        if (r.value() != 0) fails++;
         r = reverse_iterator<int>(a, a + 6);
         if (r.advance(2) != 0 || r.position() != 2u) fails++;
         if (r.prev() != 1 || r.position() != 1u) fails++;
@@ -144,6 +147,7 @@ int main(void) {
         if (ci.advance(-5) != -1) fails++;
         while (!ci.done()) ci.next();
         if (ci.get(&v) != -1) fails++;
+        if (ci.value() != 0) fails++;
         if (cr.done()) fails++;
         if (!cr.at_begin()) fails++;
         if (cr.size() != 6u) fails++;
@@ -160,6 +164,8 @@ int main(void) {
         if (cr.advance(9) != -1) fails++;
         while (!cr.done()) cr.next();
         if (cr.get(&v) != -1) fails++;
+        if (cr.address() != (const int *)0) fails++;
+        if (cr.value() != 0) fails++;
         printf("CATEGORY %s %s\n", stdlib_iter_category_name(STDLIB_ITER_INPUT),
                stdlib_iter_category_name(STDLIB_ITER_RANDOM_ACCESS));
     }

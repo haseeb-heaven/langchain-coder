@@ -8,6 +8,16 @@
  * function pointer.  `T` is therefore expected to be a scalar (or pointer)
  * type; struct element types need their own comparison helper.
  *
+ * Element-type requirement (restriction, not a hidden promise): the
+ * algorithms are defined ONLY for trivially copyable element types (scalars,
+ * pointers and plain value structs with no owned resource).  They copy
+ * elements by plain assignment (`*destination = *source`) and `alg_move`
+ * copies the range with memmove; both are byte copies.  An element type that
+ * owns a resource (a heap allocation, a stdlib string or container) MUST NOT
+ * be passed here: the shallow copy would give two owners one allocation and
+ * double-free on drop.  Moving owning elements needs move semantics the C+
+ * language does not define yet.
+ *
  * Sorted-range precondition (binary_search, lower_bound, upper_bound, the
  * heap and set algorithms): the input range MUST already be ordered by the
  * same `<` the algorithm compares with.  The unsafe precondition is
@@ -255,8 +265,9 @@ T *alg_copy(T *first, T *last, T *destination) {
     return destination;
 }
 
-/* Overlap-safe copy.  memmove has exactly the required semantics: the bytes
- * are copied as if through a temporary buffer, so an overlapping destination
+/* Overlap-safe copy for trivially copyable T (see the header's element-type
+ * requirement).  memmove has exactly the required semantics: the bytes are
+ * copied as if through a temporary buffer, so an overlapping destination
  * never reads an element after it has been overwritten. */
 template <typename T>
 T *alg_move(T *first, T *last, T *destination) {

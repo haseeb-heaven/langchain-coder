@@ -93,12 +93,14 @@ public:
         return 0;
     }
 
-    /* Value form; reporting is through stdlib_note, the value is unchanged
-     * when the iterator is at end. */
+    /* Value form; at end reports through stdlib_note and returns a zero
+     * value without dereferencing the one-past pointer. */
     T value(void) {
         if (this->cur_ == this->last_) {
             stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                         "iterator::value: iterator is at end");
+            T empty = {0};
+            return empty;
         }
         return *this->cur_;
     }
@@ -171,7 +173,14 @@ public:
     size_t remaining(void) { return (size_t)(this->cur_ - this->first_); }
     size_t position(void) { return (size_t)(this->last_ - this->cur_); }
     size_t size(void) { return (size_t)(this->last_ - this->first_); }
-    T *address(void) { return this->cur_ - 1; }
+    T *address(void) {
+        if (this->cur_ == this->first_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "reverse_iterator::address: iterator is at end");
+            return (T *)0;
+        }
+        return this->cur_ - 1;
+    }
 
     int get(T *out) {
         if (out == (T *)0) return -1;
@@ -188,6 +197,8 @@ public:
         if (this->cur_ == this->first_) {
             stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                         "reverse_iterator::value: iterator is at end");
+            T empty = {0};
+            return empty;
         }
         return *(this->cur_ - 1);
     }
@@ -274,6 +285,8 @@ public:
         if (this->cur_ == this->last_) {
             stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                         "const_iterator::value: iterator is at end");
+            T empty = {0};
+            return empty;
         }
         return *this->cur_;
     }
@@ -333,7 +346,14 @@ public:
     size_t remaining(void) { return (size_t)(this->cur_ - this->first_); }
     size_t position(void) { return (size_t)(this->last_ - this->cur_); }
     size_t size(void) { return (size_t)(this->last_ - this->first_); }
-    const T *address(void) { return this->cur_ - 1; }
+    const T *address(void) {
+        if (this->cur_ == this->first_) {
+            stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                        "const_reverse_iterator::address: iterator is at end");
+            return (const T *)0;
+        }
+        return this->cur_ - 1;
+    }
 
     int get(T *out) {
         if (out == (T *)0) return -1;
@@ -350,6 +370,8 @@ public:
         if (this->cur_ == this->first_) {
             stdlib_note(STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
                         "const_reverse_iterator::value: iterator is at end");
+            T empty = {0};
+            return empty;
         }
         return *(this->cur_ - 1);
     }
