@@ -390,8 +390,11 @@ static void test_pipe(void) {
     }
     {
         /* 200000 bytes exceeds the pipe buffer: the writer thread blocks until
-         * the reader drains it, so neither side may deadlock. */
+         * the reader drains it, so neither side may deadlock.  Main joins the
+         * writer before this scope exits; threading the address through a
+         * pointer variable keeps the borrowed object's provenance explicit. */
         Pipe bulk = Pipe();
+        Pipe *bulk_target = &bulk;
         unsigned long long received = 0;
         unsigned long long expected = 0;
         int expected_ok = 1;
@@ -401,7 +404,7 @@ static void test_pipe(void) {
         {
             thread writer = thread();
             check("pipe.bulk-thread-start",
-                  writer.start(big_pipe_writer, &bulk, &thread_err) ==
+                  writer.start(big_pipe_writer, bulk_target, &thread_err) ==
                       STDLIB_OK);
             for (;;) {
                 int got = bulk.read(chunk, sizeof(chunk), &pipe_err);
