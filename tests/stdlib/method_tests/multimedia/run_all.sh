@@ -63,7 +63,7 @@ run_one graphics_methods $SDL
 run_one input_methods $SDL
 run_one image_methods $STB
 run_one audio_methods $MINIAUDIO
-run_one gui_methods $SDL $NUKLEAR
+run_one gui_methods $SDL $NUKLEAR $STB
 run_one video_methods $FF
 
 echo "METHOD_TEST multimedia $TOTAL $PASSED $FAILED $SKIPPED"
