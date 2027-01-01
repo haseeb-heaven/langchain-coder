@@ -839,6 +839,19 @@ if matches "diagnostics_json"; then
   fi
 fi
 
+# --- diagnostic lines are not shifted by the STL prelude (issue #1049) -----
+
+if matches "stl_line"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/stl_line_numbers_test.sh" \
+      >"$OUT/stl_line.suite.log" 2>&1; then
+    pass "stl_line_numbers"
+  else
+    cat "$OUT/stl_line.suite.log" >&2
+    fail "stl_line_numbers" "see tests/out/stl_line.suite.log"
+  fi
+fi
+
 # --- gcc-style compiler driver compatibility -------------------------------
 
 if matches "cli_compat"; then

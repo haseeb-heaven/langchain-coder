@@ -3511,18 +3511,36 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       }
       return false;
     };
+    // Issue #1049: the STL prelude used to be spliced into the C+ source as
+    // its own line, which shifted every later token line by one (diagnostic
+    // lines and the snippets read back for them pointed at the wrong line).
+    // The source keeps its line count: the position that used to receive the
+    // include is marked with a trailing comment, and the generated C gets the
+    // `#include` there with a `#line` resync.
+    static constexpr const char *kPreludeMarker =
+        "/*__cplus_stl_prelude_include__*/";
+    std::string preludeInclude;
+    unsigned preludeAfterLine = 0;
     if (opts.mode == Mode::Safe &&
         source.find("stdlib/cplus_stl/template_runtime.hp") ==
             std::string::npos &&
         (usesStlTemplates(source) || usesCplusStlHeader(source))) {
+      const std::string prelude = preprocessModernHeaders(
+          "#include \"stdlib/cplus_stl/template_runtime.hp\"\n", input, diags,
+          opts.mode, headerGuards, processedHeaders, headerState);
+      if (prelude.rfind("#include \"", 0) == 0)
+        preludeInclude = prelude;
+      // After the first `cplus/` line the prelude follows the header that
+      // line includes, so a macro override defined before it still wins.
       size_t incPos = source.find("cplus/");
-      size_t lineEnd =
-          incPos != std::string::npos ? source.find('\n', incPos) : std::string::npos;
-      if (lineEnd != std::string::npos) {
-        source.insert(lineEnd + 1,
-                      "#include \"stdlib/cplus_stl/template_runtime.hp\"\n");
-      } else {
-        source = "#include \"stdlib/cplus_stl/template_runtime.hp\"\n" + source;
+      if (incPos != std::string::npos) {
+        size_t lineEnd = source.find('\n', incPos);
+        size_t markAt = lineEnd == std::string::npos ? source.size() : lineEnd;
+        preludeAfterLine = static_cast<unsigned>(
+                               std::count(source.begin(), source.begin() + markAt,
+                                          '\n')) +
+                           1;
+        source.insert(markAt, std::string(" ") + kPreludeMarker);
       }
     }
     source = preprocessModernHeaders(source, input, diags, opts.mode,
@@ -3536,6 +3554,30 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     RewrittenSource rewritten;
     std::string loweredText = lowerUnit(source, input, diags, opts.mode, &ok,
                                         &rewritten, false, opts.strict);
+    if (!preludeInclude.empty()) {
+      size_t mark = loweredText.find(kPreludeMarker);
+      if (preludeAfterLine == 0 || mark == std::string::npos) {
+        loweredText = preludeInclude + loweredText;
+      } else {
+        size_t eraseFrom =
+            mark > 0 && loweredText[mark - 1] == ' ' ? mark - 1 : mark;
+        loweredText.erase(eraseFrom,
+                          mark + std::strlen(kPreludeMarker) - eraseFrom);
+        std::string escaped;
+        for (char c : input) {
+          if (c == '\\' || c == '"')
+            escaped += '\\';
+          escaped += c;
+        }
+        std::string resync = "#line " + std::to_string(preludeAfterLine + 1) +
+                             " \"" + escaped + "\"\n";
+        size_t lineEnd = loweredText.find('\n', eraseFrom);
+        if (lineEnd == std::string::npos)
+          loweredText += "\n" + preludeInclude + resync;
+        else
+          loweredText.insert(lineEnd + 1, preludeInclude + resync);
+      }
+    }
     if (textUsesSafeLibs(source) || textUsesSafeLibs(loweredText)) {
       needsSafeLibs = true;
     } else {
