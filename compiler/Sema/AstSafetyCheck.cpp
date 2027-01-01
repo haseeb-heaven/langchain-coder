@@ -8681,14 +8681,14 @@ public:
             auto reverse = std::make_pair(mutex, held.first);
             auto rit = lockOrders_.find(reverse);
             // The opposite order may have been recorded by an earlier function
-            // (or by this function in a previous traversal); either direction
-            // is evidence of a lock-order inversion.
-            if (rit != lockOrders_.end() && rit->second != currentFunction_)
+            // or by another path in this function; either direction is
+            // evidence of a lock-order inversion.
+            if (rit != lockOrders_.end())
               warnAt(call->getBeginLoc(),
                      "inconsistent lock order: '" + mutex + "' and '" +
                          held.first +
-                         "' are acquired in opposite orders by different "
-                         "functions; potential deadlock");
+                         "' are acquired in opposite orders; potential "
+                         "deadlock");
             if (!lockOrders_.count(order))
               lockOrders_[order] = currentFunction_;
           }
