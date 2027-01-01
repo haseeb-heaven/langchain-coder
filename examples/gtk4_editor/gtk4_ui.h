@@ -9,6 +9,10 @@
  *   - Every handle is opaque; the caller never dereferences or lays out
  *     GTK structures.
  *   - Every function tolerates a NULL handle and a NULL string argument.
+ *   - A handle belongs to the thread that called gtk4_open (the GTK main
+ *     thread). Calls from any other thread are refused (return 0, "" or are a
+ *     no-op) instead of touching GTK off the main thread. The action handler
+ *     and dialog results always run on that thread.
  *   - Input strings are copied; the caller keeps ownership of its buffers.
  *   - Strings returned by this library are owned by the desktop and remain
  *     valid until the next call that replaces that value (or gtk4_close).

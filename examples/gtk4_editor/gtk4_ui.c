@@ -55,6 +55,7 @@ typedef struct gtk4_desktop {
     char *error;
     gtk4_action_handler handler;
     void *handler_data;
+    GThread *ui_thread;
 } gtk4_desktop;
 
 /* --- helpers ---------------------------------------------------------------- */
@@ -78,6 +79,13 @@ static void notify(gtk4_desktop *desktop, int action) {
         desktop->handler(desktop->handler_data, action);
 }
 
+/* Every exported entry point runs on the thread that opened the desktop. GTK
+ * is single-threaded; a call from another thread is refused instead of
+ * corrupting the widget tree or the main context. */
+static int on_ui_thread(const gtk4_desktop *desktop) {
+    return desktop && desktop->ui_thread == g_thread_self();
+}
+
 static void on_action_activate(GSimpleAction *action, GVariant *parameter,
                                gpointer data) {
     gtk4_binding *binding = (gtk4_binding *)data;
@@ -98,7 +106,7 @@ static void binding_free(gpointer data, GClosure *closure) {
 static int register_action(gtk4_desktop *desktop, int action, char *out_name,
                            size_t out_size) {
     char name[32];
-    if (!desktop->window)
+    if (!desktop || !desktop->window)
         return 0;
     g_snprintf(name, sizeof name, "act-%d", action);
     g_snprintf(out_name, out_size, "win.%s", name);
@@ -153,7 +161,7 @@ int gtk4_add_menu(void *handle, const char *menu_name, const char *label,
                   int action) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     char detailed[64];
-    if (!desktop || !menu_name || !label || !*menu_name || !*label)
+    if (!on_ui_thread(desktop) || !menu_name || !label || !*menu_name || !*label)
         return 0;
     if (!desktop->menubar || !desktop->menubar_model)
         return 0;
@@ -186,7 +194,7 @@ static void on_toolbar_clicked(GtkButton *button, gpointer data) {
 
 int gtk4_add_toolbar_button(void *handle, const char *label, int action) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
-    if (!desktop || !desktop->toolbar || !label || !*label)
+    if (!on_ui_thread(desktop) || !desktop->toolbar || !label || !*label)
         return 0;
     GtkWidget *button = gtk_button_new_with_label(label);
     if (!button)
@@ -206,7 +214,7 @@ int gtk4_add_toolbar_button(void *handle, const char *label, int action) {
 int gtk4_set_language_path(void *handle, const char *directory) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkSourceLanguageManager *manager;
-    if (!desktop || !directory || !*directory)
+    if (!on_ui_thread(desktop) || !desktop->buffer || !directory || !*directory)
         return 0;
     manager = gtk_source_language_manager_get_default();
     gtk_source_language_manager_append_search_path(manager, directory);
@@ -223,7 +231,7 @@ int gtk4_set_language_path(void *handle, const char *directory) {
 
 int gtk4_language_loaded(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
-    if (!desktop || !desktop->buffer)
+    if (!on_ui_thread(desktop) || !desktop->buffer)
         return 0;
     return gtk_source_buffer_get_language(desktop->buffer) != NULL;
 }
@@ -231,7 +239,7 @@ int gtk4_language_loaded(const void *handle) {
 const char *gtk4_language_id(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
     GtkSourceLanguage *language;
-    if (!desktop || !desktop->buffer)
+    if (!on_ui_thread(desktop) || !desktop->buffer)
         return "";
     language = gtk_source_buffer_get_language(desktop->buffer);
     return language ? gtk_source_language_get_id(language) : "";
@@ -239,7 +247,7 @@ const char *gtk4_language_id(const void *handle) {
 
 void gtk4_set_output(void *handle, const char *text) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
-    if (!desktop || !desktop->output_buffer)
+    if (!on_ui_thread(desktop) || !desktop->output_buffer)
         return;
     gtk_text_buffer_set_text(desktop->output_buffer, text ? text : "", -1);
 }
@@ -247,7 +255,7 @@ void gtk4_set_output(void *handle, const char *text) {
 void gtk4_append_output(void *handle, const char *text) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkTextIter end;
-    if (!desktop || !desktop->output_buffer || !text)
+    if (!on_ui_thread(desktop) || !desktop->output_buffer || !text)
         return;
     gtk_text_buffer_get_end_iter(desktop->output_buffer, &end);
     if (gtk_text_buffer_get_char_count(desktop->output_buffer) > 0) {
@@ -264,7 +272,7 @@ void gtk4_append_output(void *handle, const char *text) {
 
 void gtk4_new_file(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
-    if (!desktop || !desktop->buffer)
+    if (!on_ui_thread(desktop) || !desktop->buffer)
         return;
     gtk_text_buffer_set_text(GTK_TEXT_BUFFER(desktop->buffer), "", -1);
     g_clear_pointer(&desktop->current_path, g_free);
@@ -277,7 +285,7 @@ int gtk4_open_file(void *handle, const char *path) {
     char *contents = NULL;
     gsize length = 0;
     GError *error = NULL;
-    if (!desktop || !desktop->buffer || !path || !*path)
+    if (!on_ui_thread(desktop) || !desktop->buffer || !path || !*path)
         return 0;
     if (g_stat(path, &info) != 0) {
         set_error(desktop, "cannot stat %s", path);
@@ -312,7 +320,7 @@ int gtk4_save_file(void *handle, const char *path) {
     GtkTextIter start, end;
     char *contents;
     GError *error = NULL;
-    if (!desktop || !desktop->buffer || !path || !*path)
+    if (!on_ui_thread(desktop) || !desktop->buffer || !path || !*path)
         return 0;
     gtk_text_buffer_get_bounds(GTK_TEXT_BUFFER(desktop->buffer), &start, &end);
     contents = gtk_text_buffer_get_text(GTK_TEXT_BUFFER(desktop->buffer), &start,
@@ -335,7 +343,7 @@ int gtk4_save_file(void *handle, const char *path) {
 const char *gtk4_text(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkTextIter start, end;
-    if (!desktop || !desktop->buffer)
+    if (!on_ui_thread(desktop) || !desktop->buffer)
         return "";
     g_clear_pointer(&desktop->text_cache, g_free);
     gtk_text_buffer_get_bounds(GTK_TEXT_BUFFER(desktop->buffer), &start, &end);
@@ -346,7 +354,7 @@ const char *gtk4_text(void *handle) {
 
 int gtk4_text_length(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
-    if (!desktop || !desktop->buffer)
+    if (!on_ui_thread(desktop) || !desktop->buffer)
         return 0;
     return gtk_text_buffer_get_char_count(GTK_TEXT_BUFFER(desktop->buffer));
 }
@@ -356,12 +364,12 @@ int gtk4_text_length(const void *handle) {
  * expands another row, so a deep tree costs nothing up front. */
 int gtk4_explorer_directories_scanned(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
-    return desktop ? desktop->explorer_scanned : 0;
+    return on_ui_thread(desktop) ? desktop->explorer_scanned : 0;
 }
 
 const char *gtk4_current_path(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
-    if (!desktop || !desktop->current_path)
+    if (!on_ui_thread(desktop) || !desktop->current_path)
         return "";
     return desktop->current_path;
 }
@@ -478,7 +486,7 @@ static void on_explorer_activate(GtkListView *view, guint position,
     GObject *object;
     const char *path;
     (void)position;
-    if (!desktop || !GTK_IS_SINGLE_SELECTION(selection))
+    if (!on_ui_thread(desktop) || !GTK_IS_SINGLE_SELECTION(selection))
         return;
     row = (GtkTreeListRow *)gtk_single_selection_get_selected_item(
         GTK_SINGLE_SELECTION(selection));
@@ -503,7 +511,7 @@ int gtk4_set_explorer_root(void *handle, const char *path) {
     GtkListItemFactory *factory;
     GtkWidget *view;
     char *absolute;
-    if (!desktop || !desktop->explorer_slot || !path || !*path)
+    if (!on_ui_thread(desktop) || !desktop->explorer_slot || !path || !*path)
         return 0;
     if (!g_file_test(path, G_FILE_TEST_IS_DIR)) {
         set_error(desktop, "%s is not a directory", path);
@@ -636,7 +644,7 @@ void gtk4_show_open_dialog(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkFileDialog *dialog;
     gtk4_dialog_request *request;
-    if (!desktop || !desktop->window)
+    if (!on_ui_thread(desktop) || !desktop->window)
         return;
     dialog = make_file_dialog(desktop, "Open C+ source");
     if (!dialog)
@@ -651,7 +659,7 @@ void gtk4_show_save_dialog(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkFileDialog *dialog;
     gtk4_dialog_request *request;
-    if (!desktop || !desktop->window)
+    if (!on_ui_thread(desktop) || !desktop->window)
         return;
     dialog = make_file_dialog(desktop, "Save C+ source");
     if (!dialog)
@@ -665,7 +673,7 @@ void gtk4_show_save_dialog(void *handle) {
 void gtk4_show_about_dialog(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkWidget *dialog;
-    if (!desktop || !desktop->window)
+    if (!on_ui_thread(desktop) || !desktop->window)
         return;
     dialog = gtk_about_dialog_new();
     gtk_about_dialog_set_program_name(GTK_ABOUT_DIALOG(dialog), "C+ GTK4 editor");
@@ -707,6 +715,7 @@ static gtk4_desktop *build_desktop(const char *title, int width, int height) {
     GError *error = NULL;
 
     desktop = g_new0(gtk4_desktop, 1);
+    desktop->ui_thread = g_thread_self();
     desktop->menus = g_ptr_array_new();
     desktop->dialog_requests = g_ptr_array_new();
     desktop->application =
@@ -839,7 +848,7 @@ void gtk4_run(void *handle, int argc, char **argv) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     (void)argc;
     (void)argv;
-    if (!desktop || !desktop->application)
+    if (!on_ui_thread(desktop) || !desktop->application)
         return;
     /* The app parses its own arguments; GApplication gets none, so on macOS an
      * argument is not mistaken for a file-open request. */
@@ -849,7 +858,7 @@ void gtk4_run(void *handle, int argc, char **argv) {
 int gtk4_pump(void *handle, int rounds) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     int i;
-    if (!desktop)
+    if (!on_ui_thread(desktop))
         return 0;
     if (rounds <= 0)
         rounds = 1;
@@ -871,7 +880,7 @@ int gtk4_save_screenshot(void *handle, const char *path) {
     GError *error = NULL;
     int width;
     int height;
-    if (!desktop || !desktop->window || !path || !*path)
+    if (!on_ui_thread(desktop) || !desktop->window || !path || !*path)
         return 0;
     width = gtk_widget_get_width(GTK_WIDGET(desktop->window));
     height = gtk_widget_get_height(GTK_WIDGET(desktop->window));
@@ -914,7 +923,7 @@ int gtk4_save_screenshot(void *handle, const char *path) {
 void gtk4_set_action_handler(void *handle, gtk4_action_handler handler,
                              void *userdata) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
-    if (!desktop)
+    if (!on_ui_thread(desktop))
         return;
     desktop->handler = handler;
     desktop->handler_data = userdata;
@@ -922,36 +931,36 @@ void gtk4_set_action_handler(void *handle, gtk4_action_handler handler,
 
 int gtk4_action_count(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
-    return desktop ? desktop->action_count : 0;
+    return on_ui_thread(desktop) ? desktop->action_count : 0;
 }
 
 int gtk4_last_action(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
-    return desktop ? desktop->last_action : 0;
+    return on_ui_thread(desktop) ? desktop->last_action : 0;
 }
 
 int gtk4_parts(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
-    return desktop ? desktop->part_flags : 0;
+    return on_ui_thread(desktop) ? desktop->part_flags : 0;
 }
 
 const char *gtk4_error(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
-    if (!desktop || !desktop->error)
+    if (!on_ui_thread(desktop) || !desktop->error)
         return "";
     return desktop->error;
 }
 
 void gtk4_quit(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
-    if (!desktop || !desktop->window)
+    if (!on_ui_thread(desktop) || !desktop->window)
         return;
     gtk_window_destroy(desktop->window);
 }
 
 void gtk4_close(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
-    if (!desktop)
+    if (!on_ui_thread(desktop))
         return;
     if (desktop->dialog_requests) {
         for (guint i = 0; i < desktop->dialog_requests->len; i++) {
