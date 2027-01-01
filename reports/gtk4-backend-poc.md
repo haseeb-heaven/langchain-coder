@@ -42,7 +42,7 @@ includes a GTK header, and GTK stays behind one plain-C translation unit.
 
 ## 2. What was built
 
-`examples/gtk4_editor/` (1,888 lines of source, 1,988 with the README):
+`examples/gtk4_editor/` (2,073 lines of source, 2,210 with the README, at this revision):
 
 | File | Lines | Role |
 |---|---|---|
@@ -51,8 +51,8 @@ includes a GTK header, and GTK stays behind one plain-C translation unit.
 | `gtk_app.hp` | 98 | C+ public class `gtk4_desktop_app` with descriptive method names (no `cplus_` prefix). |
 | `main.cp` | 237 | C+ application and its `--smoke` self-test. |
 | `lang-specs/cplus.lang` | 225 | GtkSourceView 5 (format 2.0) language definition for C+. |
-| `CMakeLists.txt` | 66 | Cross-platform build (pkg-config) and the two CTest entries. |
-| `smoke.sh` | 55 | Runs the binary in `--smoke` mode and asserts the result. |
+| `CMakeLists.txt` | 221 | Build and install: pkg-config with a direct header/library fallback, platform guards, missing-package fatal message, two CTest entries. |
+| `smoke.sh` | 78 | Runs the binary in `--smoke` mode and asserts the result; resolves relative or absolute paths. |
 | `shim_check.c` | 115 | Lifecycle checks: closed window, pending dialog, NULL handles. |
 
 C ABI is untouched: the shim is plain C, linked after `c+` compiles the C+
@@ -71,7 +71,7 @@ source, exactly like the existing `stdlib/nuklear/nuklear_gui_api.h` +
 | 6 | C+ syntax highlighting | PASS | `cplus.lang` validates against the shipped `language2.rng`; screenshot shows comment/type/keyword/string/number colours; `language loaded=1 id=cplus`. |
 | 7 | Output panel | PASS | Monospace `GtkTextView` in a vertical `GtkPaned`; shows the document check. |
 | 8 | Open/save dialogs | PARTIAL | `GtkFileDialog` (async, `*.cp *.hp *.c *.h` filter) is wired to the Open/Save/Save As actions and was called programmatically without error; nobody clicked the native macOS panel in an automated test. Path-based open/save is verified (the smoke test saves and byte-compares the buffer). |
-| 9 | Windows/macOS/Linux build | PARTIAL | macOS: CMake configure + build + smoke PASS. Linux: CMake + package list documented, not run. Windows: MSYS2/gvsbuild notes only, not run. |
+| 9 | Windows/macOS/Linux build | PARTIAL | macOS: CMake configure + build + smoke + install PASS. Linux: CMake + package list documented, not run. Windows: MSYS2/gvsbuild notes only, not run. |
 
 Command evidence (exit codes as printed):
 
@@ -80,7 +80,7 @@ cmake -S examples/gtk4_editor -B build/gtk4_editor && cmake --build ... -j 2   #
 sh examples/gtk4_editor/smoke.sh build/gtk4_editor/gtk4_editor build/gtk4_editor
 part window=1 menubar=1 toolbar=1 explorer=1 editor=1 output=1 dialogs=1
 language loaded=1 id=cplus
-opened .../main.cp characters=7364
+opened .../main.cp characters=7363
 GTK4_POC 0
 GTK4_POC PASS                                                                  # exit 0
 ```
@@ -89,6 +89,42 @@ Teardown is clean: the first smoke run aborted in `gtk4_close` on a double free
 of the menu array; after the fix the process exits 0. Interactive start
 (`./gtk4_editor lang-specs .`) stayed alive and exited on SIGTERM with no
 critical warnings.
+
+### Build, install and smoke-test wiring (macOS evidence)
+
+- **`smoke.sh` path handling.** The script changes to the example source
+  directory before running the binary, so a relative binary path used to fail
+  with `build/gtk4_editor/gtk4_editor: No such file or directory` (exit 1). It
+  now resolves the binary, output and language directories against the
+  caller's directory before changing directory. Verified on macOS:
+  - `sh examples/gtk4_editor/smoke.sh build/gtk4_editor/gtk4_editor build/gtk4_editor`
+    from the repository root (relative): `GTK4_POC PASS`, exit 0.
+  - same script with absolute paths from `/tmp`: `GTK4_POC PASS`, exit 0.
+  - `ctest --test-dir build/gtk4_editor`: 1/1 passed.
+  - from `examples/gtk4_editor` with `../../build/gtk4_editor/gtk4_editor`:
+    `GTK4_POC PASS`, exit 0.
+- **Language-definition wiring.** CMake copies `lang-specs/` beside the build
+  binary (so the app's default `lang-specs` resolves from the build directory),
+  and `cmake --install` writes `bin/gtk4_editor` plus
+  `share/cplus/gtk4_editor/lang-specs/cplus.lang`. Verified:
+  `cmake --install build/gtk4_editor --prefix /tmp/gtk4-prefix` (exit 0), then
+  the installed binary run from `/tmp` with the installed language directory
+  through `smoke.sh <bin> <out> <lang-dir>`: `language loaded=1 id=cplus`,
+  `GTK4_POC PASS`, exit 0. Passing the copied `lang-specs` from the build
+  directory with a relative path also passed. The application still requires
+  the language directory as its first argument when it is not run from a
+  directory containing `lang-specs`; `main.cp` owns that default and was not
+  changed here.
+- **CMake portability.** pkg-config is preferred; without it CMake looks for
+  `gtk/gtk.h`, `gtksourceview/gtksource.h` and the libraries (including GTK4's
+  transitive libraries) under `CPLUS_GTK4_ROOT` / `GTKSOURCEVIEW_ROOT`.
+  `-Wall -Wextra` are applied only to GCC, Clang and AppleClang, and the link
+  flags passed to `c+` become absolute library paths when pkg-config is absent.
+  Verified on macOS: configure/build/smoke with
+  `-DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=TRUE` (fallback path) passed; a
+  configure with GTK4 hidden and no root prefix exited 1 with a message naming
+  both missing packages and the Homebrew/Debian/Fedora/MSYS2 install commands.
+  Linux and Windows were not built or run.
 
 ## 3. Integration complexity
 
