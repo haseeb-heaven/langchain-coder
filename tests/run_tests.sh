@@ -826,6 +826,32 @@ if matches "deps"; then
   fi
 fi
 
+# --- machine-readable diagnostics record (issue #1048) ---------------------
+
+if matches "diagnostics_json"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/diagnostics_json_test.sh" \
+      >"$OUT/diagnostics_json.suite.log" 2>&1; then
+    pass "diagnostics_json"
+  else
+    cat "$OUT/diagnostics_json.suite.log" >&2
+    fail "diagnostics_json" "see tests/out/diagnostics_json.suite.log"
+  fi
+fi
+
+# --- diagnostic lines are not shifted by the STL prelude (issue #1049) -----
+
+if matches "stl_line"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/stl_line_numbers_test.sh" \
+      >"$OUT/stl_line.suite.log" 2>&1; then
+    pass "stl_line_numbers"
+  else
+    cat "$OUT/stl_line.suite.log" >&2
+    fail "stl_line_numbers" "see tests/out/stl_line.suite.log"
+  fi
+fi
+
 # --- gcc-style compiler driver compatibility -------------------------------
 
 if matches "cli_compat"; then

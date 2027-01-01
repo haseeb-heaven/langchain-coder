@@ -115,6 +115,14 @@ void printDiagnostics(const DiagnosticEngine &diags, llvm::raw_ostream &os,
 int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
               llvm::raw_ostream &errs);
 
+/// Write the single `cplus.diagnostics/1` failure record for an invocation the
+/// CLI rejected while parsing options, before runDriver() runs (#1048). Emits
+/// nothing unless jsonMode is set; always returns `code`.
+int emitDiagnosticsFailureRecord(const std::string &command,
+                                 const std::vector<std::string> &inputs,
+                                 const std::string &message, int code,
+                                 bool jsonMode, llvm::raw_ostream &os);
+
 /// Resolve the host C compiler used as the C+ backend.
 std::string findClangBinary();
 

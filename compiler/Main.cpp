@@ -198,6 +198,71 @@ int runVerify(int argc, char **argv) {
   return rc;
 }
 
+/// Parts of the invocation the JSON diagnostics record reports when the
+/// command line is rejected while options are parsed (#1048).
+struct CliInvocationInfo {
+  bool json = false;
+  std::string command = "build";
+  std::vector<std::string> inputs;
+};
+
+CliInvocationInfo scanInvocation(int argc, char **argv) {
+  CliInvocationInfo info;
+  bool syntaxOnly = false;
+  std::vector<std::string> positional;
+  for (int i = 1; i < argc; ++i) {
+    std::string a = argv[i];
+    if (a == "--")
+      break;
+    if (a == "--diagnostics-format=json") {
+      info.json = true;
+      continue;
+    }
+    if (a == "--diagnostics-format") {
+      if (i + 1 < argc && std::string(argv[++i]) == "json")
+        info.json = true;
+      continue;
+    }
+    if (a == "-fsyntax-only") {
+      syntaxOnly = true;
+      continue;
+    }
+    if (a == "-I" || a == "-D" || a == "-U" || a == "-L" || a == "-l" ||
+        a == "-isysroot" || a == "-isystem" || a == "-iquote" ||
+        a == "-idirafter" || a == "-include" || a == "-imacros" ||
+        a == "-arch" || a == "-target" || a == "-o" || a == "-x" ||
+        a == "-MF" || a == "-MT" || a == "-MQ" || a == "--emit-c" ||
+        a == "--target" || a == "--sysroot" || a == "--ld-path" ||
+        a == "--language" || a == "--sanitize" || a == "--log-level" ||
+        a == "--format" || a == "-framework" || a == "-weak_framework") {
+      if (i + 1 < argc)
+        ++i;
+      continue;
+    }
+    if (a.size() > 1 && a[0] == '-')
+      continue;
+    positional.push_back(a);
+  }
+  if (!positional.empty() && (positional[0] == "build" ||
+                              positional[0] == "run" ||
+                              positional[0] == "check")) {
+    info.command = positional[0];
+    info.inputs.assign(positional.begin() + 1, positional.end());
+  } else {
+    info.inputs = positional;
+  }
+  if (syntaxOnly)
+    info.command = "check";
+  return info;
+}
+
+/// Emit the single JSON diagnostics record for a rejection answered while the
+/// command line is parsed (#1048); returns 1 as the process exit code.
+int rejectInvocation(const CliInvocationInfo &info, const std::string &message) {
+  return emitDiagnosticsFailureRecord(info.command, info.inputs, message, 1,
+                                      info.json, outs());
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -214,6 +279,7 @@ int main(int argc, char **argv) {
     return runFormatCommand(argc - 2, argv + 2, outs(), errs());
 
   Options opts;
+  const CliInvocationInfo invocation = scanInvocation(argc, argv);
   std::vector<std::string> positional;
   bool passThrough = false;
   bool hasLinkInput = false;
@@ -321,7 +387,7 @@ int main(int argc, char **argv) {
       if (a == "--sanitize") {
         if (i + 1 >= argc) {
           errs() << "error: --sanitize requires a value\n";
-          return 1;
+          return rejectInvocation(invocation, "--sanitize requires a value");
         }
         value = argv[++i];
       } else if (a.rfind("-fsanitize=", 0) == 0) {
@@ -360,7 +426,10 @@ int main(int argc, char **argv) {
           errs() << "error: invalid sanitizer '" << name
                  << "' (expected none|address|undefined|memory|thread|leak|"
                     "cfi|integer)\n";
-          return 1;
+          return rejectInvocation(
+              invocation, "invalid sanitizer '" + name +
+                              "' (expected none|address|undefined|memory|"
+                              "thread|leak|cfi|integer)");
         }
         if (comma == std::string::npos)
           break;
@@ -431,7 +500,7 @@ int main(int argc, char **argv) {
     if (a == "--log-level") {
       if (i + 1 >= argc) {
         errs() << "error: --log-level requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, "--log-level requires a value");
       }
       opts.logLevel = argv[++i];
       continue;
@@ -443,7 +512,7 @@ int main(int argc, char **argv) {
     if (a == "-o") {
       if (i + 1 >= argc) {
         errs() << "error: -o requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, "-o requires a value");
       }
       opts.output = argv[++i];
       continue;
@@ -455,7 +524,7 @@ int main(int argc, char **argv) {
     if (a == "-x") {
       if (i + 1 >= argc) {
         errs() << "error: -x requires a language argument\n";
-        return 1;
+        return rejectInvocation(invocation, "-x requires a language argument");
       }
       std::string value = argv[++i];
       static const char *const kValidLangs[] = {
@@ -472,7 +541,8 @@ int main(int argc, char **argv) {
       }
       if (!validLang) {
         errs() << "error: invalid language '" << value << "' for -x\n";
-        return 1;
+        return rejectInvocation(invocation,
+                                "invalid language '" + value + "' for -x");
       }
       opts.extraArgs.emplace_back(a);
       opts.extraArgs.emplace_back(value);
@@ -484,7 +554,7 @@ int main(int argc, char **argv) {
     if (a == "-framework" || a == "-weak_framework") {
       if (i + 1 >= argc) {
         errs() << "error: " << a << " requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, a + " requires a value");
       }
       opts.extraArgs.emplace_back(a);
       opts.extraArgs.emplace_back(argv[++i]);
@@ -512,7 +582,7 @@ int main(int argc, char **argv) {
         a == "-arch" || a == "-target") {
       if (i + 1 >= argc) {
         errs() << "error: " << a << " requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, a + " requires a value");
       }
       std::string value = argv[++i];
       opts.extraArgs.emplace_back(a);
@@ -524,7 +594,8 @@ int main(int argc, char **argv) {
       if (a == "--diagnostics-format") {
         if (i + 1 >= argc) {
           errs() << "error: --diagnostics-format requires a value\n";
-          return 1;
+          return rejectInvocation(invocation,
+                                  "--diagnostics-format requires a value");
         }
         value = argv[++i];
       } else {
@@ -533,7 +604,8 @@ int main(int argc, char **argv) {
       if (value != "json") {
         errs() << "error: invalid diagnostics format '" << value
                << "' (expected json)\n";
-        return 1;
+        return rejectInvocation(invocation, "invalid diagnostics format '" +
+                                                value + "' (expected json)");
       }
       opts.diagnosticsFormat = value;
       continue;
@@ -541,7 +613,7 @@ int main(int argc, char **argv) {
     if (a == "--emit-c") {
       if (i + 1 >= argc) {
         errs() << "error: --emit-c requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, "--emit-c requires a value");
       }
       opts.emitC = argv[++i];
       continue;
@@ -555,7 +627,7 @@ int main(int argc, char **argv) {
       if (a == "-MF") {
         if (i + 1 >= argc) {
           errs() << "error: -MF requires a value\n";
-          return 1;
+          return rejectInvocation(invocation, "-MF requires a value");
         }
         opts.depFile = argv[++i];
       } else {
@@ -568,7 +640,7 @@ int main(int argc, char **argv) {
       if (a == "-MT" || a == "-MQ") {
         if (i + 1 >= argc) {
           errs() << "error: " << a << " requires a value\n";
-          return 1;
+          return rejectInvocation(invocation, a + " requires a value");
         }
         opts.depTarget = argv[++i];
       } else {
@@ -583,7 +655,7 @@ int main(int argc, char **argv) {
       if (a == "--target") {
         if (i + 1 >= argc) {
           errs() << "error: --target requires a value\n";
-          return 1;
+          return rejectInvocation(invocation, "--target requires a value");
         }
         value = argv[++i];
       } else {
@@ -592,7 +664,7 @@ int main(int argc, char **argv) {
       std::string terr;
       if (!parseTargetName(value, &opts.target, &terr)) {
         errs() << "error: " << terr << "\n";
-        return 1;
+        return rejectInvocation(invocation, terr);
       }
       continue;
     }
@@ -602,7 +674,7 @@ int main(int argc, char **argv) {
     if (a == "--sysroot" || a == "--ld-path" || a == "--language") {
       if (i + 1 >= argc) {
         errs() << "error: " << a << " requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, a + " requires a value");
       }
       opts.extraArgs.emplace_back(a);
       opts.extraArgs.emplace_back(argv[++i]);
@@ -630,7 +702,7 @@ int main(int argc, char **argv) {
     if (a.size() > 1 && a[0] == '-' && a != "-") {
       errs() << "error: unknown option '" << a << "'\n";
       errs() << "try 'c+ --help' for supported options\n";
-      return 1;
+      return rejectInvocation(invocation, "unknown option '" + a + "'");
     }
     positional.emplace_back(a);
   }
@@ -638,7 +710,7 @@ int main(int argc, char **argv) {
   if (positional.empty()) {
     if (opts.syntaxOnly) {
       errs() << "error: no input files\n";
-      return 1;
+      return rejectInvocation(invocation, "no input files");
     }
     // Issue #881: object files and archives are link-only inputs. When they
     // are the sole inputs this is a separate-compilation link step, not an
@@ -646,7 +718,7 @@ int main(int argc, char **argv) {
     if (!hasLinkInput || opts.compileOnly || opts.assemblyOnly ||
         opts.preprocessOnly) {
       printUsage(errs());
-      return 1;
+      return rejectInvocation(invocation, "no input files");
     }
     opts.command = "build";
     linkOnly = true;
@@ -691,12 +763,13 @@ int main(int argc, char **argv) {
       opts.command != "check") {
     errs() << "error: unknown command '" << opts.command << "'\n";
     printUsage(errs());
-    return 1;
+    return rejectInvocation(invocation,
+                            "unknown command '" + opts.command + "'");
   }
 
   if (opts.input.empty() && !linkOnly) {
     errs() << "error: no input files\n";
-    return 1;
+    return rejectInvocation(invocation, "no input files");
   }
 
   // `run` forwards the program's stdout, so a diagnostics record on the same
@@ -705,14 +778,19 @@ int main(int argc, char **argv) {
   if (opts.generateDeps && opts.command != "build") {
     errs() << "error: -MMD/-MD dependency generation is only supported for "
               "builds (use 'c+ -c' with 'c+ check' separately)\n";
-    return 1;
+    return rejectInvocation(
+        invocation, "-MMD/-MD dependency generation is only supported for "
+                    "builds (use 'c+ -c' with 'c+ check' separately)");
   }
 
   if (opts.command == "run" && !opts.diagnosticsFormat.empty()) {
     errs() << "error: --diagnostics-format cannot be combined with `run`: the "
               "program's own stdout would be interleaved with the record; use "
               "`c+` and execute the artifact separately\n";
-    return 1;
+    return rejectInvocation(
+        invocation, "--diagnostics-format cannot be combined with `run`: the "
+                    "program's own stdout would be interleaved with the "
+                    "record; use `c+` and execute the artifact separately");
   }
 
   if (opts.output.empty())
