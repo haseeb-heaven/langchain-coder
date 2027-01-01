@@ -247,6 +247,40 @@ int main(void) {
     check(chmod(CPLUS_TEST_ROOT "/readonly", 0755) == 0, "readonly-restore");
     check(readonlyDir.remove(&err) == STDLIB_OK, "empty-dir-remove");
 
+    /* regression #1036: copying onto the same file through another spelling
+     * must be refused and must leave the source intact */
+    Directory aliasDir = Directory(CPLUS_TEST_ROOT "/copy_alias");
+    check(aliasDir.create_all(&err) == STDLIB_OK, "alias-dir-create");
+    File aliasSource = File(CPLUS_TEST_ROOT "/copy_alias/source.txt");
+    check(aliasSource.create(&err) == STDLIB_OK, "alias-source-create");
+    check(aliasSource.write("important payload 1234567890", &err) == STDLIB_OK, "alias-source-write");
+    check(aliasSource.flush(&err) == STDLIB_OK, "alias-source-flush");
+    aliasSource.close(&err);
+    check(aliasSource.copy_to(CPLUS_TEST_ROOT "/copy_alias/./source.txt", &err) == STDLIB_FAIL,
+          "copy-dot-alias-refused");
+    check(err.failed_now(), "copy-dot-alias-error");
+    string aliasBody = aliasSource.read_all(&err);
+    check(strcmp(aliasBody.c_str(), "important payload 1234567890") == 0,
+          "copy-dot-alias-source-intact");
+    check(link(CPLUS_TEST_ROOT "/copy_alias/source.txt",
+               CPLUS_TEST_ROOT "/copy_alias/hard.txt") == 0, "alias-hardlink-create");
+    check(aliasSource.copy_to(CPLUS_TEST_ROOT "/copy_alias/hard.txt", &err) == STDLIB_FAIL,
+          "copy-hardlink-refused");
+    check(err.failed_now(), "copy-hardlink-error");
+    string hardBody = aliasSource.read_all(&err);
+    check(strcmp(hardBody.c_str(), "important payload 1234567890") == 0,
+          "copy-hardlink-source-intact");
+    check(symlink("source.txt", CPLUS_TEST_ROOT "/copy_alias/link.txt") == 0,
+          "alias-symlink-create");
+    check(aliasSource.copy_to(CPLUS_TEST_ROOT "/copy_alias/link.txt", &err) == STDLIB_FAIL,
+          "copy-symlink-refused");
+    check(err.failed_now(), "copy-symlink-error");
+    string symBody = aliasSource.read_all(&err);
+    check(strcmp(symBody.c_str(), "important payload 1234567890") == 0,
+          "copy-symlink-source-intact");
+    FileMetadata aliasLinkMeta = FileMetadata(CPLUS_TEST_ROOT "/copy_alias/link.txt");
+    check(aliasLinkMeta.is_symbolic_link(), "copy-symlink-still-link");
+
     /* low-level file methods */
     File io = File(CPLUS_TEST_ROOT "/io.txt");
     check(io.create(&err) == STDLIB_OK, "io-create");

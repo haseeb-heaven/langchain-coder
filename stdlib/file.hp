@@ -418,11 +418,16 @@ static inline string filesystem_read_all_path(const char *path, Error *err) {
 }
 
 /* Copy one regular file's bytes without following link semantics beyond the
- * paths themselves.  Same source and destination are refused. */
+ * paths themselves.  Same source and destination are refused, including a
+ * destination that only names the source through another spelling ("./",
+ * symlink, hard link): opening that destination with "wb" would truncate the
+ * file the copy is still reading. */
 static inline int filesystem_copy_file(const char *source,
                                        const char *destination, Error *err) {
     FILE *input = NULL;
     FILE *output = NULL;
+    struct stat source_info;
+    struct stat destination_info;
     char chunk[4096];
     int failed = 0;
     error_reset(err);
@@ -436,6 +441,14 @@ static inline int filesystem_copy_file(const char *source,
     if (strcmp(source, destination) == 0) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "filesystem copy: source and destination are the same path");
+        return STDLIB_FAIL;
+    }
+    if (stat(source, &source_info) == 0 &&
+        stat(destination, &destination_info) == 0 &&
+        source_info.st_dev == destination_info.st_dev &&
+        source_info.st_ino == destination_info.st_ino) {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "filesystem copy: source and destination are the same file");
         return STDLIB_FAIL;
     }
     input = fopen(source, "rb");
