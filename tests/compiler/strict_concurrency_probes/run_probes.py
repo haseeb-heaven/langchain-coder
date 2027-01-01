@@ -175,6 +175,15 @@ PROBES = [
         "strict_expected": "reject_not_established",
         "default_expected": "accept",
     },
+    # --- regression probes for wave 6G analyzer gaps -----------------------
+    {
+        "name": "host_write_locked_worker_race",
+        "files": ["host_write_locked_worker_race.c"],
+        "category": "inconsistent_protection",
+        "summary": "Unlocked host write races with a locked worker write to the same global (#1030).",
+        "strict_expected": "reject_detected",
+        "default_expected": "detect",
+    },
 ]
 
 DETECTED_MARKERS = (

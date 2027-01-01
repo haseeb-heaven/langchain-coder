@@ -2077,10 +2077,12 @@ private:
         else
           hasRead = true;
         if (ev->locks.empty()) {
-          if (ev->write && !ev->host) {
+          if (ev->write) {
+            const std::string who =
+                ev->host ? "host function '" : "thread function '";
             raceDiag(ev->loc, "unprotected-write:" + loc + ":" + ev->entry,
                      "unsynchronized write to shared location '" + loc +
-                         "' in thread function '" + ev->entry +
+                         "' in " + who + ev->entry +
                          "' while no mutex is held; possible data race");
           }
         } else {
