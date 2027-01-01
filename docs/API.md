@@ -298,7 +298,7 @@ and the deployment that answer, so read them from your own response.
 {
   "api": { "version": "1.0.0", "prefix": "/v1" },
   "compiler": {
-    "compiler": { "version": "C+ 0.4.0-alpha", "language_version": "C+ 0.4.0-alpha", "git_sha": null, "build_id": null },
+    "compiler": { "version": "C+ 0.5.0-alpha", "language_version": "C+ 0.5.0-alpha", "git_sha": null, "build_id": null },
     "backend": { "family": "clang", "version": null, "sanitizer_runtime": null },
     "frontend": { "id": "native_cplus", "parity": "full_safety_analysis" },
     "api_version": "1.0.0"
