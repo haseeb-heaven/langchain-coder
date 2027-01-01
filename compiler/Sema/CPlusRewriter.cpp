@@ -9374,6 +9374,35 @@ static const AliasExtent *latestAliasExtent(const AliasFactMap &facts,
   return best;
 }
 
+/// Full array shape of one declaration: element counts from the outermost
+/// dimension inward (`int m[2][3][4]` -> {"2", "3", "4"}).  Subscripts past
+/// the second dimension and interior-element pointers need every dimension,
+/// not just the first two extents.
+struct AliasShape {
+  std::vector<std::string> dims;
+  size_t scopeBegin = kNPos;
+  size_t scopeEnd = kNPos;
+};
+
+/// Innermost declaration shape for `name` visible at `pos`.
+static const AliasShape *findAliasShape(
+    const std::map<std::string, std::vector<AliasShape>> &shapes,
+    const std::string &name, size_t pos) {
+  auto it = shapes.find(name);
+  if (it == shapes.end())
+    return nullptr;
+  const AliasShape *found = nullptr;
+  for (const AliasShape &shape : it->second)
+    if (shape.scopeBegin == kNPos ||
+        (pos >= shape.scopeBegin && pos <= shape.scopeEnd))
+      found = &shape;
+  return found;
+}
+
+static void scopeShape(const TokenStream &ts, size_t pos, AliasShape &shape) {
+  enclosingBlock(ts, pos, &shape.scopeBegin, &shape.scopeEnd);
+}
+
 /// Innermost row extent for `name` visible at `pos`.  Rows are keyed by name
 /// but a name can be declared many times, so every declaration is kept with
 /// its scope and the lookup picks the latest one that contains `pos`
@@ -9802,45 +9831,13 @@ static void collectAliasBoundsSites(
   AliasFactMap facts;
   std::map<std::string, AliasExtent> members;
   std::map<std::string, std::vector<AliasExtent>> rows;
+  std::map<std::string, std::vector<AliasShape>> shapes;
   std::map<std::string, std::string> ptrAlias;
-  std::map<std::string, std::string> typedefCounts;
+  std::map<std::string, std::vector<std::string>> typedefDims;
   std::set<std::string> countParams = {"n", "N", "count", "cnt", "len",
                                        "length", "size", "num"};
 
-  // Fixed-size and member array declarations.
-  for (size_t si = 1; si < sig.size(); ++si) {
-    if (!ts.isPunct(sig[si], "["))
-      continue;
-    size_t prev = ts.prevSig(sig[si]);
-    if (prev == kNPos || toks[prev].kind != TokKind::Identifier)
-      continue;
-    if (!inDeclarationContext(ts, prev))
-      continue;
-    size_t rb = ts.matchBracket(sig[si]);
-    if (rb == kNPos || rb == ts.nextSig(sig[si]))
-      continue;
-    const std::string count = sliceAlias(src, toks, ts.nextSig(sig[si]), rb);
-    if (count.empty())
-      continue;
-    const std::string name = toks[prev].text;
-    AliasExtent e{count, name};
-    scopeExtent(ts, sig[si], e);
-    facts[name].push_back(e);
-    members[name] = e;
-    // `int m[2][3]` : m[i] is a row of 3 elements.
-    size_t rb2 = ts.nextSig(rb);
-    if (rb2 < toks.size() && ts.isPunct(rb2, "[")) {
-      size_t close2 = ts.matchBracket(rb2);
-      if (close2 != kNPos && close2 > rb2) {
-        AliasExtent rowExtent{sliceAlias(src, toks, ts.nextSig(rb2), close2),
-                              name + "[]"};
-        scopeExtent(ts, sig[si], rowExtent);
-        rows[name].push_back(std::move(rowExtent));
-      }
-    }
-  }
-
-  // Typedef arrays: `typedef int I4[4]; I4 a;`
+  // Typedef arrays: `typedef int I4[4]; typedef int Mat[2][3];`
   for (size_t si = 0; si + 1 < sig.size(); ++si) {
     if (!ts.isIdent(sig[si], "typedef"))
       continue;
@@ -9850,13 +9847,119 @@ static void collectAliasBoundsSites(
       size_t lb = ts.nextSig(sig[k]);
       if (lb >= toks.size() || !ts.isPunct(lb, "["))
         continue;
-      size_t rb = ts.matchBracket(lb);
-      if (rb == kNPos || rb == ts.nextSig(lb))
-        continue;
-      typedefCounts[toks[sig[k]].text] =
-          sliceAlias(src, toks, ts.nextSig(lb), rb);
+      std::vector<std::string> dims;
+      size_t cur = lb;
+      while (cur < toks.size() && ts.isPunct(cur, "[")) {
+        size_t rb = ts.matchBracket(cur);
+        if (rb == kNPos || rb == ts.nextSig(cur))
+          break;
+        const std::string count =
+            sliceAlias(src, toks, ts.nextSig(cur), rb);
+        if (count.empty())
+          break;
+        dims.push_back(count);
+        cur = ts.nextSig(rb);
+      }
+      if (!dims.empty())
+        typedefDims[toks[sig[k]].text] = std::move(dims);
       break;
     }
+  }
+
+  // Fixed-size, multidimensional and member array declarations.  Every
+  // dimension is recorded so subscripts past the second (`m[0][0][j]`) and
+  // interior element pointers (`&m[0][0]`) can be guarded (issue #1020).
+  for (size_t si = 1; si < sig.size(); ++si) {
+    const size_t nameIdx = sig[si];
+    if (toks[nameIdx].kind != TokKind::Identifier)
+      continue;
+    size_t beforeName = ts.prevSig(nameIdx);
+    bool typedefPrefix =
+        beforeName != kNPos && toks[beforeName].kind == TokKind::Identifier &&
+        typedefDims.count(toks[beforeName].text) != 0;
+    size_t lb = ts.nextSig(nameIdx);
+    bool ownBrackets = lb < toks.size() && ts.isPunct(lb, "[");
+    if (!ownBrackets) {
+      if (!typedefPrefix)
+        continue;
+      // `Row m;` / `Row m = ...`: a function definition (`Row f(`) or other
+      // expression is not an array object declaration.
+      if (!ts.isPunct(lb, ";") && !ts.isPunct(lb, "=") &&
+          !ts.isPunct(lb, ","))
+        continue;
+    } else if (!typedefPrefix && !inDeclarationContext(ts, nameIdx)) {
+      continue;
+    }
+    std::vector<std::string> dims;
+    size_t cur = ownBrackets ? lb : kNPos;
+    while (cur != kNPos && cur < toks.size() && ts.isPunct(cur, "[")) {
+      size_t rb = ts.matchBracket(cur);
+      if (rb == kNPos || rb == ts.nextSig(cur))
+        break;
+      const std::string count = sliceAlias(src, toks, ts.nextSig(cur), rb);
+      if (count.empty())
+        break;
+      dims.push_back(count);
+      size_t next = ts.nextSig(rb);
+      cur = next < toks.size() && ts.isPunct(next, "[") ? next : kNPos;
+    }
+    if (typedefPrefix) {
+      const std::vector<std::string> &inner =
+          typedefDims[toks[beforeName].text];
+      dims.insert(dims.end(), inner.begin(), inner.end());
+    }
+    if (dims.empty())
+      continue;
+    const std::string name = toks[nameIdx].text;
+    AliasExtent e{dims.front(), name};
+    scopeExtent(ts, nameIdx, e);
+    facts[name].push_back(e);
+    members[name] = e;
+    AliasShape shape{dims, kNPos, kNPos};
+    scopeShape(ts, nameIdx, shape);
+    shapes[name].push_back(shape);
+    // `int m[2][3]` : m[i] is a row of 3 elements.
+    if (dims.size() >= 2) {
+      AliasExtent rowExtent{dims[1], name + "[]"};
+      scopeExtent(ts, nameIdx, rowExtent);
+      rows[name].push_back(std::move(rowExtent));
+    }
+  }
+
+  // Pointer-to-row declarators `int (*r)[3]` / `int (*r)[2][3]`.  The inner
+  // dimensions bound `r[i][j]`; the outer count is filled from the
+  // initialising array in the assignment pass below.
+  for (size_t si = 1; si + 1 < sig.size(); ++si) {
+    if (toks[sig[si]].kind != TokKind::Identifier)
+      continue;
+    if (!ts.isPunct(sig[si - 1], "*") || !ts.isPunct(sig[si + 1], ")"))
+      continue;
+    size_t lp = ts.prevSig(sig[si - 1]);
+    if (lp == kNPos || !ts.isPunct(lp, "("))
+      continue;
+    if (!inDeclarationContext(ts, lp))
+      continue;
+    size_t after = ts.nextSig(sig[si + 1]);
+    if (after >= toks.size() || !ts.isPunct(after, "["))
+      continue;
+    std::vector<std::string> dims{std::string()};
+    size_t cur = after;
+    while (cur < toks.size() && ts.isPunct(cur, "[")) {
+      size_t rb = ts.matchBracket(cur);
+      if (rb == kNPos || rb == ts.nextSig(cur))
+        break;
+      const std::string count = sliceAlias(src, toks, ts.nextSig(cur), rb);
+      if (count.empty())
+        break;
+      dims.push_back(count);
+      size_t next = ts.nextSig(rb);
+      cur = next < toks.size() && ts.isPunct(next, "[") ? next : kNPos;
+    }
+    if (dims.size() < 2)
+      continue;
+    AliasShape shape{dims, kNPos, kNPos};
+    scopeShape(ts, sig[si], shape);
+    shapes[toks[sig[si]].text].push_back(shape);
   }
 
   // VLAs are lowered to cplus_alloc_array with a bound count temporary.
@@ -9869,17 +9972,45 @@ static void collectAliasBoundsSites(
     if (!ts.isPunct(eq, "="))
       continue;
     size_t lhs = ts.prevSig(eq);
-    if (lhs == kNPos || toks[lhs].kind != TokKind::Identifier)
+    if (lhs == kNPos)
       continue;
     // Pointer-to-array declarator `int (*row)[3] = m`.
     if (ts.isPunct(lhs, "]")) {
-      size_t k = lhs, star = ts.prevSig(k);
-      while (star != kNPos && !ts.isPunct(star, "*")) {
-        k = star;
-        star = ts.prevSig(k);
+      size_t d = 0, open = kNPos;
+      for (size_t k = lhs + 1; k > 0; --k) {
+        if (ts.isPunct(k - 1, "]")) ++d;
+        else if (ts.isPunct(k - 1, "[")) {
+          if (--d == 0) { open = k - 1; break; }
+        }
       }
-      if (star != kNPos && toks[k].kind == TokKind::Identifier)
-        lhs = k;
+      if (open != kNPos) {
+        size_t before = ts.prevSig(open);
+        if (before != kNPos && ts.isPunct(before, ")")) {
+          size_t pd = 0, popen = kNPos;
+          for (size_t k = before + 1; k > 0; --k) {
+            if (ts.isPunct(k - 1, ")")) ++pd;
+            else if (ts.isPunct(k - 1, "(")) {
+              if (--pd == 0) { popen = k - 1; break; }
+            }
+          }
+          if (popen != kNPos) {
+            size_t id = ts.nextSig(popen);
+            if (ts.isPunct(id, "*"))
+              id = ts.nextSig(id);
+            if (id < before && toks[id].kind == TokKind::Identifier &&
+                ts.nextSig(id) == before)
+              lhs = id;
+          }
+        } else {
+          size_t k = open, star = ts.prevSig(k);
+          while (star != kNPos && !ts.isPunct(star, "*")) {
+            k = star;
+            star = ts.prevSig(k);
+          }
+          if (star != kNPos && toks[k].kind == TokKind::Identifier)
+            lhs = k;
+        }
+      }
     }
     if (toks[lhs].kind != TokKind::Identifier)
       continue;
@@ -9917,6 +10048,15 @@ static void collectAliasBoundsSites(
     }
     if (resolveAliasExtent(src, toks, ts, rhs, rend, rhs, facts, members, rows,
                            ptrAlias, ext)) {
+      // `int (*r)[3] = m`: the outer count is the source array's first
+      // dimension, so `r[i]` is bounded like `m[i]`.
+      auto sh = shapes.find(name);
+      if (sh != shapes.end())
+        for (AliasShape &shape : sh->second)
+          if (!shape.dims.empty() && shape.dims[0].empty() &&
+              (shape.scopeBegin == kNPos ||
+               (rhs >= shape.scopeBegin && rhs <= shape.scopeEnd)))
+            shape.dims[0] = ext.count;
       recordFact(ext);
       continue;
     }
@@ -9930,9 +10070,9 @@ static void collectAliasBoundsSites(
     // Typedef array declarator `I4 a = ...`.
     size_t before = ts.prevSig(lhs);
     if (before != kNPos && toks[before].kind == TokKind::Identifier) {
-      auto td = typedefCounts.find(toks[before].text);
-      if (td != typedefCounts.end()) {
-        recordFact(AliasExtent{td->second, name});
+      auto td = typedefDims.find(toks[before].text);
+      if (td != typedefDims.end() && !td->second.empty()) {
+        recordFact(AliasExtent{td->second.front(), name});
       }
     }
     // Allocation helpers.
@@ -10147,27 +10287,44 @@ static void collectAliasBoundsSites(
       // Declaration bracket: skip.
       if (inDeclarationContext(ts, prev))
         continue;
-      // `row[1][i]`: second subscript uses the row extent.
-      if (ts.isPunct(prev, "]")) {
-        size_t depth = 0, k = prev + 1;
-        size_t open = kNPos;
-        for (; k > 0; --k) {
-          if (ts.isPunct(k - 1, "]")) ++depth;
-          else if (ts.isPunct(k - 1, "[")) {
-            if (--depth == 0) { open = k - 1; break; }
+      // `m[0][j]`, `m[0][0][j]`, `r[1][j]`: walk back over the enclosing
+      // subscript groups to the array or pointer-to-row base and use the
+      // extent of the matching dimension (issue #1020).
+      if (ts.isPunct(prev, "]") || toks[prev].kind == TokKind::Identifier) {
+        size_t depth = 0;
+        size_t base = prev;
+        bool ok = true;
+        while (ts.isPunct(base, "]")) {
+          size_t d = 0, open = kNPos;
+          for (size_t k = base + 1; k > 0; --k) {
+            if (ts.isPunct(k - 1, "]")) ++d;
+            else if (ts.isPunct(k - 1, "[")) {
+              if (--d == 0) { open = k - 1; break; }
+            }
           }
+          if (open == kNPos) { ok = false; break; }
+          ++depth;
+          base = ts.prevSig(open);
+          if (base == kNPos) { ok = false; break; }
         }
-        if (open != kNPos) {
-          size_t base = ts.prevSig(open);
+        if (ok && toks[base].kind == TokKind::Identifier) {
           // A multi-dimensional DECLARATOR (`static int grid[H][W]`,
           // `int board[N][M]`) is not a subscript access. Guarding W here
           // turns a fixed file-scope array into a VLA and breaks compilation.
-          if (base != kNPos && hasDeclarationPrefix(ts, base))
+          if (depth > 0 && hasDeclarationPrefix(ts, base))
             continue;
-          if (base != kNPos && toks[base].kind == TokKind::Identifier) {
-            if (const AliasExtent *row =
-                    findRowExtent(rows, toks[base].text, i))
-              ext = *row;
+          const std::string &bname = toks[base].text;
+          if (const AliasShape *shape = findAliasShape(shapes, bname, i)) {
+            if (depth < shape->dims.size() && !shape->dims[depth].empty()) {
+              ext.count = shape->dims[depth];
+              ext.name = bname;
+              for (size_t d = 0; d < depth; ++d)
+                ext.name += "[]";
+            }
+          }
+          if (ext.count.empty() && depth == 0) {
+            if (const AliasExtent *f = latestAliasExtent(facts, bname, i))
+              ext = *f;
           }
         }
       } else if (ts.isPunct(prev, ")")) {
