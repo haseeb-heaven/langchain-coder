@@ -2077,10 +2077,12 @@ private:
         else
           hasRead = true;
         if (ev->locks.empty()) {
-          if (ev->write && !ev->host) {
+          if (ev->write) {
+            const std::string who =
+                ev->host ? "host function '" : "thread function '";
             raceDiag(ev->loc, "unprotected-write:" + loc + ":" + ev->entry,
                      "unsynchronized write to shared location '" + loc +
-                         "' in thread function '" + ev->entry +
+                         "' in " + who + ev->entry +
                          "' while no mutex is held; possible data race");
           }
         } else {
@@ -2115,14 +2117,15 @@ private:
                      "' is accessed both atomically and non-atomically across "
                      "threads");
       }
-      // Different thread functions protecting the same location with disjoint
-      // mutex sets is an inconsistent-protection race.
-      if (protectedLocks.size() >= 2) {
+      // Protecting the same location with disjoint mutex sets is an
+      // inconsistent-protection race, whether the sets come from different
+      // thread entries or from different paths inside one entry.
+      std::vector<std::set<std::string>> allLocks;
+      for (const auto &e : protectedLocks)
+        for (const auto &ls : e.second)
+          allLocks.push_back(ls);
+      if (allLocks.size() >= 2) {
         bool disjoint = false;
-        std::vector<std::set<std::string>> allLocks;
-        for (const auto &e : protectedLocks)
-          for (const auto &ls : e.second)
-            allLocks.push_back(ls);
         for (size_t i = 0; i < allLocks.size() && !disjoint; ++i)
           for (size_t j = i + 1; j < allLocks.size() && !disjoint; ++j) {
             bool overlap = false;
@@ -2136,7 +2139,7 @@ private:
           const AccessEvent *ev = kv.second.front();
           raceDiag(ev->loc, "lock-mismatch:" + loc,
                    "inconsistent mutex protection for shared location '" + loc +
-                       "': thread functions hold disjoint mutex sets");
+                       "': accesses hold disjoint mutex sets");
         }
       }
     }
