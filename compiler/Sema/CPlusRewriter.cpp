@@ -565,6 +565,7 @@ public:
     collectByRefParameters();
     collectFieldTypes();
     collectBitFieldNames();
+    collectArrayFieldNames();
     collectFunctionReturnClasses();
     collectAutoClasses();
     collectNonClassBindings();
@@ -1935,6 +1936,35 @@ private:
         continue;
       scanBody(open, close);
       i = close;
+    }
+  }
+
+  /// Record member names declared as array fields (`int a[4];`) in struct and
+  /// union bodies so `auto p = s.a;` can decay the member to a pointer
+  /// (issue #1024).
+  void collectArrayFieldNames() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (!ts.isIdent(i, "struct") && !ts.isIdent(i, "union"))
+        continue;
+      size_t open = ts.nextSig(i);
+      if (open < ts.size() && ts[open].kind == TokKind::Identifier)
+        open = ts.nextSig(open);
+      if (open >= ts.size() || !ts.isPunct(open, "{"))
+        continue;
+      size_t close = ts.matchBrace(open);
+      if (close == kNPos)
+        continue;
+      int brace = 0, paren = 0;
+      for (size_t k = open + 1; k < close; ++k) {
+        if (ts.isPunct(k, "{")) ++brace;
+        else if (ts.isPunct(k, "}")) --brace;
+        else if (ts.isPunct(k, "(")) ++paren;
+        else if (ts.isPunct(k, ")")) --paren;
+        else if (brace == 0 && paren == 0 &&
+                 ts[k].kind == TokKind::Identifier &&
+                 ts.isPunct(ts.nextSig(k), "["))
+          arrayFieldNames_.insert(ts[k].text);
+      }
     }
   }
 
@@ -4888,6 +4918,23 @@ private:
           bitFieldNames_.count(ts[last].text) != 0)
         bitFieldInit = true;
     }
+    // An array-valued initializer other than a bare array name still has an
+    // array type under `__typeof__`: a string literal or an array member must
+    // decay to its element pointer, like C's array-to-pointer conversion
+    // (issue #1024).
+    bool arrayInit = false;
+    if (firstInit < end && ts[firstInit].kind == TokKind::StringLit &&
+        ts.nextSig(firstInit) == end)
+      arrayInit = true;
+    if (!arrayInit && end > firstInit) {
+      size_t last = ts.prevSig(end);
+      size_t dot = last != kNPos ? ts.prevSig(last) : kNPos;
+      if (last != kNPos && last >= initBegin &&
+          ts[last].kind == TokKind::Identifier && dot != kNPos &&
+          dot >= initBegin && (ts.isPunct(dot, ".") || ts.isPunct(dot, "->")) &&
+          arrayFieldNames_.count(ts[last].text) != 0)
+        arrayInit = true;
+    }
     const std::string dropType = autoDropType(initBegin, initEnd);
     if (!dropType.empty() && scopeForDecl(i).open != kNPos &&
         !inControlHeader(i)) {
@@ -4912,6 +4959,10 @@ private:
                ts.nextSig(firstInit) == end &&
                !hasLocalBinding(ts[firstInit].text, i)) {
       emit("__typeof__(&" + ts[firstInit].text + ")");
+    } else if (arrayInit) {
+      emit("__typeof__(&(");
+      emitRange(eq + 1, end);
+      emit(")[0])");
     } else {
       emit("__typeof__(");
       emitRange(eq + 1, end);
@@ -6549,6 +6600,7 @@ private:
   std::set<size_t> byRefAmpAt_;
   std::map<std::string, FieldType> fieldTypes_;
   std::set<std::string> bitFieldNames_;
+  std::set<std::string> arrayFieldNames_;
   std::map<std::string, size_t> arrays_;
   std::set<std::string> functionNames_;
   std::map<std::string, std::string> funcReturnTypes_;
