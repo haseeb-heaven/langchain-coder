@@ -773,6 +773,31 @@ if matches "issue_1043"; then
     fail "issue_1043" "see tests/out/issue_1043.suite.log"
   fi
 fi
+# --- defect #1020: multi-dimensional/alias dynamic bounds checks -----------
+
+if matches "issue_1020"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1020.sh" \
+      >"$OUT/issue_1020.suite.log" 2>&1; then
+    pass "issue_1020"
+  else
+    cat "$OUT/issue_1020.suite.log" >&2
+    fail "issue_1020" "see tests/out/issue_1020.suite.log"
+  fi
+fi
+
+# --- defect #1026: one-past pointer on struct member array -----------------
+
+if matches "issue_1026"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1026.sh" \
+      >"$OUT/issue_1026.suite.log" 2>&1; then
+    pass "issue_1026"
+  else
+    cat "$OUT/issue_1026.suite.log" >&2
+    fail "issue_1026" "see tests/out/issue_1026.suite.log"
+  fi
+fi
 
 # --- core language and type system extensions ------------------------------
 
