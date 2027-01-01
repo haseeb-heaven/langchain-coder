@@ -327,6 +327,9 @@ struct EnumClassInfo {
   size_t nameIdx = 0;
   size_t bodyOpen = 0;
   size_t bodyClose = 0;
+  /// Declared underlying type (`enum class E : unsigned char`), empty when
+  /// the declaration has no `: <type>` clause.
+  std::string underlyingType;
   std::set<std::string> enumerators;
 };
 
@@ -918,10 +921,13 @@ private:
       return false;
     size_t open = ts.nextSig(name);
     if (ts.isPunct(open, ":")) {
-      size_t k = ts.nextSig(open);
+      size_t typeBegin = ts.nextSig(open);
+      size_t k = typeBegin;
       while (k < ts.size() && !ts.isPunct(k, "{") && !ts.isPunct(k, ";"))
         k = ts.nextSig(k);
       open = k;
+      if (typeBegin < open)
+        out->underlyingType = joinTokens(ts, typeBegin, open);
     }
     if (!ts.isPunct(open, "{"))
       return false;
@@ -5182,7 +5188,14 @@ private:
       emitToken(k);
     }
     emit("};\n");
-    emit("typedef enum " + e.name + " " + e.name + ";\n");
+    // A declared underlying type fixes the object representation.  The tag
+    // stays a plain C enum (the enumerators are int constants), while the
+    // typedef uses the declared type so `sizeof(E)` matches the declaration
+    // instead of the enum's default int size (issue #1025).
+    if (!e.underlyingType.empty())
+      emit("typedef " + e.underlyingType + " " + e.name + ";\n");
+    else
+      emit("typedef enum " + e.name + " " + e.name + ";\n");
   }
 
   /// Lower a qualified enumerator reference `E::A` for a known enum class.
