@@ -26,23 +26,26 @@ static const char *argument(int argc, char **argv, int index) {
 }
 
 static void show_document_check(gtk4_desktop_app *app) {
-    const char *text = app->text();
+    string text = app->text();
+    const char *chars = text.c_str();
     int length = app->text_length();
     int lines = 1;
     int index = 0;
     char report[512];
+    string language = app->language_id();
+    string path = app->current_path();
     if (length <= 0) {
         app->set_output("C+ check: empty buffer");
         return;
     }
-    while (text[index] != 0) {
-        if (text[index] == '\n') lines++;
+    while (chars[index] != 0) {
+        if (chars[index] == '\n') lines++;
         index++;
     }
     snprintf(report, sizeof report,
              "C+ document check\n  characters: %d\n  lines: %d\n  language: %s\n  path: %s",
-             length, lines, app->language_id(),
-             app->current_path()[0] != 0 ? app->current_path() : "(unsaved)");
+             length, lines, language.c_str(),
+             path.is_empty() ? "(unsaved)" : path.c_str());
     app->set_output(report);
 }
 
@@ -59,16 +62,20 @@ static void on_action(void *userdata, int action) {
     case GTK4_ACTION_OPEN:
         app->show_open_dialog();
         break;
-    case GTK4_ACTION_SAVE:
-        if (app->current_path()[0] != 0) {
-            if (app->save_file(app->current_path()))
+    case GTK4_ACTION_SAVE: {
+        string path = app->current_path();
+        if (path.is_empty() == 0) {
+            if (app->save_file(path.c_str())) {
                 app->set_output("Saved.");
-            else
-                app->set_output(app->error());
+            } else {
+                string message = app->error();
+                app->set_output(message.c_str());
+            }
         } else {
             app->show_save_dialog();
         }
         break;
+    }
     case GTK4_ACTION_SAVE_AS:
         app->show_save_dialog();
         break;
@@ -81,15 +88,19 @@ static void on_action(void *userdata, int action) {
     case GTK4_ACTION_QUIT:
         app->quit();
         break;
-    case GTK4_ACTION_FILE_LOADED:
+    case GTK4_ACTION_FILE_LOADED: {
+        string path = app->current_path();
         snprintf(message, sizeof message, "Loaded %s (%d characters).",
-                 app->current_path(), app->text_length());
+                 path.c_str(), app->text_length());
         app->append_output(message);
         break;
-    case GTK4_ACTION_FILE_SAVED:
-        snprintf(message, sizeof message, "Saved %s.", app->current_path());
+    }
+    case GTK4_ACTION_FILE_SAVED: {
+        string path = app->current_path();
+        snprintf(message, sizeof message, "Saved %s.", path.c_str());
         app->append_output(message);
         break;
+    }
     default:
         break;
     }
@@ -152,23 +163,32 @@ static int run_smoke(int argc, char **argv) {
            (parts & GTK4_PART_DIALOGS) != 0);
     if (parts != GTK4_PARTS_ALL) fail++;
 
-    printf("language loaded=%d id=%s\n", app.language_loaded(), app.language_id());
+    string language = app.language_id();
+    printf("language loaded=%d id=%s\n", app.language_loaded(), language.c_str());
     if (!app.language_loaded()) fail++;
-    if (strcmp(app.language_id(), "cplus") != 0) fail++;
+    if (language.equals("cplus") == 0) fail++;
 
     if (!app.open_file(sample)) {
-        printf("open_file failed: %s\n", app.error());
+        string failure = app.error();
+        printf("open_file failed: %s\n", failure.c_str());
         fail++;
     }
     if (app.text_length() <= 0) fail++;
-    if (strstr(app.text(), "class") == (char *)0) fail++;
-    printf("opened %s characters=%d\n", app.current_path(), app.text_length());
+    {
+        string document = app.text();
+        if (document.find("class") < 0) fail++;
+    }
+    {
+        string opened = app.current_path();
+        printf("opened %s characters=%d\n", opened.c_str(), app.text_length());
+    }
 
     show_document_check(&app);
     app.append_output("Output panel text.");
 
     if (!app.save_file(saved)) {
-        printf("save_file failed: %s\n", app.error());
+        string failure = app.error();
+        printf("save_file failed: %s\n", failure.c_str());
         fail++;
     }
     if (!app.open_file(saved)) fail++;
@@ -179,7 +199,8 @@ static int run_smoke(int argc, char **argv) {
     printf("explorer scanned=%d\n", app.explorer_directories_scanned());
     if (app.explorer_directories_scanned() != 2) fail++;
     if (!app.save_screenshot(shot)) {
-        printf("screenshot failed: %s\n", app.error());
+        string failure = app.error();
+        printf("screenshot failed: %s\n", failure.c_str());
         fail++;
     }
     printf("screenshot=%s actions=%d last_action=%d\n", shot, app.action_count(),
