@@ -1,0 +1,5 @@
+reserve rc=0 cap_ge=1 cap_stable=1 grew=0 size=100 last=99
+pop_push size=91 cap_stable=1 last=100
+erase_push size=91 cap_stable=1 last=999 first=1
+small reserve rc=0 cap_ge=1 cap_stable=1 first=1 last=3
+grow size=4 last=4
