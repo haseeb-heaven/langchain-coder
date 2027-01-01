@@ -19,6 +19,9 @@ if [ ! -x "$BIN" ]; then
     echo "GTK4_POC FAIL binary not found: $BIN" >&2
     exit 2
 fi
+# The run below changes into $HERE, so a relative binary path must be made
+# absolute first.
+BIN=$(CDPATH= cd -- "$(dirname -- "$BIN")" && pwd)/$(basename -- "$BIN") || exit 2
 
 saved="$OUT/cplus_smoke_saved.cp"
 shot="$OUT/cplus_smoke_editor.png"
