@@ -34,6 +34,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -188,6 +189,23 @@ const std::vector<CheckedAllocSite> &checkedFreeSites();
 /// every translation unit, so the registry is replaced for each TU.
 void setCheckedArithmeticSites(std::vector<CheckedArithmeticSite> sites);
 const std::vector<CheckedArithmeticSite> &checkedArithmeticSites();
+
+/// Variable names the C+ rewriter proved are backed by a managed allocation
+/// (`cplus_alloc`/`cplus_new`/`cplus_realloc`/`stdlib_alloc`/`cplus_stl_alloc`
+/// results, their aliases, and values read back through a global table and a
+/// small getter).  The source instrumenter wraps a dereference of such a name
+/// in the `CPLUS_LIVE` liveness guard, so a read of a released object traps
+/// instead of returning stale data.  Replaced for every translation unit.
+void setManagedPointerNames(std::set<std::string> names);
+const std::set<std::string> &managedPointerNames();
+
+/// The subset of `managedPointerNames()` whose liveness crossed a call
+/// boundary: a getter/table read or the `raw_data()` escape hatch.  These
+/// always get the guard, because no local release explains their state; a
+/// locally allocated pointer is guarded only after a release call that names
+/// it, so an allocate-use-free loop pays nothing.
+void setCallDerivedPointerNames(std::set<std::string> names);
+const std::set<std::string> &callDerivedPointerNames();
 
 RewrittenSource rewriteCPlusSyntax(const std::string &source,
                                    DiagnosticEngine &diags,

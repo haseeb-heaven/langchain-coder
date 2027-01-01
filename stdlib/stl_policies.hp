@@ -183,6 +183,8 @@ static void *cplus_stl_pool_take(size_t bytes, size_t align, Error *err) {
     if (cplus_stl_pool_free != (cplus_stl_pool_slot *)0) {
         slot = cplus_stl_pool_free;
         cplus_stl_pool_free = slot->next;
+        /* The slot is handed out again: the dereference guard must pass it. */
+        cplus_unpoison_address((const void *)slot);
         return slot;
     }
     if (cplus_stl_pool_live >= CPLUS_STL_POOL_MAX)
@@ -201,6 +203,9 @@ static int cplus_stl_pool_put(void *ptr) {
     if (slot == (cplus_stl_pool_slot *)0) return 0;
     slot->next = cplus_stl_pool_free;
     cplus_stl_pool_free = slot;
+    /* The slot is recycled, not freed: arm the dereference guard so a read of
+     * the released slot traps instead of returning the available-slot link. */
+    cplus_poison_address((const void *)slot);
     return 1;
 }
 
@@ -217,6 +222,9 @@ static void cplus_stl_pool_invalidate_from(unsigned char *top) {
         cplus_stl_pool_slot *slot = *link;
         if ((unsigned char *)slot >= top) {
             *link = slot->next;
+            /* Reclaimed storage is handed back to the data stack, so it is no
+             * longer a released slot: drop its dereference-guard poison. */
+            cplus_unpoison_address((const void *)slot);
             if (cplus_stl_pool_live > 0u) --cplus_stl_pool_live;
         } else {
             link = &slot->next;

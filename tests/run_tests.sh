@@ -799,6 +799,19 @@ if matches "issue_1026"; then
   fi
 fi
 
+# --- dereference liveness guard: freed-object reads through side tables ------
+
+if matches "deref_liveness"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/deref_liveness/run_suite.py" \
+      >"$OUT/deref_liveness.suite.log" 2>&1; then
+    pass "deref_liveness"
+  else
+    cat "$OUT/deref_liveness.suite.log" >&2
+    fail "deref_liveness" "see tests/out/deref_liveness.suite.log"
+  fi
+fi
+
 # --- core language and type system extensions ------------------------------
 
 if matches "core_language"; then

@@ -308,8 +308,18 @@ void cplus_release(void *ptr);
  * if `ptr` is not a live C+ allocation. */
 size_t cplus_alloc_bytes(const void *ptr);
 /* Abort unless `ptr` is a live C+ allocation.  This is an explicit check for
- * dangling managed pointers; ordinary dereferences are not instrumented. */
+ * dangling managed pointers.  Lowered code additionally guards dereferences of
+ * managed pointers with `cplus_check_deref`, which traps only on an address
+ * that was released (or returned to a pool free list) and not taken over by a
+ * fresh allocation, and passes every untracked address through unchanged. */
 void cplus_check_live(const void *ptr);
+void cplus_check_deref(const void *ptr);
+
+/* Poison hooks for memory policies that recycle storage without calling
+ * free(): a poisoned address traps on dereference, unpoisoning it (when the
+ * slot is handed out again) clears the guard. */
+void cplus_poison_address(const void *ptr);
+void cplus_unpoison_address(const void *ptr);
 
 /* Additive generation introspection (ABI-neutral; no existing signature
  * changes).  Each registration receives a monotonically increasing generation

@@ -12,13 +12,13 @@
     "clang 24.0.0git",
     "node v26.15.1"
   ],
-  "wasmTag": "v44",
+  "wasmTag": "v45",
   "loweringFrontend": {
     "sources": {
       "website/playground/cplus-wasm/src/frontend.cpp": "709c86710d8dee4f00f8ffa0f7c8b0addba9b3048595200b7729024610ea4846",
       "compiler/Diagnostics.cpp": "33354709bcd68f2a8f205b455d6d507b7cc3b67345c173ba76244fc5955400cf",
       "compiler/Sema/CPlusLexer.cpp": "dcd7ded5131c89572f717d3fa6c45264be0d7688ddd86f37aa9e8ec70bb0f239",
-      "compiler/Sema/CPlusRewriter.cpp": "e5a6c9de2e2ecfa8e1d45f2d4979db4fd5444f1db0b67f4065c6e07294e0f96b",
+      "compiler/Sema/CPlusRewriter.cpp": "4a3910673ae8f5b7800c6b112491a75de26f67fb4357fafb4efea5bacb5c577e",
       "compiler/Sema/StlTemplateLowering.cpp": "cac93a02eca6ae40fcacdcce080f606192be36e10851e2d24efca3ab675a592a",
       "compiler/Sema/RaiiLowering.cpp": "2396e06f46980ee0c63c94559e5357b44111286698eb23ea709d5c022f5c1c71",
       "compiler/Sema/StaticBoundsCheck.cpp": "d0fb62b08e7a48d1f91a4f47bcf51091a2b1df19a95a7a5cbaccb311d6ee57b8",
@@ -33,7 +33,7 @@
     ]
   },
   "sdkHeaders": {
-    "aggregate": "35379e4c71be7d38cebddbeef802e0739bf464d8069a37c592e4bd82683097f5",
+    "aggregate": "c3bc610f8de296ae6aa8ec5ea44950a5f12ab547e848eeee784b175e7fc7a85d",
     "files": 196,
     "roots": [
       "stdlib",
@@ -42,15 +42,15 @@
     ]
   },
   "outputs": {
-    "cplus-frontend.js": "97cd7c2e2ffd39edf01156cc01658796387e933a9bf9862f716167d0d0606da0",
-    "cplus-frontend.v44.wasm": "6117b0c756d1b166d06cd3aa88aaa5fd8493fa082df1ed566686b1ec927ab0e3",
-    "cplus-sdk.js": "95597d15c04255ac5395349cff6362017244605a356e677d02f2a9633455c5d1"
+    "cplus-frontend.js": "af5f4ccda9e32151c845754bb14948ca22f616fafc6b314fbaa0bd172dbb7c6c",
+    "cplus-frontend.v45.wasm": "557710658a5148f0e23254c42cefc7ade5643aaa4857ea6f8a1401bdff9b7fbe",
+    "cplus-sdk.js": "3fa4df418aa288e3e57534a24f505f2c833265c3add1d8ea4e18eeed95eb54e9"
   },
   "pinned": {
     "vendor/browsercc/clang.wasm": "d574339640a9764544f405d4b5ae79ef7d05e49725b416fba74f5b15c00f8ee5",
     "vendor/browsercc/lld.wasm": "810bb3be4eec8ad6bae60ceb7355c07bf7de8a54b5c8acb4d7a80613bd43c4bf",
     "sysroot.tar": "6d64fab3ad3495e7b7e2cf2eb009bfcfd55177d80d9e5711e3c7c949a89ba326",
-    "cplus-runtime.wasmobj": "4367ef41fa716f7e6813b5c207ed1c84c60d108a85eb25526b02bd99d7352215",
+    "cplus-runtime.wasmobj": "f6a327da0ac4a5fc3574a2fb6eaeb368c850261b83caa7b130797b7450479bfe",
     "mman-shim.wasmobj": "53cd9546e32889260ab84555b47e6dade9998720be096037ca40355da761fdc1",
     "safelibs-shim.wasmobj": "edaccf2c1192a85e7d3904b5e49557094a140d9318691f3cee220ae1b8b6310f",
     "datastack-tls.wasmobj": "a6d6dff66951720b5b285fc9d72c44eb5404ed6a5cb01b2d61b398db165bf8c9"
