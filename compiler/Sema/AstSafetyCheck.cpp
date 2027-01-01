@@ -420,6 +420,16 @@ using CountPairedParams = std::map<ArgSlotKey, unsigned>;
 
 class SafetyVisitor : public RecursiveASTVisitor<SafetyVisitor> {
 public:
+  /// Summary of a single-return getter that exposes one slot of a global
+  /// table: `int *lookup(int i) { return g_table[i]; }`.  The slot releases
+  /// through the table alias, so the caller resolves the slot key with the
+  /// constant argument to decide whether the returned pointer is dangling.
+  struct SlotGetterInfo {
+    std::string tableKey;     ///< lvalueKey base of the global table
+    int paramIndex = -1;      ///< index taken from this parameter; -1 = const
+    long long constantIndex = 0; ///< literal index when paramIndex is -1
+  };
+
   SafetyVisitor(ASTContext &ctx, DiagnosticEngine &diags, std::string filename,
                 bool report)
       : ctx_(ctx), diags_(diags), filename_(std::move(filename)),
@@ -433,6 +443,13 @@ public:
   }
   void setAllGlobals(const std::set<std::string> &globals) {
     allGlobals_ = globals;
+  }
+  const std::map<std::string, SlotGetterInfo> &slotGetterReturns() const {
+    return slotGetterReturns_;
+  }
+  void setSlotGetterReturns(
+      const std::map<std::string, SlotGetterInfo> &m) {
+    slotGetterReturns_ = m;
   }
   const std::set<std::string> &handlers() const { return handlers_; }
   const std::set<std::string> &destructors() const { return destructors_; }
@@ -4262,6 +4279,35 @@ public:
     return std::string();
   }
 
+  /// Slot key a call returns when the callee is a summarized indexed getter
+  /// and that slot's pointer was already released; empty otherwise.  Ties
+  /// `q = lookup(0)` back to the `g_table[0]` slot that held the freed block.
+  std::string releasedSlotOfCall(const CallExpr *call) const {
+    if (!call)
+      return std::string();
+    const FunctionDecl *callee = call->getDirectCallee();
+    if (!callee)
+      return std::string();
+    auto it = slotGetterReturns_.find(callee->getNameAsString());
+    if (it == slotGetterReturns_.end())
+      return std::string();
+    const SlotGetterInfo &info = it->second;
+    long long index = info.constantIndex;
+    if (info.paramIndex >= 0) {
+      if (static_cast<unsigned>(info.paramIndex) >= call->getNumArgs())
+        return std::string();
+      Expr::EvalResult r;
+      if (!call->getArg(info.paramIndex)->EvaluateAsInt(r, ctx_) ||
+          !r.Val.isInt())
+        return std::string();
+      index = r.Val.getInt().getSExtValue();
+    }
+    std::string key = info.tableKey + "[" + std::to_string(index) + "]";
+    if (releasedVars_.count(key) != 0 || releasedFields_.count(key) != 0)
+      return key;
+    return std::string();
+  }
+
   bool isReleased(const Expr *expr) const {
     std::string key = lvalueKey(expr);
     std::string name = varNameOf(expr);
@@ -6292,6 +6338,31 @@ public:
     std::string name = varNameOf(value);
     if (!name.empty() && allGlobals_.count(name))
       globalGetterReturns_[currentFunction_].insert(name);
+    // Indexed getter summary: `int *lookup(int i) { return g_table[i]; }`
+    // returns one slot of a global table.  The caller resolves the slot with
+    // its constant argument, so a pointer released after being stored in the
+    // table stays dangling through the helper (u2 shape).
+    if (const auto *ase = dyn_cast<ArraySubscriptExpr>(value))
+      if (const auto *base =
+              dyn_cast<DeclRefExpr>(ase->getBase()->IgnoreParenImpCasts()))
+        if (const auto *avd = dyn_cast<VarDecl>(base->getDecl()))
+          if (avd->hasGlobalStorage()) {
+            SlotGetterInfo info;
+            info.tableKey = declKey(avd);
+            bool constant = false;
+            Expr::EvalResult r;
+            if (ase->getIdx()->EvaluateAsInt(r, ctx_) && r.Val.isInt()) {
+              info.constantIndex = r.Val.getInt().getSExtValue();
+              constant = true;
+            } else if (const auto *iref = dyn_cast<DeclRefExpr>(
+                           ase->getIdx()->IgnoreParenImpCasts())) {
+              if (const auto *parm = dyn_cast<ParmVarDecl>(iref->getDecl()))
+                if (parm->getDeclContext() == currentFnDecl_)
+                  info.paramIndex = static_cast<int>(parm->getFunctionScopeIndex());
+            }
+            if (info.paramIndex >= 0 || constant)
+              slotGetterReturns_[currentFunction_] = info;
+          }
     if (name.empty())
       return true;
     FreeCallFinder finder(name);
@@ -6793,6 +6864,11 @@ public:
         if (call->getDirectCallee() &&
             functionsReturningFreed_.count(
                 call->getDirectCallee()->getNameAsString()))
+          releasedVars_.insert(declKey(vd));
+        // A getter that returns a table slot whose pointer was released
+        // hands the caller a dangling pointer (u2: `q = lookup(0); *q`).
+        if (vd->getType()->isPointerType() &&
+            !releasedSlotOfCall(call).empty())
           releasedVars_.insert(declKey(vd));
       }
     }
@@ -7911,6 +7987,12 @@ public:
         }
         releasedFields_.erase(lhsVarName);
       }
+      // `q = lookup(0)` (a plain assignment, not a declaration) inherits the
+      // release of the table slot the summarized getter returns.
+      if (lhsVar && lhsVar->getType()->isPointerType())
+        if (const auto *rhsCall = dyn_cast<CallExpr>(rhsExpr))
+          if (!releasedSlotOfCall(rhsCall).empty())
+            releasedVars_.insert(declKey(lhsVar));
       // Ownership bookkeeping for summarized allocators: rebinding drops the
       // old allocation obligation, storing through a global/field lets the
       // pointer escape, and assigning a fresh owned call starts a new one.
@@ -10969,6 +11051,9 @@ private:
   // update because they were also assigned a plain/runtime value.
   std::set<std::string> nonConstantAssignedVars_;
   std::set<std::string> functionsReturningFreed_;
+  /// Single-return getters that return one slot of a global table (see
+  /// SlotGetterInfo).  Filled by the collect pass, consumed by the checker.
+  std::map<std::string, SlotGetterInfo> slotGetterReturns_;
   std::set<std::string> nullReturningFunctions_;
   std::set<std::pair<std::string, unsigned>> derefParams_;
   std::set<std::pair<std::string, unsigned>> nullTolerantParams_;
@@ -12129,6 +12214,7 @@ void checkAstSafety(
   check.freedGlobals_ = collect.freedGlobals_;
   check.atexitFunctions_ = collect.atexitFunctions_;
   check.globalGetterReturns_ = collect.globalGetterReturns_;
+  check.setSlotGetterReturns(collect.slotGetterReturns());
   check.globalAllocPointsTo_ = collect.globalAllocPointsTo_;
   check.allocIdentityMembers_ = collect.allocIdentityMembers_;
   check.varAllocIdentity_ = collect.varAllocIdentity_;
