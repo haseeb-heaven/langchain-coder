@@ -1594,6 +1594,11 @@ public:
     long long baseOffset = 0;
     // Spelling of the allocating owner, used in alias diagnostics.
     std::string rootName;
+    // Canonical declaration of the object this pointer points into (the
+    // array or allocation it was derived from).  It survives alias copies so
+    // two pointers into the same array are known to share one object
+    // (issue #1022).
+    const VarDecl *object = nullptr;
     // Set when a pointer is known to originate from a tracked object but an
     // intervening operation (union type punning, for example) destroyed the
     // addressable extent. STRICT fails closed on a dereference of such a
@@ -3145,6 +3150,7 @@ public:
         st.decl = vd;
         st.origin = ExtentOrigin::Heap;
         st.rootName = vd->getNameAsString();
+        st.object = vd->getCanonicalDecl();
         heapAllocs_[declKey(vd)] = st;
         identityAllocs_[identityKeyForDecl(vd)] = st;
       }
@@ -3199,6 +3205,7 @@ public:
     st.decl = vd;
     st.origin = ExtentOrigin::Heap;
     st.rootName = vd->getNameAsString();
+    st.object = vd->getCanonicalDecl();
     heapAllocs_[declKey(vd)] = st;
     // Identity view: a shadowed declaration with the same spelling must not
     // inherit the other object's extent. The name-keyed entry above still
@@ -6863,6 +6870,9 @@ public:
         st.bytes = sit->second;
         st.origin = ExtentOrigin::Stack;
         st.decl = vd;
+        if (const auto *ref = dyn_cast<DeclRefExpr>(x->IgnoreParenImpCasts()))
+          if (const auto *src = dyn_cast<VarDecl>(ref->getDecl()))
+            st.object = src->getCanonicalDecl();
         heapAllocs_[declKey(vd)] = st;
       }
     }
@@ -6950,6 +6960,7 @@ public:
           st.bytes = cit->second;
           st.origin = ExtentOrigin::Heap;
           st.decl = vd;
+          st.object = vd->getCanonicalDecl();
           heapAllocs_[declKey(vd)] = st;
         }
       }
@@ -6969,6 +6980,7 @@ public:
           st.bytes = -1;
           st.origin = ExtentOrigin::Heap;
           st.decl = vd;
+          st.object = vd->getCanonicalDecl();
           heapAllocs_[declKey(vd)] = st;
           summaryOwnedVars_.insert(declKey(vd));
           break;
@@ -7634,15 +7646,25 @@ public:
                     op->getType()->isIntegerType() &&
                     op->getLHS()->getType()->isPointerType();
     if ((relational || subtract) && ld && rd && ld != rd) {
-      auto isObject = [&](const VarDecl *vd) {
+      // Compare the underlying object identities, not the pointer variables
+      // that spell them: `p` and `p + 4` both point into the same array.
+      auto objectOf = [&](const VarDecl *vd) -> const VarDecl * {
         if (!vd)
-          return false;
+          return nullptr;
         if (ctx_.getAsConstantArrayType(vd->getType()))
-          return true;
+          return vd->getCanonicalDecl();
         auto it = heapAllocs_.find(declKey(vd));
-        return it != heapAllocs_.end() && it->second.decl == vd;
+        if (it != heapAllocs_.end() && it->second.decl == vd &&
+            it->second.object)
+          return it->second.object->getCanonicalDecl();
+        if (const HeapAllocState *st = heapStateOfVar(vd))
+          if (st->decl == vd && st->object)
+            return st->object->getCanonicalDecl();
+        return nullptr;
       };
-      if (isObject(ld) && isObject(rd))
+      const VarDecl *lo = objectOf(ld);
+      const VarDecl *ro = objectOf(rd);
+      if (lo && ro && lo != ro)
         report(op->getBeginLoc(),
                std::string(relational ? "relational comparison" :
                                         "pointer subtraction") +

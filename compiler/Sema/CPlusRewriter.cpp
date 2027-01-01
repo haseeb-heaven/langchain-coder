@@ -327,6 +327,9 @@ struct EnumClassInfo {
   size_t nameIdx = 0;
   size_t bodyOpen = 0;
   size_t bodyClose = 0;
+  /// Declared underlying type (`enum class E : unsigned char`), empty when
+  /// the declaration has no `: <type>` clause.
+  std::string underlyingType;
   std::set<std::string> enumerators;
 };
 
@@ -565,6 +568,7 @@ public:
     collectByRefParameters();
     collectFieldTypes();
     collectBitFieldNames();
+    collectArrayFieldNames();
     collectFunctionReturnClasses();
     collectAutoClasses();
     collectNonClassBindings();
@@ -917,10 +921,13 @@ private:
       return false;
     size_t open = ts.nextSig(name);
     if (ts.isPunct(open, ":")) {
-      size_t k = ts.nextSig(open);
+      size_t typeBegin = ts.nextSig(open);
+      size_t k = typeBegin;
       while (k < ts.size() && !ts.isPunct(k, "{") && !ts.isPunct(k, ";"))
         k = ts.nextSig(k);
       open = k;
+      if (typeBegin < open)
+        out->underlyingType = joinTokens(ts, typeBegin, open);
     }
     if (!ts.isPunct(open, "{"))
       return false;
@@ -1935,6 +1942,35 @@ private:
         continue;
       scanBody(open, close);
       i = close;
+    }
+  }
+
+  /// Record member names declared as array fields (`int a[4];`) in struct and
+  /// union bodies so `auto p = s.a;` can decay the member to a pointer
+  /// (issue #1024).
+  void collectArrayFieldNames() {
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (!ts.isIdent(i, "struct") && !ts.isIdent(i, "union"))
+        continue;
+      size_t open = ts.nextSig(i);
+      if (open < ts.size() && ts[open].kind == TokKind::Identifier)
+        open = ts.nextSig(open);
+      if (open >= ts.size() || !ts.isPunct(open, "{"))
+        continue;
+      size_t close = ts.matchBrace(open);
+      if (close == kNPos)
+        continue;
+      int brace = 0, paren = 0;
+      for (size_t k = open + 1; k < close; ++k) {
+        if (ts.isPunct(k, "{")) ++brace;
+        else if (ts.isPunct(k, "}")) --brace;
+        else if (ts.isPunct(k, "(")) ++paren;
+        else if (ts.isPunct(k, ")")) --paren;
+        else if (brace == 0 && paren == 0 &&
+                 ts[k].kind == TokKind::Identifier &&
+                 ts.isPunct(ts.nextSig(k), "["))
+          arrayFieldNames_.insert(ts[k].text);
+      }
     }
   }
 
@@ -4888,6 +4924,23 @@ private:
           bitFieldNames_.count(ts[last].text) != 0)
         bitFieldInit = true;
     }
+    // An array-valued initializer other than a bare array name still has an
+    // array type under `__typeof__`: a string literal or an array member must
+    // decay to its element pointer, like C's array-to-pointer conversion
+    // (issue #1024).
+    bool arrayInit = false;
+    if (firstInit < end && ts[firstInit].kind == TokKind::StringLit &&
+        ts.nextSig(firstInit) == end)
+      arrayInit = true;
+    if (!arrayInit && end > firstInit) {
+      size_t last = ts.prevSig(end);
+      size_t dot = last != kNPos ? ts.prevSig(last) : kNPos;
+      if (last != kNPos && last >= initBegin &&
+          ts[last].kind == TokKind::Identifier && dot != kNPos &&
+          dot >= initBegin && (ts.isPunct(dot, ".") || ts.isPunct(dot, "->")) &&
+          arrayFieldNames_.count(ts[last].text) != 0)
+        arrayInit = true;
+    }
     const std::string dropType = autoDropType(initBegin, initEnd);
     if (!dropType.empty() && scopeForDecl(i).open != kNPos &&
         !inControlHeader(i)) {
@@ -4912,6 +4965,10 @@ private:
                ts.nextSig(firstInit) == end &&
                !hasLocalBinding(ts[firstInit].text, i)) {
       emit("__typeof__(&" + ts[firstInit].text + ")");
+    } else if (arrayInit) {
+      emit("__typeof__(&(");
+      emitRange(eq + 1, end);
+      emit(")[0])");
     } else {
       emit("__typeof__(");
       emitRange(eq + 1, end);
@@ -5131,7 +5188,14 @@ private:
       emitToken(k);
     }
     emit("};\n");
-    emit("typedef enum " + e.name + " " + e.name + ";\n");
+    // A declared underlying type fixes the object representation.  The tag
+    // stays a plain C enum (the enumerators are int constants), while the
+    // typedef uses the declared type so `sizeof(E)` matches the declaration
+    // instead of the enum's default int size (issue #1025).
+    if (!e.underlyingType.empty())
+      emit("typedef " + e.underlyingType + " " + e.name + ";\n");
+    else
+      emit("typedef enum " + e.name + " " + e.name + ";\n");
   }
 
   /// Lower a qualified enumerator reference `E::A` for a known enum class.
@@ -6549,6 +6613,7 @@ private:
   std::set<size_t> byRefAmpAt_;
   std::map<std::string, FieldType> fieldTypes_;
   std::set<std::string> bitFieldNames_;
+  std::set<std::string> arrayFieldNames_;
   std::map<std::string, size_t> arrays_;
   std::set<std::string> functionNames_;
   std::map<std::string, std::string> funcReturnTypes_;
