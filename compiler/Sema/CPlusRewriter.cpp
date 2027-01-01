@@ -2207,8 +2207,13 @@ private:
       ++i;
       if (i >= end)
         break;
-      if (lit[i] == '\n') {
-        ++i; // spliced line
+      if (lit[i] == '\n' || lit[i] == '\r') {
+        // Splice a backslash-newline.  A CRLF line ending splices the whole
+        // pair, so the '\r' must not be counted as an unknown escape.
+        if (lit[i] == '\r' && i + 1 < end && lit[i + 1] == '\n')
+          i += 2;
+        else
+          ++i;
         continue;
       }
       if (lit[i] >= '0' && lit[i] <= '7') {
