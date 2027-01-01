@@ -9,6 +9,10 @@ stdout and no sanitizer diagnostic.
 #971: integer scan() parsed with base 0, so "010" stored 8 and "08" was
 rejected.  Integer scanning must be decimal, matching %d/read_int.
 
+#1044: printing a char-array struct member used __builtin_object_size type 0,
+which reports the enclosing struct size for a decayed member and read into the
+adjacent fields.  The bound must be the member subobject's own extent.
+
 Usage:
     CPLUS_BIN=$PWD/build/c+ python3 tests/runtime/issues_969_971/run_suite.py
 """
@@ -34,6 +38,7 @@ PRINT_CASES = [
     ("print_heap_unterminated.cp", "", 0, "abcd\n", ""),
     ("print_terminated_array.cp", "", 0, "hi\n", ""),
     ("print_direct_unterminated.cp", "", 0, "abcd\n", ""),
+    ("print_struct_member.cp", "", 0, "Hi\nHi\nwxyz\n", ""),
     ("scan_decimal.cp", "010 08 -09 010 010\n", 0,
      "x=10 y=8 z=-9 u=10 ll=10\n", ""),
     ("scan_reject_hex.cp", "0x10\n", 109, "",

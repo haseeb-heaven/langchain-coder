@@ -693,6 +693,13 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
  * runtime falls back to its live-allocation side table for heap buffers and
  * to NUL termination only for genuinely unbounded pointers (#969).
  *
+ * #1044: type 1 (nearest enclosing object) is required.  Type 0 reports the
+ * object size of the whole enclosing struct for a decayed member array, so
+ * `struct { char tiny[2]; char tail[6]; }` printed `tiny` as 8 bytes and
+ * leaked the adjacent field; type 1 reports the member subobject's own
+ * extent (2).  Flat arrays and whole objects report the same size under both
+ * types.  This matches CPLUS_SAFE_OBJ_SIZE in the safe format layer.
+ *
  * #982: a struct bit-field is a valid print operand (varargs integer
  * promotion applies), but `__typeof__(x)` and `sizeof(x)` are constraint
  * violations on a bit-field.  The inner _Generic selects the decayed array
@@ -708,7 +715,7 @@ void cplus_scan_value_at(void *dest, size_t size, cplus_scan_kind kind,
                 char *: (x),                                                  \
                 const char *: (x),                                            \
                 default: (const char *)0),                                    \
-       0))
+       1))
 
 /* Managed-string hook.  A string header opts its own value types into the
  * formatter by redefining these two macros after including this header (the
