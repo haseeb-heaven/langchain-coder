@@ -1867,9 +1867,106 @@ static void splitParamDecl(const std::vector<Token> &toks, size_t begin, size_t 
   typeEnd = last;
 }
 
-static std::map<std::string, std::string> collectSimpleVarTypes(const std::vector<Token> &toks) {
-  std::map<std::string, std::string> vars;
-  static std::set<std::string> banned = {"return","case","goto","if","while","for","switch","sizeof","else","do","typedef","struct","union","enum"};
+/// One declared variable together with the source range over which its type is
+/// visible.  A flat name->type map for the whole translation unit let a later
+/// declaration with the same name hijack an earlier use (issue #1023).
+struct ScopedVarType {
+  std::string name;
+  std::string type;
+  size_t declOffset = 0;
+  size_t scopeEnd = 0;
+};
+
+static std::string lookupVarType(const std::vector<ScopedVarType> &vars,
+                                 const std::string &name, size_t offset) {
+  const ScopedVarType *best = nullptr;
+  for (const ScopedVarType &v : vars) {
+    if (v.name != name || offset < v.declOffset || offset > v.scopeEnd)
+      continue;
+    if (!best || v.declOffset >= best->declOffset)
+      best = &v;
+  }
+  return best ? best->type : std::string();
+}
+
+static std::vector<ScopedVarType> collectSimpleVarTypes(const std::vector<Token> &toks) {
+  std::vector<ScopedVarType> vars;
+  const size_t n = toks.size();
+  const size_t kNil = std::string::npos;
+  std::vector<size_t> matchBrace(n, kNil), matchParen(n, kNil);
+  {
+    std::vector<size_t> braces, parens;
+    for (size_t k = 0; k < n; ++k) {
+      if (toks[k].kind != TokKind::Punct) continue;
+      if (punct(toks, k, "{")) braces.push_back(k);
+      else if (punct(toks, k, "}") && !braces.empty()) {
+        matchBrace[braces.back()] = k;
+        braces.pop_back();
+      } else if (punct(toks, k, "(")) parens.push_back(k);
+      else if (punct(toks, k, ")") && !parens.empty()) {
+        matchParen[parens.back()] = k;
+        parens.pop_back();
+      }
+    }
+  }
+  // Innermost enclosing brace and paren of every token.
+  std::vector<size_t> encBrace(n, kNil), encParen(n, kNil);
+  {
+    std::vector<size_t> braces, parens;
+    for (size_t k = 0; k < n; ++k) {
+      if (punct(toks, k, "}") && !braces.empty()) braces.pop_back();
+      if (punct(toks, k, ")") && !parens.empty()) parens.pop_back();
+      encBrace[k] = braces.empty() ? kNil : braces.back();
+      encParen[k] = parens.empty() ? kNil : parens.back();
+      if (punct(toks, k, "{")) braces.push_back(k);
+      else if (punct(toks, k, "(")) parens.push_back(k);
+    }
+  }
+  auto prevSig = [&](size_t k) {
+    while (k > 0) {
+      --k;
+      if (!trivia(toks[k])) return k;
+    }
+    return kNil;
+  };
+  auto nextSig = [&](size_t k) {
+    size_t j = next(toks, k + 1);
+    return j < n && !trivia(toks[j]) ? j : kNil;
+  };
+  static const std::set<std::string> notParenOwners = {
+      "return", "case", "goto", "if", "while", "for", "switch", "sizeof",
+      "else", "do", "typedef"};
+  auto isParamListParen = [&](size_t parenIdx) {
+    size_t owner = prevSig(parenIdx);
+    if (owner == kNil || toks[owner].kind != TokKind::Identifier) return false;
+    return notParenOwners.count(toks[owner].text) == 0;
+  };
+  auto scopeEndOffset = [&](size_t at) {
+    size_t endIdx = kNil;
+    if (encParen[at] != kNil && isParamListParen(encParen[at])) {
+      // A parameter is visible in the function body that follows its list.
+      size_t close = matchParen[encParen[at]];
+      if (close != kNil) {
+        size_t body = nextSig(close);
+        if (body != kNil && punct(toks, body, "{") && matchBrace[body] != kNil)
+          endIdx = matchBrace[body];
+      }
+    }
+    if (endIdx == kNil && encBrace[at] != kNil && matchBrace[encBrace[at]] != kNil)
+      endIdx = matchBrace[encBrace[at]];
+    if (endIdx == kNil)
+      return n ? toks.back().offset + toks.back().text.size() : 0;
+    return toks[endIdx].offset + toks[endIdx].text.size();
+  };
+  auto addVar = [&](size_t typeIdx, const std::string &name, const std::string &type) {
+    ScopedVarType v;
+    v.name = name;
+    v.type = type;
+    v.declOffset = toks[typeIdx].offset;
+    v.scopeEnd = scopeEndOffset(typeIdx);
+    vars.push_back(std::move(v));
+  };
+  static const std::set<std::string> banned = {"return","case","goto","if","while","for","switch","sizeof","else","do","typedef","struct","union","enum"};
   for (size_t i=0;i<toks.size();i++) {
     if (trivia(toks[i]) || toks[i].kind != TokKind::Identifier) continue;
     if (banned.count(toks[i].text)) continue;
@@ -1903,7 +2000,10 @@ static std::map<std::string, std::string> collectSimpleVarTypes(const std::vecto
     std::string name = toks[k].text;
     size_t after = next(toks,k+1);
     if (punct(toks,after,";") || punct(toks,after,"=") || punct(toks,after,",") || punct(toks,after,")") || punct(toks,after,"[")) {
-      vars[name] = ptrType;
+      // An array declaration decays to a pointer in an expression.
+      if (punct(toks, after, "["))
+        ptrType += "*";
+      addVar(i, name, ptrType);
     }
   }
   // Policy containers: `vector<int, data_stack> integers;` and parameters.
@@ -1928,13 +2028,13 @@ static std::map<std::string, std::string> collectSimpleVarTypes(const std::vecto
     if (!(punct(toks,after,";") || punct(toks,after,"=") || punct(toks,after,",") ||
           punct(toks,after,")") || punct(toks,after,"[") || punct(toks,after,"{")))
       continue;
-    vars[toks[name].text] = canonicalTypeText(toks, i, close+1);
+    addVar(i, toks[name].text, canonicalTypeText(toks, i, close+1));
   }
   return vars;
 }
 
 static std::string deduceArgType(const std::vector<Token> &argToks,
-                                 const std::map<std::string, std::string> &vars) {
+                                 const std::vector<ScopedVarType> &vars) {
   size_t b=0; while(b<argToks.size() && trivia(argToks[b])) b++;
   size_t e=argToks.size(); while(e>b && trivia(argToks[e-1])) e--;
   if (b>=e) return "";
@@ -1948,8 +2048,8 @@ static std::string deduceArgType(const std::vector<Token> &argToks,
     size_t n=next(argToks,b+1);
     if (n<e && argToks[n].kind==TokKind::Identifier &&
         !memberOrCallFollows(n)) {
-      auto it = vars.find(argToks[n].text);
-      if (it != vars.end()) return it->second + " *";
+      std::string t = lookupVarType(vars, argToks[n].text, argToks[n].offset);
+      if (!t.empty()) return t + " *";
     }
     return "";
   }
@@ -1958,8 +2058,8 @@ static std::string deduceArgType(const std::vector<Token> &argToks,
   // receiver's type.
   if (argToks[b].kind==TokKind::Identifier) {
     if (memberOrCallFollows(b)) return "";
-    auto it = vars.find(argToks[b].text);
-    if (it != vars.end()) return it->second;
+    std::string t = lookupVarType(vars, argToks[b].text, argToks[b].offset);
+    if (!t.empty()) return t;
     if (argToks[b].text=="true"||argToks[b].text=="false") return "bool";
   }
   if (argToks[b].kind==TokKind::Number) {
@@ -2544,7 +2644,7 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
   };
 
   auto processStream = [&](std::vector<Token> &stream, std::vector<Token> &result,
-                           const std::map<std::string, std::string> &varTypes,
+                           const std::vector<ScopedVarType> &varTypes,
                            size_t &firstCall) -> bool {
     auto rewriteMemberCall = [&](size_t nameIdx, size_t openParen,
                                  const std::string &mangled,
