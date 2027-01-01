@@ -258,18 +258,54 @@ static inline void cplus_stl_string_clear(cplus_stl_string_state *state) {
     cplus_stl_string_current = (cplus_stl_string_region*)0;
 }
 
+static inline int cplus_stl_string_reserve(cplus_stl_string_state *state,
+                                           size_t want) {
+    if (state == (cplus_stl_string_state*)0 || state->released) return -1;
+    if (want <= state->value.capacity) return 0;
+    cplus_stl_string_current = &state->region;
+    str_reserve(&state->value, want);
+    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    return state->value.capacity >= want ? 0 : -1;
+}
+
+/* 1 when `text` points inside this string's own buffer (terminator included).
+ * A self-referencing argument is read by offset before the buffer it lives in
+ * is cleared, grown, or shifted. */
+static inline int cplus_stl_string_owns_pointer(cplus_stl_string_state *state,
+                                                const char *text) {
+    const char *base = state->value.vector;
+    return base != (const char*)0 && text >= base &&
+           text <= base + state->value.size;
+}
+
 /* Checked append: returns 0 only when the whole text landed. */
 static inline int cplus_stl_string_append_checked(cplus_stl_string_state *state,
                                                   const char *text) {
     size_t before;
+    size_t length;
+    size_t offset;
+    size_t i;
     if (state == (cplus_stl_string_state*)0 || state->released ||
         text == (const char*)0)
         return -1;
+    length = strlen(text);
+    if (length == 0u) return 0;
     before = state->value.size;
+    if (length > SIZE_MAX - before) return -1;
+    if (cplus_stl_string_owns_pointer(state, text)) {
+        offset = (size_t)(text - state->value.vector);
+        if (cplus_stl_string_reserve(state, before + length) != 0) return -1;
+        for (i = 0u; i < length; ++i)
+            state->value.vector[before + i] = state->value.vector[offset + i];
+        state->value.size = before + length;
+        state->value.vector[before + length] = '\0';
+        return 0;
+    }
+    if (cplus_stl_string_reserve(state, before + length) != 0) return -1;
     cplus_stl_string_current = &state->region;
     str_append(&state->value, text);
     cplus_stl_string_current = (cplus_stl_string_region*)0;
-    return state->value.size == before + strlen(text) ? 0 : -1;
+    return state->value.size == before + length ? 0 : -1;
 }
 
 static inline size_t cplus_stl_string_capacity(cplus_stl_string_state *state) {
@@ -280,16 +316,6 @@ static inline size_t cplus_stl_string_capacity(cplus_stl_string_state *state) {
 static inline char *cplus_stl_string_data(cplus_stl_string_state *state) {
     return (state == (cplus_stl_string_state*)0 || state->released)
                ? (char*)0 : state->value.vector;
-}
-
-static inline int cplus_stl_string_reserve(cplus_stl_string_state *state,
-                                           size_t want) {
-    if (state == (cplus_stl_string_state*)0 || state->released) return -1;
-    if (want <= state->value.capacity) return 0;
-    cplus_stl_string_current = &state->region;
-    str_reserve(&state->value, want);
-    cplus_stl_string_current = (cplus_stl_string_region*)0;
-    return state->value.capacity >= want ? 0 : -1;
 }
 
 static inline int cplus_stl_string_shrink_to_fit(cplus_stl_string_state *state) {
@@ -303,6 +329,10 @@ static inline int cplus_stl_string_shrink_to_fit(cplus_stl_string_state *state) 
 static inline int cplus_stl_string_resize(cplus_stl_string_state *state,
                                           size_t n, char fill) {
     if (state == (cplus_stl_string_state*)0 || state->released) return -1;
+    /* Grow up front: when the allocator refuses the request, fail here instead
+     * of letting the CTL resize loop spin on a full buffer. */
+    if (n > state->value.capacity && cplus_stl_string_reserve(state, n) != 0)
+        return -1;
     cplus_stl_string_current = &state->region;
     str_resize(&state->value, n, fill);
     cplus_stl_string_current = (cplus_stl_string_region*)0;
@@ -311,25 +341,73 @@ static inline int cplus_stl_string_resize(cplus_stl_string_state *state,
 
 static inline int cplus_stl_string_assign(cplus_stl_string_state *state,
                                           const char *text) {
+    size_t length;
+    size_t offset;
     if (state == (cplus_stl_string_state*)0 || state->released ||
         text == (const char*)0)
         return -1;
+    if (cplus_stl_string_owns_pointer(state, text)) {
+        /* s.assign(s.c_str()): slide the source window down in place instead
+         * of clearing the buffer the argument is read from. */
+        offset = (size_t)(text - state->value.vector);
+        length = strlen(text);
+        if (length != 0u && offset != 0u)
+            memmove(state->value.vector, state->value.vector + offset, length);
+        state->value.vector[length] = '\0';
+        state->value.size = length;
+        return 0;
+    }
     cplus_stl_string_clear(state);
     return cplus_stl_string_append_checked(state, text);
+}
+
+/* Insert window [offset, offset + length) of this string's own buffer at
+ * `index`.  The buffer is grown first, then the tail is shifted, so no source
+ * byte is overwritten before it is read. */
+static inline int cplus_stl_string_insert_self(cplus_stl_string_state *state,
+                                               size_t index, size_t offset,
+                                               size_t length) {
+    char *base;
+    size_t size = state->value.size;
+    if (length == 0u) return 0;
+    if (length > SIZE_MAX - size) return -1;
+    if (cplus_stl_string_reserve(state, size + length) != 0) return -1;
+    base = state->value.vector;
+    if (base == (char*)0) return -1;
+    memmove(base + index + length, base + index, size - index);
+    if (offset >= index) {
+        memmove(base + index, base + offset + length, length);
+    } else if (offset + length <= index) {
+        memmove(base + index, base + offset, length);
+    } else {
+        size_t prefix = index - offset;
+        memmove(base + index, base + offset, prefix);
+        memmove(base + index + prefix, base + index + length, length - prefix);
+    }
+    state->value.size = size + length;
+    base[size + length] = '\0';
+    return 0;
 }
 
 static inline int cplus_stl_string_insert(cplus_stl_string_state *state,
                                           size_t index, const char *text) {
     size_t before;
+    size_t length;
     if (state == (cplus_stl_string_state*)0 || state->released ||
         text == (const char*)0 || index > state->value.size)
         return -1;
-    if (*text == '\0') return 0;
+    length = strlen(text);
+    if (length == 0u) return 0;
+    if (cplus_stl_string_owns_pointer(state, text))
+        return cplus_stl_string_insert_self(
+            state, index, (size_t)(text - state->value.vector), length);
     before = state->value.size;
+    if (length > SIZE_MAX - before) return -1;
+    if (cplus_stl_string_reserve(state, before + length) != 0) return -1;
     cplus_stl_string_current = &state->region;
     str_insert_str(&state->value, index, text);
     cplus_stl_string_current = (cplus_stl_string_region*)0;
-    return state->value.size == before + strlen(text) ? 0 : -1;
+    return state->value.size == before + length ? 0 : -1;
 }
 
 /* Replace `out` with the source window [index, index + count), clamped to
@@ -582,11 +660,48 @@ static inline cplus_stl_split_result cplus_stl_string_split(
 
 static inline void cplus_stl_string_replace(cplus_stl_string_state *state,
                                             const char *before, const char *after) {
-    long index = cplus_stl_string_find(state, before);
-    if (index < 0 || state == (cplus_stl_string_state*)0 || state->released) return;
-    cplus_stl_string_current = &state->region;
-    str_replace(&state->value, (size_t)index, strlen(before), after);
-    cplus_stl_string_current = (cplus_stl_string_region*)0;
+    long index;
+    size_t before_length;
+    size_t after_length;
+    size_t after_offset;
+    int after_inside;
+    int before_inside;
+    if (state == (cplus_stl_string_state*)0 || state->released ||
+        before == (const char*)0 || after == (const char*)0)
+        return;
+    index = cplus_stl_string_find(state, before);
+    if (index < 0) return;
+    before_inside = cplus_stl_string_owns_pointer(state, before);
+    after_inside = cplus_stl_string_owns_pointer(state, after);
+    if (!before_inside && !after_inside) {
+        cplus_stl_string_current = &state->region;
+        str_replace(&state->value, (size_t)index, strlen(before), after);
+        cplus_stl_string_current = (cplus_stl_string_region*)0;
+        return;
+    }
+    /* Self-referencing arguments: measure both windows before the buffer
+     * shifts under them. */
+    before_length = strlen(before);
+    after_length = strlen(after);
+    after_offset = after_inside ? (size_t)(after - state->value.vector) : 0u;
+    if (after_inside &&
+        after_offset + after_length > (size_t)index &&
+        after_offset < (size_t)index + before_length)
+        return; /* the replacement window is inside the bytes being removed */
+    if (after_inside && after_offset >= (size_t)index + before_length)
+        after_offset -= before_length;
+    if (before_length > 0u) {
+        char *base = state->value.vector;
+        size_t tail = state->value.size - (size_t)index - before_length;
+        memmove(base + (size_t)index, base + (size_t)index + before_length, tail);
+        state->value.size -= before_length;
+        base[state->value.size] = '\0';
+    }
+    if (after_inside)
+        cplus_stl_string_insert_self(state, (size_t)index, after_offset,
+                                     after_length);
+    else if (after_length != 0u)
+        cplus_stl_string_insert(state, (size_t)index, after);
 }
 
 static inline void cplus_stl_string_remove(cplus_stl_string_state *state,
