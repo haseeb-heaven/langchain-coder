@@ -2033,43 +2033,279 @@ static std::vector<ScopedVarType> collectSimpleVarTypes(const std::vector<Token>
   return vars;
 }
 
+static std::string trimType(std::string s) {
+  size_t b = 0, e = s.size();
+  while (b < e && s[b] == ' ') ++b;
+  while (e > b && s[e - 1] == ' ') --e;
+  return s.substr(b, e - b);
+}
+
+static bool isPointerTypeName(const std::string &type) {
+  std::string s = trimType(type);
+  return !s.empty() && s.back() == '*';
+}
+
+static std::string elementTypeOf(const std::string &type) {
+  std::string s = trimType(type);
+  if (!s.empty() && s.back() == '*') { s.pop_back(); return trimType(s); }
+  size_t lb = s.find('[');
+  return lb == std::string::npos ? "" : trimType(s.substr(0, lb));
+}
+
+/// Rank of an integer arithmetic type (0 unknown, 2 char/bool, 3 short,
+/// 4 int, 5 long, 6 long long); `isUnsigned` receives the signedness.
+static int integerTypeRank(const std::string &type, bool &isUnsigned) {
+  isUnsigned = false;
+  std::istringstream ss(type);
+  std::string word;
+  int rank = 0;
+  while (ss >> word) {
+    if (word == "const" || word == "volatile" || word == "signed") continue;
+    if (word == "unsigned") { isUnsigned = true; continue; }
+    if (word == "uchar" || word == "char" || word == "bool" || word == "_Bool" ||
+        word == "int8_t" || word == "uint8_t") {
+      if (word == "uint8_t") isUnsigned = true;
+      rank = std::max(rank, 2);
+    } else if (word == "short" || word == "int16_t" || word == "uint16_t") {
+      if (word == "uint16_t") isUnsigned = true;
+      rank = std::max(rank, 3);
+    } else if (word == "int" || word == "int32_t" || word == "uint32_t" ||
+               word == "size_t") {
+      if (word == "uint32_t" || word == "size_t") isUnsigned = true;
+      rank = std::max(rank, 4);
+    } else if (word == "long" || word == "int64_t" || word == "uint64_t" ||
+               word == "ptrdiff_t" || word == "ssize_t" || word == "intptr_t" ||
+               word == "uintptr_t") {
+      if (word == "uint64_t" || word == "uintptr_t") isUnsigned = true;
+      rank = rank >= 5 ? 6 : 5;
+    } else {
+      return 0;
+    }
+  }
+  return rank;
+}
+
+static std::string integerTypeName(int rank, bool isUnsigned) {
+  if (rank < 4) rank = 4;
+  std::string base = rank >= 6 ? "long long" : (rank == 5 ? "long" : "int");
+  return isUnsigned ? "unsigned " + base : base;
+}
+
+static int floatTypeRank(const std::string &type) {
+  std::string s = trimType(type);
+  return s == "long double" ? 3 : (s == "double" ? 2 : (s == "float" ? 1 : 0));
+}
+
+static std::string promotedType(const std::string &type) {
+  int f = floatTypeRank(type);
+  if (f) return f == 3 ? "long double" : (f == 2 ? "double" : "float");
+  bool isUnsigned = false;
+  int rank = integerTypeRank(type, isUnsigned);
+  return rank ? integerTypeName(rank, isUnsigned) : type;
+}
+
+static std::string usualArithmeticType(const std::string &a, const std::string &b) {
+  int fa = floatTypeRank(a), fb = floatTypeRank(b);
+  if (fa || fb)
+    return (fa == 3 || fb == 3) ? "long double" : ((fa == 2 || fb == 2) ? "double" : "float");
+  bool ua = false, ub = false;
+  int ra = integerTypeRank(a, ua), rb = integerTypeRank(b, ub);
+  if (!ra || !rb) return "";
+  if (ra == rb) return integerTypeName(ra, ua || ub);
+  return ra > rb ? integerTypeName(ra, ua) : integerTypeName(rb, ub);
+}
+
+static std::string numberLiteralType(const std::string &text) {
+  bool hex = text.size() > 1 && text[0] == '0' &&
+             (text[1] == 'x' || text[1] == 'X');
+  bool real = text.find('.') != std::string::npos ||
+              (hex ? text.find_first_of("pP") : text.find_first_of("eE")) != std::string::npos;
+  int longs = 0;
+  bool suffixFloat = false, suffixUnsigned = false;
+  for (size_t k = text.size(); k > 0 && std::isalpha((unsigned char)text[k - 1]); --k) {
+    char c = (char)std::tolower((unsigned char)text[k - 1]);
+    if (c == 'u') suffixUnsigned = true;
+    else if (c == 'l') ++longs;
+    else if (c == 'f' && (real || !hex)) suffixFloat = true;
+    else break;
+  }
+  if (real)
+    return suffixFloat ? "float" : (longs ? "long double" : "double");
+  return integerTypeName(4 + (longs >= 2 ? 2 : longs), suffixUnsigned);
+}
+
+static int binaryPrecedence(const std::string &op) {
+  static const std::pair<const char *, int> table[] = {
+      {"||", 4}, {"&&", 5}, {"|", 6}, {"^", 7}, {"&", 8}, {"==", 9}, {"!=", 9},
+      {"<", 10}, {">", 10}, {"<=", 10}, {">=", 10}, {"<<", 11}, {">>", 11},
+      {"+", 12}, {"-", 12}, {"*", 13}, {"/", 13}, {"%", 13}};
+  for (const auto &e : table)
+    if (op == e.first) return e.second;
+  return 0;
+}
+
+static std::string combineBinaryTypes(const std::string &lhs, const std::string &op,
+                                      const std::string &rhs) {
+  int prec = binaryPrecedence(op);
+  if (prec >= 9 && prec <= 10) return "int";
+  if (prec == 4 || prec == 5) return "int";
+  if (op == "<<" || op == ">>") return lhs.empty() ? "" : promotedType(lhs);
+  bool lhsPtr = isPointerTypeName(lhs), rhsPtr = isPointerTypeName(rhs);
+  if (lhsPtr && rhsPtr) return op == "-" ? "long" : "";
+  if (lhsPtr && (op == "+" || op == "-")) return lhs;
+  if (rhsPtr && op == "+") return rhs;
+  if (lhs.empty() || rhs.empty()) return lhs == rhs ? lhs : "";
+  return usualArithmeticType(lhs, rhs);
+}
+
+/// Infers the type of a template argument expression using C's usual
+/// arithmetic conversions.  The previous version read only the first token,
+/// so `1 + 2.5` deduced `int` (issue #1023).
+class ArgTypeInfer {
+public:
+  ArgTypeInfer(const std::vector<Token> &toks, const std::vector<ScopedVarType> &vars,
+               size_t begin, size_t end)
+      : t(toks), vars(vars), pos(begin), end(end) {}
+  std::string run() { return parseExpr(1); }
+
+private:
+  const std::vector<Token> &t;
+  const std::vector<ScopedVarType> &vars;
+  size_t pos, end;
+  int depth = 0;
+
+  size_t skip(size_t p) const {
+    while (p < end && trivia(t[p])) ++p;
+    return p;
+  }
+
+  size_t closeOf(size_t p, const char *open, const char *close) const {
+    int d = 0;
+    for (size_t k = p; k < end; ++k) {
+      if (punct(t, k, open)) ++d;
+      else if (punct(t, k, close) && --d == 0) return k;
+    }
+    return std::string::npos;
+  }
+
+  /// A parenthesised type name followed by an operand is a cast.
+  bool castAt(size_t lp, size_t &rp, std::string &typeText) const {
+    rp = closeOf(lp, "(", ")");
+    if (rp == std::string::npos) return false;
+    bool sawName = false;
+    for (size_t k = lp + 1; k < rp; ++k) {
+      if (trivia(t[k])) continue;
+      if (t[k].kind == TokKind::Identifier) {
+        const std::string &w = t[k].text;
+        if (!scalarTypeWord(w) && w != "const" && w != "volatile" &&
+            w != "struct" && w != "union" && w != "enum" &&
+            !std::isupper((unsigned char)w[0]) && w.find("_t") == std::string::npos)
+          return false;
+        sawName = true;
+      } else if (!punct(t, k, "*")) {
+        return false;
+      }
+    }
+    if (!sawName || skip(rp + 1) >= end) return false;
+    typeText = canonicalTypeText(t, lp + 1, rp);
+    return true;
+  }
+
+  std::string parsePostfix(std::string type) {
+    for (;;) {
+      size_t p = skip(pos);
+      if (p >= end || t[p].kind != TokKind::Punct) return type;
+      if ((t[p].text == "[" && (type = elementTypeOf(type), true))) {
+        size_t close = closeOf(p, "[", "]");
+        if (close == std::string::npos) return "";
+        pos = close + 1;
+      } else if (t[p].text == "(") {
+        size_t close = closeOf(p, "(", ")");
+        if (close == std::string::npos) return "";
+        pos = close + 1;
+        type.clear();
+      } else if (t[p].text == "." || t[p].text == "->" || t[p].text == "::") {
+        size_t m = skip(p + 1);
+        if (m >= end || t[m].kind != TokKind::Identifier) return "";
+        pos = m + 1;
+        type.clear();
+      } else if (t[p].text == "++" || t[p].text == "--") {
+        pos = p + 1;
+      } else {
+        return type;
+      }
+    }
+  }
+
+  std::string parseUnary() {
+    size_t p = skip(pos);
+    if (p >= end) { pos = p; return ""; }
+    const Token &tok = t[p];
+    if (tok.kind == TokKind::Punct) {
+      size_t rp = std::string::npos;
+      std::string castType;
+      if (tok.text == "(") {
+        if (castAt(p, rp, castType)) { pos = rp + 1; parseUnary(); return trimType(castType); }
+        pos = p + 1;
+        std::string inner = parseExpr(1);
+        size_t q = skip(pos);
+        if (q < end && punct(t, q, ")")) pos = q + 1;
+        else return "";
+        return parsePostfix(inner);
+      }
+      if (tok.text == "+" || tok.text == "-" || tok.text == "~") {
+        pos = p + 1;
+        return promotedType(parseUnary());
+      }
+      if (tok.text == "!" || tok.text == "++" || tok.text == "--") {
+        pos = p + 1;
+        std::string inner = parseUnary();
+        return tok.text == "!" ? "int" : inner;
+      }
+      if (tok.text == "*") { pos = p + 1; return elementTypeOf(parseUnary()); }
+      if (tok.text == "&") {
+        pos = p + 1;
+        std::string inner = parseUnary();
+        return inner.empty() ? "" : inner + "*";
+      }
+      return "";
+    }
+    if (tok.kind == TokKind::Number) { pos = p + 1; return parsePostfix(numberLiteralType(tok.text)); }
+    if (tok.kind == TokKind::StringLit) { pos = p + 1; return parsePostfix("const char*"); }
+    if (tok.kind == TokKind::CharLit) { pos = p + 1; return parsePostfix("char"); }
+    if (tok.kind == TokKind::Identifier) {
+      pos = p + 1;
+      if (tok.text == "true" || tok.text == "false") return parsePostfix("bool");
+      return parsePostfix(lookupVarType(vars, tok.text, tok.offset));
+    }
+    return "";
+  }
+
+  std::string parseExpr(int minPrec) {
+    if (++depth > 40) return "";
+    std::string lhs = parseUnary();
+    while (!lhs.empty()) {
+      size_t p = skip(pos);
+      if (p >= end || t[p].kind != TokKind::Punct) break;
+      int prec = binaryPrecedence(t[p].text);
+      if (prec == 0 || prec < minPrec) break;
+      std::string op = t[p].text;
+      pos = p + 1;
+      std::string rhs = parseExpr(prec + 1);
+      lhs = combineBinaryTypes(lhs, op, rhs);
+    }
+    --depth;
+    return lhs;
+  }
+};
+
 static std::string deduceArgType(const std::vector<Token> &argToks,
                                  const std::vector<ScopedVarType> &vars) {
   size_t b=0; while(b<argToks.size() && trivia(argToks[b])) b++;
   size_t e=argToks.size(); while(e>b && trivia(argToks[e-1])) e--;
   if (b>=e) return "";
-  auto memberOrCallFollows = [&](size_t tok) {
-    size_t after = next(argToks, tok + 1);
-    if (after >= e || argToks[after].kind != TokKind::Punct) return false;
-    const std::string &op = argToks[after].text;
-    return op == "." || op == "->" || op == "[" || op == "(" || op == "::";
-  };
-  if (argToks[b].kind==TokKind::Punct && argToks[b].text=="&") {
-    size_t n=next(argToks,b+1);
-    if (n<e && argToks[n].kind==TokKind::Identifier &&
-        !memberOrCallFollows(n)) {
-      std::string t = lookupVarType(vars, argToks[n].text, argToks[n].offset);
-      if (!t.empty()) return t + " *";
-    }
-    return "";
-  }
-  // An arithmetic operand still has its leading identifier's type, but a
-  // member access, call, subscript or qualified name (b.doubled()) is not the
-  // receiver's type.
-  if (argToks[b].kind==TokKind::Identifier) {
-    if (memberOrCallFollows(b)) return "";
-    std::string t = lookupVarType(vars, argToks[b].text, argToks[b].offset);
-    if (!t.empty()) return t;
-    if (argToks[b].text=="true"||argToks[b].text=="false") return "bool";
-  }
-  if (argToks[b].kind==TokKind::Number) {
-    std::string t=argToks[b].text;
-    if (t.find('.')!=std::string::npos) return (t.back()=='f'||t.back()=='F') ? "float":"double";
-    return "int";
-  }
-  if (argToks[b].kind==TokKind::StringLit) return "const char*";
-  if (argToks[b].kind==TokKind::CharLit) return "char";
-  return "";
+  ArgTypeInfer infer(argToks, vars, b, e);
+  return infer.run();
 }
 
 static std::vector<std::vector<Token>> splitCallArgs(const std::vector<Token> &toks, size_t lp, size_t rp) {
