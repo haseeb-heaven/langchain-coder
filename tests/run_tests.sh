@@ -748,6 +748,19 @@ if matches "issue_989"; then
   fi
 fi
 
+# --- defect #1039: oversized fixed-capacity template argument --------------
+
+if matches "issue_1039"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1039.sh" \
+      >"$OUT/issue_1039.suite.log" 2>&1; then
+    pass "issue_1039"
+  else
+    cat "$OUT/issue_1039.suite.log" >&2
+    fail "issue_1039" "see tests/out/issue_1039.suite.log"
+  fi
+fi
+
 # --- core language and type system extensions ------------------------------
 
 if matches "core_language"; then

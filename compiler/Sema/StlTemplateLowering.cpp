@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <set>
 #include <map>
 #include <sstream>
@@ -1349,7 +1350,27 @@ std::string renderFixedSequence(const std::vector<Token> &tokens, size_t begin,
                 filename, site.line, site.column);
     return {};
   }
-  int fixed = std::stoi(count);
+  // The digit string is already validated; its range is not. A capacity the
+  // fixed-size lowering cannot hold is a diagnostic, never an exception.
+  unsigned long long parsedCapacity = 0;
+  bool capacityOverflow = false;
+  for (char c : count) {
+    parsedCapacity =
+        parsedCapacity * 10u + static_cast<unsigned long long>(c - '0');
+    if (parsedCapacity >
+        static_cast<unsigned long long>(std::numeric_limits<int>::max())) {
+      capacityOverflow = true;
+      break;
+    }
+  }
+  if (capacityOverflow) {
+    diags.error("std::" + name + " capacity " + count +
+                    " is out of range (maximum " +
+                    std::to_string(std::numeric_limits<int>::max()) + ")",
+                filename, site.line, site.column);
+    return {};
+  }
+  int fixed = static_cast<int>(parsedCapacity);
   CtlSequenceSpec spec;
   spec.name = name;
   spec.header = header;
@@ -3052,8 +3073,20 @@ bool lowerStlTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
               if (!std::isdigit(ch)) { allDigits = false; break; }
             }
             if (allDigits) {
-              size_t fixedCap = std::stoull(tplArgs[1]);
-              if (items.size() > fixedCap) {
+              size_t fixedCap = 0;
+              bool capOverflow = false;
+              for (unsigned char ch : tplArgs[1]) {
+                unsigned digit = static_cast<unsigned>(ch - '0');
+                if (fixedCap > (std::numeric_limits<size_t>::max() - digit) /
+                                   10u) {
+                  capOverflow = true;
+                  break;
+                }
+                fixedCap = fixedCap * 10u + digit;
+              }
+              // A capacity that overflows size_t was already rejected when
+              // the container type was lowered; there is nothing to compare.
+              if (!capOverflow && items.size() > fixedCap) {
                 diags.error("too many initializers for '" + tokens[name].text +
                             "<..., " + std::to_string(fixedCap) + ">': got " +
                             std::to_string(items.size()) + ", capacity is " +
