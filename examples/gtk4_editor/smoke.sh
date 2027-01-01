@@ -22,9 +22,12 @@ fi
 
 saved="$OUT/cplus_smoke_saved.cp"
 shot="$OUT/cplus_smoke_editor.png"
+probe="$OUT/explorer_probe"
 rm -f "$saved" "$shot"
+rm -rf "$probe"
+mkdir -p "$probe/alpha/beta/gamma" || exit 2
 
-if ! ( cd "$HERE" && "$BIN" --smoke "$HERE/lang-specs" "$HERE/main.cp" "$saved" "$shot" ) \
+if ! ( cd "$HERE" && "$BIN" --smoke "$HERE/lang-specs" "$HERE/main.cp" "$saved" "$shot" "$probe" ) \
         >"$OUT/smoke.log" 2>&1; then
     echo "GTK4_POC FAIL run failed; see $OUT/smoke.log" >&2
     tail -20 "$OUT/smoke.log" >&2
@@ -37,8 +40,10 @@ grep -q '^language loaded=1 id=cplus$' "$OUT/smoke.log" || { echo "GTK4_POC FAIL
 [ -s "$saved" ] || { echo "GTK4_POC FAIL save" >&2; status=1; }
 cmp -s "$HERE/main.cp" "$saved" || { echo "GTK4_POC FAIL save roundtrip" >&2; status=1; }
 [ -s "$shot" ] || { echo "GTK4_POC FAIL screenshot" >&2; status=1; }
+grep -q '^explorer scanned=2$' "$OUT/smoke.log" || { echo "GTK4_POC FAIL explorer scan" >&2; status=1; }
+rm -rf "$probe"
 
-grep -E '^(part|language|opened|screenshot|GTK4_POC)' "$OUT/smoke.log"
+grep -E '^(part|language|opened|explorer|screenshot|GTK4_POC)' "$OUT/smoke.log"
 if [ "$status" -eq 0 ]; then
     echo "GTK4_POC PASS"
 else

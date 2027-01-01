@@ -5,7 +5,8 @@
  * definition, output panel, and the native open/save dialogs.
  *
  * Interactive:  ./gtk4_editor [language-dir] [explorer-root]
- * Smoke mode:   ./gtk4_editor --smoke <language-dir> <sample.cp> <saved.cp> <screenshot.png>
+ * Smoke mode:   ./gtk4_editor --smoke <language-dir> <sample.cp> <saved.cp>
+ *                           <screenshot.png> [explorer-root]
  *               drives every part programmatically, prints a checklist and
  *               exits 0 only when all checks pass.
  */
@@ -121,24 +122,26 @@ static int run_smoke(int argc, char **argv) {
     const char *sample;
     const char *saved;
     const char *shot;
+    const char *explorer_root = ".";
     int fail = 0;
     int parts;
     char message[256];
 
     if (argc < 6) {
-        printf("usage: gtk4_editor --smoke <language-dir> <sample> <saved> <screenshot>\n");
+        printf("usage: gtk4_editor --smoke <language-dir> <sample> <saved> <screenshot> [explorer-root]\n");
         return 2;
     }
     language_dir = argument(argc, argv, 2);
     sample = argument(argc, argv, 3);
     saved = argument(argc, argv, 4);
     shot = argument(argc, argv, 5);
+    if (argc > 6) explorer_root = argument(argc, argv, 6);
 
     if (!app.open("C+ GTK4 editor", 1100, 720)) {
         printf("GTK4_POC open=0\n");
         return 1;
     }
-    fail += build_interface(&app, language_dir, ".");
+    fail += build_interface(&app, language_dir, explorer_root);
     app.set_action_handler(&on_action, &app);
 
     parts = app.parts();
@@ -171,6 +174,10 @@ static int run_smoke(int argc, char **argv) {
     if (!app.open_file(saved)) fail++;
 
     app.pump(80);
+    /* The root and its first level only: an explorer that expands every
+     * directory it loads would stall the window on a large tree. */
+    printf("explorer scanned=%d\n", app.explorer_directories_scanned());
+    if (app.explorer_directories_scanned() != 2) fail++;
     if (!app.save_screenshot(shot)) {
         printf("screenshot failed: %s\n", app.error());
         fail++;

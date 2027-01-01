@@ -63,6 +63,10 @@ class gtk4_desktop_app {
         return gtk4_set_explorer_root(this->desktop, path);
     }
 
+    int explorer_directories_scanned(void) {
+        return gtk4_explorer_directories_scanned(this->desktop);
+    }
+
     int open_file(const char *path) { return gtk4_open_file(this->desktop, path); }
     int save_file(const char *path) { return gtk4_save_file(this->desktop, path); }
     void new_file(void) { gtk4_new_file(this->desktop); }

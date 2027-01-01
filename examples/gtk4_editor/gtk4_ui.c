@@ -39,6 +39,7 @@ typedef struct gtk4_desktop {
     int part_flags;
     int action_count;
     int last_action;
+    int explorer_scanned;
     char *current_path;
     char *text_cache;
     char *explorer_root;
@@ -341,6 +342,13 @@ int gtk4_text_length(const void *handle) {
     return gtk_text_buffer_get_char_count(GTK_TEXT_BUFFER(desktop->buffer));
 }
 
+/* Directories the explorer model has enumerated so far. A single root with
+ * nested subdirectories scans 1 until the user expands a row. */
+int gtk4_explorer_directories_scanned(const void *handle) {
+    const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
+    return desktop ? desktop->explorer_scanned : 0;
+}
+
 const char *gtk4_current_path(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
     if (!desktop || !desktop->current_path)
@@ -357,6 +365,7 @@ static gint compare_paths(gconstpointer left, gconstpointer right) {
 }
 
 static GListModel *explorer_children(gpointer item, gpointer data) {
+    gtk4_desktop *desktop = (gtk4_desktop *)data;
     GFileEnumerator *enumerator;
     GFile *directory;
     GPtrArray *directories;
@@ -364,7 +373,6 @@ static GListModel *explorer_children(gpointer item, gpointer data) {
     GFileInfo *info;
     GtkStringList *children;
     const char *path;
-    (void)data;
     if (!item || !GTK_IS_STRING_OBJECT(item))
         return NULL;
     path = gtk_string_object_get_string(GTK_STRING_OBJECT(item));
@@ -377,6 +385,8 @@ static GListModel *explorer_children(gpointer item, gpointer data) {
     g_object_unref(directory);
     if (!enumerator)
         return NULL;
+    if (desktop)
+        desktop->explorer_scanned++;
     directories = g_ptr_array_new_with_free_func(g_free);
     files = g_ptr_array_new_with_free_func(g_free);
     while ((info = g_file_enumerator_next_file(enumerator, NULL, NULL)) != NULL) {
@@ -476,6 +486,7 @@ int gtk4_set_explorer_root(void *handle, const char *path) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkStringList *root;
     GtkTreeListModel *tree;
+    GtkTreeListRow *root_row;
     GtkSingleSelection *selection;
     GtkListItemFactory *factory;
     GtkWidget *view;
@@ -490,8 +501,16 @@ int gtk4_set_explorer_root(void *handle, const char *path) {
     root = gtk_string_list_new(NULL);
     gtk_string_list_append(root, absolute);
     g_free(absolute);
-    tree = gtk_tree_list_model_new(G_LIST_MODEL(root), FALSE, TRUE,
-                                   explorer_children, NULL, NULL);
+    /* autoexpand would expand every directory the model ever loads, which
+     * walks the whole tree synchronously and freezes the window on a large
+     * directory. Expand the root row only; the rest opens on click. */
+    tree = gtk_tree_list_model_new(G_LIST_MODEL(root), FALSE, FALSE,
+                                   explorer_children, desktop, NULL);
+    root_row = gtk_tree_list_model_get_row(GTK_TREE_LIST_MODEL(tree), 0);
+    if (root_row) {
+        gtk_tree_list_row_set_expanded(root_row, TRUE);
+        g_object_unref(root_row);
+    }
     selection = gtk_single_selection_new(G_LIST_MODEL(tree));
     factory = gtk_signal_list_item_factory_new();
     g_signal_connect(factory, "setup", G_CALLBACK(explorer_setup), desktop);
