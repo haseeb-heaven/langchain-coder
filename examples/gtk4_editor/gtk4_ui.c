@@ -351,8 +351,9 @@ int gtk4_text_length(const void *handle) {
     return gtk_text_buffer_get_char_count(GTK_TEXT_BUFFER(desktop->buffer));
 }
 
-/* Directories the explorer model has enumerated so far. A single root with
- * nested subdirectories scans 1 until the user expands a row. */
+/* Directories the explorer model has enumerated so far: the root plus the
+ * rows the view has opened. It stays at that first level until the user
+ * expands another row, so a deep tree costs nothing up front. */
 int gtk4_explorer_directories_scanned(const void *handle) {
     const gtk4_desktop *desktop = (const gtk4_desktop *)handle;
     return desktop ? desktop->explorer_scanned : 0;

@@ -70,7 +70,8 @@ const char *gtk4_language_id(const void *desktop);
 
 /* File explorer over one root directory, and the editor document. */
 int gtk4_set_explorer_root(void *desktop, const char *path);
-/* Directories the explorer has enumerated; stays at 1 until a row is expanded. */
+/* Directories the explorer has enumerated: the root plus the rows the view
+ * has opened, never the whole tree. */
 int gtk4_explorer_directories_scanned(const void *desktop);
 int gtk4_open_file(void *desktop, const char *path);
 int gtk4_save_file(void *desktop, const char *path);
