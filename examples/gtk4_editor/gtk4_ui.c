@@ -88,6 +88,8 @@ static void binding_free(gpointer data, GClosure *closure) {
 static int register_action(gtk4_desktop *desktop, int action, char *out_name,
                            size_t out_size) {
     char name[32];
+    if (!desktop->window)
+        return 0;
     g_snprintf(name, sizeof name, "act-%d", action);
     g_snprintf(out_name, out_size, "win.%s", name);
     if (g_action_map_lookup_action(G_ACTION_MAP(desktop->window), name))
@@ -117,6 +119,8 @@ static gtk4_menu *find_menu(gtk4_desktop *desktop, const char *name) {
 }
 
 static void rebuild_menubar(gtk4_desktop *desktop) {
+    if (!desktop->menubar)
+        return;
     if (!desktop->menubar_model)
         desktop->menubar_model = g_menu_new();
     g_menu_remove_all(desktop->menubar_model);
@@ -730,6 +734,20 @@ static gtk4_desktop *build_desktop(const char *title, int width, int height) {
     gtk_box_append(GTK_BOX(root), desktop->toolbar);
     gtk_box_append(GTK_BOX(root), split);
     gtk_window_set_child(desktop->window, root);
+
+    /* These widgets belong to the window and are freed with it when the user
+     * closes it; a weak pointer clears the cached handle so every later shim
+     * call sees NULL instead of freed memory. */
+    g_object_add_weak_pointer(G_OBJECT(desktop->menubar), (gpointer *)&desktop->menubar);
+    g_object_add_weak_pointer(G_OBJECT(desktop->toolbar), (gpointer *)&desktop->toolbar);
+    g_object_add_weak_pointer(G_OBJECT(desktop->explorer_slot),
+                              (gpointer *)&desktop->explorer_slot);
+    g_object_add_weak_pointer(G_OBJECT(desktop->editor_view),
+                              (gpointer *)&desktop->editor_view);
+    g_object_add_weak_pointer(G_OBJECT(desktop->output_view),
+                              (gpointer *)&desktop->output_view);
+    g_object_add_weak_pointer(G_OBJECT(desktop->output_buffer),
+                              (gpointer *)&desktop->output_buffer);
 
     desktop->part_flags = GTK4_PART_WINDOW | GTK4_PART_MENUBAR |
                           GTK4_PART_TOOLBAR | GTK4_PART_EDITOR |
