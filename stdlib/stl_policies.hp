@@ -204,7 +204,7 @@ static int cplus_stl_pool_put(void *ptr) {
     slot->next = cplus_stl_pool_free;
     cplus_stl_pool_free = slot;
     /* The slot is recycled, not freed: arm the dereference guard so a read of
-     * the released slot traps instead of returning the free-list link. */
+     * the released slot traps instead of returning the available-slot link. */
     cplus_poison_address((const void *)slot);
     return 1;
 }
