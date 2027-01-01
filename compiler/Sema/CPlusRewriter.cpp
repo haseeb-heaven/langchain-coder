@@ -9739,6 +9739,7 @@ static bool resolveAliasExtent(
     const AliasFactMap &facts,
     const std::map<std::string, AliasExtent> &members,
     const std::map<std::string, std::vector<AliasExtent>> &rows,
+    const std::map<std::string, std::vector<AliasShape>> &shapes,
     const std::map<std::string, std::string> &ptrAlias, AliasExtent &out) {
   if (from >= end || from >= toks.size())
     return false;
@@ -9761,9 +9762,56 @@ static bool resolveAliasExtent(
 
   bool found = false;
   if (ts.isPunct(from, "&")) {
-    // `int **q = &p` : dereferencing q yields p's extent.
     size_t nm = ts.nextSig(from);
-    if (nm < end && toks[nm].kind == TokKind::Identifier &&
+    // `int *p = &m[0][0]`: pointer to an interior element of a fixed array.
+    // The remaining extent is total elements minus the constant element
+    // offset, so a dynamic subscript past the end of the object is caught.
+    if (nm < end && toks[nm].kind == TokKind::Identifier) {
+      const AliasShape *shape = findAliasShape(shapes, toks[nm].text, sitePos);
+      size_t lb = ts.nextSig(nm);
+      if (shape && lb < end && ts.isPunct(lb, "[")) {
+        std::vector<long long> dims;
+        bool numeric = true;
+        for (const std::string &d : shape->dims) {
+          char *ep = nullptr;
+          long long dv = strtoll(d.c_str(), &ep, 0);
+          if (!ep || *ep != '\0' || dv <= 0) { numeric = false; break; }
+          dims.push_back(dv);
+        }
+        std::vector<long long> idx;
+        size_t cur = lb;
+        bool ok = numeric;
+        while (ok && cur < end && ts.isPunct(cur, "[")) {
+          size_t rb = ts.matchBracket(cur);
+          size_t v = ts.nextSig(cur);
+          if (rb == kNPos || rb > end || v >= rb ||
+              toks[v].kind != TokKind::Number || ts.nextSig(v) != rb) {
+            ok = false;
+            break;
+          }
+          char *ep = nullptr;
+          long long n = strtoll(toks[v].text.c_str(), &ep, 0);
+          if (!ep || *ep != '\0') { ok = false; break; }
+          idx.push_back(n);
+          cur = ts.nextSig(rb);
+        }
+        if (ok && cur >= end && idx.size() == dims.size()) {
+          long long total = 1, offset = 0;
+          for (size_t k = 0; k < dims.size(); ++k) {
+            total *= dims[k];
+            offset = offset * dims[k] + idx[k];
+          }
+          long long remaining = total - offset;
+          if (remaining > 0) {
+            out = AliasExtent{std::to_string(remaining),
+                              toks[nm].text + "[]"};
+            found = true;
+          }
+        }
+      }
+    }
+    // `int **q = &p` : dereferencing q yields p's extent.
+    if (!found && nm < end && toks[nm].kind == TokKind::Identifier &&
         ts.nextSig(nm) >= end) {
       auto a = ptrAlias.find(toks[nm].text);
       if (a != ptrAlias.end()) {
@@ -10047,7 +10095,7 @@ static void collectAliasBoundsSites(
       continue;
     }
     if (resolveAliasExtent(src, toks, ts, rhs, rend, rhs, facts, members, rows,
-                           ptrAlias, ext)) {
+                           shapes, ptrAlias, ext)) {
       // `int (*r)[3] = m`: the outer count is the source array's first
       // dimension, so `r[i]` is bounded like `m[i]`.
       auto sh = shapes.find(name);
@@ -10244,7 +10292,7 @@ static void collectAliasBoundsSites(
           continue;
         AliasExtent ext;
         if (resolveAliasExtent(src, toks, ts, ar.first, ar.second, ar.first,
-                               facts, members, rows, ptrAlias, ext)) {
+                               facts, members, rows, shapes, ptrAlias, ext)) {
           scopeExtent(ts, ar.first, ext);
           facts[p.second[a]].push_back(ext);
         } else if (guessed.count(p.second[a]) != 0) {
