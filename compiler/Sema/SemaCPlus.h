@@ -52,6 +52,7 @@ namespace cplus {
 struct ExternalClassSummary {
   std::string name;
   bool hasCtor = false;
+  bool hasDrop = false;
   /// Constructor arity -> lowered constructor symbol (`T_ctor`).
   std::vector<std::pair<size_t, std::string>> ctorSymbols;
   std::vector<std::string> methods;

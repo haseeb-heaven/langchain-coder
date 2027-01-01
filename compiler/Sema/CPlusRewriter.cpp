@@ -593,6 +593,7 @@ public:
       ExternalClassSummary summary;
       summary.name = c.name;
       summary.hasCtor = c.hasCtor;
+      summary.hasDrop = c.hasDrop;
       for (const MethodInfo &m : c.methods) {
         summary.methods.push_back(m.name);
         summary.methodArities.emplace_back(m.name, m.params.count);
@@ -667,6 +668,7 @@ private:
       ClassInfo info;
       info.name = summary.name;
       info.hasCtor = summary.hasCtor;
+      info.hasDrop = summary.hasDrop;
       for (const std::string &method : summary.methods)
         info.methodNames.insert(method);
       for (const auto &arity : summary.methodArities)
@@ -1785,8 +1787,11 @@ private:
     }
   }
 
-  /// A class parameter written without '*' is a borrowed reference in C+.
-  /// Record the signature so the emitted C uses a pointer parameter and each
+  /// A plain class parameter written without '*' keeps C+ value semantics:
+  /// the emitted C passes the object by value, so the callee mutates its own
+  /// copy.  A class that owns a resource through `drop()` cannot be copied
+  /// without duplicating ownership, and an explicit `T &x` asks for a
+  /// reference; both are lowered to a borrowed pointer parameter, and each
   /// caller passes the object's address.  Primitive types keep plain C
   /// by-value semantics; callers must write '&' explicitly for those.
   void collectByRefParameters() {
@@ -1857,12 +1862,20 @@ private:
           flags.push_back(false);
           continue;
         }
-        flags.push_back(true);
+        const std::string &typeName = ts[type].text;
+        // Ownership-bearing classes (a declared or member-propagated drop)
+        // and explicit `T &x` parameters stay borrowed: a by-value copy of
+        // an owning handle would double-free it on return.
+        bool borrow = amp != kNPos || resourceNames_.count(typeName) ||
+                      classTypeHasDrop(typeName);
+        flags.push_back(borrow);
+        if (!borrow)
+          continue;
         byRefStarAt_.insert(name);
         // The pointer this parameter lowers to already carries the reference
         // the author wrote, so `T &x` must not keep its `&`.
         if (amp != kNPos) byRefAmpAt_.insert(amp);
-        recordBinding(ts[name].text, name, ts[type].text, true);
+        recordBinding(ts[name].text, name, typeName, true);
         any = true;
       }
       if (!any)
