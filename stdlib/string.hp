@@ -1227,22 +1227,27 @@ class string {
         size_t start = 0u;
         size_t end = this->count;
         size_t kept;
+        string out = string("");
         if (this->chars == NULL || this->count == 0u)
-            return string("");
+            return out;
         while (start < end && stdlib_string_is_space(this->chars[start]))
             ++start;
         while (end > start && stdlib_string_is_space(this->chars[end - 1u]))
             --end;
         kept = end - start;
-        if (kept == this->count)
-            return string(this->chars == NULL ? "" : this->chars);
+        if (kept != this->count) {
+            if (kept > 0u)
+                __builtin_memmove(this->chars, this->chars + start, kept);
+            stdlib_view_retire(this->chars);
+            this->chars[kept] = '\0';
+            this->count = kept;
+            this->view_token = stdlib_view_register(this->chars, this->space);
+        }
+        /* The returned copy carries the trimmed byte count so embedded NUL
+         * bytes inside the window survive. */
         if (kept > 0u)
-            __builtin_memmove(this->chars, this->chars + start, kept);
-        stdlib_view_retire(this->chars);
-        this->chars[kept] = '\0';
-        this->count = kept;
-        this->view_token = stdlib_view_register(this->chars, this->space);
-        return string(this->chars);
+            out.assign_n(this->chars, kept);
+        return out;
     }
 
     /* Remove every non-overlapping occurrence of needle, compacting in place.
