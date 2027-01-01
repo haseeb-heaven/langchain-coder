@@ -22,6 +22,14 @@ typedef struct {
     int action;
 } gtk4_binding;
 
+/* One pending file dialog. The request outlives the desktop: gtk4_close
+ * cancels it and clears its desktop pointer, so a completion that arrives
+ * after teardown finds NULL instead of freed memory. */
+typedef struct {
+    struct gtk4_desktop *desktop;
+    GCancellable *cancellable;
+} gtk4_dialog_request;
+
 typedef struct gtk4_desktop {
     GtkApplication *application;
     GtkWindow *window;
@@ -36,6 +44,7 @@ typedef struct gtk4_desktop {
     GMenu *menubar_model;
     GtkFileFilter *file_filter;
     GPtrArray *menus;
+    GPtrArray *dialog_requests;
     int part_flags;
     int action_count;
     int last_action;
@@ -528,46 +537,69 @@ int gtk4_set_explorer_root(void *handle, const char *path) {
 
 /* --- dialogs ---------------------------------------------------------------- */
 
+static gtk4_dialog_request *dialog_request_new(gtk4_desktop *desktop) {
+    gtk4_dialog_request *request = g_new0(gtk4_dialog_request, 1);
+    request->desktop = desktop;
+    request->cancellable = g_cancellable_new();
+    g_ptr_array_add(desktop->dialog_requests, request);
+    return request;
+}
+
+static void dialog_request_free(gtk4_dialog_request *request) {
+    if (request->desktop)
+        g_ptr_array_remove(request->desktop->dialog_requests, request);
+    g_clear_object(&request->cancellable);
+    g_free(request);
+}
+
 static void on_open_ready(GObject *source, GAsyncResult *result, gpointer data) {
-    gtk4_desktop *desktop = (gtk4_desktop *)data;
+    gtk4_dialog_request *request = (gtk4_dialog_request *)data;
+    gtk4_desktop *desktop = request->desktop;
     GError *error = NULL;
     GFile *file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(source), result, &error);
     char *path;
     if (!file) {
-        if (error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+        if (desktop && error &&
+            !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
             !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
             set_error(desktop, "open dialog: %s", error->message);
         g_clear_error(&error);
+        dialog_request_free(request);
         return;
     }
     path = g_file_get_path(file);
     g_object_unref(file);
-    if (path && gtk4_open_file(desktop, path))
+    if (desktop && path && gtk4_open_file(desktop, path))
         notify(desktop, GTK4_ACTION_FILE_LOADED);
-    else
+    else if (desktop)
         set_error(desktop, "cannot open %s", path ? path : "(non-local file)");
     g_free(path);
+    dialog_request_free(request);
 }
 
 static void on_save_ready(GObject *source, GAsyncResult *result, gpointer data) {
-    gtk4_desktop *desktop = (gtk4_desktop *)data;
+    gtk4_dialog_request *request = (gtk4_dialog_request *)data;
+    gtk4_desktop *desktop = request->desktop;
     GError *error = NULL;
     GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, &error);
     char *path;
     if (!file) {
-        if (error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+        if (desktop && error &&
+            !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
             !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
             set_error(desktop, "save dialog: %s", error->message);
         g_clear_error(&error);
+        dialog_request_free(request);
         return;
     }
     path = g_file_get_path(file);
     g_object_unref(file);
-    if (path && gtk4_save_file(desktop, path))
+    if (desktop && path && gtk4_save_file(desktop, path))
         notify(desktop, GTK4_ACTION_FILE_SAVED);
-    else
+    else if (desktop)
         set_error(desktop, "cannot save %s", path ? path : "(non-local file)");
     g_free(path);
+    dialog_request_free(request);
 }
 
 static GtkFileDialog *make_file_dialog(gtk4_desktop *desktop, const char *title) {
@@ -586,9 +618,13 @@ static GtkFileDialog *make_file_dialog(gtk4_desktop *desktop, const char *title)
     }
     gtk_file_dialog_set_default_filter(dialog, desktop->file_filter);
     if (desktop->current_path) {
-        GFile *folder = g_file_new_for_path(desktop->current_path);
-        gtk_file_dialog_set_initial_folder(dialog, folder);
-        g_object_unref(folder);
+        GFile *current = g_file_new_for_path(desktop->current_path);
+        GFile *folder = g_file_get_parent(current);
+        if (folder) {
+            gtk_file_dialog_set_initial_folder(dialog, folder);
+            g_object_unref(folder);
+        }
+        g_object_unref(current);
     }
     return dialog;
 }
@@ -596,24 +632,30 @@ static GtkFileDialog *make_file_dialog(gtk4_desktop *desktop, const char *title)
 void gtk4_show_open_dialog(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkFileDialog *dialog;
+    gtk4_dialog_request *request;
     if (!desktop || !desktop->window)
         return;
     dialog = make_file_dialog(desktop, "Open C+ source");
     if (!dialog)
         return;
-    gtk_file_dialog_open(dialog, desktop->window, NULL, on_open_ready, desktop);
+    request = dialog_request_new(desktop);
+    gtk_file_dialog_open(dialog, desktop->window, request->cancellable,
+                         on_open_ready, request);
     g_object_unref(dialog);
 }
 
 void gtk4_show_save_dialog(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     GtkFileDialog *dialog;
+    gtk4_dialog_request *request;
     if (!desktop || !desktop->window)
         return;
     dialog = make_file_dialog(desktop, "Save C+ source");
     if (!dialog)
         return;
-    gtk_file_dialog_save(dialog, desktop->window, NULL, on_save_ready, desktop);
+    request = dialog_request_new(desktop);
+    gtk_file_dialog_save(dialog, desktop->window, request->cancellable,
+                         on_save_ready, request);
     g_object_unref(dialog);
 }
 
@@ -661,6 +703,7 @@ static gtk4_desktop *build_desktop(const char *title, int width, int height) {
 
     desktop = g_new0(gtk4_desktop, 1);
     desktop->menus = g_ptr_array_new();
+    desktop->dialog_requests = g_ptr_array_new();
     desktop->application =
         gtk_application_new("ai.cplus.gtk4editor", G_APPLICATION_NON_UNIQUE);
     if (!desktop->application) {
@@ -906,6 +949,16 @@ void gtk4_close(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     if (!desktop)
         return;
+    if (desktop->dialog_requests) {
+        for (guint i = 0; i < desktop->dialog_requests->len; i++) {
+            gtk4_dialog_request *request =
+                (gtk4_dialog_request *)g_ptr_array_index(desktop->dialog_requests, i);
+            request->desktop = NULL;
+            g_cancellable_cancel(request->cancellable);
+        }
+        g_ptr_array_unref(desktop->dialog_requests);
+        desktop->dialog_requests = NULL;
+    }
     if (desktop->window) {
         g_object_remove_weak_pointer(G_OBJECT(desktop->window),
                                      (gpointer *)&desktop->window);
