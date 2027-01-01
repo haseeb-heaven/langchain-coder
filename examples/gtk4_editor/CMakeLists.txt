@@ -52,7 +52,15 @@ add_custom_command(TARGET gtk4_editor_app POST_BUILD
             "${CMAKE_CURRENT_SOURCE_DIR}/lang-specs"
             "${CMAKE_CURRENT_BINARY_DIR}/lang-specs")
 
+add_executable(shim_check shim_check.c)
+target_compile_features(shim_check PRIVATE c_std_11)
+target_compile_options(shim_check PRIVATE -Wall -Wextra)
+target_link_libraries(shim_check PRIVATE cplus_gtk4)
+
 enable_testing()
 add_test(NAME gtk4_editor_smoke
     COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/smoke.sh" "${EDITOR_BIN}" "${CMAKE_CURRENT_BINARY_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME gtk4_shim_lifecycle
+    COMMAND shim_check "${CMAKE_CURRENT_SOURCE_DIR}/lang-specs" "${CMAKE_CURRENT_BINARY_DIR}"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
