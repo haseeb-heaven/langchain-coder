@@ -1783,6 +1783,22 @@ private:
           !isTypeStarter(ts[n].text)) {
         varClasses_[ts[n].text] = ts[i].text;
         recordBinding(ts[n].text, n, ts[i].text);
+        // Later declarators in `Counter a, b;` share the class type.
+        size_t prev = n;
+        while (prev < ts.size()) {
+          size_t comma = ts.nextSig(prev);
+          if (!ts.isPunct(comma, ","))
+            break;
+          size_t next = ts.nextSig(comma);
+          if (ts.isPunct(next, "*"))
+            next = ts.nextSig(next);
+          if (next >= ts.size() || ts[next].kind != TokKind::Identifier ||
+              isTypeStarter(ts[next].text))
+            break;
+          varClasses_[ts[next].text] = ts[i].text;
+          recordBinding(ts[next].text, next, ts[i].text);
+          prev = next;
+        }
       }
     }
   }
@@ -2207,8 +2223,13 @@ private:
       ++i;
       if (i >= end)
         break;
-      if (lit[i] == '\n') {
-        ++i; // spliced line
+      if (lit[i] == '\n' || lit[i] == '\r') {
+        // Splice a backslash-newline.  A CRLF line ending splices the whole
+        // pair, so the '\r' must not be counted as an unknown escape.
+        if (lit[i] == '\r' && i + 1 < end && lit[i + 1] == '\n')
+          i += 2;
+        else
+          ++i;
         continue;
       }
       if (lit[i] >= '0' && lit[i] <= '7') {
@@ -4581,6 +4602,10 @@ private:
     // Preserve the user-specified element type and qualifiers.  `auto` is
     // the only spelling that is inferred, and even there qualifiers such as
     // `const auto` are retained instead of being discarded.
+    bool elementIsAuto = false;
+    for (size_t k = first; k < name; ++k)
+      if (ts.isIdent(k, "auto"))
+        elementIsAuto = true;
     std::string elementType;
     for (size_t k = first; k < name; ++k) {
       if (ts.isTrivia(k))
@@ -4592,6 +4617,10 @@ private:
                   (ts[k].text == "*" || ts[k].text == "&"))) {
         if (isContainer && ts[k].kind == TokKind::Punct && ts[k].text == "&")
           continue;
+        // `auto *p` over a `T *` array deduces `p` as `T *`, the type the
+        // element expression already has; appending `*` would make `T **`.
+        if (elementIsAuto && ts.isPunct(k, "*"))
+          continue;
         elementType += ts[k].text + " ";
       } else {
         return false; // not a declarator we can lower faithfully
@@ -4599,10 +4628,6 @@ private:
     }
     if (elementType.empty())
       return false;
-    bool elementIsAuto = false;
-    for (size_t k = first; k < name; ++k)
-      if (ts.isIdent(k, "auto"))
-        elementIsAuto = true;
     if (elementIsAuto && !elementClass.empty()) {
       VarBinding b;
       b.name = var;
@@ -5304,7 +5329,45 @@ private:
     return true;
   }
 
-  /// Lower a type alias `using Name = Type;` to `typedef Type Name;`.
+  /// Token before which the new name belongs in the abstract declarator
+  /// spanning [from, to): `int *` appends after the star, `int (*)(int)`
+  /// places it after the inner star, `char[8]` before the bracket.  Returns
+  /// `to` when the name goes at the end of the type.
+  size_t abstractDeclaratorNamePos(size_t from, size_t to) const {
+    if (from >= to)
+      return to;
+    // Every identifier before a declarator suffix is a declaration
+    // specifier: `unsigned long`, `struct S`, `const char`, a typedef name.
+    size_t k = from;
+    while (k < to && ts[k].kind == TokKind::Identifier)
+      k = ts.nextSig(k);
+    if (k >= to)
+      return to;
+    // Pointer stars and their qualifiers precede the declared name.
+    while (k < to && ts.isPunct(k, "*"))
+      k = ts.nextSig(k);
+    while (k < to && ts[k].kind == TokKind::Identifier &&
+           (ts.isIdent(k, "const") || ts.isIdent(k, "volatile") ||
+            ts.isIdent(k, "restrict")))
+      k = ts.nextSig(k);
+    if (k >= to)
+      return to;
+    if (ts.isPunct(k, "(")) {
+      // `(*)(int)` groups a declarator: recurse inside it.  A parameter list
+      // `(int)` or `()` is a function suffix, so the name stays outside.
+      size_t inner = ts.nextSig(k);
+      if (inner < to && (ts.isPunct(inner, "*") || ts.isPunct(inner, "("))) {
+        size_t close = ts.matchParen(k);
+        if (close != kNPos && close <= to)
+          return abstractDeclaratorNamePos(inner, close);
+      }
+    }
+    return k;
+  }
+
+  /// Lower a type alias `using Name = Type;` to `typedef Type Name;`.  A
+  /// declarator-shaped RHS (function pointer, array) puts the name inside the
+  /// declarator instead of appending it after the whole type.
   bool tryEmitUsingAlias(size_t i) {
     if (!ts.isIdent(i, "using"))
       return false;
@@ -5339,10 +5402,14 @@ private:
     }
     if (semi == kNPos)
       return false;
+    size_t typeStart = ts.nextSig(eq);
+    if (typeStart >= semi)
+      return false;
+    size_t pos = abstractDeclaratorNamePos(typeStart, semi);
     emit("typedef ");
-    emitRange(eq + 1, semi);
-    emit(" ");
-    emit(ts[name].text);
+    emitRange(eq + 1, pos);
+    emit(" " + ts[name].text);
+    emitRange(pos, semi);
     emit(";");
     skipTo_ = semi;
     changed_ = true;
@@ -5624,13 +5691,36 @@ private:
       if (dm != nullptr)
         zeroSymbol = methodDefaultThunkName(c, *dm, 0);
     }
-    size_t name = ts.nextSig(i);
-    if (name == kNPos || ts[name].kind != TokKind::Identifier)
+    // Parse the declarator list.  A pointer, array or initializer keeps its
+    // own lowering, so only plain `T a, b;` declarations are rewritten.
+    size_t before = ts.prevSig(i);
+    if (before != kNPos &&
+        (ts.isIdent(before, "typedef") || ts.isIdent(before, "extern") ||
+         ts.isIdent(before, "struct") || ts.isIdent(before, "union") ||
+         ts.isIdent(before, "enum") || ts.isIdent(before, "class")))
       return false;
-    if (!ts.isPunct(ts.nextSig(name), ";"))
+    std::vector<size_t> names;
+    size_t k = ts.nextSig(i);
+    size_t semi = kNPos;
+    while (true) {
+      if (k >= ts.size() || ts[k].kind != TokKind::Identifier ||
+          isTypeStarter(ts[k].text))
+        return false;
+      names.push_back(k);
+      size_t after = ts.nextSig(k);
+      if (ts.isPunct(after, ",")) {
+        k = ts.nextSig(after);
+        continue;
+      }
+      if (ts.isPunct(after, ";")) {
+        semi = after;
+        break;
+      }
       return false;
+    }
     size_t open = enclosingBrace(i);
-    if (open == kNPos || !braceIsBlock(open))
+    bool fileScope = open == kNPos;
+    if (!fileScope && !braceIsBlock(open))
       return false;
     if (zeroSymbol.empty()) {
       if (!c.fieldInits.empty())
@@ -5639,8 +5729,31 @@ private:
                      filename_, ts[i].line, ts[i].column);
       return false;
     }
-    emit(c.name + " " + ts[name].text + " = " + zeroSymbol + "()");
-    skipTo_ = name;
+    if (fileScope) {
+      // C rejects a function call as a file-scope initializer, so define the
+      // objects zero-initialised and run their constructors before main.
+      std::string decl = c.name + " ";
+      std::string inits;
+      for (size_t idx = 0; idx < names.size(); ++idx) {
+        if (idx != 0)
+          decl += ", ";
+        decl += ts[names[idx]].text;
+        inits += "  " + ts[names[idx]].text + " = " + zeroSymbol + "();\n";
+      }
+      emit(decl + ";");
+      emit("\nstatic void __attribute__((constructor)) __cplus_static_init_" +
+           std::to_string(staticInitCounter_++) + "(void) {\n" + inits + "}\n");
+      skipTo_ = semi;
+      changed_ = true;
+      return true;
+    }
+    std::string decl = c.name;
+    for (size_t idx = 0; idx < names.size(); ++idx) {
+      decl += (idx != 0 ? ", " : " ");
+      decl += ts[names[idx]].text + " = " + zeroSymbol + "()";
+    }
+    emit(decl);
+    skipTo_ = names.back();
     changed_ = true;
     return true;
   }
@@ -6786,6 +6899,7 @@ private:
   std::map<size_t, int> extraBraces_;
   std::map<size_t, std::string> suffixAt_;
   unsigned rangeCounter_ = 0;
+  unsigned staticInitCounter_ = 0;
   std::vector<FuncDefaults> funcsWithDefaults_;
   std::map<std::string, size_t> defaultsByName_;
   std::map<size_t, size_t> defaultDeclAt_;

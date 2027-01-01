@@ -812,6 +812,45 @@ if matches "deref_liveness"; then
   fi
 fi
 
+# --- defect #1042: CRLF line-spliced string literal extent -----------------
+
+if matches "issue_1042"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1042.sh" \
+      >"$OUT/issue_1042.suite.log" 2>&1; then
+    pass "issue_1042"
+  else
+    cat "$OUT/issue_1042.suite.log" >&2
+    fail "issue_1042" "see tests/out/issue_1042.suite.log"
+  fi
+fi
+
+# --- defect #1038: file-scope and multi-declarator class construction ------
+
+if matches "issue_1038"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1038.sh" \
+      >"$OUT/issue_1038.suite.log" 2>&1; then
+    pass "issue_1038"
+  else
+    cat "$OUT/issue_1038.suite.log" >&2
+    fail "issue_1038" "see tests/out/issue_1038.suite.log"
+  fi
+fi
+
+# --- defect #1040: using-alias declarator lowering -------------------------
+
+if matches "issue_1040"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1040.sh" \
+      >"$OUT/issue_1040.suite.log" 2>&1; then
+    pass "issue_1040"
+  else
+    cat "$OUT/issue_1040.suite.log" >&2
+    fail "issue_1040" "see tests/out/issue_1040.suite.log"
+  fi
+fi
+
 # --- core language and type system extensions ------------------------------
 
 if matches "core_language"; then
