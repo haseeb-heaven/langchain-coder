@@ -418,13 +418,22 @@ static inline string filesystem_read_all_path(const char *path, Error *err) {
 }
 
 /* Copy one regular file's bytes without following link semantics beyond the
- * paths themselves.  Same source and destination are refused. */
+ * paths themselves.  Same source and destination are refused, including a
+ * destination that only names the source through another spelling ("./",
+ * symlink, hard link): opening that destination with "wb" would truncate the
+ * file the copy is still reading.  A failed copy removes the destination only
+ * when this call created it, so an untouched pre-existing destination (a
+ * read-only file, or an empty directory whose open fails with EISDIR) stays. */
 static inline int filesystem_copy_file(const char *source,
                                        const char *destination, Error *err) {
     FILE *input = NULL;
     FILE *output = NULL;
+    struct stat source_info;
+    struct stat destination_info;
+    struct stat destination_entry;
     char chunk[4096];
     int failed = 0;
+    int destination_existed = 0;
     error_reset(err);
     if (source == NULL || destination == NULL ||
         filesystem_byte_at(source, 0u) == '\0' ||
@@ -438,6 +447,15 @@ static inline int filesystem_copy_file(const char *source,
                        "filesystem copy: source and destination are the same path");
         return STDLIB_FAIL;
     }
+    if (stat(source, &source_info) == 0 &&
+        stat(destination, &destination_info) == 0 &&
+        source_info.st_dev == destination_info.st_dev &&
+        source_info.st_ino == destination_info.st_ino) {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "filesystem copy: source and destination are the same file");
+        return STDLIB_FAIL;
+    }
+    destination_existed = lstat(destination, &destination_entry) == 0 ? 1 : 0;
     input = fopen(source, "rb");
     if (input == NULL) {
         filesystem_error_from_errno(err, "filesystem copy: cannot open source",
@@ -473,7 +491,8 @@ static inline int filesystem_copy_file(const char *source,
         if (err->ok() == 1)
             error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                            "filesystem copy: read or write failed");
-        (void)remove(destination);
+        if (destination_existed == 0)
+            (void)remove(destination);
         return STDLIB_FAIL;
     }
     return STDLIB_OK;

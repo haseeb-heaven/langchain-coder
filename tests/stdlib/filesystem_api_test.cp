@@ -247,6 +247,82 @@ int main(void) {
     check(chmod(CPLUS_TEST_ROOT "/readonly", 0755) == 0, "readonly-restore");
     check(readonlyDir.remove(&err) == STDLIB_OK, "empty-dir-remove");
 
+    /* regression #1036: copying onto the same file through another spelling
+     * must be refused and must leave the source intact */
+    Directory aliasDir = Directory(CPLUS_TEST_ROOT "/copy_alias");
+    check(aliasDir.create_all(&err) == STDLIB_OK, "alias-dir-create");
+    File aliasSource = File(CPLUS_TEST_ROOT "/copy_alias/source.txt");
+    check(aliasSource.create(&err) == STDLIB_OK, "alias-source-create");
+    check(aliasSource.write("important payload 1234567890", &err) == STDLIB_OK, "alias-source-write");
+    check(aliasSource.flush(&err) == STDLIB_OK, "alias-source-flush");
+    aliasSource.close(&err);
+    check(aliasSource.copy_to(CPLUS_TEST_ROOT "/copy_alias/./source.txt", &err) == STDLIB_FAIL,
+          "copy-dot-alias-refused");
+    check(err.failed_now(), "copy-dot-alias-error");
+    string aliasBody = aliasSource.read_all(&err);
+    check(strcmp(aliasBody.c_str(), "important payload 1234567890") == 0,
+          "copy-dot-alias-source-intact");
+    check(link(CPLUS_TEST_ROOT "/copy_alias/source.txt",
+               CPLUS_TEST_ROOT "/copy_alias/hard.txt") == 0, "alias-hardlink-create");
+    check(aliasSource.copy_to(CPLUS_TEST_ROOT "/copy_alias/hard.txt", &err) == STDLIB_FAIL,
+          "copy-hardlink-refused");
+    check(err.failed_now(), "copy-hardlink-error");
+    string hardBody = aliasSource.read_all(&err);
+    check(strcmp(hardBody.c_str(), "important payload 1234567890") == 0,
+          "copy-hardlink-source-intact");
+    check(symlink("source.txt", CPLUS_TEST_ROOT "/copy_alias/link.txt") == 0,
+          "alias-symlink-create");
+    check(aliasSource.copy_to(CPLUS_TEST_ROOT "/copy_alias/link.txt", &err) == STDLIB_FAIL,
+          "copy-symlink-refused");
+    check(err.failed_now(), "copy-symlink-error");
+    string symBody = aliasSource.read_all(&err);
+    check(strcmp(symBody.c_str(), "important payload 1234567890") == 0,
+          "copy-symlink-source-intact");
+    FileMetadata aliasLinkMeta = FileMetadata(CPLUS_TEST_ROOT "/copy_alias/link.txt");
+    check(aliasLinkMeta.is_symbolic_link(), "copy-symlink-still-link");
+
+    /* regression #1037: a failed copy must not delete a destination it never
+     * opened or created */
+    Directory destDir = Directory(CPLUS_TEST_ROOT "/copy_dest");
+    check(destDir.create_all(&err) == STDLIB_OK, "dest-dir-create");
+    File readonlyDest = File(CPLUS_TEST_ROOT "/copy_dest/readonly.txt");
+    check(readonlyDest.create(&err) == STDLIB_OK, "dest-readonly-create");
+    check(readonlyDest.write("precious existing file", &err) == STDLIB_OK, "dest-readonly-write");
+    check(readonlyDest.flush(&err) == STDLIB_OK, "dest-readonly-flush");
+    readonlyDest.close(&err);
+    check(chmod(CPLUS_TEST_ROOT "/copy_dest/readonly.txt", 0444) == 0, "dest-readonly-chmod");
+    check(aliasSource.copy_to(CPLUS_TEST_ROOT "/copy_dest/readonly.txt", &err) == STDLIB_FAIL,
+          "copy-readonly-dest-fails");
+    check(err.failed_now(), "copy-readonly-dest-error");
+    FileMetadata readonlyDestMeta = FileMetadata(CPLUS_TEST_ROOT "/copy_dest/readonly.txt");
+    check(readonlyDestMeta.exists(), "copy-readonly-dest-kept");
+    check(chmod(CPLUS_TEST_ROOT "/copy_dest/readonly.txt", 0644) == 0, "dest-readonly-restore");
+    File readonlyKept = File(CPLUS_TEST_ROOT "/copy_dest/readonly.txt");
+    string readonlyKeptBody = readonlyKept.read_all(&err);
+    check(strcmp(readonlyKeptBody.c_str(), "precious existing file") == 0,
+          "copy-readonly-dest-content-kept");
+    Directory emptyDest = Directory(CPLUS_TEST_ROOT "/copy_dest/empty");
+    check(emptyDest.create(&err) == STDLIB_OK, "dest-empty-dir-create");
+    check(aliasSource.copy_to(CPLUS_TEST_ROOT "/copy_dest/empty", &err) == STDLIB_FAIL,
+          "copy-onto-empty-dir-fails");
+    check(emptyDest.exists(), "copy-onto-empty-dir-kept");
+
+    /* Directory::copy_to: a destination entry it could not open (an existing
+     * empty directory, EISDIR) must survive the failed copy */
+    Directory treeSource = Directory(CPLUS_TEST_ROOT "/copy_tree_src");
+    check(treeSource.create_all(&err) == STDLIB_OK, "tree-source-create");
+    File treeSourceFile = File(CPLUS_TEST_ROOT "/copy_tree_src/entry.txt");
+    check(treeSourceFile.create(&err) == STDLIB_OK, "tree-source-file-create");
+    check(treeSourceFile.write("tree data", &err) == STDLIB_OK, "tree-source-file-write");
+    treeSourceFile.close(&err);
+    Directory treeDest = Directory(CPLUS_TEST_ROOT "/copy_tree_dst");
+    check(treeDest.create_all(&err) == STDLIB_OK, "tree-dest-create");
+    Directory treeCollision = Directory(CPLUS_TEST_ROOT "/copy_tree_dst/entry.txt");
+    check(treeCollision.create(&err) == STDLIB_OK, "tree-dest-collision-create");
+    check(treeSource.copy_to(CPLUS_TEST_ROOT "/copy_tree_dst", &err) == STDLIB_FAIL,
+          "tree-copy-collision-fails");
+    check(treeCollision.exists(), "tree-dest-collision-kept");
+
     /* low-level file methods */
     File io = File(CPLUS_TEST_ROOT "/io.txt");
     check(io.create(&err) == STDLIB_OK, "io-create");
