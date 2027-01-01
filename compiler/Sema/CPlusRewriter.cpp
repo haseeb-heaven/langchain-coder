@@ -53,6 +53,13 @@ namespace cplus {
 void cplusCakeClearQualifiers();
 void cplusCakeRecordQualifier(const std::string &name, unsigned line, int kind);
 
+static bool evalArrayExtentTokens(const std::vector<Token> &toks,
+                                  const std::vector<size_t> &sig, size_t begin,
+                                  size_t end, size_t *out);
+static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
+                                      const std::vector<size_t> &sig,
+                                      size_t bracePos, size_t closePos);
+
 namespace {
 
 constexpr size_t kNPos = static_cast<size_t>(-1);
@@ -371,6 +378,7 @@ public:
 
   const Token &operator[](size_t i) const { return toks_[i]; }
   size_t size() const { return toks_.size(); }
+  const std::vector<Token> &tokens() const { return toks_; }
 
   bool isTrivia(size_t i) const {
     return i < toks_.size() && (toks_[i].kind == TokKind::Whitespace ||
@@ -2171,26 +2179,6 @@ private:
     return count;
   }
 
-  /// Number of top-level elements in an aggregate initialiser.
-  size_t initializerCount(size_t open, size_t close) const {
-    int paren = 0, bracket = 0, brace = 0;
-    size_t commas = 0;
-    bool any = false;
-    for (size_t k = open + 1; k < close; ++k) {
-      if (ts.isPunct(k, "(")) ++paren;
-      else if (ts.isPunct(k, ")")) --paren;
-      else if (ts.isPunct(k, "[")) ++bracket;
-      else if (ts.isPunct(k, "]")) --bracket;
-      else if (ts.isPunct(k, "{")) ++brace;
-      else if (ts.isPunct(k, "}")) --brace;
-      else if (ts.isPunct(k, ",") && paren == 0 && bracket == 0 && brace == 0)
-        ++commas;
-      else if (!ts.isTrivia(k))
-        any = true;
-    }
-    return any ? commas + 1 : 0;
-  }
-
   /// True when the token at `idx` may precede a file-scope declaration's
   /// return type.  Preprocessor-line tokens and stray EndOfFile tokens are
   /// skipped so a directive (or a lowering pass's token-stream shape) before
@@ -2278,6 +2266,18 @@ private:
 
   /// Record fixed-size arrays so `arr.len` can be replaced by a constant.
   void collectArrays() {
+    const std::vector<Token> &toks = ts.tokens();
+    std::vector<size_t> sig;
+    sig.reserve(ts.size());
+    for (size_t k = 0; k < ts.size(); ++k)
+      if (!ts.isTrivia(k) && toks[k].kind != TokKind::EndOfFile)
+        sig.push_back(k);
+    auto sigPos = [&](size_t tok) -> size_t {
+      auto it = std::lower_bound(sig.begin(), sig.end(), tok);
+      return it != sig.end() && *it == tok
+                 ? static_cast<size_t>(it - sig.begin())
+                 : kNPos;
+    };
     for (size_t i = 0; i < ts.size(); ++i) {
       if (ts[i].kind != TokKind::Identifier)
         continue;
@@ -2298,7 +2298,11 @@ private:
           size_t end = ts.matchBrace(brace);
           if (end == kNPos)
             continue;
-          len = initializerCount(brace, end);
+          // Element count follows the C11 rules: commas outside nested
+          // braces, trailing comma not an element, designated index wins
+          // (issues #1034, #1035).
+          len = inferBraceInitExtentSig(toks, sig, sigPos(brace),
+                                        sigPos(end));
         } else if (ts[brace].kind == TokKind::StringLit) {
           // `char word[] = "hi"` infers its extent from the literal plus the
           // terminating NUL. Adjacent literals concatenate.
@@ -2319,8 +2323,15 @@ private:
         } else {
           continue;
         }
-      } else if (ts[inner].kind == TokKind::Number) {
-        len = static_cast<size_t>(strtoull(ts[inner].text.c_str(), nullptr, 0));
+      } else {
+        // Fold the whole bound expression (`2 * 2`, `1 << 8`, ...) instead of
+        // trusting its first numeric token; an unfolded bound stays unknown
+        // (issue #1033).
+        size_t from = sigPos(inner), to = sigPos(close);
+        size_t folded = 0;
+        if (from != kNPos && to != kNPos &&
+            evalArrayExtentTokens(toks, sig, from, to, &folded))
+          len = folded;
       }
       if (len != kNPos && len > 0) {
         arrays_[ts[i].text] = len;
@@ -7087,13 +7098,6 @@ const std::vector<CheckedAllocSite> &checkedFreeSites() {
   return checkedAllocSiteRegistry(true);
 }
 
-static bool evalArrayExtentTokens(const std::vector<Token> &toks,
-                                  const std::vector<size_t> &sig, size_t begin,
-                                  size_t end, size_t *out);
-static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
-                                      const std::vector<size_t> &sig,
-                                      size_t bracePos, size_t closePos);
-
 namespace {
 
 /// One text edit applied to the lowered C. `priority` orders nested edits at
@@ -9455,76 +9459,30 @@ static bool compoundLiteralArrayExtent(const std::vector<Token> &toks,
   if (cb == kNPos || cb <= brace)
     return false;
   *closeBrace = cb;
+  std::vector<size_t> sig;
+  sig.reserve(toks.size());
+  for (size_t k = 0; k < toks.size(); ++k)
+    if (!ts.isTrivia(k) && toks[k].kind != TokKind::EndOfFile)
+      sig.push_back(k);
+  auto sigPos = [&](size_t tok) -> size_t {
+    auto it = std::lower_bound(sig.begin(), sig.end(), tok);
+    return it != sig.end() && *it == tok
+               ? static_cast<size_t>(it - sig.begin())
+               : kNPos;
+  };
   if (ts.nextSig(lb) != rb) {
-    size_t e = ts.nextSig(lb);
-    if (e >= rb || toks[e].kind != TokKind::Number)
+    size_t folded = 0;
+    if (!evalArrayExtentTokens(toks, sig, sigPos(ts.nextSig(lb)), sigPos(rb),
+                               &folded) ||
+        folded == 0)
       return false;
-    char *endp = nullptr;
-    unsigned long long v = strtoull(toks[e].text.c_str(), &endp, 0);
-    if (!endp || *endp != '\0' || v == 0)
-      return false;
-    *extent = static_cast<size_t>(v);
+    *extent = folded;
     return true;
   }
-  size_t cursor = 0, maxExt = 0;
-  bool any = false;
-  size_t i = ts.nextSig(brace);
-  while (i < cb) {
-    long elemIndex = static_cast<long>(cursor);
-    bool designated = false;
-    size_t j = i;
-    while (j < cb) {
-      if (ts.isPunct(j, "[")) {
-        size_t r = ts.matchBracket(j);
-        if (r == kNPos || r >= cb)
-          break;
-        if (!designated) {
-          size_t v = ts.nextSig(j);
-          if (v < r && toks[v].kind == TokKind::Number) {
-            char *ep = nullptr;
-            unsigned long long n = strtoull(toks[v].text.c_str(), &ep, 0);
-            if (ep && *ep == '\0') {
-              elemIndex = static_cast<long>(n);
-              designated = true;
-            }
-          }
-        }
-        j = ts.nextSig(r);
-        continue;
-      }
-      if (ts.isPunct(j, ".")) {
-        j = ts.nextSig(j);
-        if (j < cb && toks[j].kind == TokKind::Identifier)
-          j = ts.nextSig(j);
-        continue;
-      }
-      break;
-    }
-    int par = 0, brk = 0, brc = 0;
-    while (j < cb) {
-      if (ts.isPunct(j, "(")) ++par;
-      else if (ts.isPunct(j, ")")) { if (par > 0) --par; }
-      else if (ts.isPunct(j, "[")) ++brk;
-      else if (ts.isPunct(j, "]")) { if (brk > 0) --brk; }
-      else if (ts.isPunct(j, "{")) ++brc;
-      else if (ts.isPunct(j, "}")) { if (brc > 0) --brc; }
-      else if (ts.isPunct(j, ",") && par == 0 && brk == 0 && brc == 0)
-        break;
-      j = ts.nextSig(j);
-    }
-    if (elemIndex < 0)
-      elemIndex = 0;
-    if (static_cast<size_t>(elemIndex) + 1 > maxExt)
-      maxExt = static_cast<size_t>(elemIndex) + 1;
-    cursor = static_cast<size_t>(elemIndex) + 1;
-    any = true;
-    if (j < cb)
-      j = ts.nextSig(j);
-    i = j;
-  }
-  if (!any || maxExt == 0)
+  size_t count = inferBraceInitExtentSig(toks, sig, sigPos(brace), sigPos(cb));
+  if (count == 0)
     return false;
-  *extent = maxExt;
+  *extent = count;
   return true;
 }
 
@@ -11176,68 +11134,61 @@ static bool evalArrayExtentTokens(const std::vector<Token> &toks,
     if (op == "|") return lhs | rhs;
     if (op == "^") return lhs ^ rhs;
     if (op == "&") return lhs & rhs;
-    if (op == "<<") return lhs << rhs;
-    if (op == ">>") return lhs >> rhs;
+    if (op == "<<") {
+      if (rhs < 0 || rhs >= 63) { *valid = false; return 0; }
+      return static_cast<long long>(static_cast<unsigned long long>(lhs) << rhs);
+    }
+    if (op == ">>") {
+      if (rhs < 0 || rhs >= 63) { *valid = false; return 0; }
+      return lhs >> rhs;
+    }
     if (op == "+") return lhs + rhs;
     if (op == "-") return lhs - rhs;
     if (op == "*") return lhs * rhs;
-    if (op == "/") { if (rhs == 0) { *valid = false; return 0; } return lhs / rhs; }
-    if (op == "%") { if (rhs == 0) { *valid = false; return 0; } return lhs % rhs; }
+    if (op == "/") {
+      if (rhs == 0 || (lhs == LLONG_MIN && rhs == -1)) { *valid = false; return 0; }
+      return lhs / rhs;
+    }
+    if (op == "%") {
+      if (rhs == 0 || (lhs == LLONG_MIN && rhs == -1)) { *valid = false; return 0; }
+      return lhs % rhs;
+    }
     *valid = false;
     return 0;
   };
-  std::function<long long()> primary = [&]() -> long long {
+  std::function<long long(int)> parseBinary;
+  std::function<long long()> parseUnary;
+  // A full constant expression at the top level as well as inside
+  // parentheses: `1 + 1`, `2 * 2`, `1 << 8`, `(1 << 8) + 1`, ... (issue #1035).
+  parseUnary = [&]() -> long long {
     if (pos >= end) {
       ok = false;
       return 0;
     }
     const Token &t = toks[sig[pos]];
-    if (t.kind == TokKind::Punct && t.text == "(") {
-      ++pos;
-      std::function<long long(int)> nested;
-      nested = [&](int minPrec) -> long long {
-        if (pos >= end) { ok = false; return 0; }
-        const Token &first = toks[sig[pos]];
-        long long lhs = 0;
-        if (first.kind == TokKind::Punct && first.text == "-") {
+    if (t.kind == TokKind::Punct) {
+      if (t.text == "-") {
+        ++pos;
+        return -parseUnary();
+      }
+      if (t.text == "+") {
+        ++pos;
+        return parseUnary();
+      }
+      if (t.text == "~") {
+        ++pos;
+        return ~parseUnary();
+      }
+      if (t.text == "(") {
+        ++pos;
+        long long value = parseBinary(1);
+        if (pos < end && toks[sig[pos]].kind == TokKind::Punct &&
+            toks[sig[pos]].text == ")")
           ++pos;
-          lhs = -primary();
-        } else if (first.kind == TokKind::Number) {
-          std::string text = first.text;
-          while (!text.empty() && (text.back() == 'u' || text.back() == 'U' ||
-                                   text.back() == 'l' || text.back() == 'L'))
-            text.pop_back();
-          char *endp = nullptr;
-          lhs = static_cast<long long>(strtoull(text.c_str(), &endp, 0));
-          if (endp == text.c_str() || *endp != '\0') ok = false;
-          ++pos;
-        } else if (first.kind == TokKind::Punct && first.text == "(") {
-          ++pos;
-          lhs = nested(1);
-          if (pos < end && toks[sig[pos]].text == ")") ++pos;
-          else ok = false;
-        } else {
+        else
           ok = false;
-        }
-        while (ok && pos < end) {
-          const std::string &op = toks[sig[pos]].text;
-          int p = precedence(op);
-          if (p < minPrec) break;
-          ++pos;
-          long long rhs = nested(p + 1);
-          if (!ok) return 0;
-          lhs = apply(op, lhs, rhs, &ok);
-        }
-        return lhs;
-      };
-      long long value = nested(1);
-      if (pos < end && toks[sig[pos]].text == ")") ++pos;
-      else ok = false;
-      return value;
-    }
-    if (t.kind == TokKind::Punct && t.text == "-") {
-      ++pos;
-      return -primary();
+        return value;
+      }
     }
     if (t.kind == TokKind::Number) {
       std::string text = t.text;
@@ -11256,7 +11207,25 @@ static bool evalArrayExtentTokens(const std::vector<Token> &toks,
     ok = false;
     return 0;
   };
-  long long value = primary();
+  parseBinary = [&](int minPrec) -> long long {
+    long long lhs = parseUnary();
+    while (ok && pos < end) {
+      const Token &opTok = toks[sig[pos]];
+      if (opTok.kind != TokKind::Punct)
+        break;
+      int prec = precedence(opTok.text);
+      if (prec < minPrec)
+        break;
+      std::string op = opTok.text;
+      ++pos;
+      long long rhs = parseBinary(prec + 1);
+      if (!ok)
+        return 0;
+      lhs = apply(op, lhs, rhs, &ok);
+    }
+    return lhs;
+  };
+  long long value = parseBinary(1);
   if (!ok || pos != end || value < 0) return false;
   *out = static_cast<size_t>(value);
   return true;
