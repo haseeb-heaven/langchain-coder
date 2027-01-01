@@ -184,6 +184,14 @@ PROBES = [
         "strict_expected": "reject_detected",
         "default_expected": "detect",
     },
+    {
+        "name": "disjoint_mutex_one_entry",
+        "files": ["disjoint_mutex_one_entry.c"],
+        "category": "inconsistent_protection",
+        "summary": "One thread entry protects a shared global with two disjoint mutexes (#1031).",
+        "strict_expected": "reject_detected",
+        "default_expected": "detect",
+    },
 ]
 
 DETECTED_MARKERS = (
