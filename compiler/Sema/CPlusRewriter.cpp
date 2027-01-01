@@ -576,6 +576,7 @@ public:
     collectFunctionNames();
     collectFunctionReturnTypes();
     collectDynamicPointers();
+    collectManagedPointerNames();
     collectMacroNames();
     collectVisibilityDeclarations();
     collectMacroDefinitions();
@@ -604,6 +605,10 @@ public:
     }
     result.arrayLengths = arrays_;
     result.functionReturnClasses = functionReturnClasses_;
+    // The source instrumenter runs after this pass on the lowered text; hand
+    // it the managed-pointer names for the CPLUS_LIVE dereference guard.
+    setManagedPointerNames(managedDerefNames_);
+    setCallDerivedPointerNames(callDerivedDerefNames_);
     return result;
   }
 
@@ -4169,6 +4174,193 @@ private:
     }
   }
 
+  /// Names of pointer variables C+ knows are backed by a managed allocation;
+  /// a dereference of one of them gets the CPLUS_LIVE guard, so reading a
+  /// released object traps instead of returning stale data.  Besides the
+  /// direct producers (`cplus_alloc` family, `stdlib_alloc`, the stl pool) the
+  /// tracking follows the two indirections that used to lose provenance: a
+  /// pointer stored into a global table and read back through a small getter
+  /// (`g_table[0] = p; q = lookup(0); *q`), and the `raw_data()` slice escape
+  /// hatch.  Missing a name only loses the guard: the runtime guard ignores
+  /// every address it did not poison, so a false positive is impossible.
+  void collectManagedPointerNames() {
+    static const std::set<std::string> kProducers = {
+        "cplus_alloc",    "cplus_zalloc",   "cplus_realloc",
+        "cplus_new",      "cplus_new_array", "cplus_alloc_array",
+        "stdlib_alloc",   "stdlib_calloc",  "stdlib_realloc",
+        "cplus_stl_alloc"};
+    std::set<std::string> managed;     // pointer variables
+    std::set<std::string> tables;      // arrays holding managed pointers
+    std::set<std::string> getters;     // functions returning one
+    std::set<std::string> callDerived; // liveness crossed a call boundary
+
+    auto statementStart = [&](size_t i) -> size_t {
+      size_t start = i;
+      while (start > 0) {
+        --start;
+        if (ts.isPunct(start, ";") || ts.isPunct(start, "{") ||
+            ts.isPunct(start, "}")) {
+          ++start;
+          break;
+        }
+      }
+      return start;
+    };
+    // Identifier just before the first top-level '=' of the statement that
+    // contains token `i`; kNPos when the token is not in an assignment.
+    auto assignTargetOf = [&](size_t i) -> size_t {
+      size_t start = statementStart(i);
+      int paren = 0, bracket = 0;
+      for (size_t k = start; k < i; ++k) {
+        if (ts.isPunct(k, "(")) ++paren;
+        else if (ts.isPunct(k, ")")) --paren;
+        else if (ts.isPunct(k, "[")) ++bracket;
+        else if (ts.isPunct(k, "]")) --bracket;
+        else if (ts.isPunct(k, "=") && paren == 0 && bracket == 0) {
+          size_t name = ts.prevSig(k);
+          if (name == kNPos || ts[name].kind != TokKind::Identifier)
+            return kNPos;
+          return name;
+        }
+      }
+      return kNPos;
+    };
+    auto rhsManaged = [&](size_t eq) -> bool {
+      size_t v = ts.nextSig(eq);
+      for (int guard = 0; guard < 4 && v < ts.size() && ts.isPunct(v, "(");
+           ++guard) {
+        size_t close = ts.matchParen(v);
+        if (close == kNPos)
+          return false;
+        v = ts.nextSig(close);
+      }
+      return v < ts.size() && ts[v].kind == TokKind::Identifier &&
+             managed.count(ts[v].text) != 0;
+    };
+    auto enclosingFunctionName = [&](size_t i) -> std::string {
+      int depth = 0;
+      for (size_t k = i; k > 0; --k) {
+        size_t p = k - 1;
+        if (ts.isPunct(p, "}")) {
+          ++depth;
+        } else if (ts.isPunct(p, "{")) {
+          if (depth > 0) {
+            --depth;
+            continue;
+          }
+          size_t rp = ts.prevSig(p);
+          if (rp == kNPos || !ts.isPunct(rp, ")"))
+            return std::string();
+          int pdepth = 0;
+          for (size_t m = rp + 1; m > 0; --m) {
+            size_t q = m - 1;
+            if (ts.isPunct(q, ")")) {
+              ++pdepth;
+            } else if (ts.isPunct(q, "(")) {
+              if (--pdepth == 0) {
+                size_t name = ts.prevSig(q);
+                if (name != kNPos && ts[name].kind == TokKind::Identifier)
+                  return ts[name].text;
+                return std::string();
+              }
+            }
+          }
+          return std::string();
+        }
+      }
+      return std::string();
+    };
+
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts[i].kind != TokKind::Identifier)
+        continue;
+      if (kProducers.count(ts[i].text) && ts.isPunct(ts.nextSig(i), "(")) {
+        size_t target = assignTargetOf(i);
+        if (target != kNPos)
+          managed.insert(ts[target].text);
+        continue;
+      }
+      // `int *raw = s.raw_data();` — the documented unchecked escape hatch
+      // still yields a pointer into the vector's managed buffer.
+      if (ts[i].text == "raw_data") {
+        size_t prev = ts.prevSig(i);
+        if (prev != kNPos && (ts.isPunct(prev, ".") || ts.isPunct(prev, "->")) &&
+            ts.isPunct(ts.nextSig(i), "(")) {
+          size_t target = assignTargetOf(i);
+          if (target != kNPos) {
+            managed.insert(ts[target].text);
+            callDerived.insert(ts[target].text);
+          }
+        }
+      }
+    }
+
+    for (int round = 0; round < 6; ++round) {
+      bool grew = false;
+      for (size_t i = 0; i < ts.size(); ++i) {
+        if (ts[i].kind != TokKind::Identifier)
+          continue;
+        size_t next = ts.nextSig(i);
+        // `name = managed` (initializer or alias): keep the managed status.
+        if (ts.isPunct(next, "=")) {
+          size_t v = ts.nextSig(next);
+          for (int guard = 0; guard < 4 && ts.isPunct(v, "("); ++guard) {
+            size_t close = ts.matchParen(v);
+            if (close == kNPos)
+              break;
+            v = ts.nextSig(close);
+          }
+          if (v < ts.size() && ts[v].kind == TokKind::Identifier &&
+              managed.count(ts[v].text)) {
+            grew |= managed.insert(ts[i].text).second;
+            if (callDerived.count(ts[v].text))
+              grew |= callDerived.insert(ts[i].text).second;
+          }
+          continue;
+        }
+        // `table[idx] = managed` — the table now holds a managed pointer.
+        if (ts.isPunct(next, "[")) {
+          size_t close = ts.matchBracket(next);
+          if (close == kNPos)
+            continue;
+          size_t eq = ts.nextSig(close);
+          if (ts.isPunct(eq, "=") && rhsManaged(eq))
+            grew |= tables.insert(ts[i].text).second;
+        }
+      }
+      for (size_t i = 0; i < ts.size(); ++i) {
+        if (!ts.isIdent(i, "return"))
+          continue;
+        size_t v = ts.nextSig(i);
+        if (v >= ts.size() || ts[v].kind != TokKind::Identifier)
+          continue;
+        bool retManaged = managed.count(ts[v].text) != 0 ||
+                          (tables.count(ts[v].text) != 0 &&
+                           ts.isPunct(ts.nextSig(v), "["));
+        if (!retManaged)
+          continue;
+        std::string fn = enclosingFunctionName(i);
+        if (!fn.empty())
+          grew |= getters.insert(fn).second;
+      }
+      for (size_t i = 0; i < ts.size(); ++i) {
+        if (ts[i].kind != TokKind::Identifier || !getters.count(ts[i].text))
+          continue;
+        if (!ts.isPunct(ts.nextSig(i), "("))
+          continue;
+        size_t target = assignTargetOf(i);
+        if (target != kNPos) {
+          grew |= managed.insert(ts[target].text).second;
+          grew |= callDerived.insert(ts[target].text).second;
+        }
+      }
+      if (!grew)
+        break;
+    }
+    managedDerefNames_ = managed;
+    callDerivedDerefNames_ = callDerived;
+  }
+
   /// Emit a range of tokens, applying the same C+ rewrites as the top level.
   void emitRange(size_t from, size_t to, const ClassInfo *selfClass = nullptr) {
     for (size_t k = from; k < to; ++k) {
@@ -6619,6 +6811,10 @@ private:
   std::map<std::string, std::string> funcReturnTypes_;
   std::vector<ScopedArrayExtent> scopedArrays_;
   std::set<std::string> dynamicPointers_;
+  /// Pointer names whose dereference gets the CPLUS_LIVE guard.
+  std::set<std::string> managedDerefNames_;
+  /// Subset whose liveness crossed a call/table boundary (always guarded).
+  std::set<std::string> callDerivedDerefNames_;
   std::vector<DynamicLength> dynamicLengths_;
   struct ReleaseInfo {
     size_t pos;
@@ -7161,6 +7357,32 @@ void setCheckedFreeSites(std::vector<CheckedAllocSite> sites) {
 }
 const std::vector<CheckedAllocSite> &checkedFreeSites() {
   return checkedAllocSiteRegistry(true);
+}
+
+std::set<std::string> &managedPointerNameRegistry() {
+  static std::set<std::string> names;
+  return names;
+}
+
+void setManagedPointerNames(std::set<std::string> names) {
+  managedPointerNameRegistry() = std::move(names);
+}
+
+const std::set<std::string> &managedPointerNames() {
+  return managedPointerNameRegistry();
+}
+
+std::set<std::string> &callDerivedPointerNameRegistry() {
+  static std::set<std::string> names;
+  return names;
+}
+
+void setCallDerivedPointerNames(std::set<std::string> names) {
+  callDerivedPointerNameRegistry() = std::move(names);
+}
+
+const std::set<std::string> &callDerivedPointerNames() {
+  return callDerivedPointerNameRegistry();
 }
 
 namespace {
