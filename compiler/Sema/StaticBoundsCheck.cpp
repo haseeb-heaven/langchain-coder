@@ -3090,7 +3090,21 @@ private:
                 return;
             }
           }
-          if (index < 0 || index >= extent) {
+          size_t root = i;
+          while (root != kNPos) {
+            size_t dot = prevSig(root);
+            if (dot == kNPos || !(isPunct(dot, ".") || isPunct(dot, "->")))
+              break;
+            size_t obj = prevSig(dot);
+            root = obj;
+            if (obj == kNPos || toks_[obj].kind != TokKind::Identifier)
+              break;
+          }
+          if (index == extent && root != kNPos &&
+              isAddressOfSubscriptFormation(root, rb)) {
+            // `&s.a[4]` / `&p->a[4]` / `&o.in.a[4]`: forming a one-past
+            // pointer is well-defined (C11 6.5.6p8), not an access (#1026).
+          } else if (index < 0 || index >= extent) {
             errorAtSafeBounds(toks_[after], "out-of-bounds access: index " +
                                       std::to_string(index) +
                                       " reaches past array '" + objPath + "." +
@@ -3340,6 +3354,25 @@ private:
            (isPunct(before2, ";") || isPunct(before2, "{") ||
             isPunct(before2, "}") || isPunct(before2, ",") ||
             isPunct(before2, "("));
+  }
+
+  /// True when a member-array subscript `baseIdx ... rb` is the operand of
+  /// `&` (`&s.a[4]`, `&p->a[4]`, `&o.in.a[4]`), which forms a legal one-past
+  /// pointer instead of accessing an element.  A further subscript, member
+  /// access or arithmetic on the address is not this form.
+  bool isAddressOfSubscriptFormation(size_t baseIdx, size_t rb) const {
+    size_t after = nextSig(rb);
+    if (after < toks_.size() &&
+        (isPunct(after, "[") || isPunct(after, ".") || isPunct(after, "->")))
+      return false;
+    size_t outerL = prevSig(baseIdx);
+    size_t outerR = after;
+    while (outerL != kNPos && isPunct(outerL, "(") &&
+           match(outerL, "(", ")") == outerR) {
+      outerR = nextSig(outerR);
+      outerL = prevSig(outerL);
+    }
+    return outerL != kNPos && isPunct(outerL, "&");
   }
 
   /// True when a constant index equal to the array extent is the operand of
