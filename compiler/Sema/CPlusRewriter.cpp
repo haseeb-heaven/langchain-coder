@@ -5329,7 +5329,45 @@ private:
     return true;
   }
 
-  /// Lower a type alias `using Name = Type;` to `typedef Type Name;`.
+  /// Token before which the new name belongs in the abstract declarator
+  /// spanning [from, to): `int *` appends after the star, `int (*)(int)`
+  /// places it after the inner star, `char[8]` before the bracket.  Returns
+  /// `to` when the name goes at the end of the type.
+  size_t abstractDeclaratorNamePos(size_t from, size_t to) const {
+    if (from >= to)
+      return to;
+    // Every identifier before a declarator suffix is a declaration
+    // specifier: `unsigned long`, `struct S`, `const char`, a typedef name.
+    size_t k = from;
+    while (k < to && ts[k].kind == TokKind::Identifier)
+      k = ts.nextSig(k);
+    if (k >= to)
+      return to;
+    // Pointer stars and their qualifiers precede the declared name.
+    while (k < to && ts.isPunct(k, "*"))
+      k = ts.nextSig(k);
+    while (k < to && ts[k].kind == TokKind::Identifier &&
+           (ts.isIdent(k, "const") || ts.isIdent(k, "volatile") ||
+            ts.isIdent(k, "restrict")))
+      k = ts.nextSig(k);
+    if (k >= to)
+      return to;
+    if (ts.isPunct(k, "(")) {
+      // `(*)(int)` groups a declarator: recurse inside it.  A parameter list
+      // `(int)` or `()` is a function suffix, so the name stays outside.
+      size_t inner = ts.nextSig(k);
+      if (inner < to && (ts.isPunct(inner, "*") || ts.isPunct(inner, "("))) {
+        size_t close = ts.matchParen(k);
+        if (close != kNPos && close <= to)
+          return abstractDeclaratorNamePos(inner, close);
+      }
+    }
+    return k;
+  }
+
+  /// Lower a type alias `using Name = Type;` to `typedef Type Name;`.  A
+  /// declarator-shaped RHS (function pointer, array) puts the name inside the
+  /// declarator instead of appending it after the whole type.
   bool tryEmitUsingAlias(size_t i) {
     if (!ts.isIdent(i, "using"))
       return false;
@@ -5364,10 +5402,14 @@ private:
     }
     if (semi == kNPos)
       return false;
+    size_t typeStart = ts.nextSig(eq);
+    if (typeStart >= semi)
+      return false;
+    size_t pos = abstractDeclaratorNamePos(typeStart, semi);
     emit("typedef ");
-    emitRange(eq + 1, semi);
-    emit(" ");
-    emit(ts[name].text);
+    emitRange(eq + 1, pos);
+    emit(" " + ts[name].text);
+    emitRange(pos, semi);
     emit(";");
     skipTo_ = semi;
     changed_ = true;
