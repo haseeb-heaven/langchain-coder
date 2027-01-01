@@ -1,6 +1,10 @@
-/* C+ concrete safety wrappers - issue #251 (non-template subset).
- * Real Result<T,E> / Optional<T> / Variant<T...> templates are NOT_SUPPORTED;
- * these non-template wrappers keep the same semantics for inline payloads.
+/* C+ safety wrappers - issue #251 concrete subset plus a generic variant.
+ *
+ * Variant<T1, T2> is a class template over two arbitrary type arguments.
+ * Variadic templates (`template <typename... Ts>`) are not supported by the
+ * C+ lowering, so the generic variant has a fixed two-alternative arity and
+ * larger arities stay on the concrete wrappers (see docs/stdlib/... and the
+ * compile-fail test tests/compile_fail/class_template_variadic.cp).
  * Every wrapper carries a presence tag; payloads live inside the object.
  * No heap, no allocator, no raw pointers owned by the wrapper.
  */
@@ -15,6 +19,83 @@
 #include "cplus/cplus.h"
 
 #define CPLUS_VARIANT_TEXT_CAPACITY 128
+
+/* --- generic variant over two alternatives --------------------------------
+ * State tag: 0 empty (invalid), 1 first alternative, 2 second alternative.
+ * Checked access never reads an inactive alternative: get_first/get_second
+ * copy only when the matching alternative is active, and first_pointer /
+ * second_pointer are borrows (NULL when inactive).  Both payload fields are
+ * zeroed, so an owning payload is destroyed exactly once when the wrapper
+ * leaves scope.  Two same-arity constructors cannot be overloaded by type, so
+ * the active alternative is chosen with set_first()/set_second() or the
+ * factory functions variant_first<T1, T2>(value) / variant_second<T1, T2>(value). */
+template <typename T1, typename T2>
+class Variant {
+    int active;
+    T1 first_value;
+    T2 second_value;
+
+public:
+    Variant(void) {
+        this->active = 0;
+        memset(&this->first_value, 0, sizeof(this->first_value));
+        memset(&this->second_value, 0, sizeof(this->second_value));
+    }
+
+    int is_valid(void) { return this->active != 0; }
+    int is_empty(void) { return this->active == 0; }
+    int kind(void) { return this->active; }
+    int has_first(void) { return this->active == 1; }
+    int has_second(void) { return this->active == 2; }
+
+    int set_first(T1 value) {
+        this->first_value = value;
+        this->active = 1;
+        return 1;
+    }
+
+    int set_second(T2 value) {
+        this->second_value = value;
+        this->active = 2;
+        return 1;
+    }
+
+    int get_first(T1 * CPLUS_NULLABLE out) {
+        if (out == (T1 *)0 || this->active != 1) return 0;
+        *out = this->first_value;
+        return 1;
+    }
+
+    int get_second(T2 * CPLUS_NULLABLE out) {
+        if (out == (T2 *)0 || this->active != 2) return 0;
+        *out = this->second_value;
+        return 1;
+    }
+
+    T1 *first_pointer(void) {
+        return this->active == 1 ? &this->first_value : (T1 *)0;
+    }
+
+    T2 *second_pointer(void) {
+        return this->active == 2 ? &this->second_value : (T2 *)0;
+    }
+
+    void reset(void) { this->active = 0; }
+};
+
+template <typename T1, typename T2>
+Variant<T1, T2> variant_first(T1 value) {
+    Variant<T1, T2> result = Variant<T1, T2>();
+    result.set_first(value);
+    return result;
+}
+
+template <typename T1, typename T2>
+Variant<T1, T2> variant_second(T2 value) {
+    Variant<T1, T2> result = Variant<T1, T2>();
+    result.set_second(value);
+    return result;
+}
 
 /* --- result_double: a double or an explicit failure ---------------------- */
 class result_double {

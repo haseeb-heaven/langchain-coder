@@ -180,7 +180,7 @@ static int poll_in(int fd, int ms) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int fd_before = fd_count();
     int i;
 

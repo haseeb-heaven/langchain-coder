@@ -32,7 +32,7 @@ static int open_fd_count(void) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int failures = 0;
     int st;
     char buf[16];

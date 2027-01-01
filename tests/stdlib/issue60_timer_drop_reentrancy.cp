@@ -10,7 +10,7 @@ static int callbacks;
 static int nested_drop_ok;
 
 static void on_tick(uv_timer_t *handle) {
-    error e = error();
+    Error e = Error();
     timer nested = timer(shared_loop, &e);
     callbacks++;
     if (nested.valid()) {
@@ -21,7 +21,7 @@ static void on_tick(uv_timer_t *handle) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     loop l = loop(&e);
     int fails = 0;
     loop closed = loop(&e);

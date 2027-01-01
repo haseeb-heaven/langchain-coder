@@ -456,6 +456,33 @@ static int scan_cap_limit(const fmt_spec_t *s, size_t cap, size_t *limit_out,
     return 0;
 }
 
+/* Effective field width for a bounded %c/%C conversion.  Unlike %s and %[,
+ * %c stores no terminating NUL, so the Annex K capacity itself bounds the
+ * number of characters written; an explicit wider field width is clamped to
+ * it (#1045: "%5c" into a 2-byte destination wrote 5 bytes).  With no
+ * explicit width the default field width of one character is kept and the
+ * caller leaves the specifier verbatim. */
+static int scan_cap_limit_char(const fmt_spec_t *s, size_t cap,
+                               size_t *limit_out,
+                               const unsigned char **width_end) {
+    const unsigned char *we = s->width_at;
+    size_t limit = 1u;
+    if (cap < 1u) return -1;
+    while (*we >= '0' && *we <= '9') ++we;
+    if (we > s->width_at) {
+        unsigned long long w = 0;
+        const unsigned char *d = s->width_at;
+        while (d < we) {
+            if (w < 1000000000ULL) w = w * 10ULL + (unsigned long long)(*d - '0');
+            ++d;
+        }
+        if (w > 0) limit = (w < (unsigned long long)cap) ? (size_t)w : cap;
+    }
+    *limit_out = limit;
+    *width_end = we;
+    return 0;
+}
+
 /* Decimal digit count of a size_t value (at least one). */
 static size_t scan_dec_digits(size_t v) {
     size_t n = 1u;
@@ -556,9 +583,13 @@ static int scan_dispatch(const char *api, int mode, FILE *stream, const char *st
             size_t limit, added, removed;
             const unsigned char *we;
             if (s->conv == '%' || s->suppressed || !s->bounded || caps[i] == 0) continue;
-            if (s->conv == 'c' || s->conv == 'C') continue; /* copied verbatim */
-            if (scan_cap_limit(s, caps[i], &limit, &we) != 0)
+            if (s->conv == 'c' || s->conv == 'C') {
+                if (scan_cap_limit_char(s, caps[i], &limit, &we) != 0)
+                    return fmt_violation(api, "scanf capacity too small");
+                if (we == s->width_at) continue; /* default width: verbatim */
+            } else if (scan_cap_limit(s, caps[i], &limit, &we) != 0) {
                 return fmt_violation(api, "scanf capacity too small");
+            }
             added = scan_dec_digits(limit);
             removed = (size_t)(we - s->width_at);
             if (added >= removed) {
@@ -606,15 +637,21 @@ static int scan_dispatch(const char *api, int mode, FILE *stream, const char *st
             size_t limit;
             const unsigned char *we;
             char num[32];
-            int k;
+            int k, cap_rc;
             if (s->conv == 'c' || s->conv == 'C') {
-                if (caps[i] == 0) { free(newfmt); return fmt_violation(api, "zero scanf capacity"); }
-                n = (size_t)(s->end - s->start);
-                SCAN_APPEND(s->start, n);
-                last = s->end;
-                continue;
+                cap_rc = scan_cap_limit_char(s, caps[i], &limit, &we);
+                if (cap_rc == 0 && we == s->width_at) {
+                    /* No explicit width: the default of one character fits
+                     * any nonzero capacity, so keep the specifier verbatim. */
+                    n = (size_t)(s->end - s->start);
+                    SCAN_APPEND(s->start, n);
+                    last = s->end;
+                    continue;
+                }
+            } else {
+                cap_rc = scan_cap_limit(s, caps[i], &limit, &we);
             }
-            if (scan_cap_limit(s, caps[i], &limit, &we) != 0) {
+            if (cap_rc != 0) {
                 free(newfmt);
                 return fmt_violation(api, "scanf capacity too small");
             }

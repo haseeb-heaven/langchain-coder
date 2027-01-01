@@ -17,7 +17,7 @@ Cases:
   with exit 1 and a `[CPLUS-...]` diagnostic in default and strict modes.
 - **P0 pointer provenance** — `cast_oob.c` must be rejected by strict
   `[CPLUS-BOUNDS]`; `ptr_arith_oob.c` must build and trap with the runtime
-  out-of-bounds pointer diagnostic.
+  out-of-bounds access diagnostic (`exit 101`).
 - **P1 VLA semantics** — `vla_sizeof_ident.c`, `vla_multi_declarator.c`,
   `vla_runtime_lengths.c` (lengths 1, 3, 5, 7) and `vla_type_sizeof.c` run
   under strict mode with exact stdout.

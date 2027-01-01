@@ -85,7 +85,7 @@ static void on_audio(ma_device *device, void *output, const void *input,
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     unsigned char wav[512];
     unsigned wav_len = build_wav(wav, 200);
     const char *path = "/tmp/cplus_mt_tone.wav";
@@ -143,8 +143,19 @@ int main(void) {
 
     ck("audio", "audio_sound::valid", snd.valid() == 1);
     ck("audio", "audio_sound::play", snd.play(&err) == STDLIB_OK);
-    audio_sleep_ms(20);
-    ck("audio", "audio_sound::playing", snd.playing() == 1);
+    {
+        int waited = 0;
+        int playing = 0;
+        while (waited < 100) {
+            audio_sleep_ms(10);
+            waited++;
+            if (snd.playing() == 1) {
+                playing = 1;
+                break;
+            }
+        }
+        ck("audio", "audio_sound::playing", playing == 1);
+    }
     ck("audio", "audio_sound::stop", snd.stop(&err) == STDLIB_OK);
 
     snd.drop();

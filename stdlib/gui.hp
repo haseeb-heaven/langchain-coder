@@ -21,6 +21,11 @@
 
 #include <limits.h>
 #include <math.h>
+#if defined(__has_include)
+#if !__has_include(<SDL3/SDL.h>)
+#error "stdlib/gui.hp requires SDL3 development files; link with pkg-config sdl3 (e.g. brew install sdl3)"
+#endif
+#endif
 #include <SDL3/SDL.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
@@ -35,7 +40,7 @@ class gui {
     int initialized;
 
     /* Takes native handles: a constructor must not use `->` on other objects. */
-    gui(SDL_Window *native_window, SDL_Renderer *native_renderer, error *err) {
+    gui(SDL_Window *native_window, SDL_Renderer *native_renderer, Error *err) {
         error_reset(err);
         this->context = NULL;
         this->renderer = native_renderer;

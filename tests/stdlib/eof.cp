@@ -5,7 +5,7 @@
 #include "stdlib/io.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int value = 0;
     double ratio = 0;
     char line[16];

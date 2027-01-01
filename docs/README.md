@@ -30,6 +30,9 @@ library layer: a checked, additive C API that keeps the ordinary C ABI.
 | Checked C layer | [SAFE_CRT.md](SAFE_CRT.md), [LOGGING.md](LOGGING.md) |
 | Safer `_s` ABI categories | [SAFE_S_ABI_PRESERVING.md](SAFE_S_ABI_PRESERVING.md), [SAFE_S_NON_ABI_PRESERVING.md](SAFE_S_NON_ABI_PRESERVING.md), [SAFE_S_COMPATIBILITY_MATRIX.md](SAFE_S_COMPATIBILITY_MATRIX.md) |
 | Allocators / ownership | [stdlib/MEMORY_ALLOCATORS.md](stdlib/MEMORY_ALLOCATORS.md) |
+| Filesystem API (`File`, `Directory`, `Path`) | [stdlib/CPLUS_FILESYSTEM_API.md](stdlib/CPLUS_FILESYSTEM_API.md) |
+| Text, regex, validation and serialization | [stdlib/REGEX.md](stdlib/REGEX.md), [stdlib/VALIDATION.md](stdlib/VALIDATION.md), [stdlib/SERIALIZATION.md](stdlib/SERIALIZATION.md) |
+| Strings and string views | [stdlib/STRING.md](stdlib/STRING.md) |
 | ABI preservation | [ABI_SAFE_LAYER.md](ABI_SAFE_LAYER.md), [abi/](abi/), [abi/ABI_GATE.md](abi/ABI_GATE.md), [abi/STRICT_C_ABI_BOUNDARY.md](abi/STRICT_C_ABI_BOUNDARY.md) |
 | Security evidence | [security/](security/) — start with `RED_BLUE_20_FINAL.md` |
 | Limitations and honest scope | [LIMITATIONS.md](LIMITATIONS.md), [THREAT_MODEL.md](THREAT_MODEL.md) |

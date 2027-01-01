@@ -5,7 +5,7 @@
 #include "common.h"
 
 #define SCRATCH_CAP (16u * 1024u)
-static unsigned char g_scratch[SCRATCH_CAP];
+static _Alignas(16) unsigned char g_scratch[SCRATCH_CAP];
 
 typedef struct { unsigned char *base; size_t cap, top; } Scope;
 static void scope_init(Scope *s) { s->base = g_scratch; s->cap = SCRATCH_CAP; s->top = 0; }

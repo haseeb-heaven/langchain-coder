@@ -34,6 +34,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,9 +52,14 @@ namespace cplus {
 struct ExternalClassSummary {
   std::string name;
   bool hasCtor = false;
+  bool hasDrop = false;
   /// Constructor arity -> lowered constructor symbol (`T_ctor`).
   std::vector<std::pair<size_t, std::string>> ctorSymbols;
   std::vector<std::string> methods;
+  /// Method name -> declared parameter count, so a range-for over a header
+  /// class can tell a one-argument at(i) from the out-parameter
+  /// at(i, out) form.
+  std::vector<std::pair<std::string, size_t>> methodArities;
 };
 
 /// The result of preprocessing + C+ source rewriting: the modified source
@@ -68,6 +74,9 @@ struct RewrittenSource {
   std::vector<std::string> classTypes;
   /// Metadata for each class declared in this translation unit.
   std::vector<ExternalClassSummary> classSummaries;
+  /// Function name -> C+ class returned, for functions whose declaration was
+  /// seen in this unit (including lowered `.hp` headers).
+  std::map<std::string, std::string> functionReturnClasses;
   /// Extents of fixed-size arrays declared in this translation unit, used by
   /// `arr.len` and by the static bounds check.
   std::map<std::string, size_t> arrayLengths;
@@ -116,6 +125,9 @@ struct CheckedArithmeticSite {
   // emitted as an lvalue-preserving guard.
   bool compound = false; ///< `+=`, `-=`, ... : preserve the lvalue update
   bool postfix = false;  ///< `a++`/`a--` (false => `++a`/`--a`)
+  bool nonAddressable = false; ///< target lvalue is a bit-field or vector
+                               ///< element: update through a temporary copy
+                               ///< instead of taking its address
   // AllocExtent-only fields.  When non-empty these are used verbatim;
   // otherwise the rewriter splits [begin,op)/[op+opLength,end).
   std::string countExpr; ///< element count expression (e.g. "n")
@@ -151,6 +163,9 @@ struct CheckedBoundsSite {
   size_t close = 0;      ///< offset of the closing ']' token (0 => indexEnd)
   std::string count;     ///< provable element count (C expression text)
   std::string name;      ///< symbol name used in the runtime diagnostic
+  long displacement = 0; ///< signed pointer displacement in elements
+  std::string displacementExpr; ///< runtime displacement expression
+  bool subtractIndex = false; ///< index is subtracted from displacement
 };
 
 void setCheckedBoundsSites(std::vector<CheckedBoundsSite> sites);
@@ -175,6 +190,23 @@ const std::vector<CheckedAllocSite> &checkedFreeSites();
 /// every translation unit, so the registry is replaced for each TU.
 void setCheckedArithmeticSites(std::vector<CheckedArithmeticSite> sites);
 const std::vector<CheckedArithmeticSite> &checkedArithmeticSites();
+
+/// Variable names the C+ rewriter proved are backed by a managed allocation
+/// (`cplus_alloc`/`cplus_new`/`cplus_realloc`/`stdlib_alloc`/`cplus_stl_alloc`
+/// results, their aliases, and values read back through a global table and a
+/// small getter).  The source instrumenter wraps a dereference of such a name
+/// in the `CPLUS_LIVE` liveness guard, so a read of a released object traps
+/// instead of returning stale data.  Replaced for every translation unit.
+void setManagedPointerNames(std::set<std::string> names);
+const std::set<std::string> &managedPointerNames();
+
+/// The subset of `managedPointerNames()` whose liveness crossed a call
+/// boundary: a getter/table read or the `raw_data()` escape hatch.  These
+/// always get the guard, because no local release explains their state; a
+/// locally allocated pointer is guarded only after a release call that names
+/// it, so an allocate-use-free loop pays nothing.
+void setCallDerivedPointerNames(std::set<std::string> names);
+const std::set<std::string> &callDerivedPointerNames();
 
 RewrittenSource rewriteCPlusSyntax(const std::string &source,
                                    DiagnosticEngine &diags,

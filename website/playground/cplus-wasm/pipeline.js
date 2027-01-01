@@ -12,7 +12,7 @@
  * never yields. `hooks.onStage('compiled', ...)` tells the host when compilation
  * has finished, which is when the execution watchdog takes over.
  */
-import createFrontend from './cplus-frontend.js?v=20261228c';
+import createFrontend from './cplus-frontend.js?v=20270101d';
 import { Clang, LLD, setUpSysroot } from './vendor/browsercc/index.js';
 import {
   CC1_ARGS,
@@ -47,6 +47,10 @@ function getFrontend() {
     frontendPromise = createFrontend();
   }
   return frontendPromise;
+}
+
+export function resetFrontend() {
+  frontendPromise = null;
 }
 
 let assetsPromise = null;
@@ -191,7 +195,25 @@ export async function runPipeline(input, hooks) {
   }
 
   let started = Date.now();
-  const lowered = lowerSource(frontend, text, typeof opts.filename === 'string' ? opts.filename : undefined, opts.strict ? 1 : 0);
+  let lowered;
+  try {
+    lowered = lowerSource(frontend, text, typeof opts.filename === 'string' ? opts.filename : undefined, opts.strict ? 1 : 0);
+  } catch (error) {
+    frontendPromise = null;
+    const detail = error && error.message ? error.message : String(error);
+    const diagnostic = {
+      level: 'error',
+      file: typeof opts.filename === 'string' ? opts.filename : 'main.cp',
+      line: 1,
+      column: 1,
+      message: 'compiler frontend failed: ' + detail,
+      help: 'the WebAssembly frontend was reset after the failure; retry the request'
+    };
+    return Object.assign(
+      failure('lower', formatDiagnostics([diagnostic]), { error: 'frontend-trap' }),
+      { timings: timings }
+    );
+  }
   timings.lowerMs = Date.now() - started;
   if (!lowered.ok) {
     return Object.assign(failure('lower', formatDiagnostics(lowered.diagnostics), { error: 'diagnostics' }),

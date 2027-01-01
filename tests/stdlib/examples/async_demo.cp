@@ -16,7 +16,7 @@ static void on_tick(uv_timer_t *timer) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     loop main_loop = loop(&err);
     if (!main_loop.valid()) {
         print("no loop", err.what());

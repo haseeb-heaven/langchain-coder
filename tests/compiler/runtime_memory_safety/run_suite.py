@@ -223,8 +223,8 @@ int main(void){ int a[4]={1,2,3,4}; int *p=a; p+=n; printf("v=%d\n", *p); return
     runtime_abort("ptr_arith_oob", "pointer_arithmetic", STD + r'''
 static volatile int n = 10;
 int main(void){ int a[4]={1,2,3,4}; int *p=a; printf("v=%d\n", *(p+n)); return 0; }
-''', ("C+ runtime error: out-of-bounds pointer formation",
-      "pointer offset 10 is outside [0, 4] elements"), FATAL_BOUNDS),
+''', ("C+ runtime error: out-of-bounds access",
+      "index 10 is out of bounds for 4 elements (p+n)"), FATAL_BOUNDS),
 
     # ------------------------------------------------------------------
     # Pointer-to-pointer

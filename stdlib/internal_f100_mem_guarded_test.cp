@@ -45,7 +45,7 @@ static int fail_here(const char *label) {
 static int check_invariants(void) {
     unsigned char *db = (unsigned char *)gd;
     unsigned char *sb = (unsigned char *)gs;
-    error e = error();
+    Error e = Error();
     size_t count = 0;
     if (stdlib_mem_capacity(gd) != (size_t)CAP ||
         stdlib_mem_capacity(gs) != (size_t)CAP)
@@ -96,7 +96,7 @@ int main(void) {
         unsigned int r1 = rnd();
         unsigned int r2 = rnd();
         int kind = (int)(r0 % (unsigned int)NOPS);
-        error err = error();
+        Error err = Error();
 
         digest = mix(digest, (unsigned long long)i);
         digest = mix(digest, (unsigned long long)kind);

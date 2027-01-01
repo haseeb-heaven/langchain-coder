@@ -26,7 +26,7 @@ typedef struct SeqDsHeader {
 static void *seq_ds_take(size_t bytes) {
     SeqDsHeader header;
     void *raw;
-    error allocation_error = error();
+    Error allocation_error = Error();
     raw = stdlib_datastack_alloc(stdlib_thread_datastack(&allocation_error), bytes + SEQ_DS_PREFIX,
                                  16u, &allocation_error);
     if (raw == (void *)0)

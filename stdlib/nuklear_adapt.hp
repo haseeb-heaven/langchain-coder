@@ -22,7 +22,7 @@
 static void *nuklear_scratch_alloc(nk_handle userdata, void *old_ptr,
                                    nk_size size) {
     (void)old_ptr;
-    error e = error();
+    Error e = Error();
     stdlib_datastack *ds = (stdlib_datastack *)userdata.ptr;
     void *p;
     /* Never touch the process-wide stdlib error callback here: an allocator

@@ -8,7 +8,7 @@
 #include "stdlib/scoped_mem.hp"
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_datastack ds;
     stdlib_scratch_mark m;
     unsigned char *p;

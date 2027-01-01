@@ -5,7 +5,7 @@
 #include "stdlib/file.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     file log = file("/tmp/cplus_file_demo.txt", "w");
     if (!log.is_open()) {
         print("cannot open log", err.what());

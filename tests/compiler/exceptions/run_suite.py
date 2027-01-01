@@ -45,7 +45,7 @@ int main(void) {
     "result_ok": '''#include "cplus/cplus.h"
 #include "stdlib/error.hp"
 struct result_int { int ok; int value; };
-static int checked_double(int input, struct result_int *out, error *why) {
+static int checked_double(int input, struct result_int *out, Error *why) {
     error_reset(why);
     if (input < 0) {
         error_fail(why, CPLUS_EXIT_CONVERSION, "negative input");
@@ -54,7 +54,7 @@ static int checked_double(int input, struct result_int *out, error *why) {
     out->ok = 1; out->value = input * 2; return STDLIB_OK;
 }
 int main(void) {
-    error why = error();
+    Error why = Error();
     struct result_int r;
     int rc = checked_double(21, &r, &why);
     print("ok", rc, r.ok, r.value, why.ok(), why.code(), why.category());
@@ -64,7 +64,7 @@ int main(void) {
     "result_fail": '''#include "cplus/cplus.h"
 #include "stdlib/error.hp"
 struct result_int { int ok; int value; };
-static int checked_double(int input, struct result_int *out, error *why) {
+static int checked_double(int input, struct result_int *out, Error *why) {
     error_reset(why);
     if (input < 0) {
         error_fail(why, CPLUS_EXIT_CONVERSION, "negative input");
@@ -73,7 +73,7 @@ static int checked_double(int input, struct result_int *out, error *why) {
     out->ok = 1; out->value = input * 2; return STDLIB_OK;
 }
 int main(void) {
-    error why = error();
+    Error why = Error();
     struct result_int r;
     int rc = checked_double(-7, &r, &why);
     print("bad", rc, r.ok, why.ok(), why.code(), why.category(), why.what());
@@ -100,18 +100,18 @@ int main(void) {
 ''',
     "error_chain": '''#include "cplus/cplus.h"
 #include "stdlib/error.hp"
-static int leaf(int input, error *why) {
+static int leaf(int input, Error *why) {
     if (input <= 0) { error_fail(why, CPLUS_EXIT_IO, "leaf refused input"); return STDLIB_FAIL; }
     return STDLIB_OK;
 }
-static int middle(int input, error *why) {
+static int middle(int input, Error *why) {
     int rc = leaf(input, why);
     if (rc != STDLIB_OK) return rc;
     return leaf(input + 1, why);
 }
-static int top(int input, error *why) { return middle(input, why); }
+static int top(int input, Error *why) { return middle(input, why); }
 int main(void) {
-    error why = error();
+    Error why = Error();
     int rc = top(0, &why);
     print("top", rc, why.ok(), why.code(), why.category(), why.what());
     return 0;

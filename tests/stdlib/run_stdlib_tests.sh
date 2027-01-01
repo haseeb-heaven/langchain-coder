@@ -125,7 +125,7 @@ fi
 libs_for() {
   _src="$1"
   _out=""
-  if grep -q 'stdlib/json.hp' "$_src"; then
+  if grep -qE 'stdlib/(json|serialization)\.hp' "$_src"; then
     _out="$_out -I$ROOT/third_party/yyjson -L$EXT -lyyjson"
   fi
   if grep -qE 'stdlib/(image|text)\.hp' "$_src"; then
@@ -222,7 +222,7 @@ for src in "$ROOT"/tests/stdlib/*.cp; do
     # These fixtures deliberately call drop() more than once to prove that a
     # second release is inert.  Keep the diagnostic visible in the log without
     # promoting it to a build failure for an intentional adversarial case.
-    audio_heap_stability|deep_net|deep_net_task5|deep_file_lifecycle|collections_test|deep_collections_boundary|deep_collections_collisions|deep_collections_growth|containers_safety_test|adversarial|deep_log_task5|deep_string_append|deep_string_task4|deep_thread_task5|deep_vector_task4|log_test) extra="--default --no-werror" ;;
+    audio_heap_stability|deep_net|deep_net_task5|deep_file_lifecycle|collections_test|deep_collections_boundary|deep_collections_collisions|deep_collections_growth|containers_safety_test|adversarial|deep_log_task5|deep_string_append|deep_string_task4|deep_thread_task5|deep_vector_task4|log_test|concurrency_api_test) extra="--default --no-werror" ;;
   esac
   if ! "$CPLUS" $extra "$src" $libs -o "$exe" >"$OUT/$name.build.log" 2>&1; then
     fail "$name" "compilation failed; see build/stdlib-tests/$name.build.log"
@@ -281,7 +281,7 @@ for src in "$ROOT"/tests/stdlib/examples/*.cp; do
     # These fixtures deliberately call drop() more than once to prove that a
     # second release is inert.  Keep the diagnostic visible in the log without
     # promoting it to a build failure for an intentional adversarial case.
-    audio_heap_stability|deep_net|deep_net_task5|deep_file_lifecycle|collections_test|deep_collections_boundary|deep_collections_collisions|deep_collections_growth|containers_safety_test|adversarial|deep_log_task5|deep_string_append|deep_string_task4|deep_thread_task5|deep_vector_task4|log_test) extra="--default --no-werror" ;;
+    audio_heap_stability|deep_net|deep_net_task5|deep_file_lifecycle|collections_test|deep_collections_boundary|deep_collections_collisions|deep_collections_growth|containers_safety_test|adversarial|deep_log_task5|deep_string_append|deep_string_task4|deep_thread_task5|deep_vector_task4|log_test|concurrency_api_test) extra="--default --no-werror" ;;
   esac
   if ! "$CPLUS" $extra "$src" $libs -o "$exe" >"$OUT/$name.build.log" 2>&1; then
     fail "$name" "compilation failed; see build/stdlib-tests/$name.build.log"

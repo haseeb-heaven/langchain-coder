@@ -19,7 +19,7 @@ static void ck(int cond, const char *tag) {
 static ctl_span escaping_span(void) {
     int local_buf[4] = {10, 20, 30, 40};
     ctl_span s;
-    error e = error();
+    Error e = Error();
     /* Seed a well-defined empty view; the checked init below must refuse the
      * stack buffer and leave these fields untouched. */
     ctl_span_init_unsafe(&s, (void *)0, 0u, sizeof(int), &e);
@@ -31,7 +31,7 @@ static ctl_span escaping_span(void) {
 int main(void) {
     ctl_span s;
     ctl_span sub;
-    error e = error();
+    Error e = Error();
     int local_buf[4] = {10, 20, 30, 40};
     int *heap;
     int i;

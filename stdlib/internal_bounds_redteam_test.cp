@@ -306,8 +306,8 @@ static void attack_query(struct case_spec *s, struct case_result *r) {
         p = stale;
         gen = stale_tok;
     }
-    expect_refuse(r, stdlib_mem_query(p, off, n, gen, (error *)0) == STDLIB_OK,
-                  0, stdlib_mem_query(p, off, n, gen, (error *)0));
+    expect_refuse(r, stdlib_mem_query(p, off, n, gen, (Error *)0) == STDLIB_OK,
+                  0, stdlib_mem_query(p, off, n, gen, (Error *)0));
 }
 
 static void attack_capacity_count(struct case_spec *s, struct case_result *r) {
@@ -466,13 +466,13 @@ static void attack_lifetime_check(struct case_spec *s, struct case_result *r) {
     lifetime_owner src = {0};
     lifetime_owner dst = {0};
     lifetime_borrow b = {0};
-    error e = error();
+    Error e = Error();
     void *stale = (void *)0;
     unsigned long long stale_tok = 0ULL;
     int rc;
     int variant = (int)(s->a % 6ULL);
     make_stale_keep(&stale, &stale_tok);
-    if (lifetime_owner_init(&o, 64u, (error *)0) != STDLIB_OK) {
+    if (lifetime_owner_init(&o, 64u, (Error *)0) != STDLIB_OK) {
         setres(r, CLS_REFUSED, 99, 0);
         return;
     }
@@ -491,24 +491,24 @@ static void attack_lifetime_check(struct case_spec *s, struct case_result *r) {
         b.token = stale_tok;
         expect_refuse(r, lifetime_borrow_is_live(&b) != 0, 0, 0);
     } else {
-        if (lifetime_owner_init(&src, 64u, (error *)0) != STDLIB_OK) {
+        if (lifetime_owner_init(&src, 64u, (Error *)0) != STDLIB_OK) {
             setres(r, CLS_REFUSED, 99, 0);
             return;
         }
-        if (lifetime_borrow_from(&b, &src, (error *)0) != STDLIB_OK) {
+        if (lifetime_borrow_from(&b, &src, (Error *)0) != STDLIB_OK) {
             setres(r, CLS_REFUSED, 98, 0);
             return;
         }
-        rc = lifetime_transfer(&dst, &src, (error *)0);
+        rc = lifetime_transfer(&dst, &src, (Error *)0);
         if (rc != STDLIB_OK) {
             setres(r, CLS_REFUSED, 97, rc);
             return;
         }
         expect_refuse(r, lifetime_borrow_is_live(&b) != 0 ||
                          lifetime_check(b.ptr, b.token, &e) == STDLIB_OK, 0, rc);
-        lifetime_owner_release(&dst, (error *)0);
+        lifetime_owner_release(&dst, (Error *)0);
     }
-    lifetime_owner_release(&o, (error *)0);
+    lifetime_owner_release(&o, (Error *)0);
 }
 
 static void attack_lifetime_owner_release(struct case_spec *s,
@@ -519,35 +519,35 @@ static void attack_lifetime_owner_release(struct case_spec *s,
     unsigned long long after;
     int rc;
     int variant = (int)(s->a % 4ULL);
-    if (lifetime_owner_init(&o, 64u, (error *)0) != STDLIB_OK) {
+    if (lifetime_owner_init(&o, 64u, (Error *)0) != STDLIB_OK) {
         setres(r, CLS_REFUSED, 99, 0);
         return;
     }
     copy = o; /* second handle to the same block/token */
     stdlib_telemetry_set_enabled(1);
     if (variant == 0) {
-        rc = lifetime_owner_release(&o, (error *)0);
+        rc = lifetime_owner_release(&o, (Error *)0);
         if (rc != STDLIB_OK) {
             setres(r, CLS_REFUSED, 98, rc);
             return;
         }
         before = stdlib_state.counters[STDLIB_TM_FREE];
-        rc = lifetime_owner_release(&o, (error *)0); /* same handle twice */
+        rc = lifetime_owner_release(&o, (Error *)0); /* same handle twice */
     } else if (variant == 1) {
-        rc = lifetime_owner_release(&o, (error *)0);
+        rc = lifetime_owner_release(&o, (Error *)0);
         if (rc != STDLIB_OK) {
             setres(r, CLS_REFUSED, 98, rc);
             return;
         }
         before = stdlib_state.counters[STDLIB_TM_FREE];
-        rc = lifetime_owner_release(&copy, (error *)0); /* alias of freed */
+        rc = lifetime_owner_release(&copy, (Error *)0); /* alias of freed */
     } else if (variant == 2) {
         before = stdlib_state.counters[STDLIB_TM_FREE];
-        rc = lifetime_owner_release((lifetime_owner *)0, (error *)0);
+        rc = lifetime_owner_release((lifetime_owner *)0, (Error *)0);
     } else {
         before = stdlib_state.counters[STDLIB_TM_FREE];
         copy.token = o.token + 1ULL; /* forged token must be refused */
-        rc = lifetime_owner_release(&copy, (error *)0);
+        rc = lifetime_owner_release(&copy, (Error *)0);
     }
     after = stdlib_state.counters[STDLIB_TM_FREE];
     if (rc != STDLIB_FAIL) {
@@ -571,58 +571,58 @@ static void attack_lifetime_transfer(struct case_spec *s,
     int rc;
     int variant = (int)(s->a % 5ULL);
     make_stale_keep(&stale, &stale_tok);
-    if (lifetime_owner_init(&a, 64u, (error *)0) != STDLIB_OK) {
+    if (lifetime_owner_init(&a, 64u, (Error *)0) != STDLIB_OK) {
         setres(r, CLS_REFUSED, 99, 0);
         return;
     }
     if (variant == 0) {
         saved_a = a.ptr;
         saved_token = a.token;
-        rc = lifetime_transfer(&a, &a, (error *)0);
+        rc = lifetime_transfer(&a, &a, (Error *)0);
         accepted = rc == STDLIB_OK || a.ptr != saved_a || a.token != saved_token;
         expect_refuse(r, accepted, 0, rc);
     } else if (variant == 1) {
-        if (lifetime_owner_init(&b, 64u, (error *)0) != STDLIB_OK) {
+        if (lifetime_owner_init(&b, 64u, (Error *)0) != STDLIB_OK) {
             setres(r, CLS_REFUSED, 98, 0);
             return;
         }
         saved_b = b.ptr;
-        rc = lifetime_transfer(&b, &a, (error *)0); /* dst non-empty */
+        rc = lifetime_transfer(&b, &a, (Error *)0); /* dst non-empty */
         accepted = rc == STDLIB_OK || b.ptr != saved_b;
         expect_refuse(r, accepted, 0, rc);
-        lifetime_owner_release(&b, (error *)0);
+        lifetime_owner_release(&b, (Error *)0);
     } else if (variant == 2) {
         a.ptr = (void *)0;
-        rc = lifetime_transfer(&b, &a, (error *)0);
+        rc = lifetime_transfer(&b, &a, (Error *)0);
         accepted = rc == STDLIB_OK || b.ptr != (void *)0;
         expect_refuse(r, accepted, 0, rc);
     } else if (variant == 3) {
         a.ptr = stale;
         a.token = stale_tok;
-        rc = lifetime_transfer(&b, &a, (error *)0);
+        rc = lifetime_transfer(&b, &a, (Error *)0);
         accepted = rc == STDLIB_OK || b.ptr != (void *)0;
         expect_refuse(r, accepted, 0, rc);
     } else {
         saved_a = a.ptr;
         saved_token = a.token;
-        rc = lifetime_transfer(&b, &a, (error *)0); /* a -> b, valid */
+        rc = lifetime_transfer(&b, &a, (Error *)0); /* a -> b, valid */
         if (rc != STDLIB_OK) {
             setres(r, CLS_REFUSED, 97, rc);
             return;
         }
-        rc = lifetime_transfer(&c, &a, (error *)0); /* a is moved-from */
+        rc = lifetime_transfer(&c, &a, (Error *)0); /* a is moved-from */
         /* The old borrow descriptor (saved_a/saved_token) must be stale, and
          * the refused second transfer must leave c empty. */
         accepted = rc == STDLIB_OK || c.ptr != (void *)0 ||
-                   lifetime_check(saved_a, saved_token, (error *)0) == STDLIB_OK;
+                   lifetime_check(saved_a, saved_token, (Error *)0) == STDLIB_OK;
         expect_refuse(r, accepted, 0, rc);
         if (rc == STDLIB_OK && c.ptr != (void *)0)
-            lifetime_owner_release(&c, (error *)0);
-        lifetime_owner_release(&b, (error *)0);
+            lifetime_owner_release(&c, (Error *)0);
+        lifetime_owner_release(&b, (Error *)0);
         return;
     }
     if (a.ptr != (void *)0 && a.token != LIFETIME_NO_TOKEN)
-        lifetime_owner_release(&a, (error *)0);
+        lifetime_owner_release(&a, (Error *)0);
 }
 
 static void attack_lifetime_access(struct case_spec *s, struct case_result *r) {
@@ -637,26 +637,26 @@ static void attack_lifetime_access(struct case_spec *s, struct case_result *r) {
     int variant = (int)(s->a % 5ULL);
     memset(dst, 0xC3u, sizeof(dst));
     memset(src, 0x17u, sizeof(src));
-    if (lifetime_owner_init(&o, 64u, (error *)0) != STDLIB_OK ||
-        lifetime_borrow_from(&b, &o, (error *)0) != STDLIB_OK) {
+    if (lifetime_owner_init(&o, 64u, (Error *)0) != STDLIB_OK ||
+        lifetime_borrow_from(&b, &o, (Error *)0) != STDLIB_OK) {
         setres(r, CLS_REFUSED, 99, 0);
         return;
     }
     memset(o.ptr, 0x3Cu, 64u);
     stale_b = b;
-    lifetime_owner_release(&o, (error *)0); /* b / stale_b are now stale */
+    lifetime_owner_release(&o, (Error *)0); /* b / stale_b are now stale */
     if (variant == 0) {
         /* b is stale: only metadata-only operations are used on it. */
         b.ptr = (void *)0;
-        rc = lifetime_read(&b, 0u, dst, n, (error *)0);
+        rc = lifetime_read(&b, 0u, dst, n, (Error *)0);
     } else if (variant == 1) {
         rc = lifetime_borrow_is_live(&b) != 0 ? STDLIB_OK : STDLIB_FAIL;
     } else if (variant == 2) {
-        rc = lifetime_check(b.ptr, b.token, (error *)0);
+        rc = lifetime_check(b.ptr, b.token, (Error *)0);
     } else if (variant == 3) {
-        rc = lifetime_read((const lifetime_borrow *)0, 0u, dst, n, (error *)0);
+        rc = lifetime_read((const lifetime_borrow *)0, 0u, dst, n, (Error *)0);
     } else {
-        rc = lifetime_read(&stale_b, SIZE_MAX, dst, n, (error *)0);
+        rc = lifetime_read(&stale_b, SIZE_MAX, dst, n, (Error *)0);
     }
     if (rc == STDLIB_OK && variant != 1) {
         setres(r, CLS_UNEXPECTED_OK, 0, rc);
@@ -681,8 +681,8 @@ static void attack_lifetime_bounds(struct case_spec *s, struct case_result *r) {
     int variant = (int)(s->a % 5ULL);
     memset(dst, 0x5Au, sizeof(dst));
     memset(src, 0x11u, sizeof(src));
-    if (lifetime_owner_init(&o, 64u, (error *)0) != STDLIB_OK ||
-        lifetime_borrow_from(&b, &o, (error *)0) != STDLIB_OK) {
+    if (lifetime_owner_init(&o, 64u, (Error *)0) != STDLIB_OK ||
+        lifetime_borrow_from(&b, &o, (Error *)0) != STDLIB_OK) {
         setres(r, CLS_REFUSED, 99, 0);
         return;
     }
@@ -690,37 +690,37 @@ static void attack_lifetime_bounds(struct case_spec *s, struct case_result *r) {
     if (variant == 0) {
         off = 65u + (size_t)(s->b % 8ULL);
         n = 4u;
-        rc = lifetime_read(&b, off, dst, n, (error *)0);
+        rc = lifetime_read(&b, off, dst, n, (Error *)0);
     } else if (variant == 1) {
         off = 63u;
         n = 8u;
-        rc = lifetime_write(&b, off, src, n, (error *)0);
+        rc = lifetime_write(&b, off, src, n, (Error *)0);
     } else if (variant == 2) {
         off = SIZE_MAX;
         n = 8u;
-        rc = lifetime_write(&b, off, src, n, (error *)0);
+        rc = lifetime_write(&b, off, src, n, (Error *)0);
     } else if (variant == 3) {
         off = 0u;
         n = 8u;
-        rc = lifetime_read(&b, off, (void *)0, n, (error *)0);
+        rc = lifetime_read(&b, off, (void *)0, n, (Error *)0);
     } else {
         off = 0u;
         n = 8u;
-        rc = lifetime_write(&b, off, (const void *)0, n, (error *)0);
+        rc = lifetime_write(&b, off, (const void *)0, n, (Error *)0);
     }
     if (rc == STDLIB_OK) {
         setres(r, CLS_UNEXPECTED_OK, 0, rc);
-        lifetime_owner_release(&o, (error *)0);
+        lifetime_owner_release(&o, (Error *)0);
         return;
     }
     if (!all_bytes(dst, sizeof(dst), 0x5Au) ||
         !all_bytes(o.ptr, 64u, 0x3Cu)) {
         setres(r, CLS_CORRUPT, 1, 0);
-        lifetime_owner_release(&o, (error *)0);
+        lifetime_owner_release(&o, (Error *)0);
         return;
     }
     setres(r, CLS_REFUSED, 0, rc);
-    lifetime_owner_release(&o, (error *)0);
+    lifetime_owner_release(&o, (Error *)0);
 }
 
 static void attack_mem_ops(struct case_spec *s, struct case_result *r) {
@@ -742,22 +742,22 @@ static void attack_mem_ops(struct case_spec *s, struct case_result *r) {
     memset(src, 0x5Au, 64u);
     if (variant == 0) {
         rc = stdlib_mem_set(dst, 64u + 1u + (size_t)(s->b % 4ULL), 0, n, gen,
-                            (error *)0);
+                            (Error *)0);
     } else if (variant == 1) {
-        rc = stdlib_mem_set(dst, 60u, 0, n, gen, (error *)0);
+        rc = stdlib_mem_set(dst, 60u, 0, n, gen, (Error *)0);
     } else if (variant == 2) {
-        rc = stdlib_mem_set(dst, 0u, 0, n, stale_tok, (error *)0);
+        rc = stdlib_mem_set(dst, 0u, 0, n, stale_tok, (Error *)0);
     } else if (variant == 3) {
         rc = stdlib_mem_copy(dst, 0u, src, 65u + (size_t)(s->b % 4ULL), n, gen,
-                             (error *)0);
+                             (Error *)0);
     } else if (variant == 4) {
-        rc = stdlib_mem_copy(dst, 0u, (const void *)0, 0u, n, gen, (error *)0);
+        rc = stdlib_mem_copy(dst, 0u, (const void *)0, 0u, n, gen, (Error *)0);
     } else if (variant == 5) {
-        rc = stdlib_mem_move(dst, SIZE_MAX, src, 0u, n, gen, (error *)0);
+        rc = stdlib_mem_move(dst, SIZE_MAX, src, 0u, n, gen, (Error *)0);
     } else if (variant == 6) {
-        rc = stdlib_mem_set((void *)0, 0u, 0, n, gen, (error *)0);
+        rc = stdlib_mem_set((void *)0, 0u, 0, n, gen, (Error *)0);
     } else {
-        rc = stdlib_mem_copy(dst, 0u, src, 0u, n, gen + 1ULL, (error *)0);
+        rc = stdlib_mem_copy(dst, 0u, src, 0u, n, gen + 1ULL, (Error *)0);
     }
     if (rc == STDLIB_OK) {
         setres(r, CLS_UNEXPECTED_OK, 0, rc);
@@ -788,20 +788,20 @@ static void attack_mem_transfer(struct case_spec *s, struct case_result *r) {
         dst = p; /* non-empty destination */
         saved_dst = dst;
         saved_src = src;
-        rc = stdlib_mem_transfer(&dst, &src, (error *)0);
+        rc = stdlib_mem_transfer(&dst, &src, (Error *)0);
     } else if (variant == 1) {
         saved_dst = dst;
         saved_src = src;
-        rc = stdlib_mem_transfer(&dst, (void **)0, (error *)0);
+        rc = stdlib_mem_transfer(&dst, (void **)0, (Error *)0);
     } else if (variant == 2) {
         saved_dst = dst; /* dst operand aliases src: only one handle exists */
         saved_src = src;
-        rc = stdlib_mem_transfer(&src, &src, (error *)0); /* dst == src */
+        rc = stdlib_mem_transfer(&src, &src, (Error *)0); /* dst == src */
     } else {
         src = stale;
         saved_dst = dst;
         saved_src = src;
-        rc = stdlib_mem_transfer(&dst, &src, (error *)0);
+        rc = stdlib_mem_transfer(&dst, &src, (Error *)0);
     }
     if (rc == STDLIB_OK) {
         setres(r, CLS_UNEXPECTED_OK, 0, rc);
@@ -863,7 +863,7 @@ static void attack_recycled(struct case_spec *s, struct case_result *r) {
         stdlib_alloc_id_equal(&old_id, &new_id) != 0 ||
         stdlib_alloc_cap_check(q, old_tok, 0u, 8u) != 0 ||
         lifetime_borrow_is_live(&b) != 0 ||
-        stdlib_mem_query(q, 0u, 8u, old_tok, (error *)0) == STDLIB_OK) {
+        stdlib_mem_query(q, 0u, 8u, old_tok, (Error *)0) == STDLIB_OK) {
         setres(r, CLS_UNEXPECTED_OK, 0, recycled);
     } else {
         setres(r, CLS_REFUSED, 0, recycled);
@@ -882,15 +882,15 @@ static void attack_null_args(struct case_spec *s, struct case_result *r) {
     void *q = (void *)0;
     int variant = (int)(s->a % 8ULL);
     unsigned long long gen = stdlib_mem_token(p);
-    if (lifetime_owner_init(&o, 64u, (error *)0) != STDLIB_OK ||
-        lifetime_borrow_from(&b, &o, (error *)0) != STDLIB_OK) {
+    if (lifetime_owner_init(&o, 64u, (Error *)0) != STDLIB_OK ||
+        lifetime_borrow_from(&b, &o, (Error *)0) != STDLIB_OK) {
         setres(r, CLS_REFUSED, 99, 0);
         return;
     }
     if (variant == 0) {
-        expect_refuse(r, stdlib_mem_check((const void *)0, gen, (error *)0) == STDLIB_OK ||
-                         stdlib_mem_check_token((const void *)0, gen, (error *)0) == STDLIB_OK ||
-                         stdlib_mem_query((const void *)0, 0u, 8u, gen, (error *)0) == STDLIB_OK,
+        expect_refuse(r, stdlib_mem_check((const void *)0, gen, (Error *)0) == STDLIB_OK ||
+                         stdlib_mem_check_token((const void *)0, gen, (Error *)0) == STDLIB_OK ||
+                         stdlib_mem_query((const void *)0, 0u, 8u, gen, (Error *)0) == STDLIB_OK,
                       0, 0);
     } else if (variant == 1) {
         if (stdlib_mem_bounds((const void *)0, &ob, &os) == 0) {
@@ -903,14 +903,14 @@ static void attack_null_args(struct case_spec *s, struct case_result *r) {
                          stdlib_mem_count((const void *)0, 0u, &out) != -1 || out != 0u,
                       0, 0);
     } else if (variant == 3) {
-        expect_refuse(r, lifetime_owner_init((lifetime_owner *)0, 64u, (error *)0) == STDLIB_OK ||
-                         lifetime_owner_release((lifetime_owner *)0, (error *)0) == STDLIB_OK ||
-                         lifetime_transfer((lifetime_owner *)0, &o, (error *)0) == STDLIB_OK ||
-                         lifetime_borrow_from((lifetime_borrow *)0, &o, (error *)0) == STDLIB_OK,
+        expect_refuse(r, lifetime_owner_init((lifetime_owner *)0, 64u, (Error *)0) == STDLIB_OK ||
+                         lifetime_owner_release((lifetime_owner *)0, (Error *)0) == STDLIB_OK ||
+                         lifetime_transfer((lifetime_owner *)0, &o, (Error *)0) == STDLIB_OK ||
+                         lifetime_borrow_from((lifetime_borrow *)0, &o, (Error *)0) == STDLIB_OK,
                       0, 0);
     } else if (variant == 4) {
-        expect_refuse(r, lifetime_read(&b, 0u, (void *)0, 8u, (error *)0) == STDLIB_OK ||
-                         lifetime_write(&b, 0u, (const void *)0, 8u, (error *)0) == STDLIB_OK,
+        expect_refuse(r, lifetime_read(&b, 0u, (void *)0, 8u, (Error *)0) == STDLIB_OK ||
+                         lifetime_write(&b, 0u, (const void *)0, 8u, (Error *)0) == STDLIB_OK,
                       0, 0);
     } else if (variant == 5) {
         expect_refuse(r, stdlib_alloc_identity((const void *)0, &id) != -1 ||
@@ -926,11 +926,11 @@ static void attack_null_args(struct case_spec *s, struct case_result *r) {
                          stdlib_alloc_cap_check((const void *)0, gen, 0u, 8u) != 0 ||
                          stdlib_alloc_view_transfer_ok((void **)0, &q) != 0, 0, 0);
     } else {
-        expect_refuse(r, stdlib_mem_transfer(&q, (void **)0, (error *)0) == STDLIB_OK ||
-                         stdlib_mem_set((void *)0, 0u, 0, 8u, gen, (error *)0) == STDLIB_OK,
+        expect_refuse(r, stdlib_mem_transfer(&q, (void **)0, (Error *)0) == STDLIB_OK ||
+                         stdlib_mem_set((void *)0, 0u, 0, 8u, gen, (Error *)0) == STDLIB_OK,
                       0, 0);
     }
-    lifetime_owner_release(&o, (error *)0);
+    lifetime_owner_release(&o, (Error *)0);
 }
 
 static void attack_huge(struct case_spec *s, struct case_result *r) {
@@ -947,15 +947,15 @@ static void attack_huge(struct case_spec *s, struct case_result *r) {
                          stdlib_mem_span_contains(dst, 64u, offset_ptr(dst, 63u),
                                                   SIZE_MAX) != 0, 0, 0);
     } else if (variant == 2) {
-        expect_refuse(r, stdlib_mem_query(dst, SIZE_MAX, SIZE_MAX, gen, (error *)0) == STDLIB_OK ||
-                         stdlib_mem_check_range(dst, SIZE_MAX, SIZE_MAX, 1, (error *)0) == STDLIB_OK,
+        expect_refuse(r, stdlib_mem_query(dst, SIZE_MAX, SIZE_MAX, gen, (Error *)0) == STDLIB_OK ||
+                         stdlib_mem_check_range(dst, SIZE_MAX, SIZE_MAX, 1, (Error *)0) == STDLIB_OK,
                       0, 0);
     } else if (variant == 3) {
         expect_refuse(r, stdlib_alloc_view_remaining(dst, SIZE_MAX) != 0u ||
                          stdlib_alloc_cap_covers(dst, SIZE_MAX, SIZE_MAX) != 0 ||
                          stdlib_alloc_cap_check(dst, gen, SIZE_MAX, SIZE_MAX) != 0, 0, 0);
     } else if (variant == 4) {
-        expect_refuse(r, stdlib_mem_set(dst, SIZE_MAX, 0, SIZE_MAX, gen, (error *)0) == STDLIB_OK,
+        expect_refuse(r, stdlib_mem_set(dst, SIZE_MAX, 0, SIZE_MAX, gen, (Error *)0) == STDLIB_OK,
                       0, 0);
         if (!all_bytes(dst, 64u, 0x77u)) {
             setres(r, CLS_CORRUPT, 1, 0);

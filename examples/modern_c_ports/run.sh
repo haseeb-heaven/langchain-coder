@@ -20,7 +20,7 @@ pass=0; fail=0; cases=0
 for src in "$D"/*.cp; do
     name=$(basename "$src" .cp)
     cases=$((cases + 1))
-    if ! bounded 120 "$CPLUS" "$src" --default --no-werror --sanitize=none \
+    if ! bounded 120 "$CPLUS" "$src" --default --no-werror \
             -I"$D" -o "$D/bin/$name" >"$D/bin/$name.build.log" 2>&1; then
         echo "PORTS_MODERN_C FAIL build $name"; fail=$((fail + 1)); continue
     fi

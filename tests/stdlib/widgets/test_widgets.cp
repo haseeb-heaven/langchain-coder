@@ -98,7 +98,7 @@ static void cnt_reset(void *ctx) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     char big[STDLIB_WIDGET_LABEL_MAX + 16];
     char exact[STDLIB_WIDGET_LABEL_MAX];
     char serial[512];

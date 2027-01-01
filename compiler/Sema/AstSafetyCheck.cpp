@@ -74,6 +74,16 @@ inline std::string normalizeFortifyName(std::string n) {
 /// (e.g. `__int128`). All narrowing call sites must check this first.
 inline bool fits64(const llvm::APSInt &v) { return v.getBitWidth() <= 64; }
 
+/// True for lvalues that cannot have their address taken: a bit-field
+/// access or a vector-extension element (`v[i]`).  Checked-arithmetic
+/// guards for these must update through a temporary copy.
+inline bool isNonAddressableUpdateTarget(const Expr *e) {
+  if (!e)
+    return false;
+  e = e->IgnoreParens();
+  return e->refersToBitField() || e->refersToVectorElement();
+}
+
 /// One scanf conversion that writes a string (or scanset) destination.
 struct ScanfStringConversion {
   /// Variadic argument slot; assignment-suppressed conversions consume none.
@@ -410,6 +420,16 @@ using CountPairedParams = std::map<ArgSlotKey, unsigned>;
 
 class SafetyVisitor : public RecursiveASTVisitor<SafetyVisitor> {
 public:
+  /// Summary of a single-return getter that exposes one slot of a global
+  /// table: `int *lookup(int i) { return g_table[i]; }`.  The slot releases
+  /// through the table alias, so the caller resolves the slot key with the
+  /// constant argument to decide whether the returned pointer is dangling.
+  struct SlotGetterInfo {
+    std::string tableKey;     ///< lvalueKey base of the global table
+    int paramIndex = -1;      ///< index taken from this parameter; -1 = const
+    long long constantIndex = 0; ///< literal index when paramIndex is -1
+  };
+
   SafetyVisitor(ASTContext &ctx, DiagnosticEngine &diags, std::string filename,
                 bool report)
       : ctx_(ctx), diags_(diags), filename_(std::move(filename)),
@@ -423,6 +443,13 @@ public:
   }
   void setAllGlobals(const std::set<std::string> &globals) {
     allGlobals_ = globals;
+  }
+  const std::map<std::string, SlotGetterInfo> &slotGetterReturns() const {
+    return slotGetterReturns_;
+  }
+  void setSlotGetterReturns(
+      const std::map<std::string, SlotGetterInfo> &m) {
+    slotGetterReturns_ = m;
   }
   const std::set<std::string> &handlers() const { return handlers_; }
   const std::set<std::string> &destructors() const { return destructors_; }
@@ -449,6 +476,9 @@ public:
   }
   std::vector<CheckedPointerSite> takePointerSites() {
     return std::move(pointerSites_);
+  }
+  std::vector<CheckedBoundsSite> takeBoundsSites() {
+    return std::move(boundsSites_);
   }
   std::vector<CheckedAllocSite> takeAllocSites() {
     return std::move(allocSites_);
@@ -716,6 +746,12 @@ public:
   static bool isMutexLockCall(llvm::StringRef n) {
     return n.contains("mutex_lock") && !n.contains("unlock") &&
            !n.contains("trylock") && !n.contains("timedlock");
+  }
+  // Try-locks and timed locks acquire the mutex only when they report
+  // success, so they are balanced against a matching unlock rather than
+  // tracked as an unconditional hold.
+  static bool isMutexTryLockCall(llvm::StringRef n) {
+    return n.contains("mutex_trylock") || n.contains("mutex_timedlock");
   }
   static bool isMutexUnlockCall(llvm::StringRef n) {
     return n.contains("mutex_unlock");
@@ -1569,6 +1605,17 @@ public:
     bool zeroInit = false; // calloc-style zero initialisation
     const VarDecl *decl = nullptr;
     ExtentOrigin origin = ExtentOrigin::Unknown;
+    // Signed byte displacement from the object's start for pointer aliases
+    // such as `int *q = p + 4;`.  Subscripts and dereferences of q are
+    // checked against the original allocation's full extent (issue #943).
+    long long baseOffset = 0;
+    // Spelling of the allocating owner, used in alias diagnostics.
+    std::string rootName;
+    // Canonical declaration of the object this pointer points into (the
+    // array or allocation it was derived from).  It survives alias copies so
+    // two pointers into the same array are known to share one object
+    // (issue #1022).
+    const VarDecl *object = nullptr;
     // Set when a pointer is known to originate from a tracked object but an
     // intervening operation (union type punning, for example) destroyed the
     // addressable extent. STRICT fails closed on a dereference of such a
@@ -2465,6 +2512,8 @@ public:
     site.opLength = opLen;
     site.end = end;
     site.compound = compound;
+    site.nonAddressable =
+        compound && isNonAddressableUpdateTarget(op->getLHS());
     site.bits = bits;
     site.isSigned = ty->isSignedIntegerType();
     site.type = ty.getCanonicalType().getAsString(pp);
@@ -2576,6 +2625,10 @@ public:
     site.isSigned = ty->isSignedIntegerType();
     site.type = ty.getCanonicalType().getAsString(pp);
     site.postfix = postfix;
+    site.nonAddressable =
+        (kind == CheckedArithmeticSite::Op::Inc ||
+         kind == CheckedArithmeticSite::Op::Dec) &&
+        isNonAddressableUpdateTarget(operand);
     arithmeticSites_.push_back(std::move(site));
     return true;
   }
@@ -2878,6 +2931,26 @@ public:
                     .str();
     site.count = std::to_string(count);
     site.negative = (opc == BO_Sub);
+    std::function<bool(const Expr *, int)> isDerefOperand =
+        [&](const Expr *e, int depth) -> bool {
+      if (!e || depth > 6)
+        return false;
+      for (const auto &parent : ctx_.getParents(*e)) {
+        if (const auto *uo = parent.get<UnaryOperator>()) {
+          if (uo->getOpcode() == UO_Deref)
+            return true;
+          if (uo->getOpcode() == UO_AddrOf)
+            return false;
+        }
+        if (const auto *ase = parent.get<ArraySubscriptExpr>())
+          if (ase->getBase()->IgnoreParenImpCasts() == e)
+            return true;
+        if (const auto *p = parent.get<Expr>())
+          return isDerefOperand(p, depth + 1);
+      }
+      return false;
+    };
+    site.deref = isDerefOperand(op, 0);
     if (site.base.empty() || site.index.empty() || site.expr.empty())
       return;
     pointerSites_.push_back(std::move(site));
@@ -3093,6 +3166,8 @@ public:
         st.bytes = n;
         st.decl = vd;
         st.origin = ExtentOrigin::Heap;
+        st.rootName = vd->getNameAsString();
+        st.object = vd->getCanonicalDecl();
         heapAllocs_[declKey(vd)] = st;
         identityAllocs_[identityKeyForDecl(vd)] = st;
       }
@@ -3146,6 +3221,8 @@ public:
     st.zeroInit = (isCallocLike || callee == "cplus_zalloc");
     st.decl = vd;
     st.origin = ExtentOrigin::Heap;
+    st.rootName = vd->getNameAsString();
+    st.object = vd->getCanonicalDecl();
     heapAllocs_[declKey(vd)] = st;
     // Identity view: a shadowed declaration with the same spelling must not
     // inherit the other object's extent. The name-keyed entry above still
@@ -3221,6 +3298,67 @@ public:
       return nullptr;
     e = stripStmtExpr(e);
     const Expr *x = e->IgnoreParenCasts();
+    // Pointer arithmetic on a tracked heap pointer carries the allocation's
+    // extent with the constant displacement applied.  Without this an alias
+    // (`int *q = p + 4; *q`) lost the heap state and bypassed the #909 check.
+    if (const auto *bo = dyn_cast<BinaryOperator>(x)) {
+      if (bo->getOpcode() == BO_Add || bo->getOpcode() == BO_Sub) {
+        const Expr *ptrE = nullptr;
+        const Expr *offE = nullptr;
+        if (bo->getLHS()->getType()->isPointerType() &&
+            bo->getRHS()->getType()->isIntegerType()) {
+          ptrE = bo->getLHS();
+          offE = bo->getRHS();
+        } else if (bo->getOpcode() == BO_Add &&
+                   bo->getRHS()->getType()->isPointerType() &&
+                   bo->getLHS()->getType()->isIntegerType()) {
+          ptrE = bo->getRHS();
+          offE = bo->getLHS();
+        }
+        if (ptrE && offE) {
+          const HeapAllocState *base = heapStateOf(ptrE);
+          if (base && base->bytes >= 0) {
+            static thread_local HeapAllocState shifted;
+            shifted = *base;
+            llvm::APSInt k;
+            if (knownConst(offE, k) && fits64(k)) {
+              long long n = k.getSExtValue();
+              if (bo->getOpcode() == BO_Sub) n = -n;
+              const auto *pt = ptrE->getType()->getAs<PointerType>();
+              unsigned long long es =
+                  pt ? ctx_.getTypeSize(pt->getPointeeType()) / 8u : 0;
+              shifted.baseOffset += n * static_cast<long long>(es);
+            }
+            return &shifted;
+          }
+        }
+      }
+    }
+    // Address-of-element on a tracked heap pointer carries the same
+    // allocation identity with the constant displacement applied:
+    // `int *q = &p[1];` (issue #962).
+    if (const auto *uo = dyn_cast<UnaryOperator>(x)) {
+      if (uo->getOpcode() == UO_AddrOf) {
+        const Expr *sub = uo->getSubExpr()->IgnoreParenImpCasts();
+        if (const auto *ase = dyn_cast<ArraySubscriptExpr>(sub)) {
+          const HeapAllocState *base = heapStateOf(ase->getBase());
+          if (base && base->bytes >= 0) {
+            llvm::APSInt k;
+            if (knownConst(ase->getIdx(), k) && fits64(k)) {
+              static thread_local HeapAllocState shiftedAddr;
+              shiftedAddr = *base;
+              const auto *pt =
+                  ase->getBase()->getType()->getAs<PointerType>();
+              unsigned long long es =
+                  pt ? ctx_.getTypeSize(pt->getPointeeType()) / 8u : 0;
+              shiftedAddr.baseOffset +=
+                  k.getSExtValue() * static_cast<long long>(es);
+              return &shiftedAddr;
+            }
+          }
+        }
+      }
+    }
     std::string identity = identityKey(e);
     if (!identity.empty()) {
       auto iit = identityAllocs_.find(identity);
@@ -3472,13 +3610,12 @@ public:
       if (name.empty())
         name = "argument-derived pointer";
     }
-    if (idx < 0) {
-      report(loc, std::string("negative array index on ") +
-                      extentLabel(st->origin) + " '" + name + "'");
+    if (st->bytes < 0) {
+      if (idx < 0 && st->baseOffset == 0)
+        report(loc, std::string("negative array index on ") +
+                        extentLabel(st->origin) + " '" + name + "'");
       return;
     }
-    if (st->bytes < 0)
-      return;
     const auto *pt = sub->getBase()->IgnoreParenImpCasts()->getType()->getAs<PointerType>();
     if (!pt)
       return;
@@ -3491,8 +3628,13 @@ public:
       elemSize = (unsigned long long)(ctx_.getTypeSize(elem) / 8u);
     if (elemSize == 0)
       return;
-    unsigned long long off = (unsigned long long)idx * elemSize;
-    if (off >= (unsigned long long)st->bytes)
+    long long off = st->baseOffset +
+                    static_cast<long long>(idx) * static_cast<long long>(elemSize);
+    if (off < 0)
+      report(loc, std::string("negative array index on ") +
+                      extentLabel(st->origin) + " '" + name + "'");
+    else if (static_cast<unsigned long long>(off) >=
+             static_cast<unsigned long long>(st->bytes))
       report(loc, "array index " + std::to_string(idx) + " exceeds " +
                       extentLabel(st->origin) + " '" + name + "' of " +
                       std::to_string(st->bytes) + " bytes");
@@ -3567,7 +3709,12 @@ public:
                   "arithmetic");
       return;
     }
+    const Expr *subx = sub->IgnoreParenImpCasts();
     const HeapAllocState *st = heapStateOf(sub);
+    const auto *ptrArith = dyn_cast<BinaryOperator>(subx);
+    if (!st && ptrArith &&
+        (ptrArith->getOpcode() == BO_Add || ptrArith->getOpcode() == BO_Sub))
+      st = heapStateOf(ptrArith->getLHS());
     if (st) {
       if (st->provenanceLost) {
         warnAt(loc, "pointer provenance lost before this dereference; the "
@@ -3581,7 +3728,7 @@ public:
                         "' (array index out of bounds)");
         return;
       }
-      if (const auto *bo = dyn_cast<BinaryOperator>(sub->IgnoreParenImpCasts())) {
+      if (const auto *bo = ptrArith) {
         if (bo->getOpcode() == BO_Add || bo->getOpcode() == BO_Sub) {
           const HeapAllocState *baseSt = heapStateOf(bo->getLHS());
           if (baseSt && baseSt->bytes >= 0) {
@@ -3602,7 +3749,8 @@ public:
                     !elem->isDependentType() && !elem->isIncompleteType())
                   es = (unsigned long long)(ctx_.getTypeSize(elem) / 8u);
                 if (es != 0) {
-                  long long byteOff = off * (long long)es;
+                  long long byteOff =
+                      baseSt->baseOffset + off * (long long)es;
                   if (byteOff < 0 ||
                       (unsigned long long)byteOff >=
                           (unsigned long long)baseSt->bytes)
@@ -3615,6 +3763,30 @@ public:
             }
           }
         }
+      } else if (st->bytes > 0 &&
+                 (st->baseOffset < 0 ||
+                  static_cast<unsigned long long>(st->baseOffset) >=
+                      static_cast<unsigned long long>(st->bytes))) {
+        // The dereferenced alias points past the tracked allocation.
+        unsigned long long es = 0;
+        if (const auto *pt = subx->getType()->getAs<PointerType>()) {
+          QualType elem = pt->getPointeeType();
+          if ((elem->isIntegerType() || elem->isCharType() ||
+               elem->isFloatingType() || elem->isEnumeralType() ||
+               elem->isRecordType() || elem->isPointerType()) &&
+              !elem->isDependentType() && !elem->isIncompleteType())
+            es = static_cast<unsigned long long>(
+                ctx_.getTypeSize(elem) / 8u);
+        }
+        long long offElems =
+            es && st->baseOffset % static_cast<long long>(es) == 0
+                ? st->baseOffset / static_cast<long long>(es)
+                : st->baseOffset;
+        const std::string root =
+            st->rootName.empty() ? name : st->rootName;
+        report(loc, "pointer offset " + std::to_string(offElems) +
+                        " exceeds " + extentLabel(st->origin) + " '" + root +
+                        "'");
       }
       // Uninitialized-heap reads are intentionally NOT diagnosed here:
       // writes through aliases, out-parameters and callees are not tracked
@@ -4104,6 +4276,35 @@ public:
     if (const auto *uo = dyn_cast<UnaryOperator>(e))
       if (uo->getOpcode() == UO_Deref)
         return "*" + identityKey(uo->getSubExpr());
+    return std::string();
+  }
+
+  /// Slot key a call returns when the callee is a summarized indexed getter
+  /// and that slot's pointer was already released; empty otherwise.  Ties
+  /// `q = lookup(0)` back to the `g_table[0]` slot that held the freed block.
+  std::string releasedSlotOfCall(const CallExpr *call) const {
+    if (!call)
+      return std::string();
+    const FunctionDecl *callee = call->getDirectCallee();
+    if (!callee)
+      return std::string();
+    auto it = slotGetterReturns_.find(callee->getNameAsString());
+    if (it == slotGetterReturns_.end())
+      return std::string();
+    const SlotGetterInfo &info = it->second;
+    long long index = info.constantIndex;
+    if (info.paramIndex >= 0) {
+      if (static_cast<unsigned>(info.paramIndex) >= call->getNumArgs())
+        return std::string();
+      Expr::EvalResult r;
+      if (!call->getArg(info.paramIndex)->EvaluateAsInt(r, ctx_) ||
+          !r.Val.isInt())
+        return std::string();
+      index = r.Val.getInt().getSExtValue();
+    }
+    std::string key = info.tableKey + "[" + std::to_string(index) + "]";
+    if (releasedVars_.count(key) != 0 || releasedFields_.count(key) != 0)
+      return key;
     return std::string();
   }
 
@@ -4838,6 +5039,7 @@ public:
     // an unlock or return inside one arm must not be applied to code after
     // the if. A return inside an arm is still diagnosed while it holds a lock.
     std::map<std::string, unsigned> savedLocks = heldLocks_;
+    std::set<std::string> savedTryLocks = conditionalLocks_;
     // Issue #240: traverse each arm with release updates enabled, then join
     // the arm states at the merge point. A free in one arm is a guaranteed
     // release inside that arm (so a later deref/second free is diagnosed)
@@ -4859,6 +5061,7 @@ public:
     releaseArms.push_back(s->getElse() ? elseRelease : beforeRelease);
     joinRelease(beforeRelease, releaseArms);
     heldLocks_ = savedLocks;
+    conditionalLocks_ = savedTryLocks;
     // A bare `if (x)` proves x non-zero only inside the then arm.  If that
     // arm returns, the fall-through is the false arm where x may be zero;
     // the proof may survive only when the false arm is the one that exits.
@@ -5155,7 +5358,9 @@ public:
     std::string previousFunction = currentFunction_;
     std::set<std::string> previousNulls = nullVars_;
     std::map<std::string, unsigned> previousLocks = heldLocks_;
+    std::set<std::string> previousTryLocks = conditionalLocks_;
     heldLocks_.clear(); // lock state is per function, never inherited
+    conditionalLocks_.clear();
     currentFunction_ = fd->getNameAsString();
     currentFnDecl_ = fd;
     buildDeclKeys(fd);
@@ -5559,6 +5764,7 @@ public:
     currentFunction_ = previousFunction;
     nullVars_ = previousNulls;
     heldLocks_ = previousLocks;
+    conditionalLocks_ = previousTryLocks;
     return result;
   }
 
@@ -6132,6 +6338,31 @@ public:
     std::string name = varNameOf(value);
     if (!name.empty() && allGlobals_.count(name))
       globalGetterReturns_[currentFunction_].insert(name);
+    // Indexed getter summary: `int *lookup(int i) { return g_table[i]; }`
+    // returns one slot of a global table.  The caller resolves the slot with
+    // its constant argument, so a pointer released after being stored in the
+    // table stays dangling through the helper (u2 shape).
+    if (const auto *ase = dyn_cast<ArraySubscriptExpr>(value))
+      if (const auto *base =
+              dyn_cast<DeclRefExpr>(ase->getBase()->IgnoreParenImpCasts()))
+        if (const auto *avd = dyn_cast<VarDecl>(base->getDecl()))
+          if (avd->hasGlobalStorage()) {
+            SlotGetterInfo info;
+            info.tableKey = declKey(avd);
+            bool constant = false;
+            Expr::EvalResult r;
+            if (ase->getIdx()->EvaluateAsInt(r, ctx_) && r.Val.isInt()) {
+              info.constantIndex = r.Val.getInt().getSExtValue();
+              constant = true;
+            } else if (const auto *iref = dyn_cast<DeclRefExpr>(
+                           ase->getIdx()->IgnoreParenImpCasts())) {
+              if (const auto *parm = dyn_cast<ParmVarDecl>(iref->getDecl()))
+                if (parm->getDeclContext() == currentFnDecl_)
+                  info.paramIndex = static_cast<int>(parm->getFunctionScopeIndex());
+            }
+            if (info.paramIndex >= 0 || constant)
+              slotGetterReturns_[currentFunction_] = info;
+          }
     if (name.empty())
       return true;
     FreeCallFinder finder(name);
@@ -6584,14 +6815,60 @@ public:
                   !ovd->getType()->isPointerType())
                 stackAliasOwner_[declKey(vd)] =
                     declKey(ovd);
-      if (const auto *cle = dyn_cast<CompoundLiteralExpr>(
-              init->IgnoreParenCasts()))
-        if (const auto *cat = ctx_.getAsConstantArrayType(cle->getType()))
-          compoundLiteralVars_[vd] = cat->getSize().getZExtValue();
+      // Pointer decay of a compound literal array: carry the literal's
+      // extent (minus any constant pointer offset) so constant subscripts
+      // through the named pointer stay bounded too (issue #939).  Handles
+      // chained offsets on either side, parenthesized literals and
+      // `&(int[]){...}[K]`.
+      const Expr *clInit = init->IgnoreParenCasts();
+      long long clOffset = 0;
+      while (const auto *bo = dyn_cast<BinaryOperator>(clInit)) {
+        if (bo->getOpcode() != BO_Add && bo->getOpcode() != BO_Sub)
+          break;
+        llvm::APSInt rhsConst;
+        if (knownConst(bo->getRHS(), rhsConst) && fits64(rhsConst)) {
+          long long delta = rhsConst.getSExtValue();
+          clOffset += (bo->getOpcode() == BO_Sub ? -delta : delta);
+          clInit = bo->getLHS()->IgnoreParenCasts();
+          continue;
+        }
+        llvm::APSInt lhsConst;
+        if (bo->getOpcode() == BO_Add && knownConst(bo->getLHS(), lhsConst) &&
+            fits64(lhsConst)) {
+          clOffset += lhsConst.getSExtValue();
+          clInit = bo->getRHS()->IgnoreParenCasts();
+          continue;
+        }
+        break;
+      }
+      if (const auto *uo = dyn_cast<UnaryOperator>(clInit))
+        if (uo->getOpcode() == UO_AddrOf) {
+          const Expr *sub = uo->getSubExpr()->IgnoreParenImpCasts();
+          if (const auto *ase = dyn_cast<ArraySubscriptExpr>(sub)) {
+            Expr::EvalResult r;
+            if (ase->getIdx()->EvaluateAsInt(r, ctx_) && r.Val.isInt()) {
+              clOffset += r.Val.getInt().getSExtValue();
+              clInit = ase->getBase()->IgnoreParenCasts();
+            }
+          }
+        }
+      if (const auto *cle = dyn_cast<CompoundLiteralExpr>(clInit))
+        if (const auto *cat = ctx_.getAsConstantArrayType(cle->getType())) {
+          long long ext =
+              static_cast<long long>(cat->getSize().getZExtValue()) - clOffset;
+          if (ext < 0)
+            ext = 0;
+          compoundLiteralVars_[vd] = static_cast<unsigned long long>(ext);
+        }
       if (const auto *call = dyn_cast<CallExpr>(init)) {
         if (call->getDirectCallee() &&
             functionsReturningFreed_.count(
                 call->getDirectCallee()->getNameAsString()))
+          releasedVars_.insert(declKey(vd));
+        // A getter that returns a table slot whose pointer was released
+        // hands the caller a dangling pointer (u2: `q = lookup(0); *q`).
+        if (vd->getType()->isPointerType() &&
+            !releasedSlotOfCall(call).empty())
           releasedVars_.insert(declKey(vd));
       }
     }
@@ -6669,6 +6946,9 @@ public:
         st.bytes = sit->second;
         st.origin = ExtentOrigin::Stack;
         st.decl = vd;
+        if (const auto *ref = dyn_cast<DeclRefExpr>(x->IgnoreParenImpCasts()))
+          if (const auto *src = dyn_cast<VarDecl>(ref->getDecl()))
+            st.object = src->getCanonicalDecl();
         heapAllocs_[declKey(vd)] = st;
       }
     }
@@ -6728,6 +7008,20 @@ public:
       if (sit != stackArrayExtents_.end())
         stackArrayExtents_[declKey(vd)] = sit->second;
     }
+    // An alias initialised from a pointer offset (`int *q = p + k;`) inherits
+    // the tracked extent plus the displacement, so the #909 heap bounds check
+    // still fires through q (issue #943).
+    if (conditionalDepth_ == 0 && vd->getType()->isPointerType() &&
+        vd->getInit()) {
+      if (const HeapAllocState *st = heapStateOf(vd->getInit())) {
+        if (st->bytes >= 0 || st->provenanceLost) {
+          HeapAllocState copied = *st;
+          copied.decl = vd;
+          heapAllocs_[declKey(vd)] = copied;
+          identityAllocs_[identityKeyForDecl(vd)] = copied;
+        }
+      }
+    }
     if (report_ && vd->getInit() && conditionalDepth_ == 0)
       noteInteriorAlias(declKey(vd), vd->getInit());
     // A heap factory (`return malloc(N)`) gives the call result a proven
@@ -6742,6 +7036,7 @@ public:
           st.bytes = cit->second;
           st.origin = ExtentOrigin::Heap;
           st.decl = vd;
+          st.object = vd->getCanonicalDecl();
           heapAllocs_[declKey(vd)] = st;
         }
       }
@@ -6761,6 +7056,7 @@ public:
           st.bytes = -1;
           st.origin = ExtentOrigin::Heap;
           st.decl = vd;
+          st.object = vd->getCanonicalDecl();
           heapAllocs_[declKey(vd)] = st;
           summaryOwnedVars_.insert(declKey(vd));
           break;
@@ -6768,6 +7064,20 @@ public:
       }
     }
     return true;
+  }
+
+  // The controlling expression of a `_Generic` selection is not evaluated
+  // (C11 6.5.1.1p2), so an out-of-bounds access in it is not a violation
+  // (issue #967).  Only the selected association is evaluated; an
+  // out-of-bounds constant in an unselected arm is not an access either
+  // (issue #941).
+  bool TraverseGenericSelectionExpr(GenericSelectionExpr *op) {
+    if (!report_ || op->isResultDependent())
+      return RecursiveASTVisitor::TraverseGenericSelectionExpr(op);
+    bool r = true;
+    if (Expr *sel = op->getResultExpr())
+      r &= TraverseStmt(sel);
+    return r;
   }
 
   bool TraverseBinaryOperator(BinaryOperator *op) {
@@ -6785,8 +7095,17 @@ public:
     bool removed = !condVar.empty() && nullVars_.erase(condVar) > 0;
     if (removed)
       nonNullBranch_ = condVar;
+    // A constant left operand that decides the result makes the right operand
+    // unevaluated: `0 && a[10]`, `1 || a[10]`.  Traversing it rejected valid C.
+    bool shortCircuits = false;
+    Expr::EvalResult er;
+    if (op->getLHS()->EvaluateAsInt(er, ctx_) && er.Val.isInt()) {
+      bool zero = er.Val.getInt().isZero();
+      shortCircuits = (op->getOpcode() == BO_LAnd) ? zero : !zero;
+    }
     bool r = TraverseStmt(op->getLHS());
-    r &= TraverseStmt(op->getRHS());
+    if (!shortCircuits)
+      r &= TraverseStmt(op->getRHS());
     nonNullBranch_ = saved;
     if (removed)
       nullVars_.insert(condVar);
@@ -6806,10 +7125,23 @@ public:
     bool wasReleased = !condVar.empty() && releasedVars_.erase(condVar) > 0;
     if (removed || wasReleased)
       nonNullBranch_ = condVar;
+    // With a constant condition only the selected arm is evaluated: the other
+    // arm is unevaluated and its constants must not be rejected (issue #941).
+    bool knownCond = false;
+    bool condTrue = false;
+    Expr::EvalResult er;
+    if (op->getCond()->EvaluateAsInt(er, ctx_) && er.Val.isInt()) {
+      knownCond = true;
+      condTrue = !er.Val.getInt().isZero();
+    }
     bool r = TraverseStmt(op->getCond());
-    r &= TraverseStmt(op->getTrueExpr());
-    nonNullBranch_.clear();
-    r &= TraverseStmt(op->getFalseExpr());
+    if (!knownCond || condTrue)
+      r &= TraverseStmt(op->getTrueExpr());
+    if (!knownCond || !condTrue) {
+      if (!knownCond)
+        nonNullBranch_.clear();
+      r &= TraverseStmt(op->getFalseExpr());
+    }
     nonNullBranch_ = saved;
     if (removed)
       nullVars_.insert(condVar);
@@ -7390,15 +7722,25 @@ public:
                     op->getType()->isIntegerType() &&
                     op->getLHS()->getType()->isPointerType();
     if ((relational || subtract) && ld && rd && ld != rd) {
-      auto isObject = [&](const VarDecl *vd) {
+      // Compare the underlying object identities, not the pointer variables
+      // that spell them: `p` and `p + 4` both point into the same array.
+      auto objectOf = [&](const VarDecl *vd) -> const VarDecl * {
         if (!vd)
-          return false;
+          return nullptr;
         if (ctx_.getAsConstantArrayType(vd->getType()))
-          return true;
+          return vd->getCanonicalDecl();
         auto it = heapAllocs_.find(declKey(vd));
-        return it != heapAllocs_.end() && it->second.decl == vd;
+        if (it != heapAllocs_.end() && it->second.decl == vd &&
+            it->second.object)
+          return it->second.object->getCanonicalDecl();
+        if (const HeapAllocState *st = heapStateOfVar(vd))
+          if (st->decl == vd && st->object)
+            return st->object->getCanonicalDecl();
+        return nullptr;
       };
-      if (isObject(ld) && isObject(rd))
+      const VarDecl *lo = objectOf(ld);
+      const VarDecl *ro = objectOf(rd);
+      if (lo && ro && lo != ro)
         report(op->getBeginLoc(),
                std::string(relational ? "relational comparison" :
                                         "pointer subtraction") +
@@ -7452,6 +7794,52 @@ public:
           // for the verified `p = reallocTemp` rebind, which carries the new
           // allocation's extent (set above).
           auto hit = heapAllocs_.find(declKey(vd));
+          // Issue #962: alias assignments and compound pointer steps must
+          // carry the allocation identity with the displacement applied.
+          // `q = p;` inherits p's extent; `q += K` / `q -= K` (and the
+          // equivalent `q = &p[K]`) shifts the base offset instead of
+          // erasing the extent and leaving the alias unchecked.
+          bool keptExtent = false;
+          if (op->getOpcode() == BO_AddAssign ||
+              op->getOpcode() == BO_SubAssign) {
+            QualType lty = op->getLHS()->getType();
+            const auto *pt = lty->getAs<PointerType>();
+            llvm::APSInt k;
+            if (pt && knownConst(op->getRHS(), k) && fits64(k) &&
+                !pt->getPointeeType()->isVoidType() &&
+                !pt->getPointeeType()->isIncompleteType()) {
+              const HeapAllocState *cur = heapStateOf(lhs);
+              if (!cur)
+                cur = heapStateOfVar(vd);
+              unsigned long long es =
+                  ctx_.getTypeSize(pt->getPointeeType()) / 8u;
+              if (cur && cur->bytes >= 0 && es) {
+                long long n = k.getSExtValue();
+                if (op->getOpcode() == BO_SubAssign)
+                  n = -n;
+                HeapAllocState st = *cur;
+                st.decl = vd;
+                st.baseOffset += n * static_cast<long long>(es);
+                heapAllocs_[declKey(vd)] = st;
+                identityAllocs_[identityKeyForDecl(vd)] = st;
+                keptExtent = true;
+              }
+            }
+          } else if (op->getOpcode() == BO_Assign) {
+            const HeapAllocState *rs = heapStateOf(op->getRHS());
+            if (!rs)
+              if (const auto *rref =
+                      dyn_cast<DeclRefExpr>(stripStmtExpr(op->getRHS())))
+                if (const auto *rvd = dyn_cast<VarDecl>(rref->getDecl()))
+                  rs = heapStateOfVar(rvd);
+            if (rs && rs->bytes >= 0 && !rs->provenanceLost) {
+              HeapAllocState st = *rs;
+              st.decl = vd;
+              heapAllocs_[declKey(vd)] = st;
+              identityAllocs_[identityKeyForDecl(vd)] = st;
+              keptExtent = true;
+            }
+          }
           bool isReallocRebind =
               !reallocRebindOwner_.empty() &&
               reallocRebindOwner_ == declKey(vd) &&
@@ -7480,7 +7868,7 @@ public:
             isReallocRebind = true;
           }
           if (hit != heapAllocs_.end() && hit->second.decl == vd &&
-              !isReallocRebind) {
+              !isReallocRebind && !keptExtent) {
             heapAllocs_.erase(hit);
             identityAllocs_.erase(identityKeyForDecl(vd));
           }
@@ -7504,7 +7892,7 @@ public:
             arrayVar = vd;
             indexExpr = rhs;
           }
-      if (arrayVar && indexExpr) {
+      if (arrayVar && indexExpr && !isUnevaluatedSizeofOperand(op)) {
         Expr::EvalResult r;
         if (indexExpr->EvaluateAsInt(r, ctx_) && r.Val.isInt()) {
           long long offset = r.Val.getInt().getSExtValue();
@@ -7599,6 +7987,12 @@ public:
         }
         releasedFields_.erase(lhsVarName);
       }
+      // `q = lookup(0)` (a plain assignment, not a declaration) inherits the
+      // release of the table slot the summarized getter returns.
+      if (lhsVar && lhsVar->getType()->isPointerType())
+        if (const auto *rhsCall = dyn_cast<CallExpr>(rhsExpr))
+          if (!releasedSlotOfCall(rhsCall).empty())
+            releasedVars_.insert(declKey(lhsVar));
       // Ownership bookkeeping for summarized allocators: rebinding drops the
       // old allocation obligation, storing through a global/field lets the
       // pointer escape, and assigning a fresh owned call starts a new one.
@@ -8391,18 +8785,20 @@ public:
             auto reverse = std::make_pair(mutex, held.first);
             auto rit = lockOrders_.find(reverse);
             // The opposite order may have been recorded by an earlier function
-            // (or by this function in a previous traversal); either direction
-            // is evidence of a lock-order inversion.
-            if (rit != lockOrders_.end() && rit->second != currentFunction_)
+            // or by another path in this function; either direction is
+            // evidence of a lock-order inversion.
+            if (rit != lockOrders_.end())
               warnAt(call->getBeginLoc(),
                      "inconsistent lock order: '" + mutex + "' and '" +
                          held.first +
-                         "' are acquired in opposite orders by different "
-                         "functions; potential deadlock");
+                         "' are acquired in opposite orders; potential "
+                         "deadlock");
             if (!lockOrders_.count(order))
               lockOrders_[order] = currentFunction_;
           }
           ++heldLocks_[mutex];
+        } else if (isMutexTryLockCall(rawName)) {
+          conditionalLocks_.insert(mutex);
         } else if (isMutexUnlockCall(rawName)) {
           auto it = heldLocks_.find(mutex);
           auto endsWith = [](const std::string &s, const char *suffix) {
@@ -8412,12 +8808,19 @@ public:
           };
           bool isRaiiUnlockMethod = endsWith(currentFunction_, "_drop") ||
                                     endsWith(currentFunction_, "_unlock");
-          if (it == heldLocks_.end() && !isRaiiUnlockMethod)
-            warnAt(call->getBeginLoc(),
-                   "mutex '" + mutex + "' is unlocked without a matching "
-                                        "lock in this function");
-          else if (it != heldLocks_.end() && --it->second == 0)
+          if (it == heldLocks_.end()) {
+            if (isRaiiUnlockMethod) {
+              // Scope-bound RAII unlock method.
+            } else if (conditionalLocks_.count(mutex)) {
+              conditionalLocks_.erase(mutex);
+            } else {
+              warnAt(call->getBeginLoc(),
+                     "mutex '" + mutex + "' is unlocked without a matching "
+                                          "lock in this function");
+            }
+          } else if (--it->second == 0) {
             heldLocks_.erase(it);
+          }
         }
       }
     }
@@ -9938,6 +10341,32 @@ public:
             markReleased(an);
         }
       }
+      // Cross-TU ownership release of a by-value struct's pointer field:
+      // the callee frees `b.p`, so the caller's field is dangling afterwards.
+      for (const auto &target : calleeNames(call, callee)) {
+        auto fit = summaryFreesFields_.find(target);
+        if (fit == summaryFreesFields_.end())
+          continue;
+        for (const auto &slotPaths : fit->second) {
+          const int idx = slotPaths.first;
+          if (idx < 0 || (unsigned)idx >= call->getNumArgs())
+            continue;
+          const std::string base = lvalueKey(call->getArg((unsigned)idx));
+          if (base.empty())
+            continue;
+          for (const std::string &path : slotPaths.second) {
+            if (path.empty())
+              continue;
+            const std::string fkey = base + "." + path;
+            if (releasedFields_.count(fkey) || releasedVars_.count(fkey))
+              report(call->getBeginLoc(),
+                     "double free after call to '" + target +
+                         "' which frees its argument");
+            else
+              releasedFields_.insert(fkey);
+          }
+        }
+      }
       // Cross-TU ownership transfer: the callee takes ownership of the
       // argument, so any later use in this TU is a use-after-transfer and a
       // second transfer is an invalid duplicate move.
@@ -10002,13 +10431,19 @@ public:
               call->getArg(2)->IgnoreParenImpCasts()))
         if (const auto *nd = dyn_cast<NamedDecl>(ref->getDecl()))
           entry = nd->getNameAsString();
-      if (!entry.empty()) {
+      if (!entry.empty() && countedThreadEntrySites_.insert(call).second) {
         ++threadEntryCounts_[entry];
         threadEntryLocs_[entry] = call->getBeginLoc();
       }
     }
-    if (name == "pthread_create" && call->getNumArgs() >= 4) {
-      const Expr *arg = call->getArg(3)->IgnoreParenImpCasts();
+    const int spawnArg = name == "pthread_create"
+                             ? 3
+                             : (name == "thread_start" ||
+                                name == "thrd_create")
+                                   ? 2
+                                   : -1;
+    if (spawnArg >= 0 && call->getNumArgs() > (unsigned)spawnArg) {
+      const Expr *arg = call->getArg(spawnArg)->IgnoreParenImpCasts();
       const Expr *borrowed = arg;
       if (const auto *uo = dyn_cast<UnaryOperator>(arg))
         if (uo->getOpcode() == UO_AddrOf)
@@ -10031,8 +10466,10 @@ public:
           std::string argName = declKey(vd);
           if (name == "pthread_create" && !report_ &&
               !literalAddressOfLocal) {
-            ++threadSharedArgCounts_[argName];
-            threadSharedArgLocs_[argName] = call->getBeginLoc();
+            if (countedThreadSharedArgSites_.insert(call).second) {
+              ++threadSharedArgCounts_[argName];
+              threadSharedArgLocs_[argName] = call->getBeginLoc();
+            }
           } else if (name == "pthread_create" && report_ &&
                      !literalAddressOfLocal &&
                      threadSharedArgCounts_[argName] >= 2 &&
@@ -10050,8 +10487,52 @@ public:
     return true;
   }
 
+  /// True when the subscript is only the operand of `&` (`&a[N]`), which
+  /// forms the one-past pointer without accessing an element.
+  bool isOnePastAddressOperand(const ArraySubscriptExpr *sub) const {
+    DynTypedNode cur = DynTypedNode::create(*sub);
+    for (int depth = 0; depth < 4; ++depth) {
+      DynTypedNodeList parents = ctx_.getParents(cur);
+      if (parents.empty())
+        return false;
+      const DynTypedNode &parent = *parents.begin();
+      if (const auto *paren = parent.get<ParenExpr>()) {
+        cur = DynTypedNode::create(*paren);
+        continue;
+      }
+      if (const auto *uo = parent.get<UnaryOperator>())
+        return uo->getOpcode() == UO_AddrOf;
+      return false;
+    }
+    return false;
+  }
+
+  /// True when `e` is part of an unevaluated `sizeof`/`_Alignof` operand
+  /// (C11 6.5.3.4p2, 6.5.3.4p3): the operand is not evaluated, so an
+  /// out-of-bounds subscript there is not an access.
+  bool isUnevaluatedSizeofOperand(const Expr *e) const {
+    DynTypedNode cur = DynTypedNode::create(*e);
+    for (int depth = 0; depth < 64; ++depth) {
+      DynTypedNodeList parents = ctx_.getParents(cur);
+      if (parents.empty())
+        return false;
+      const DynTypedNode &parent = *parents.begin();
+      if (const auto *ue = parent.get<UnaryExprOrTypeTraitExpr>())
+        return ue->getKind() == UETT_SizeOf ||
+               ue->getKind() == UETT_AlignOf ||
+               ue->getKind() == UETT_PreferredAlignOf;
+      const auto *pe = parent.get<Expr>();
+      if (!pe)
+        return false;
+      cur = DynTypedNode::create(*pe);
+    }
+    return false;
+  }
+
   bool VisitArraySubscriptExpr(ArraySubscriptExpr *subscript) {
     if (!report_)
+      return true;
+    if (isUnevaluatedSizeofOperand(subscript))
       return true;
     // A runtime index into an array whose constant-index element was already
     // released may select the stale slot.  Fail closed in STRICT, warn in
@@ -10236,20 +10717,71 @@ public:
       }
     if (compExtent) {
       long long ci = 0;
-      if (evalIndexValue(subscript->getIdx(), ci) && ci >= 0 &&
-          (unsigned long long)ci >= compExtent)
-        report(subscript->getBeginLoc(),
-               "array index " + std::to_string(ci) +
-                   " exceeds compound literal of length " +
-                   std::to_string(compExtent));
+      if (evalIndexValue(subscript->getIdx(), ci)) {
+        if (ci >= 0 && (unsigned long long)ci >= compExtent)
+          report(subscript->getBeginLoc(),
+                 "array index " + std::to_string(ci) +
+                     " exceeds compound literal of length " +
+                     std::to_string(compExtent));
+      } else if (const auto *bref = dyn_cast<DeclRefExpr>(base)) {
+        if (const auto *bvd = dyn_cast<VarDecl>(bref->getDecl())) {
+          if (compoundLiteralVars_.count(bvd)) {
+            // The AST knows the exact extent after any constant-expression
+            // offsets/casts; hand it to the rewriter for the runtime guard
+            // instead of relying on the token matcher's pattern list.
+            SourceManager &sm = ctx_.getSourceManager();
+            SourceLocation ib = subscript->getIdx()->getBeginLoc();
+            SourceLocation rb = subscript->getRBracketLoc();
+            if (ib.isValid() && rb.isValid() && !ib.isMacroID() &&
+                !rb.isMacroID() &&
+                sm.getFileID(ib) == sm.getMainFileID() &&
+                sm.getFileID(rb) == sm.getMainFileID()) {
+              CheckedBoundsSite site;
+              site.indexBegin = sm.getFileOffset(ib);
+              site.indexEnd = sm.getFileOffset(rb);
+              site.close = sm.getFileOffset(rb);
+              site.count = std::to_string(compExtent);
+              site.name = bvd->getNameAsString();
+              boundsSites_.push_back(std::move(site));
+            }
+          }
+        }
+      }
     }
     QualType baseType = base->getType();
     const auto *arrayType = ctx_.getAsConstantArrayType(baseType);
     if (!arrayType)
       return true;
     long long signedIndex = 0;
-    if (!evalIndexValue(subscript->getIdx(), signedIndex))
+    if (!evalIndexValue(subscript->getIdx(), signedIndex)) {
+      // A dynamic subscript into a fixed-size array member (`p->arr[i]`,
+      // `a.arr[i]`) has no standalone binding for the token-level pass to
+      // guard, so record the site here where the member's extent is exact
+      // (issue #987).  Multi-dimensional member rows (`p->m[i][j]`) walk
+      // back to the same member root.
+      const Expr *root = base;
+      while (const auto *row = dyn_cast<ArraySubscriptExpr>(root))
+        root = row->getBase()->IgnoreParenImpCasts();
+      if (const auto *member = dyn_cast<MemberExpr>(root)) {
+        if (const auto *field = dyn_cast<FieldDecl>(member->getMemberDecl())) {
+          SourceManager &sm = ctx_.getSourceManager();
+          SourceLocation ib = subscript->getIdx()->getBeginLoc();
+          SourceLocation rb = subscript->getRBracketLoc();
+          if (ib.isValid() && rb.isValid() && !ib.isMacroID() &&
+              !rb.isMacroID() && sm.getFileID(ib) == sm.getMainFileID() &&
+              sm.getFileID(rb) == sm.getMainFileID()) {
+            CheckedBoundsSite site;
+            site.indexBegin = sm.getFileOffset(ib);
+            site.indexEnd = sm.getFileOffset(rb);
+            site.close = sm.getFileOffset(rb);
+            site.count = std::to_string(arrayType->getSize().getZExtValue());
+            site.name = field->getNameAsString();
+            boundsSites_.push_back(std::move(site));
+          }
+        }
+      }
       return true;
+    }
     if (signedIndex < 0) {
       report(subscript->getBeginLoc(),
              "array index " + std::to_string(signedIndex) + " is negative");
@@ -10258,6 +10790,8 @@ public:
     unsigned long long extent = arrayType->getSize().getZExtValue();
     unsigned long long value = static_cast<unsigned long long>(signedIndex);
     if (value >= extent) {
+      if (value == extent && isOnePastAddressOperand(subscript))
+        return true;
       std::string name = varNameOf(subscript->getBase());
       if (name.empty())
         name = lvalueKey(subscript->getBase());
@@ -10436,6 +10970,7 @@ private:
   // a duplicate Op::Mul guard on the same `n * sizeof(T)` expression.
   std::set<unsigned> allocExtentExprLocs_;
   std::vector<CheckedPointerSite> pointerSites_;
+  std::vector<CheckedBoundsSite> boundsSites_;
   std::vector<CheckedAllocSite> allocSites_;
   std::vector<CheckedAllocSite> freeSites_;
   std::set<unsigned> handledReallocs_;
@@ -10516,6 +11051,9 @@ private:
   // update because they were also assigned a plain/runtime value.
   std::set<std::string> nonConstantAssignedVars_;
   std::set<std::string> functionsReturningFreed_;
+  /// Single-return getters that return one slot of a global table (see
+  /// SlotGetterInfo).  Filled by the collect pass, consumed by the checker.
+  std::map<std::string, SlotGetterInfo> slotGetterReturns_;
   std::set<std::string> nullReturningFunctions_;
   std::set<std::pair<std::string, unsigned>> derefParams_;
   std::set<std::pair<std::string, unsigned>> nullTolerantParams_;
@@ -10534,6 +11072,9 @@ private:
   // the nesting orders observed across functions (outer -> inner). The latter
   // catches opposite acquisition orders, a classic lock-order deadlock.
   std::map<std::string, unsigned> heldLocks_;
+  // Mutexes acquired through a try-lock / timed-lock: held only on the
+  // success path, so they balance an unlock without being reported as leaks.
+  std::set<std::string> conditionalLocks_;
   std::map<std::pair<std::string, std::string>, std::string> lockOrders_;
   std::set<std::string> provenanceInts_;
   // Interprocedural allocation extents: callee name -> param index -> bytes,
@@ -10573,6 +11114,11 @@ private:
   std::map<std::string, SourceLocation> threadEntryLocs_;
   std::map<std::string, int> threadSharedArgCounts_;
   std::map<std::string, SourceLocation> threadSharedArgLocs_;
+  // Call sites already counted. The collection pass runs multiple rounds to
+  // reach a fixpoint; without this a single pthread_create call is counted
+  // once per round and defeats the ">= 2" guards (#886).
+  std::set<const CallExpr *> countedThreadEntrySites_;
+  std::set<const CallExpr *> countedThreadSharedArgSites_;
   bool tuHasLockCalls_ = false;
   const FunctionDecl *currentFnDecl_ = nullptr;
   std::string currentFunction_;
@@ -10620,6 +11166,10 @@ public:
   // function -> argument slots whose ownership leaves the caller, and
   // functions whose return value is a fresh allocation owned by the caller.
   std::map<std::string, std::set<int>> summaryTransfers_;
+  // Function -> by-value struct argument slot -> pointer field paths the
+  // callee releases (e.g. `release_box(b)` frees `b.p`).
+  std::map<std::string, std::map<int, std::set<std::string>>>
+      summaryFreesFields_;
   std::set<std::string> summaryAllocReturns_;
   // Report pass only: locals holding an allocation returned by a summarized
   // allocator, checked for a leak at the end of the owning function.
@@ -11467,6 +12017,7 @@ void checkAstSafety(
   // A prior TU must not leak its sites into this one.
   setCheckedArithmeticSites({});
   setCheckedPointerSites({});
+  setCheckedBoundsSites({});
   bool needNativeArithmetic =
       !backendSanitizesSignedOverflow(backendArgs);
 
@@ -11646,6 +12197,9 @@ void checkAstSafety(
   for (const auto &kv : siblingSummaries) {
     check.userFrees_[kv.first].insert(kv.second.freesArgs.begin(),
                                       kv.second.freesArgs.end());
+    for (const auto &field : kv.second.freesFields)
+      check.summaryFreesFields_[kv.first][field.first].insert(
+          field.second.begin(), field.second.end());
     if (!kv.second.takesOwnershipArgs.empty())
       check.summaryTransfers_[kv.first] = kv.second.takesOwnershipArgs;
     if (kv.second.returnsOwned)
@@ -11660,6 +12214,7 @@ void checkAstSafety(
   check.freedGlobals_ = collect.freedGlobals_;
   check.atexitFunctions_ = collect.atexitFunctions_;
   check.globalGetterReturns_ = collect.globalGetterReturns_;
+  check.setSlotGetterReturns(collect.slotGetterReturns());
   check.globalAllocPointsTo_ = collect.globalAllocPointsTo_;
   check.allocIdentityMembers_ = collect.allocIdentityMembers_;
   check.varAllocIdentity_ = collect.varAllocIdentity_;
@@ -11694,6 +12249,7 @@ void checkAstSafety(
   if (needNativeArithmetic)
     setCheckedArithmeticSites(check.takeArithmeticSites());
     setCheckedPointerSites(check.takePointerSites());
+  setCheckedBoundsSites(check.takeBoundsSites());
   setCheckedAllocSites(check.takeAllocSites());
   setCheckedFreeSites(check.takeFreeSites());
 

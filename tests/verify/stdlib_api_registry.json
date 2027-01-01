@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "description": "Registry of stdlib modernization workstreams that add public C+ stdlib APIs. Used by run_stdlib_api_verification.py to check that every landed public API surface has automated tests and that those tests pass.",
+  "workstreams": [
+    {
+      "id": "CPLU-247",
+      "title": "string std::string-parity API (phases 2-5)",
+      "pr": 995,
+      "headers": [
+        "stdlib/string.hp",
+        "stdlib/ctl/string.hp"
+      ],
+      "tests": [
+        "tests/stdlib/string_modern_test.cp",
+        "tests/cases/ctl_string_api.cp"
+      ],
+      "api_terms": [
+        "string_view",
+        "substr_new",
+        "at_checked",
+        "read_line",
+        "find_first_of",
+        "find_last_of",
+        "find_first_not_of",
+        "find_last_not_of",
+        "starts_with",
+        "ends_with",
+        "shrink_to_fit"
+      ],
+      "commands": [
+        {
+          "id": "string_modern_test",
+          "command": [
+            "sh",
+            "tests/stdlib/run_stdlib_tests.sh",
+            "string_modern_test"
+          ],
+          "env": {
+            "CPLUS_BIN": "{cplus}"
+          },
+          "timeout": 600
+        },
+        {
+          "id": "ctl_string_api",
+          "command": [
+            "sh",
+            "tests/run_tests.sh",
+            "ctl_string_api"
+          ],
+          "env": {
+            "CPLUS_BIN": "{cplus}"
+          },
+          "timeout": 300
+        }
+      ]
+    },
+    {
+      "id": "CPLU-256",
+      "title": "iterator and algorithm layers",
+      "pr": 996,
+      "headers": [
+        "stdlib/iterator.hp",
+        "stdlib/algorithm.hp"
+      ],
+      "tests": [
+        "tests/stdlib/iterator_algorithms_test.cp",
+        "tests/cases/range_for_header_class.cp"
+      ],
+      "api_terms": [
+        "iter",
+        "riter",
+        "citer",
+        "criter",
+        "iter_distance",
+        "alg_sort",
+        "alg_find",
+        "alg_count",
+        "alg_reverse",
+        "alg_binary_search",
+        "alg_accumulate"
+      ],
+      "commands": [
+        {
+          "id": "iterator_algorithms_test",
+          "command": [
+            "sh",
+            "tests/stdlib/run_stdlib_tests.sh",
+            "iterator_algorithms_test"
+          ],
+          "env": {
+            "CPLUS_BIN": "{cplus}"
+          },
+          "timeout": 600
+        },
+        {
+          "id": "range_for_header_class",
+          "command": [
+            "sh",
+            "tests/run_tests.sh",
+            "range_for_header_class"
+          ],
+          "env": {
+            "CPLUS_BIN": "{cplus}"
+          },
+          "timeout": 300
+        }
+      ]
+    },
+    {
+      "id": "CPLU-258",
+      "title": "concurrency, threading and atomics primitives",
+      "pr": 993,
+      "headers": [
+        "stdlib/thread.hp",
+        "stdlib/advanced_atomic.hp"
+      ],
+      "tests": [
+        "tests/stdlib/concurrency_api_test.cp",
+        "tests/compiler/data_race/cases/safe_atomic_struct_member.c"
+      ],
+      "api_terms": [
+        "mutex",
+        "guard",
+        "condvar",
+        "thread",
+        "recursive_mutex",
+        "timed_mutex",
+        "shared_mutex",
+        "unique_lock",
+        "shared_lock",
+        "semaphore",
+        "latch",
+        "barrier",
+        "once_flag",
+        "future_int",
+        "promise_int",
+        "stop_token",
+        "atomic_int32",
+        "atomic_uint64",
+        "atomic_ptr",
+        "atomic_flag"
+      ],
+      "commands": [
+        {
+          "id": "concurrency_api_test",
+          "command": [
+            "sh",
+            "tests/stdlib/run_stdlib_tests.sh",
+            "concurrency_api_test"
+          ],
+          "env": {
+            "CPLUS_BIN": "{cplus}"
+          },
+          "timeout": 600
+        }
+      ]
+    }
+  ]
+}

@@ -55,7 +55,7 @@ int main(void) {
 
     /* E1: truncation at STDLIB_ERROR_SIZE-1 (fits) and at/over the boundary. */
     {
-        error err = error();
+        Error err = Error();
         char msg[STDLIB_ERROR_SIZE + 64];
         int n;
         int all_ok = 1;
@@ -93,7 +93,7 @@ int main(void) {
 
     /* E2: repeated reset/set, long-then-short tail, clean category/code. */
     {
-        error err = error();
+        Error err = Error();
         char msg_e2[STDLIB_ERROR_SIZE];
         int all_ok = 1;
         int i;
@@ -147,7 +147,7 @@ int main(void) {
 
     /* E4: category mapping for every exit code + explicit override + names. */
     {
-        error err = error();
+        Error err = Error();
         int all_ok = 1;
         g_cb_calls = 0;
         g_cb_cat = -1;
@@ -212,7 +212,7 @@ int main(void) {
 
     /* E5: status/exit-code mapping survives category overrides and reset. */
     {
-        error err = error();
+        Error err = Error();
         int all_ok = 1;
         err.set_category(STDLIB_CATEGORY_RANGE, CPLUS_EXIT_IO, "mapped");
         if (err.code() != (int)CPLUS_EXIT_IO ||

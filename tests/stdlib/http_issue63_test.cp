@@ -116,7 +116,7 @@ static int pipe_bytes(int fd) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     http global = http(&err);
     char body[4096];
     char url[160];

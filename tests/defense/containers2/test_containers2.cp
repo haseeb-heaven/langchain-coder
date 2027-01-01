@@ -630,7 +630,7 @@ static int fam_memory(void) {
         void *dst = (void *)0;
         void *alias;
         unsigned long long old_token;
-        error err = error();
+        Error err = Error();
         if (src == (void *)0)
             return 0;
         old_token = stdlib_alloc_generation(src);

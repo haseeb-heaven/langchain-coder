@@ -6,7 +6,7 @@
 #include "stdlib/collections.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int value = 0;
 
     intmap m = intmap();

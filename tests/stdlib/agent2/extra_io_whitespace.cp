@@ -48,7 +48,7 @@
 #define EW_SAME_double(v, s) (memcmp(&(v), &(s), sizeof(v)) == 0)
 
 int main(void) {
-    error ew_err = error();
+    Error ew_err = Error();
     int ew_st;
     int ew_ok;
     int ew_checks = 0;

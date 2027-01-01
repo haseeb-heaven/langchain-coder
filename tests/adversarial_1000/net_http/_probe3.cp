@@ -16,7 +16,7 @@ int main(void) {
     CURLUcode rc;
     int i;
     http_headers hh = http_headers();
-    error e = error();
+    Error e = Error();
     char *p;
     const char *line;
 

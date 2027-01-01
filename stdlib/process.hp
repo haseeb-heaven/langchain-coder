@@ -1,0 +1,966 @@
+/* C+ standard library: process environment, child processes and unnamed pipes.
+ *
+ * C++-flavoured RAII handles over the POSIX process primitives:
+ *   Environment env = Environment();        // stateless process environment
+ *   env.set(&name, &value, &err);
+ *
+ *   Process child = Process("/bin/echo");  // never runs a shell by default
+ *   child.set_arguments(2, arguments, &err);
+ *   child.set_working_directory("/tmp", &err);
+ *   child.start(&err);
+ *   child.wait(&err);
+ *   int code = child.exit_code();
+ *
+ *   Pipe pipe = Pipe(); pipe.open(&err); pipe.write("x", 1, &err);
+ *   int n = pipe.read(buffer, sizeof(buffer), &err);
+ *
+ * Platform isolation: the POSIX implementation lives behind one internal
+ * guard; on Windows and WASI the same surface compiles and every fallible
+ * operation reports CPLUS_EXIT_UNSUPPORTED instead of failing to build.
+ *
+ * Ownership: Process owns copies of the executable, every argument and the
+ * working directory; drop() terminates and reaps a still-running child and
+ * releases all owned memory.  Pipe owns its two descriptors and drop() closes
+ * them.  Environment values live in the process-global environment, never in
+ * the Environment handle (C+ has no static members, so an Environment handle
+ * is a state-free facade over getenv/setenv/unsetenv).
+ *
+ * See docs/stdlib/PROCESS_ENVIRONMENT_SIGNAL.md for the full contract:
+ * descriptor inheritance, broken pipes, timeouts and child ownership.
+ */
+#ifndef CPLUS_STD_PROCESS_HP
+#define CPLUS_STD_PROCESS_HP
+
+#include <errno.h>
+#include <limits.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "cplus/cplus.h"
+#include "stdlib/error.hp"
+#include "stdlib/string.hp"
+
+#if !defined(_WIN32) && !defined(__wasi__)
+#define CPLUS_STDLIB_POSIX_PROCESS 1
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#else
+#define CPLUS_STDLIB_POSIX_PROCESS 0
+#endif
+
+static inline const char *stdlib_process_error_text(int code) {
+    switch (code) {
+    case EINVAL: return "invalid argument";
+    case ENOENT: return "no such file or directory";
+    case EACCES: return "permission denied";
+    case EPERM: return "operation not permitted";
+    case EINTR: return "interrupted system call";
+    case EPIPE: return "broken pipe";
+    case ECHILD: return "no child processes";
+    case ESRCH: return "no such process";
+    case EAGAIN: return "resource temporarily unavailable";
+    case ENOMEM: return "out of memory";
+    default: return "system call failed";
+    }
+}
+
+/* Owned copy through the checked allocator; NULL on NULL input or OOM. */
+static inline char *stdlib_process_copy_text(const char *text) {
+    size_t length;
+    char *copy;
+    if (text == NULL)
+        return NULL;
+    length = strlen(text);
+    if (length >= STDLIB_ALLOC_LIMIT)
+        return NULL;
+    copy = (char *)stdlib_alloc(length + 1u);
+    if (copy == NULL)
+        return NULL;
+    if (length > 0)
+        memcpy(copy, text, length);
+    copy[length] = '\0';
+    return copy;
+}
+
+/* -------------------------------------------------------------------------
+ * Environment: read and modify the process-global environment.
+ *
+ * C+ has no static class members, so Environment is a state-free handle: an
+ * `Environment` object holds no data and its methods call getenv/setenv/
+ * unsetenv for the whole process.  Keys and values use the owning C+ `string`
+ * type; `get` writes the value into a caller-owned string.
+ * ------------------------------------------------------------------------- */
+class Environment {
+public:
+    Environment(void) {
+    }
+
+    /* 1 when the variable is present (even with an empty value), else 0. */
+    int contains(string *name) {
+        const char *key;
+        if (name == NULL) {
+            stdlib_note(STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                        "Environment::contains: null name");
+            return 0;
+        }
+        key = string_c_str(name);
+        if (key[0] == '\0')
+            return 0;
+        return getenv(key) != NULL ? 1 : 0;
+    }
+
+    /* Copy the value of `name` into `out`.  STDLIB_FAIL with the error record
+     * set when the variable is unset or `out` cannot grow. */
+    int get(string *name, string *out, Error *err) {
+        const char *key;
+        const char *value;
+        error_reset(err);
+        if (name == NULL || out == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Environment::get: null name or output");
+            return STDLIB_FAIL;
+        }
+        key = string_c_str(name);
+        if (key[0] == '\0') {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Environment::get: empty variable name");
+            return STDLIB_FAIL;
+        }
+        value = getenv(key);
+        if (value == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_IO,
+                           "Environment::get: variable is not set");
+            return STDLIB_FAIL;
+        }
+        string_clear(out);
+        if (string_append(out, value) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Environment::get: output string allocation failed");
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+    }
+
+    int set(string *name, string *value, Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        const char *key;
+        const char *text;
+        if (name == NULL || value == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Environment::set: null name or value");
+            return STDLIB_FAIL;
+        }
+        key = string_c_str(name);
+        text = string_c_str(value);
+        if (key[0] == '\0' || strchr(key, '=') != NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Environment::set: invalid variable name");
+            return STDLIB_FAIL;
+        }
+        if (setenv(key, text, 1) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+#else
+        (void)name;
+        (void)value;
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Environment::set: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    int unset(string *name, Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        const char *key;
+        if (name == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Environment::unset: null name");
+            return STDLIB_FAIL;
+        }
+        key = string_c_str(name);
+        if (key[0] == '\0' || strchr(key, '=') != NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Environment::unset: invalid variable name");
+            return STDLIB_FAIL;
+        }
+        if (unsetenv(key) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+#else
+        (void)name;
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Environment::unset: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+};
+
+/* -------------------------------------------------------------------------
+ * Process: one child process started from an explicit argument vector.
+ *
+ * The executable is looked up on PATH with execvp when it has no slash.  No
+ * shell is involved: every argument is passed verbatim, so an argument is
+ * never word-split or interpreted as shell syntax.
+ * ------------------------------------------------------------------------- */
+class Process {
+    char *executable;
+    char **argument_values;
+    int argument_count;
+    char *working_directory;
+    long child_pid;
+    int child_started;
+    int child_reaped;
+    int raw_status;
+    int normal_exit;
+    int exit_status_value;
+    int terminated_by_signal;
+    int termination_signal;
+
+    void release_arguments(void) {
+        int i;
+        if (this->argument_values != NULL) {
+            for (i = 0; i < this->argument_count; ++i) {
+                if (this->argument_values[i] != NULL)
+                    stdlib_release(this->argument_values[i]);
+            }
+            stdlib_release(this->argument_values);
+        }
+        this->argument_values = NULL;
+        this->argument_count = 0;
+    }
+
+    void record_status(int status) {
+        this->raw_status = status;
+        this->child_reaped = 1;
+        this->normal_exit = 0;
+        this->exit_status_value = -1;
+        this->terminated_by_signal = 0;
+        this->termination_signal = 0;
+#if CPLUS_STDLIB_POSIX_PROCESS
+        if (WIFEXITED(status)) {
+            this->normal_exit = 1;
+            this->exit_status_value = WEXITSTATUS(status);
+        } else if (WIFSIGNALED(status)) {
+            this->terminated_by_signal = 1;
+            this->termination_signal = WTERMSIG(status);
+        }
+#endif
+    }
+
+public:
+    /* Copies `executable_text`; the process is not started until start(). */
+    Process(const char *executable_text) {
+        this->executable = stdlib_process_copy_text(executable_text);
+        this->argument_values = NULL;
+        this->argument_count = 0;
+        this->working_directory = NULL;
+        this->child_pid = 0;
+        this->child_started = 0;
+        this->child_reaped = 0;
+        this->raw_status = 0;
+        this->normal_exit = 0;
+        this->exit_status_value = -1;
+        this->terminated_by_signal = 0;
+        this->termination_signal = 0;
+    }
+
+    /* 1 when the executable name was copied successfully. */
+    int is_valid(void) {
+        return this->executable != NULL;
+    }
+
+    int is_started(void) {
+        return this->child_started != 0;
+    }
+
+    /* Replace the argument vector.  The array holds the program arguments
+     * WITHOUT argv[0]: the executable itself is always argv[0].  Entries are
+     * copied, so the caller may release its array and strings afterwards. */
+    int set_arguments(int count, const char **arguments, Error *err) {
+        char **fresh;
+        error_reset(err);
+        if (this->child_started) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Process::set_arguments: process already started");
+            return STDLIB_FAIL;
+        }
+        if (count < 0 || (count > 0 && arguments == NULL)) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Process::set_arguments: invalid argument array");
+            return STDLIB_FAIL;
+        }
+        if ((size_t)count + 1u > STDLIB_ALLOC_LIMIT / sizeof(char *)) {
+            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                           "Process::set_arguments: argument count too large");
+            return STDLIB_FAIL;
+        }
+        fresh = NULL;
+        if (count > 0) {
+            const char **cursor;
+            int i;
+            fresh = (char **)stdlib_alloc(((size_t)count + 1u) *
+                                          sizeof(char *));
+            if (fresh == NULL) {
+                error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                               CPLUS_EXIT_RESOURCE,
+                               "Process::set_arguments: allocation failed");
+                return STDLIB_FAIL;
+            }
+            for (i = 0; i <= count; ++i)
+                fresh[i] = NULL;
+            cursor = arguments;
+            for (i = 0; i < count; ++i) {
+                const char *entry = *cursor;
+                if (entry == NULL) {
+                    int k;
+                    for (k = 0; k < i; ++k)
+                        stdlib_release(fresh[k]);
+                    stdlib_release(fresh);
+                    error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                                   CPLUS_EXIT_UNSUPPORTED,
+                                   "Process::set_arguments: null argument");
+                    return STDLIB_FAIL;
+                }
+                fresh[i] = stdlib_process_copy_text(entry);
+                if (fresh[i] == NULL) {
+                    int k;
+                    for (k = 0; k < i; ++k)
+                        stdlib_release(fresh[k]);
+                    stdlib_release(fresh);
+                    error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
+                                   CPLUS_EXIT_RESOURCE,
+                                   "Process::set_arguments: allocation failed");
+                    return STDLIB_FAIL;
+                }
+                cursor++;
+            }
+        }
+        this->release_arguments();
+        this->argument_values = fresh;
+        this->argument_count = count;
+        return STDLIB_OK;
+    }
+
+    /* Change the child's working directory before exec.  The path is copied;
+     * NULL or an empty path is rejected. */
+    int set_working_directory(const char *directory, Error *err) {
+        char *copy;
+        error_reset(err);
+        if (this->child_started) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Process::set_working_directory: process already started");
+            return STDLIB_FAIL;
+        }
+        if (directory == NULL || strlen(directory) == 0u) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Process::set_working_directory: empty path");
+            return STDLIB_FAIL;
+        }
+        copy = stdlib_process_copy_text(directory);
+        if (copy == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Process::set_working_directory: allocation failed");
+            return STDLIB_FAIL;
+        }
+        if (this->working_directory != NULL)
+            stdlib_release(this->working_directory);
+        this->working_directory = copy;
+        return STDLIB_OK;
+    }
+
+    int start(Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        int error_pipe[2];
+        int flags;
+        int exec_error;
+        int i;
+        char **argv;
+        pid_t pid;
+        ssize_t got;
+        if (this->executable == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Process::start: invalid executable");
+            return STDLIB_FAIL;
+        }
+        if (this->child_started) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Process::start: process already started");
+            return STDLIB_FAIL;
+        }
+        if ((size_t)this->argument_count + 2u >
+            STDLIB_ALLOC_LIMIT / sizeof(char *)) {
+            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                           "Process::start: argument vector too large");
+            return STDLIB_FAIL;
+        }
+        argv = (char **)stdlib_alloc(((size_t)this->argument_count + 2u) *
+                                     sizeof(char *));
+        if (argv == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                           "Process::start: allocation failed");
+            return STDLIB_FAIL;
+        }
+        argv[0] = this->executable;
+        for (i = 0; i < this->argument_count; ++i)
+            argv[i + 1] = this->argument_values[i];
+        argv[this->argument_count + 1] = NULL;
+
+        if (pipe(error_pipe) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            stdlib_release(argv);
+            return STDLIB_FAIL;
+        }
+        flags = fcntl(error_pipe[0], F_GETFD);
+        if (flags >= 0)
+            (void)fcntl(error_pipe[0], F_SETFD, flags | FD_CLOEXEC);
+        flags = fcntl(error_pipe[1], F_GETFD);
+        if (flags >= 0)
+            (void)fcntl(error_pipe[1], F_SETFD, flags | FD_CLOEXEC);
+
+        pid = fork();
+        if (pid < 0) {
+            int saved = errno;
+            close(error_pipe[0]);
+            close(error_pipe[1]);
+            stdlib_release(argv);
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(saved));
+            return STDLIB_FAIL;
+        }
+        if (pid == 0) {
+            int child_error = 0;
+            close(error_pipe[0]);
+            if (this->working_directory != NULL &&
+                chdir(this->working_directory) != 0) {
+                child_error = errno;
+                if (write(error_pipe[1], &child_error,
+                          sizeof(child_error)) < 0) {
+                }
+                close(error_pipe[1]);
+                _exit(127);
+            }
+            execvp(this->executable, argv);
+            child_error = errno;
+            if (write(error_pipe[1], &child_error, sizeof(child_error)) < 0) {
+            }
+            close(error_pipe[1]);
+            _exit(127);
+        }
+
+        /* Parent: read the error pipe to EOF.  Data means exec (or chdir)
+         * failed; EOF means the exec succeeded and the descriptor closed. */
+        close(error_pipe[1]);
+        stdlib_release(argv);
+        exec_error = 0;
+        do {
+            got = read(error_pipe[0], &exec_error, sizeof(exec_error));
+        } while (got < 0 && errno == EINTR);
+        close(error_pipe[0]);
+        if (got > 0) {
+            int status = 0;
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+            }
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(exec_error));
+            return STDLIB_FAIL;
+        }
+        this->child_pid = (long)pid;
+        this->child_started = 1;
+        this->child_reaped = 0;
+        this->raw_status = 0;
+        this->normal_exit = 0;
+        this->exit_status_value = -1;
+        this->terminated_by_signal = 0;
+        this->termination_signal = 0;
+        return STDLIB_OK;
+#else
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Process::start: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Block until the child exits and record its exit status.  Interrupted
+     * waits are retried, never reported as a failure. */
+    int wait(Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        int status = 0;
+        long rc;
+        if (!this->child_started || this->child_pid <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Process::wait: process was not started");
+            return STDLIB_FAIL;
+        }
+        if (this->child_reaped)
+            return STDLIB_OK;
+        for (;;) {
+            rc = (long)waitpid((pid_t)this->child_pid, &status, 0);
+            if (rc == this->child_pid) {
+                this->record_status(status);
+                return STDLIB_OK;
+            }
+            if (rc < 0 && errno == EINTR)
+                continue;
+            if (rc < 0 && errno == ECHILD) {
+                this->child_reaped = 1;
+                error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE,
+                               CPLUS_EXIT_RESOURCE,
+                               "Process::wait: child was already reaped");
+                return STDLIB_FAIL;
+            }
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            return STDLIB_FAIL;
+        }
+#else
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Process::wait: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Bounded wait: returns 1 when the child has exited, 0 when the timeout
+     * expired while it is still running, and STDLIB_FAIL on an error. */
+    int wait_for(int timeout_ms, Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        struct timespec start_time;
+        struct timespec now_time;
+        struct timespec pause_time;
+        long long elapsed_ns;
+        long long limit_ns;
+        int status = 0;
+        long rc;
+        if (timeout_ms < 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "Process::wait_for: negative timeout");
+            return STDLIB_FAIL;
+        }
+        if (!this->child_started || this->child_pid <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Process::wait_for: process was not started");
+            return STDLIB_FAIL;
+        }
+        if (this->child_reaped)
+            return 1;
+        limit_ns = (long long)timeout_ms * 1000000LL;
+        clock_gettime(CLOCK_MONOTONIC, &start_time);
+        pause_time.tv_sec = 0;
+        pause_time.tv_nsec = 1000000L;
+        for (;;) {
+            rc = (long)waitpid((pid_t)this->child_pid, &status, WNOHANG);
+            if (rc == this->child_pid) {
+                this->record_status(status);
+                return 1;
+            }
+            if (rc == 0) {
+                clock_gettime(CLOCK_MONOTONIC, &now_time);
+                elapsed_ns =
+                    (long long)(now_time.tv_sec - start_time.tv_sec) *
+                        1000000000LL +
+                    (long long)(now_time.tv_nsec - start_time.tv_nsec);
+                if (elapsed_ns >= limit_ns)
+                    return 0;
+                (void)nanosleep(&pause_time, NULL);
+                continue;
+            }
+            if (rc < 0 && errno == EINTR)
+                continue;
+            if (rc < 0 && errno == ECHILD) {
+                this->child_reaped = 1;
+                error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE,
+                               CPLUS_EXIT_RESOURCE,
+                               "Process::wait_for: child was already reaped");
+                return STDLIB_FAIL;
+            }
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            return STDLIB_FAIL;
+        }
+#else
+        (void)timeout_ms;
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Process::wait_for: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Send SIGTERM to the child.  Does not wait: call wait() to reap it. */
+    int terminate(Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        if (!this->child_started || this->child_pid <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Process::terminate: process was not started");
+            return STDLIB_FAIL;
+        }
+        if (this->child_reaped)
+            return STDLIB_OK;
+        if (kill((pid_t)this->child_pid, SIGTERM) != 0 && errno != ESRCH) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+#else
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Process::terminate: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Send an arbitrary signal to the child. */
+    int send_signal(int signal_number, Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        if (!this->child_started || this->child_pid <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Process::send_signal: process was not started");
+            return STDLIB_FAIL;
+        }
+        if (signal_number <= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Process::send_signal: invalid signal number");
+            return STDLIB_FAIL;
+        }
+        if (this->child_reaped)
+            return STDLIB_OK;
+        if (kill((pid_t)this->child_pid, signal_number) != 0 && errno != ESRCH) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        return STDLIB_OK;
+#else
+        (void)signal_number;
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Process::send_signal: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Non-blocking liveness check; reaps a child that already exited. */
+    int is_running(void) {
+#if CPLUS_STDLIB_POSIX_PROCESS
+        int status = 0;
+        long rc;
+        if (!this->child_started || this->child_pid <= 0 || this->child_reaped)
+            return 0;
+        for (;;) {
+            rc = (long)waitpid((pid_t)this->child_pid, &status, WNOHANG);
+            if (rc == this->child_pid) {
+                this->record_status(status);
+                return 0;
+            }
+            if (rc == 0)
+                return 1;
+            if (rc < 0 && errno == EINTR)
+                continue;
+            this->child_reaped = 1;
+            return 0;
+        }
+#else
+        return 0;
+#endif
+    }
+
+    /* Exit status 0..255 for a normal exit, -1 otherwise (still running or
+     * killed by a signal). */
+    int exit_code(void) {
+        return this->normal_exit ? this->exit_status_value : -1;
+    }
+
+    /* Signal that terminated the child, or 0 when it exited normally or has
+     * not exited yet. */
+    int termination_signal(void) {
+        return this->termination_signal;
+    }
+
+    void drop(void) {
+#if CPLUS_STDLIB_POSIX_PROCESS
+        if (this->child_started && !this->child_reaped &&
+            this->child_pid > 0) {
+            int status = 0;
+            int reaped = 0;
+            int attempt;
+            long rc;
+            struct timespec pause_time;
+            (void)kill((pid_t)this->child_pid, SIGTERM);
+            pause_time.tv_sec = 0;
+            pause_time.tv_nsec = 10000000L;
+            for (attempt = 0; attempt < 100; ++attempt) {
+                rc = (long)waitpid((pid_t)this->child_pid, &status, WNOHANG);
+                if (rc == this->child_pid) {
+                    this->record_status(status);
+                    reaped = 1;
+                    break;
+                }
+                if (rc < 0 && errno == EINTR)
+                    continue;
+                if (rc < 0 && errno == ECHILD) {
+                    this->child_reaped = 1;
+                    reaped = 1;
+                    break;
+                }
+                (void)nanosleep(&pause_time, NULL);
+            }
+            if (!reaped) {
+                (void)kill((pid_t)this->child_pid, SIGKILL);
+                for (;;) {
+                    rc = (long)waitpid((pid_t)this->child_pid, &status, 0);
+                    if (rc == this->child_pid) {
+                        this->record_status(status);
+                        break;
+                    }
+                    if (rc < 0 && errno == EINTR)
+                        continue;
+                    break;
+                }
+            }
+        }
+#endif
+        this->release_arguments();
+        if (this->working_directory != NULL) {
+            stdlib_release(this->working_directory);
+            this->working_directory = NULL;
+        }
+        if (this->executable != NULL) {
+            stdlib_release(this->executable);
+            this->executable = NULL;
+        }
+        this->child_pid = 0;
+        this->child_started = 0;
+        this->child_reaped = 0;
+        this->normal_exit = 0;
+        this->exit_status_value = -1;
+        this->terminated_by_signal = 0;
+        this->termination_signal = 0;
+    }
+};
+
+/* -------------------------------------------------------------------------
+ * Pipe: one unnamed pipe with owned read and write ends.
+ *
+ * open() creates both non-inheritable descriptors (FD_CLOEXEC).  close_write()
+ * lets a reader observe EOF; close_read() makes further writes fail with a
+ * broken-pipe error instead of blocking forever.  Both ends must be closed
+ * eventually - drop() does it best-effort at scope exit.
+ * ------------------------------------------------------------------------- */
+class Pipe {
+    int read_descriptor;
+    int write_descriptor;
+
+public:
+    Pipe(void) {
+        this->read_descriptor = -1;
+        this->write_descriptor = -1;
+    }
+
+    int is_open(void) {
+        return this->read_descriptor >= 0 || this->write_descriptor >= 0;
+    }
+
+    int open(Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        int fds[2];
+        int flags;
+        if (this->read_descriptor >= 0 || this->write_descriptor >= 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Pipe::open: pipe is already open");
+            return STDLIB_FAIL;
+        }
+        if (pipe(fds) != 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        flags = fcntl(fds[0], F_GETFD);
+        if (flags >= 0)
+            (void)fcntl(fds[0], F_SETFD, flags | FD_CLOEXEC);
+        flags = fcntl(fds[1], F_GETFD);
+        if (flags >= 0)
+            (void)fcntl(fds[1], F_SETFD, flags | FD_CLOEXEC);
+        this->read_descriptor = fds[0];
+        this->write_descriptor = fds[1];
+        return STDLIB_OK;
+#else
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Pipe::open: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Read up to `capacity` bytes; 0 means end-of-file, STDLIB_FAIL an error.
+     * A zero-capacity read makes no progress and returns 0. */
+    int read(char *buffer, size_t capacity, Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        ssize_t got;
+        if (this->read_descriptor < 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Pipe::read: read end is closed");
+            return STDLIB_FAIL;
+        }
+        if (buffer == NULL && capacity > 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Pipe::read: null buffer");
+            return STDLIB_FAIL;
+        }
+        if (capacity > (size_t)0x7fffffff) {
+            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                           "Pipe::read: capacity exceeds INT_MAX");
+            return STDLIB_FAIL;
+        }
+        if (capacity == 0)
+            return 0;
+        do {
+            got = read(this->read_descriptor, buffer, capacity);
+        } while (got < 0 && errno == EINTR);
+        if (got < 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                           stdlib_process_error_text(errno));
+            return STDLIB_FAIL;
+        }
+        return (int)got;
+#else
+        (void)buffer;
+        (void)capacity;
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Pipe::read: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    /* Write all `length` bytes, retrying short writes and EINTR.  A reader
+     * that closed its end is reported as a broken pipe; the caller should
+     * ignore SIGPIPE (Signal) so the write returns EPIPE instead of killing
+     * the process. */
+    int write(const char *data, size_t length, Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        size_t sent;
+        ssize_t wrote;
+        if (this->write_descriptor < 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_RESOURCE,
+                           "Pipe::write: write end is closed");
+            return STDLIB_FAIL;
+        }
+        if (data == NULL && length > 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                           "Pipe::write: null data");
+            return STDLIB_FAIL;
+        }
+        sent = 0;
+        while (sent < length) {
+            wrote = write(this->write_descriptor, data + sent, length - sent);
+            if (wrote < 0) {
+                if (errno == EINTR)
+                    continue;
+                if (errno == EPIPE) {
+                    error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                                   "Pipe::write: reader closed the pipe");
+                    return STDLIB_FAIL;
+                }
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                               stdlib_process_error_text(errno));
+                return STDLIB_FAIL;
+            }
+            if (wrote == 0) {
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                               "Pipe::write: no progress");
+                return STDLIB_FAIL;
+            }
+            sent += (size_t)wrote;
+        }
+        return STDLIB_OK;
+#else
+        (void)data;
+        (void)length;
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "Pipe::write: not supported on this platform");
+        return STDLIB_FAIL;
+#endif
+    }
+
+    int close_write(Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        int result = STDLIB_OK;
+        if (this->write_descriptor >= 0) {
+            if (close(this->write_descriptor) != 0) {
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                               stdlib_process_error_text(errno));
+                result = STDLIB_FAIL;
+            }
+            this->write_descriptor = -1;
+        }
+        return result;
+#else
+        return STDLIB_OK;
+#endif
+    }
+
+    int close_read(Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        int result = STDLIB_OK;
+        if (this->read_descriptor >= 0) {
+            if (close(this->read_descriptor) != 0) {
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                               stdlib_process_error_text(errno));
+                result = STDLIB_FAIL;
+            }
+            this->read_descriptor = -1;
+        }
+        return result;
+#else
+        return STDLIB_OK;
+#endif
+    }
+
+    int close(Error *err) {
+        error_reset(err);
+#if CPLUS_STDLIB_POSIX_PROCESS
+        int result = STDLIB_OK;
+        if (this->close_write(err) != STDLIB_OK)
+            result = STDLIB_FAIL;
+        if (this->close_read(err) != STDLIB_OK)
+            result = STDLIB_FAIL;
+        return result;
+#else
+        return STDLIB_OK;
+#endif
+    }
+
+    void drop(void) {
+#if CPLUS_STDLIB_POSIX_PROCESS
+        if (this->write_descriptor >= 0) {
+            close(this->write_descriptor);
+            this->write_descriptor = -1;
+        }
+        if (this->read_descriptor >= 0) {
+            close(this->read_descriptor);
+            this->read_descriptor = -1;
+        }
+#endif
+    }
+};
+
+#endif

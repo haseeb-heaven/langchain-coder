@@ -67,7 +67,7 @@ static int nsiv_fd_count(void) {
 }
 
 int main(void) {
-    error nsiv_err = error();
+    Error nsiv_err = Error();
     int nsiv_baseline = nsiv_fd_count();
 
     (void)!signal(SIGALRM, nsiv_watchdog);

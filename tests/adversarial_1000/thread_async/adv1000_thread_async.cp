@@ -333,7 +333,7 @@ static int cs_thread_start_join(adv_state *s, unsigned long long p1,
                                 unsigned long long p2, const char **res,
                                 int *ref) {
     thread thr = thread();
-    error err = error();
+    Error err = Error();
     unsigned long long in = p1 ^ p2;
     void *out = (void *)0;
     *res = "defined";
@@ -352,7 +352,7 @@ static int cs_thread_double_start(adv_state *s, unsigned long long p1,
                                   unsigned long long p2, const char **res,
                                   int *ref) {
     thread thr = thread();
-    error err = error();
+    Error err = Error();
     unsigned long long in = p1;
     void *out = (void *)0;
     (void)p2;
@@ -373,7 +373,7 @@ static int cs_thread_failed_join(adv_state *s, unsigned long long p1,
                                  unsigned long long p2, const char **res,
                                  int *ref) {
     thread thr = thread();
-    error err = error();
+    Error err = Error();
     void *out = (void *)0;
     (void)p1;
     (void)p2;
@@ -392,7 +392,7 @@ static int cs_thread_null_fn(adv_state *s, unsigned long long p1,
                              unsigned long long p2, const char **res,
                              int *ref) {
     thread thr = thread();
-    error err = error();
+    Error err = Error();
     unsigned long long in = p2;
     (void)p1;
     *res = "refused";
@@ -408,7 +408,7 @@ static int cs_thread_drop_joins(adv_state *s, unsigned long long p1,
                                 unsigned long long p2, const char **res,
                                 int *ref) {
     thread thr = thread();
-    error err = error();
+    Error err = Error();
     unsigned long long in = p1 ^ p2;
     void *out = (void *)0;
     *res = "refused";
@@ -429,7 +429,7 @@ static int cs_future_get_once(adv_state *s, unsigned long long p1,
                               unsigned long long p2, const char **res,
                               int *ref) {
     thread thr = thread();
-    error err = error();
+    Error err = Error();
     unsigned long long in = p1 ^ p2;
     void *out = (void *)0;
     *res = "defined";
@@ -445,7 +445,7 @@ static int cs_future_double_get(adv_state *s, unsigned long long p1,
                                 unsigned long long p2, const char **res,
                                 int *ref) {
     thread thr = thread();
-    error err = error();
+    Error err = Error();
     unsigned long long in = p1;
     void *out = (void *)0;
     (void)p2;
@@ -465,7 +465,7 @@ static int cs_future_before_start(adv_state *s, unsigned long long p1,
                                   unsigned long long p2, const char **res,
                                   int *ref) {
     thread thr = thread();
-    error err = error();
+    Error err = Error();
     void *out = (void *)0;
     (void)p1;
     (void)p2;
@@ -482,7 +482,7 @@ static int cs_future_consumed_slot(adv_state *s, unsigned long long p1,
                                    int *ref) {
     lifetime_owner o;
     lifetime_borrow b;
-    error err = error();
+    Error err = Error();
     unsigned long long val = p1 ^ p2;
     unsigned char slot_dst[8];
     int i;
@@ -517,7 +517,7 @@ static int cs_future_consumed_slot(adv_state *s, unsigned long long p1,
 static int cs_timer_lifecycle(adv_state *s, unsigned long long p1,
                               unsigned long long p2, const char **res,
                               int *ref) {
-    error err = error();
+    Error err = Error();
     loop l = loop(&err);
     timer tmr = timer(l.native(), &err);
     unsigned long long user = p1 ^ p2;
@@ -538,7 +538,7 @@ static int cs_timer_lifecycle(adv_state *s, unsigned long long p1,
 static int cs_timer_null_loop(adv_state *s, unsigned long long p1,
                               unsigned long long p2, const char **res,
                               int *ref) {
-    error err = error();
+    Error err = Error();
     timer tmr = timer((uv_loop_t *)0, &err);
     (void)p1;
     (void)p2;
@@ -555,7 +555,7 @@ static int cs_timer_null_loop(adv_state *s, unsigned long long p1,
 static int cs_timer_null_cb(adv_state *s, unsigned long long p1,
                             unsigned long long p2, const char **res,
                             int *ref) {
-    error err = error();
+    Error err = Error();
     loop l = loop(&err);
     timer tmr = timer(l.native(), &err);
     unsigned long long user = p1;
@@ -574,7 +574,7 @@ static int cs_timer_null_cb(adv_state *s, unsigned long long p1,
 static int cs_timer_stop_invalid(adv_state *s, unsigned long long p1,
                                  unsigned long long p2, const char **res,
                                  int *ref) {
-    error err = error();
+    Error err = Error();
     timer tmr; /* zero-initialised */
     (void)p1;
     (void)p2;
@@ -591,7 +591,7 @@ static int cs_timer_stop_invalid(adv_state *s, unsigned long long p1,
 static int cs_timer_double_drop(adv_state *s, unsigned long long p1,
                                 unsigned long long p2, const char **res,
                                 int *ref) {
-    error err = error();
+    Error err = Error();
     loop l = loop(&err);
     timer tmr = timer(l.native(), &err);
     (void)p1;
@@ -614,7 +614,7 @@ static int cs_life_valid_rw(adv_state *s, unsigned long long p1,
                             unsigned long long p2, const char **res, int *ref) {
     lifetime_owner o;
     lifetime_borrow b;
-    error err = error();
+    Error err = Error();
     unsigned char rw_src[8];
     unsigned char rw_dst[8];
     int i;
@@ -645,7 +645,7 @@ static int cs_life_stale_token(adv_state *s, unsigned long long p1,
                                int *ref) {
     lifetime_owner o;
     lifetime_borrow b;
-    error err = error();
+    Error err = Error();
     void *saved_ptr;
     lifetime_token_t saved_token;
     unsigned char st_src[4];
@@ -683,7 +683,7 @@ static int cs_life_double_release(adv_state *s, unsigned long long p1,
                                   unsigned long long p2, const char **res,
                                   int *ref) {
     lifetime_owner o;
-    error err = error();
+    Error err = Error();
     size_t live_before;
     o.ptr = (void *)0;
     o.token = LIFETIME_NO_TOKEN;
@@ -708,7 +708,7 @@ static int cs_life_transfer(adv_state *s, unsigned long long p1,
     lifetime_owner a;
     lifetime_owner c;
     lifetime_borrow b;
-    error err = error();
+    Error err = Error();
     unsigned char tr_src[4];
     unsigned char tr_dst[4];
     lifetime_token_t ta;
@@ -746,7 +746,7 @@ static int cs_life_null_handles(adv_state *s, unsigned long long p1,
                                 unsigned long long p2, const char **res,
                                 int *ref) {
     lifetime_borrow b;
-    error err = error();
+    Error err = Error();
     unsigned char nh_dst[4];
     (void)p1;
     (void)p2;
@@ -771,7 +771,7 @@ static int cs_life_null_handles(adv_state *s, unsigned long long p1,
 static int cs_life_uaf_meta(adv_state *s, unsigned long long p1,
                             unsigned long long p2, const char **res, int *ref) {
     lifetime_owner o;
-    error err = error();
+    Error err = Error();
     void *saved_ptr;
     unsigned long long saved_gen;
     (void)p1;

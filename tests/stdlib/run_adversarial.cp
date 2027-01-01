@@ -174,7 +174,7 @@ static char *pp_ptr(char **p, size_t idx) {
 /* Read a whole file into buf using stdlib/file.hp (binary safe: ftell gives
  * the exact byte count of each fread). Returns byte count, or -1 on failure. */
 static long read_all(const char *path, char *buf, size_t cap) {
-    error e = error();
+    Error e = Error();
     file f = file(path, "rb");
     size_t total = 0;
     if (!f.is_open())
@@ -203,7 +203,7 @@ static long read_all(const char *path, char *buf, size_t cap) {
 
 /* Write raw bytes to a file using stdlib/file.hp. Returns 0 or -1. */
 static int write_all(const char *path, const char *data, size_t size) {
-    error e = error();
+    Error e = Error();
     file f = file(path, "wb");
     if (!f.is_open())
         return -1;
@@ -213,7 +213,7 @@ static int write_all(const char *path, const char *data, size_t size) {
 }
 
 static void truncate_file(const char *path) {
-    error e = error();
+    Error e = Error();
     file f = file(path, "wb");
     (void)e;
     f.drop();
@@ -809,7 +809,7 @@ int main(int argc, char **argv) {
     char empty_stdin[MAX_PATH];
     char json_path[MAX_PATH], txt_path[MAX_PATH];
     FILE *jsonf, *txtf, *resf;
-    error e = error();
+    Error e = Error();
     int mi, ii, k;
     (void)e;
     if (argc < 2) {

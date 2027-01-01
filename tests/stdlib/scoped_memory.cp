@@ -16,7 +16,7 @@ static void ck(int cond, const char *label) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_set_error_callback((stdlib_error_callback)0);
 
     /* ---- VM-backed DataStack: reserve, on-demand commit, RAII scope ----- */

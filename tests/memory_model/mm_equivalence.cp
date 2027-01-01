@@ -37,7 +37,7 @@ static void mm_check(const char *name, int cond) {
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_set_error_callback((stdlib_error_callback)0);
 
     enum { N = 4096, SLOT = 32 };
@@ -117,7 +117,7 @@ int main(void) {
     /* over-large request is refused with an error, not an overflow */
     {
         stdlib_scratch_mark mark = stdlib_scratch_enter(ds);
-        error big = error();
+        Error big = Error();
         void *p = stdlib_datastack_alloc(ds, (size_t)-1 - 4096u, 16, &big);
         mm_check("oversize_refused", p == (void *)0 && big.status != STDLIB_OK);
         stdlib_scratch_leave(ds, mark);

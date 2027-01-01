@@ -42,6 +42,53 @@ struct ArrayShape {
   size_t elemBytes = 0;
 };
 
+/// A variably-modified typedef whose extent folded to a compile-time
+/// constant (`typedef int Vec[n];`), kept so objects declared through the
+/// alias (`Vec v;`) inherit the same extent for bounds checking.
+struct TypedefVla {
+  std::vector<size_t> dims;
+  size_t pos;
+  size_t scopeEnd;
+  size_t elemBytes;
+};
+
+/// A pointer declared through a folded VLA typedef (`Vec *pv = &v;`).  The
+/// first subscript is pointer indexing; its row shape starts at the alias's
+/// own dimensions, so `pv[0][9]` is checked like `v[9]` (issue #961).
+struct TypedefVlaPointer {
+  std::vector<size_t> dims;
+  size_t pos;
+  size_t scopeEnd;
+  int pointerLevels = 1;
+  std::vector<size_t> prefixDims;
+  long rowBound = -1;
+  long rowShift = 0;
+  std::vector<std::pair<size_t, long>> rowChanges;
+  std::vector<std::pair<size_t, long>> rowShiftChanges;
+  long rowBoundAt(size_t at) const {
+    long value = rowBound;
+    for (const auto &ch : rowChanges)
+      if (ch.first < at)
+        value = ch.second;
+    return value;
+  }
+  long rowShiftAt(size_t at) const {
+    long value = rowShift;
+    for (const auto &ch : rowShiftChanges)
+      if (ch.first < at)
+        value = ch.second;
+    return value;
+  }
+};
+
+/// A typedef naming a pointer to a VLA typedef (`typedef Vec *VP;`).
+struct TypedefVlaPointerAlias {
+  std::vector<size_t> dims;
+  size_t pos;
+  size_t scopeEnd;
+  int pointerLevels = 1;
+};
+
 /// A pointer whose value is a provable constant offset (in elements) from a
 /// fixed array.  This is what lets the checker see `p[-1]` in
 /// `int *p = a; p[-1];` or a one-past dereference in
@@ -54,6 +101,31 @@ struct TrackedArrayPointer {
   long offset = 0;           // constant element offset from the array base
   size_t pos = 0;            // token position of the tracked assignment
   bool rowPointer = false;   // `int (*r)[W] = a`: subscripts select rows
+  size_t pointeeBytes = 0;   // pointee element width, 0 when unknown
+  // Later `p += N` / `p++` statements move the pointer only after the point
+  // they execute, not for earlier reads.  Each entry is (token position,
+  // element delta) sorted by position; offset at a use is base + preceding
+  // deltas.
+  std::vector<std::pair<size_t, long>> offsetEvents;
+
+  long offsetAt(size_t at) const {
+    long off = offset;
+    for (const auto &ev : offsetEvents) {
+      if (ev.first >= at)
+        break;
+      off += ev.second;
+    }
+    return off;
+  }
+
+  void addOffsetEvent(size_t at, long delta) {
+    auto it = std::lower_bound(
+        offsetEvents.begin(), offsetEvents.end(), at,
+        [](const std::pair<size_t, long> &ev, size_t pos) {
+          return ev.first < pos;
+        });
+    offsetEvents.insert(it, {at, delta});
+  }
 };
 
 /// C integer type of a folded constant.  Constant folding that ignores the
@@ -179,6 +251,7 @@ public:
     checkMacroStatements();
     checkForkThreads();
     checkRestrictAliasing();
+    collectUnevaluatedTokens();
     for (size_t i = 0; i < toks_.size(); ++i) {
       if (isIdent(i, "for"))
         checkLoop(i);
@@ -206,6 +279,7 @@ public:
         checkNanCompare(i);
         checkVlaSizeof(i);
         checkConstantVlaSubscript(i);
+        checkConstantVlaPointerSubscript(i);
         checkZeroAlloc(i);
         checkFflushStdin(i);
         checkVla(i); // no-op: Safe mode lowers VLAs instead of rejecting them
@@ -754,6 +828,8 @@ private:
   /// Check a subscript chain such as g[i/4][i%4] against the array's shape.
   void checkSubscriptChain(size_t nameIdx, long vlo, long vhi,
                            const std::string &var) {
+    if (inUnevaluatedContext(nameIdx))
+      return;
     const std::vector<size_t> *dims = nullptr;
     if (!findShape(toks_[nameIdx].text, nameIdx, &dims))
       return;
@@ -1164,9 +1240,9 @@ private:
     if (isPunct(from, "(")) {
       size_t close = matchIn(from, to, "(", ")");
       if (close != kNPos) {
-        size_t last = close;
-        while (last > from + 1 && trivia(last - 1)) --last;
-        if (last == to)
+        size_t after = close + 1;
+        while (after < to && trivia(after)) ++after;
+        if (after == to)
           return evalTypedIndex(from + 1, close);
       }
     }
@@ -1348,9 +1424,521 @@ private:
       localArrays_.push_back({i, toks_[i].text, dims, enclosingScopeEnd(i)});
       constantVlaNames_.insert(toks_[i].text);
       constantVlaDeclPos_.insert(i); // precise declaration-site suppression
+      // Issue #956: a variably-modified typedef (`typedef int Vec[n];`) gives
+      // the alias a type, not storage.  Remember its folded extent so objects
+      // declared through the alias (`Vec v;`) inherit the same bounds.
+      bool isTypedef = false;
+      for (size_t k = i; k > 0;) {
+        size_t p = prevSig(k);
+        if (p == kNPos || isPunct(p, ";") || isPunct(p, "{") ||
+            isPunct(p, "}"))
+          break;
+        if (isIdent(p, "typedef")) {
+          isTypedef = true;
+          break;
+        }
+        k = p;
+      }
+      if (isTypedef)
+        typedefVlas_[toks_[i].text] = {dims, i, enclosingScopeEnd(i),
+                                       typeSize(toks_[prev].text)};
+    }
+    collectTypedefVlaAliases();
+    collectTypedefVlaObjects();
+    collectTypedefVlaPointerRows();
+  }
+
+  /// Resolve typedef-of-typedef names (`typedef Vec Vec2;`) to the original
+  /// folded VLA shape so objects declared through the second alias inherit the
+  /// same bounds (issue #961).
+  void collectTypedefVlaAliases() {
+    for (int round = 0; round < 8; ++round) {
+      bool added = false;
+      for (size_t i = 0; i < toks_.size(); ++i) {
+        if (toks_[i].kind != TokKind::Identifier)
+          continue;
+        auto it = typedefVlas_.find(toks_[i].text);
+        if (it == typedefVlas_.end() || i <= it->second.pos)
+          continue;
+        bool isTd = false;
+        for (size_t k = i; k > 0;) {
+          size_t p = prevSig(k);
+          if (p == kNPos || isPunct(p, ";") || isPunct(p, "{") ||
+              isPunct(p, "}"))
+            break;
+          if (isIdent(p, "typedef")) {
+            isTd = true;
+            break;
+          }
+          k = p;
+        }
+        if (!isTd)
+          continue;
+        const std::vector<size_t> baseDims = it->second.dims;
+        const size_t baseElem = it->second.elemBytes;
+        size_t scopeEnd = enclosingScopeEnd(i);
+        size_t cursor = nextSig(i);
+        while (cursor != kNPos) {
+          int stars = 0;
+          while (cursor != kNPos &&
+                 (isPunct(cursor, "*") ||
+                  (toks_[cursor].kind == TokKind::Identifier &&
+                   (toks_[cursor].text == "const" ||
+                    toks_[cursor].text == "volatile" ||
+                    toks_[cursor].text == "restrict")))) {
+            if (isPunct(cursor, "*"))
+              ++stars;
+            cursor = nextSig(cursor);
+          }
+          if (cursor == kNPos || toks_[cursor].kind != TokKind::Identifier)
+            break;
+          size_t nameTok = cursor;
+          cursor = nextSig(nameTok);
+          std::vector<size_t> suffix;
+          bool suffixOk = true;
+          while (isPunct(cursor, "[")) {
+            size_t rb = match(cursor, "[", "]");
+            if (rb == kNPos || rb == nextSig(cursor)) {
+              suffixOk = false;
+              break;
+            }
+            long value = 0;
+            if (!foldExtentExpr(cursor + 1, rb, &value) || value <= 0) {
+              suffixOk = false;
+              break;
+            }
+            suffix.push_back(static_cast<size_t>(value));
+            cursor = nextSig(rb);
+          }
+          if (!suffixOk)
+            break;
+          if (stars > 0) {
+            auto pit = typedefVlaPtrTypes_.find(toks_[nameTok].text);
+            bool exists = pit != typedefVlaPtrTypes_.end() &&
+                          pit->second.pos == nameTok;
+            if (!exists) {
+              typedefVlaPtrTypes_[toks_[nameTok].text] = {
+                  baseDims, nameTok, enclosingScopeEnd(nameTok), stars};
+              added = true;
+            }
+          } else {
+            std::vector<size_t> dims = suffix;
+            dims.insert(dims.end(), baseDims.begin(), baseDims.end());
+            bool exists = false;
+            auto eit = typedefVlas_.find(toks_[nameTok].text);
+            if (eit != typedefVlas_.end() && eit->second.pos == nameTok)
+              exists = true;
+            if (!exists) {
+              typedefVlas_[toks_[nameTok].text] = {
+                  dims, nameTok, enclosingScopeEnd(nameTok), baseElem};
+              added = true;
+            }
+          }
+          if (!isPunct(cursor, ","))
+            break;
+          cursor = nextSig(cursor);
+        }
+        (void)scopeEnd;
+      }
+      if (!added)
+        break;
     }
   }
 
+  /// Issue #956: register local objects whose declared type is a folded VLA
+  /// typedef alias, so `typedef int Vec[n]; Vec v; v[9]` is bounds-checked
+  /// exactly like the equivalent plain VLA `int a[n]`.
+  void collectTypedefVlaObjects() {
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (toks_[i].kind != TokKind::Identifier)
+        continue;
+      auto it = typedefVlas_.find(toks_[i].text);
+      if (it == typedefVlas_.end())
+        continue;
+      const TypedefVla &alias = it->second;
+      if (i <= alias.pos)
+        continue;
+      if (alias.scopeEnd != kNPos && i > alias.scopeEnd)
+        continue; // alias left scope
+      size_t decl = nextSig(i);
+      while (decl != kNPos && toks_[decl].kind == TokKind::Identifier &&
+             (toks_[decl].text == "const" ||
+              toks_[decl].text == "volatile" ||
+              toks_[decl].text == "restrict"))
+        decl = nextSig(decl);
+      if (decl != kNPos && isPunct(decl, "*")) {
+        // Pointer to the alias: `Vec *pv = &v;`.  The first subscript is a
+        // pointer step; the alias shape begins at the next subscript.
+        int stars = 0;
+        while (isPunct(decl, "*") ||
+               (toks_[decl].kind == TokKind::Identifier &&
+                (toks_[decl].text == "const" ||
+                 toks_[decl].text == "volatile" ||
+                 toks_[decl].text == "restrict"))) {
+          if (isPunct(decl, "*"))
+            ++stars;
+          decl = nextSig(decl);
+        }
+        if (decl != kNPos && toks_[decl].kind == TokKind::Identifier) {
+          typedefVlaPtrs_[toks_[decl].text] = {
+              alias.dims, decl, enclosingScopeEnd(decl), stars};
+        }
+        continue;
+      }
+      if (decl == kNPos || toks_[decl].kind != TokKind::Identifier)
+        continue; // expression use of the alias, not an object
+      size_t scopeEnd = enclosingScopeEnd(decl);
+      while (decl != kNPos && toks_[decl].kind == TokKind::Identifier) {
+        std::vector<size_t> dims;
+        size_t cursor = nextSig(decl);
+        bool objectDimsOk = true;
+        while (isPunct(cursor, "[")) {
+          size_t rb = match(cursor, "[", "]");
+          if (rb == kNPos || rb == nextSig(cursor)) {
+            objectDimsOk = false;
+            break;
+          }
+          long value = 0;
+          if (!foldExtentExpr(cursor + 1, rb, &value) || value <= 0) {
+            objectDimsOk = false;
+            break;
+          }
+          dims.push_back(static_cast<size_t>(value));
+          cursor = nextSig(rb);
+        }
+        if (!objectDimsOk)
+          break;
+        dims.insert(dims.end(), alias.dims.begin(), alias.dims.end());
+        localArrays_.push_back(
+            {decl, toks_[decl].text, dims, scopeEnd, alias.elemBytes});
+        constantVlaNames_.insert(toks_[decl].text);
+        constantVlaDeclPos_.insert(decl);
+        if (!isPunct(cursor, ","))
+          break;
+        decl = nextSig(cursor);
+      }
+    }
+    // Variables declared through a pointer typedef (`typedef Vec *VP;`).
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (toks_[i].kind != TokKind::Identifier)
+        continue;
+      auto it = typedefVlaPtrTypes_.find(toks_[i].text);
+      if (it == typedefVlaPtrTypes_.end())
+        continue;
+      const TypedefVlaPointerAlias &alias = it->second;
+      if (i <= alias.pos)
+        continue;
+      if (alias.scopeEnd != kNPos && i > alias.scopeEnd)
+        continue;
+      size_t decl = nextSig(i);
+      int extra = 0;
+      while (decl != kNPos &&
+             (isPunct(decl, "*") ||
+              (toks_[decl].kind == TokKind::Identifier &&
+               (toks_[decl].text == "const" ||
+                toks_[decl].text == "volatile" ||
+                toks_[decl].text == "restrict")))) {
+        if (isPunct(decl, "*"))
+          ++extra;
+        decl = nextSig(decl);
+      }
+      if (decl != kNPos && toks_[decl].kind == TokKind::Identifier) {
+        std::vector<size_t> prefix;
+        size_t cursor = nextSig(decl);
+        bool prefixOk = true;
+        while (isPunct(cursor, "[")) {
+          size_t rb = match(cursor, "[", "]");
+          if (rb == kNPos || rb == nextSig(cursor)) {
+            prefixOk = false;
+            break;
+          }
+          long value = 0;
+          if (!foldExtentExpr(cursor + 1, rb, &value) || value <= 0) {
+            prefixOk = false;
+            break;
+          }
+          prefix.push_back(static_cast<size_t>(value));
+          cursor = nextSig(rb);
+        }
+        if (!prefixOk)
+          continue;
+        typedefVlaPtrs_[toks_[decl].text] = {
+            alias.dims, decl, enclosingScopeEnd(decl),
+            alias.pointerLevels + extra, prefix};
+      }
+    }
+  }
+
+  /// Resolve a constant row bound for a pointer-to-VLA-typedef initializer:
+  /// `&v`, `(Vec *)arr`, `&v + 0`, `&arr[1]`.  Returns -1 when unknown.
+  long resolveTypedefPointerRow(size_t initStart, size_t initEnd,
+                                const TypedefVlaPointer &ptr,
+                                long *shiftOut) const {
+    *shiftOut = 0;
+    size_t a = initStart, b = initEnd;
+    while (a < b) {
+      while (a < b && trivia(a))
+        ++a;
+      while (b > a && trivia(b - 1))
+        --b;
+      if (a < b && isPunct(a, "(")) {
+        size_t rp = match(a, "(", ")");
+        if (rp == kNPos || rp >= b)
+          break;
+        if (nextSig(rp) >= b) {
+          a = nextSig(a);
+          b = rp;
+          continue;
+        }
+        a = nextSig(rp);
+        continue;
+      }
+      break;
+    }
+    if (a >= b)
+      return -1;
+    bool addr = false;
+    if (isPunct(a, "&")) {
+      addr = true;
+      a = nextSig(a);
+    }
+    if (a >= b || toks_[a].kind != TokKind::Identifier)
+      return -1;
+    const std::string name = toks_[a].text;
+    const std::vector<size_t> *dims = nullptr;
+    if (!findShape(name, a, &dims) || dims->empty())
+      return -1;
+    long rows = dims->size() > ptr.dims.size() ? static_cast<long>((*dims)[0]) : 1;
+    size_t cursor = nextSig(a);
+    long shift = 0;
+    if (isPunct(cursor, "[")) {
+      size_t rb = match(cursor, "[", "]");
+      long idx = 0;
+      if (rb == kNPos || !constantIndexAt(cursor + 1, rb, &idx))
+        return -1;
+      if (!addr)
+        return -1;
+      shift += idx;
+      cursor = nextSig(rb);
+    }
+    if (isPunct(cursor, "+") || isPunct(cursor, "-")) {
+      long amount = 0;
+      if (!constantIndexAt(cursor + 1, b, &amount))
+        return -1;
+      shift += isPunct(cursor, "+") ? amount : -amount;
+      cursor = b;
+    }
+    if (cursor != kNPos && cursor < b)
+      return -1;
+    if (rows <= 0)
+      return -1;
+    *shiftOut = shift;
+    return rows;
+  }
+
+  void collectTypedefVlaPointerRows() {
+    auto initEndAt = [&](size_t eq) {
+      size_t end = toks_.size();
+      int par = 0, brk = 0, brc = 0;
+      for (size_t k = nextSig(eq); k < toks_.size(); ++k) {
+        if (trivia(k))
+          continue;
+        if (isPunct(k, "(")) ++par;
+        else if (isPunct(k, ")")) { if (par > 0) --par; }
+        else if (isPunct(k, "[")) ++brk;
+        else if (isPunct(k, "]")) { if (brk > 0) --brk; }
+        else if (isPunct(k, "{")) ++brc;
+        else if (isPunct(k, "}")) { if (brc > 0) --brc; }
+        else if (par == 0 && brk == 0 && brc == 0 &&
+                 (isPunct(k, ",") || isPunct(k, ";"))) {
+          end = k;
+          break;
+        }
+      }
+      return end;
+    };
+    for (auto &kv : typedefVlaPtrs_) {
+      const std::string name = kv.first;
+      TypedefVlaPointer &ptr = kv.second;
+      if (ptr.pointerLevels != 1 || !ptr.prefixDims.empty())
+        continue;
+      size_t declEq = nextSig(ptr.pos);
+      if (isPunct(declEq, "=")) {
+        size_t end = initEndAt(declEq);
+        long shift = 0;
+        ptr.rowBound =
+            resolveTypedefPointerRow(nextSig(declEq), end, ptr, &shift);
+        ptr.rowShift = shift;
+      }
+    }
+    for (auto &kv : typedefVlaPtrs_) {
+      const std::string name = kv.first;
+      TypedefVlaPointer &ptr = kv.second;
+      if (ptr.pointerLevels != 1 || !ptr.prefixDims.empty())
+        continue;
+      for (size_t k = 0; k < toks_.size(); ++k) {
+        bool assign = isPunct(k, "=");
+        bool add = isPunct(k, "+=");
+        bool sub = isPunct(k, "-=");
+        if (!assign && !add && !sub)
+          continue;
+        size_t lhs = prevSig(k);
+        if (lhs == kNPos || toks_[lhs].kind != TokKind::Identifier ||
+            toks_[lhs].text != name || lhs < ptr.pos)
+          continue;
+        if (ptr.scopeEnd != kNPos && k > ptr.scopeEnd)
+          continue;
+        if (assign) {
+          size_t end = initEndAt(k);
+          long shift = 0;
+          long bound =
+              resolveTypedefPointerRow(nextSig(k), end, ptr, &shift);
+          ptr.rowChanges.push_back({k, bound});
+          ptr.rowShiftChanges.push_back({k, shift});
+        } else {
+          size_t vtok = nextSig(k);
+          if (vtok == kNPos || toks_[vtok].kind != TokKind::Number)
+            continue;
+          char *ep = nullptr;
+          long delta = std::strtol(toks_[vtok].text.c_str(), &ep, 0);
+          if (!ep || *ep != '\0')
+            continue;
+          if (sub)
+            delta = -delta;
+          ptr.rowShiftChanges.push_back(
+              {k, ptr.rowShiftAt(lhs) + delta});
+        }
+      }
+      for (size_t k = 0; k < toks_.size(); ++k) {
+        bool inc = isPunct(k, "++");
+        bool dec = isPunct(k, "--");
+        if (!inc && !dec)
+          continue;
+        size_t nameTok = kNPos;
+        size_t prev = prevSig(k);
+        size_t next = nextSig(k);
+        if (prev != kNPos && toks_[prev].kind == TokKind::Identifier)
+          nameTok = prev;
+        else if (next != kNPos && toks_[next].kind == TokKind::Identifier)
+          nameTok = next;
+        if (nameTok == kNPos || toks_[nameTok].text != name ||
+            nameTok < ptr.pos)
+          continue;
+        if (ptr.scopeEnd != kNPos && k > ptr.scopeEnd)
+          continue;
+        long delta = inc ? 1 : -1;
+        ptr.rowShiftChanges.push_back(
+            {k, ptr.rowShiftAt(k) + delta});
+      }
+    }
+  }
+
+  /// Constant subscript through a pointer to a VLA typedef (`Vec *pv`):
+  /// `pv[0][9]` is checked against the alias extent, and `(*pv)[9]` too.
+  void checkConstantVlaPointerSubscript(size_t i) {
+    if (toks_[i].kind != TokKind::Identifier)
+      return;
+    auto it = typedefVlaPtrs_.find(toks_[i].text);
+    if (it == typedefVlaPtrs_.end())
+      return;
+    const TypedefVlaPointer &ptr = it->second;
+    if (i <= ptr.pos)
+      return;
+    if (ptr.scopeEnd != kNPos && i > ptr.scopeEnd)
+      return;
+    if (inUnevaluatedContext(i))
+      return;
+    auto wrapParens = [&](size_t &es, size_t &ee) {
+      for (;;) {
+        size_t ps = prevSig(es), ne = nextSig(ee);
+        if (ps == kNPos || ne == kNPos || !isPunct(ps, "(") ||
+            !isPunct(ne, ")") || match(ps, "(", ")") != ne)
+          break;
+        es = ps;
+        ee = ne;
+      }
+    };
+    size_t es = i, ee = i;
+    wrapParens(es, ee);
+    size_t after = nextSig(ee);
+    bool derefForm = false;
+    size_t cursor = kNPos;
+    if (isPunct(after, "[")) {
+      cursor = after;
+    } else {
+      size_t star = prevSig(es);
+      if (star != kNPos && isPunct(star, "*")) {
+        es = star;
+        wrapParens(es, ee);
+        after = nextSig(ee);
+        if (isPunct(after, "[")) {
+          derefForm = true;
+          cursor = after;
+        }
+      }
+    }
+    if (!isPunct(cursor, "["))
+      return;
+    for (size_t d = 0; d < ptr.prefixDims.size() && isPunct(cursor, "[");
+         ++d) {
+      size_t rb = match(cursor, "[", "]");
+      if (rb == kNPos)
+        return;
+      long index = 0;
+      if (indexExprValue(cursor + 1, rb, &index)) {
+        long extent = static_cast<long>(ptr.prefixDims[d]);
+        if (index < 0)
+          errorAt(toks_[cursor], "negative array index " +
+                                     std::to_string(index) + " on '" +
+                                     toks_[i].text + "'");
+        else if (index >= extent)
+          reportConstantIndex(toks_[cursor], index, toks_[i].text,
+                              static_cast<size_t>(extent));
+      }
+      cursor = nextSig(rb);
+    }
+    long rowBound = ptr.rowBoundAt(i);
+    size_t skip = static_cast<size_t>(ptr.pointerLevels);
+    if (derefForm && skip > 0)
+      --skip;
+    for (size_t k = 0; k < skip && isPunct(cursor, "["); ++k) {
+      size_t rb = match(cursor, "[", "]");
+      if (rb == kNPos)
+        return;
+      if (rowBound > 0 && isPunct(nextSig(rb), "[")) {
+        long index = 0;
+        if (indexExprValue(cursor + 1, rb, &index)) {
+          long absolute = index + ptr.rowShiftAt(i);
+          if (absolute < 0)
+            errorAt(toks_[cursor], "negative array index " +
+                                       std::to_string(absolute) + " on '" +
+                                       toks_[i].text + "'");
+          else if (absolute >= rowBound)
+            reportConstantIndex(toks_[cursor], absolute, toks_[i].text,
+                                static_cast<size_t>(rowBound));
+        }
+      }
+      cursor = nextSig(rb);
+    }
+    for (size_t d = 0; d < ptr.dims.size() && isPunct(cursor, "[");
+         ++d) {
+      size_t rb = match(cursor, "[", "]");
+      if (rb == kNPos)
+        break;
+      long index = 0;
+      if (indexExprValue(cursor + 1, rb, &index)) {
+        long extent = static_cast<long>(ptr.dims[d]);
+        if (index < 0)
+          errorAt(toks_[cursor], "negative array index " +
+                                     std::to_string(index) + " on '" +
+                                     toks_[i].text + "'");
+        else if (index >= extent)
+          reportConstantIndex(toks_[cursor], index, toks_[i].text,
+                              static_cast<size_t>(extent));
+      }
+      cursor = nextSig(rb);
+    }
+  }
   /// Constant subscript into a VLA whose extent folded to a compile-time
   /// value.  The runtime guard emitted by the rewriter still handles the
   /// general case; this gives `check --strict` a diagnostic for the provable
@@ -1365,7 +1953,29 @@ private:
     if (memberPrev != kNPos && (isPunct(memberPrev, ".") ||
                                 isPunct(memberPrev, "->")))
       return;
-    size_t lb = nextSig(i);
+    auto wrapParens = [&](size_t &es, size_t &ee) {
+      for (;;) {
+        size_t ps = prevSig(es), ne = nextSig(ee);
+        if (ps == kNPos || ne == kNPos || !isPunct(ps, "(") ||
+            !isPunct(ne, ")") || match(ps, "(", ")") != ne)
+          break;
+        es = ps;
+        ee = ne;
+      }
+    };
+    size_t es = i, ee = i;
+    wrapParens(es, ee);
+    size_t lb = nextSig(ee);
+    bool addressForm = false;
+    if (!isPunct(lb, "[")) {
+      size_t amp = prevSig(es);
+      if (amp != kNPos && isPunct(amp, "&")) {
+        es = amp;
+        wrapParens(es, ee);
+        lb = nextSig(ee);
+        addressForm = isPunct(lb, "[");
+      }
+    }
     if (!isPunct(lb, "["))
       return;
     if (isDeclaratorName(i))
@@ -1383,6 +1993,16 @@ private:
     // Walk the whole subscript chain so a constant past the extent in a
     // non-leading dimension (`int a[n][n]; a[0][9];`) is diagnosed too.
     size_t cursor = lb;
+    if (addressForm && isPunct(cursor, "[")) {
+      size_t rb = match(cursor, "[", "]");
+      if (rb != kNPos) {
+        long index = 0;
+        if (isPunct(nextSig(rb), "[") &&
+            indexExprValue(cursor + 1, rb, &index) && index >= 1)
+          reportConstantIndex(toks_[cursor], index, toks_[i].text, 1);
+        cursor = nextSig(rb);
+      }
+    }
     for (size_t d = 0; d < dims->size(); ++d) {
       if (!isPunct(cursor, "["))
         break;
@@ -1392,6 +2012,10 @@ private:
       long index = 0;
       if (indexExprValue(cursor + 1, rb, &index)) {
         long extent = static_cast<long>((*dims)[d]);
+        if (!addressForm &&
+            isOnePastAddressFormation(i, rb, index,
+                                      static_cast<size_t>(extent)))
+          continue;
         if (index < 0 &&
             hasNonNegativeGuard(toks_[nextSig(cursor)].text, i))
           continue;
@@ -1627,6 +2251,7 @@ private:
   /// and must be rejected rather than trapped at runtime by the bounds guard.
   void checkTernaryIndexSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t lb = nextSig(i);
     if (!isPunct(lb, "[")) return;
     size_t rb = match(lb, "[", "]");
@@ -1710,6 +2335,7 @@ private:
   /// reported; a tight guard on that index suppresses the report.
   void checkPhiIndexSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t lb = nextSig(i);
     if (!isPunct(lb, "[")) return;
     size_t rb = match(lb, "[", "]");
@@ -1986,6 +2612,7 @@ private:
   /// genuinely unknown argument only warn (DEFAULT remains permissive).
   void checkRecursiveArraySubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t lb = nextSig(i);
     if (!isPunct(lb, "[")) return;
     const std::vector<size_t> *dims = nullptr;
@@ -2129,6 +2756,7 @@ private:
   }
 
   void checkOutParamHeapSubscript(size_t i) {
+    if (inUnevaluatedContext(i)) return;
     auto it = outParamExtent_.find(toks_[i].text);
     if (it == outParamExtent_.end() || i < it->second.first ||
         it->second.second == 0)
@@ -2401,6 +3029,7 @@ private:
   /// untouched.
   void checkStructFieldSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     auto sit = varStruct_.find(toks_[i].text);
     if (sit == varStruct_.end()) return;
     std::string tag = sit->second;
@@ -2461,7 +3090,21 @@ private:
                 return;
             }
           }
-          if (index < 0 || index >= extent) {
+          size_t root = i;
+          while (root != kNPos) {
+            size_t dot = prevSig(root);
+            if (dot == kNPos || !(isPunct(dot, ".") || isPunct(dot, "->")))
+              break;
+            size_t obj = prevSig(dot);
+            root = obj;
+            if (obj == kNPos || toks_[obj].kind != TokKind::Identifier)
+              break;
+          }
+          if (index == extent && root != kNPos &&
+              isAddressOfSubscriptFormation(root, rb)) {
+            // `&s.a[4]` / `&p->a[4]` / `&o.in.a[4]`: forming a one-past
+            // pointer is well-defined (C11 6.5.6p8), not an access (#1026).
+          } else if (index < 0 || index >= extent) {
             errorAtSafeBounds(toks_[after], "out-of-bounds access: index " +
                                       std::to_string(index) +
                                       " reaches past array '" + objPath + "." +
@@ -2535,6 +3178,7 @@ private:
   /// no diagnostic here — the AST owner applies STRICT fail-closed there.
   void checkRecursivePointerParamSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t lb = nextSig(i);
     if (!isPunct(lb, "[")) return;
     size_t rb = match(lb, "[", "]");
@@ -2613,7 +3257,7 @@ private:
       auto b = arrayPtrs_.find(toks_[r + 2].text);
       if (a != arrayPtrs_.end() && b != arrayPtrs_.end() &&
           a->second.array == b->second.array) {
-        *out = a->second.offset - b->second.offset;
+        *out = a->second.offsetAt(r) - b->second.offsetAt(r);
         return true;
       }
     }
@@ -2712,8 +3356,50 @@ private:
             isPunct(before2, "("));
   }
 
+  /// True when a member-array subscript `baseIdx ... rb` is the operand of
+  /// `&` (`&s.a[4]`, `&p->a[4]`, `&o.in.a[4]`), which forms a legal one-past
+  /// pointer instead of accessing an element.  A further subscript, member
+  /// access or arithmetic on the address is not this form.
+  bool isAddressOfSubscriptFormation(size_t baseIdx, size_t rb) const {
+    size_t after = nextSig(rb);
+    if (after < toks_.size() &&
+        (isPunct(after, "[") || isPunct(after, ".") || isPunct(after, "->")))
+      return false;
+    size_t outerL = prevSig(baseIdx);
+    size_t outerR = after;
+    while (outerL != kNPos && isPunct(outerL, "(") &&
+           match(outerL, "(", ")") == outerR) {
+      outerR = nextSig(outerR);
+      outerL = prevSig(outerL);
+    }
+    return outerL != kNPos && isPunct(outerL, "&");
+  }
+
+  /// True when a constant index equal to the array extent is the operand of
+  /// `&`, which only forms the one-past pointer (`&a[N]`) rather than
+  /// accessing an element.  Only the final subscript in the chain qualifies;
+  /// `&m[rows][0]` still dereferences the one-past row.
+  bool isOnePastAddressFormation(size_t baseIdx, size_t rb, long index,
+                                 size_t extent) const {
+    if (index != static_cast<long>(extent))
+      return false;
+    if (isPunct(nextSig(rb), "["))
+      return false;
+    size_t outerL = prevSig(baseIdx);
+    size_t outerR = nextSig(rb);
+    while (outerL != kNPos && isPunct(outerL, "(") &&
+           match(outerL, "(", ")") == outerR) {
+      outerR = nextSig(outerR);
+      outerL = prevSig(outerL);
+    }
+    if (outerR < toks_.size() && isPunct(outerR, "["))
+      return false;
+    return outerL != kNPos && isPunct(outerL, "&");
+  }
+
   void checkFoldedIndexSubscript(size_t i) {
     if (toks_[i].kind != TokKind::Identifier) return;
+    if (inUnevaluatedContext(i)) return;
     size_t memberPrev = prevSig(i);
     if (memberPrev != kNPos && (isPunct(memberPrev, ".") ||
                                 isPunct(memberPrev, "->")))
@@ -2729,6 +3415,8 @@ private:
     if (!novelIndexValue(lb + 1, rb, &index)) return;
     if (index < 0 && hasNonNegativeGuard(toks_[nextSig(lb)].text, i)) return;
     long extent = static_cast<long>(dims->front());
+    if (isOnePastAddressFormation(i, rb, index, static_cast<size_t>(extent)))
+      return;
     if (index < 0)
       errorAt(toks_[lb], "negative array index " + std::to_string(index) +
                              " on '" + toks_[i].text + "'");
@@ -2804,7 +3492,8 @@ private:
             size_t n = nextSig(k);
             if (n < end && (isPunct(n, "++") || isPunct(n, "--")))
               mods.push_back({toks_[k].text, k, true});
-            else if (n < end && isAssignOpToken(toks_[n])) {
+            else if (n < end && isAssignOpToken(toks_[n]) &&
+                     !isPunct(p, "*")) {
               // The write happens after the RHS is evaluated, so anchor it at
               // the end of the full expression.  `i = (i++, 5)` then has the
               // comma operator between the increment and the write and stays
@@ -4054,8 +4743,24 @@ private:
     if (rhs >= toks_.size())
       return false;
     size_t end = stmtEnd(rhs);
+    trim(&rhs, &end);
+    // Peel fully enclosing grouping parentheses so `p = (p + 4)` resolves
+    // like the unparenthesized spelling.
+    while (rhs < end && isPunct(rhs, "(")) {
+      size_t close = match(rhs, "(", ")");
+      if (close == kNPos || close >= end)
+        break;
+      size_t after = close + 1;
+      while (after < end && trivia(after))
+        ++after;
+      if (after < end)
+        break;
+      rhs = nextSig(rhs);
+      end = close;
+      trim(&rhs, &end);
+    }
     rhs = stripCast(rhs, end);
-    if (rhs >= toks_.size())
+    if (rhs >= toks_.size() || rhs >= end)
       return false;
     if (isPunct(rhs, "&")) {
       size_t id = nextSig(rhs);
@@ -4118,10 +4823,52 @@ private:
             }
       }
     }
-    if (toks_[rhs].kind != TokKind::Identifier)
+    size_t baseTok = rhs;
+    size_t after = nextSig(baseTok);
+    while (isPunct(baseTok, "(")) {
+      size_t close = match(baseTok, "(", ")");
+      if (close == kNPos)
+        break;
+      size_t inner = nextSig(baseTok);
+      if (inner >= close || toks_[inner].kind != TokKind::Identifier ||
+          nextSig(inner) != close)
+        break;
+      baseTok = inner;
+      after = nextSig(close);
+    }
+    if (toks_[baseTok].kind != TokKind::Identifier)
       return false;
-    const std::string &name = toks_[rhs].text;
-    size_t after = nextSig(rhs);
+    const std::string &name = toks_[baseTok].text;
+    if (isPunct(after, "[")) {
+      auto pit = typedefVlaPtrs_.find(name);
+      if (pit == typedefVlaPtrs_.end())
+        return false;
+      size_t cursor = after;
+      size_t skip = static_cast<size_t>(pit->second.pointerLevels);
+      while (skip > 0 && isPunct(cursor, "[")) {
+        size_t rb = match(cursor, "[", "]");
+        if (rb == kNPos)
+          return false;
+        cursor = nextSig(rb);
+        --skip;
+      }
+      if (skip > 0 || isPunct(cursor, "["))
+        return false;
+      long offset = 0;
+      if (isPunct(cursor, "+") || isPunct(cursor, "-")) {
+        long amount = 0;
+        if (!constantIndexAt(cursor + 1, end, &amount))
+          return false;
+        offset = isPunct(cursor, "+") ? amount : -amount;
+        cursor = end;
+      }
+      if (cursor != kNPos && cursor < end)
+        return false;
+      out->array = name;
+      out->dims = pit->second.dims;
+      out->offset = offset;
+      return true;
+    }
     if (isPunct(after, "+") || isPunct(after, "-")) {
       long amount = 0;
       if (!constantIndexAt(after + 1, end, &amount))
@@ -4138,7 +4885,7 @@ private:
       if (it == arrayPtrs_.end())
         return false;
       dims = &it->second.dims;
-      inherited = it->second.offset;
+      inherited = it->second.offsetAt(rhs);
       out->array = it->second.array;
       out->rowPointer = it->second.rowPointer;
     }
@@ -4149,6 +4896,43 @@ private:
       out->array = name;
     out->offset += inherited;
     return true;
+  }
+
+  size_t pointeeBytesAt(size_t nameTok, size_t eq) const {
+    size_t p = prevSig(nameTok);
+    if (p != kNPos && isPunct(p, "*")) {
+      size_t t = prevSig(p);
+      while (t != kNPos && toks_[t].kind == TokKind::Identifier &&
+             (toks_[t].text == "const" || toks_[t].text == "volatile" ||
+              toks_[t].text == "restrict"))
+        t = prevSig(t);
+      if (t != kNPos && toks_[t].kind == TokKind::Identifier) {
+        size_t sz = typeSize(toks_[t].text);
+        if (sz)
+          return sz;
+      }
+    }
+    size_t r = nextSig(eq);
+    if (r != kNPos && isPunct(r, "(")) {
+      size_t close = match(r, "(", ")");
+      if (close != kNPos) {
+        std::string words;
+        for (size_t k = r + 1; k < close; ++k) {
+          if (isPunct(k, "*"))
+            break;
+          if (toks_[k].kind == TokKind::Identifier &&
+              isTypeWord(toks_[k].text)) {
+            if (!words.empty())
+              words += " ";
+            words += toks_[k].text;
+          }
+        }
+        size_t sz = typeSize(words);
+        if (sz)
+          return sz;
+      }
+    }
+    return 0;
   }
 
   /// Rule: only a single, fully constant assignment makes a pointer a
@@ -4173,25 +4957,22 @@ private:
         arrayPtrs_.erase(var);
         continue;
       }
+      tp.pointeeBytes = pointeeBytesAt(lhs, i);
       if (arrayPtrInvalid_.count(var) || arrayPtrs_.count(var)) {
-        // Wave 2 (chained formation): `p = p + 6` moves the same pointer, it
-        // does not reassign a new provenance.  Fold the constant offset into
-        // the existing alias instead of invalidating it, so a one-past
-        // dereference after a chain remains provable.  Any other second write
-        // still invalidates the fact exactly as before.
+        // A reassignment whose new value parses as a constant-offset alias of
+        // the same fixed array (e.g. `p = p + 6`, `p = (p + 4)`) keeps the
+        // alias and updates its offset; any other second write still
+        // invalidates the fact.
         auto existing = arrayPtrs_.find(var);
-        if (existing != arrayPtrs_.end() && !arrayPtrInvalid_.count(var)) {
-          size_t rhs = nextSig(i);
-          if (rhs + 2 < toks_.size() && toks_[rhs].kind == TokKind::Identifier &&
-              toks_[rhs].text == var &&
-              (isPunct(rhs + 1, "+") || isPunct(rhs + 1, "-"))) {
-            long amount = 0;
-            if (indexExprValue(rhs + 2, stmtEnd(rhs + 2), &amount)) {
-              existing->second.offset += isPunct(rhs + 1, "+") ? amount : -amount;
-              existing->second.pos = i; // recorded at the `=` token
-              continue;
-            }
-          }
+        if (existing != arrayPtrs_.end() && !arrayPtrInvalid_.count(var) &&
+            tp.array == existing->second.array &&
+            tp.dims == existing->second.dims &&
+            tp.rowPointer == existing->second.rowPointer) {
+          long prior = existing->second.offsetAt(i);
+          existing->second.addOffsetEvent(i, tp.offset - prior);
+          if (existing->second.pointeeBytes == 0)
+            existing->second.pointeeBytes = tp.pointeeBytes;
+          continue;
         }
         arrayPtrInvalid_.insert(var);
         arrayPtrs_.erase(var);
@@ -4243,7 +5024,7 @@ private:
       if (it == arrayPtrs_.end())
         continue;
       if (known)
-        it->second.offset += delta;
+        it->second.addOffsetEvent(i, delta);
       else {
         arrayPtrInvalid_.insert(var);
         arrayPtrs_.erase(it);
@@ -4251,8 +5032,384 @@ private:
     }
   }
 
-  /// True when `from` sits inside `sizeof(...)`, whose operand is unevaluated.
+  /// Fold a bare integer constant (optionally parenthesized/signed).
+  bool literalConstValue(size_t from, size_t to, long *out) const {
+    while (from < to && trivia(from))
+      ++from;
+    while (to > from && trivia(to - 1))
+      --to;
+    if (from >= to)
+      return false;
+    if (isPunct(from, "(")) {
+      size_t close = match(from, "(", ")");
+      if (close != kNPos && close + 1 <= to)
+        return literalConstValue(from + 1, close, out);
+    }
+    if (isPunct(from, "!") && from + 1 < to) {
+      long v = 0;
+      if (!literalConstValue(from + 1, to, &v))
+        return false;
+      *out = !v;
+      return true;
+    }
+    if ((isPunct(from, "+") || isPunct(from, "-")) && from + 1 < to) {
+      long v = 0;
+      if (!literalConstValue(from + 1, to, &v))
+        return false;
+      *out = isPunct(from, "-") ? -v : v;
+      return true;
+    }
+    if (to == from + 1 && number(toks_[from], out))
+      return true;
+    return false;
+  }
+
+  /// Indices of a top-level expression's start (the token after the previous
+  /// statement/operator boundary), used to evaluate a short-circuit or
+  /// conditional condition without a full parser.
+  size_t exprStartBefore(size_t from) const {
+    int paren = 0, bracket = 0, brace = 0;
+    for (size_t j = from; j > 0;) {
+      --j;
+      if (isPunct(j, ")")) ++paren;
+      else if (isPunct(j, "(")) {
+        if (paren > 0) --paren;
+        else return j + 1;
+      } else if (isPunct(j, "]")) ++bracket;
+      else if (isPunct(j, "[")) {
+        if (bracket > 0) --bracket;
+        else return j + 1;
+      } else if (isPunct(j, "}")) ++brace;
+      else if (isPunct(j, "{")) {
+        if (brace > 0) --brace;
+        else return j + 1;
+      } else if (paren == 0 && bracket == 0 && brace == 0 &&
+                 (isPunct(j, ";") || isPunct(j, "=") || isPunct(j, ",") ||
+                  isPunct(j, "?") || isPunct(j, ":") || isPunct(j, "&&") ||
+                  isPunct(j, "||") || isIdent(j, "return"))) {
+        return j + 1;
+      }
+    }
+    return 0;
+  }
+
+  /// Exclusive end index of the unary-expression operand starting at `start`,
+  /// used to mark the unevaluated operand of `sizeof`/`_Alignof`.
+  size_t unaryExprEnd(size_t start) const {
+    if (start >= toks_.size())
+      return start;
+    size_t k = start;
+    while (k < toks_.size() &&
+           (isPunct(k, "*") || isPunct(k, "&") || isPunct(k, "+") ||
+            isPunct(k, "-") || isPunct(k, "~") || isPunct(k, "!") ||
+            isPunct(k, "++") || isPunct(k, "--")))
+      k = nextSig(k);
+    if (k >= toks_.size())
+      return k;
+    if (isPunct(k, "(")) {
+      size_t rp = match(k, "(", ")");
+      if (rp == kNPos)
+        return k + 1;
+      k = nextSig(rp);
+      if (isPunct(k, "{")) {
+        size_t rb = match(k, "{", "}");
+        if (rb != kNPos)
+          k = nextSig(rb);
+      }
+    } else if (isPunct(k, "{")) {
+      size_t rb = match(k, "{", "}");
+      if (rb == kNPos)
+        return k + 1;
+      k = nextSig(rb);
+    } else {
+      k = nextSig(k);
+    }
+    while (k < toks_.size()) {
+      if (isPunct(k, "[")) {
+        size_t rb = match(k, "[", "]");
+        if (rb == kNPos)
+          break;
+        k = nextSig(rb);
+      } else if (isPunct(k, "(")) {
+        size_t rp = match(k, "(", ")");
+        if (rp == kNPos)
+          break;
+        k = nextSig(rp);
+      } else if (isPunct(k, ".") || isPunct(k, "->")) {
+        k = nextSig(k);
+        if (k < toks_.size())
+          k = nextSig(k);
+      } else if (isPunct(k, "{")) {
+        size_t rb = match(k, "{", "}");
+        if (rb == kNPos)
+          break;
+        k = nextSig(rb);
+      } else {
+        break;
+      }
+    }
+    return k;
+  }
+
+  static bool isSizeKeywordText(const std::string &s) {
+    return s == "sizeof" || s == "_Alignof" || s == "alignof" ||
+           s == "__alignof__" || s == "__alignof";
+  }
+
+  static void stripOuterParens(std::vector<std::string> &v) {
+    while (v.size() >= 2 && v.front() == "(" && v.back() == ")") {
+      int depth = 0;
+      bool wrapsAll = true;
+      for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i] == "(")
+          ++depth;
+        else if (v[i] == ")") {
+          --depth;
+          if (depth == 0 && i + 1 < v.size()) {
+            wrapsAll = false;
+            break;
+          }
+        }
+      }
+      if (!wrapsAll || depth != 0)
+        break;
+      v.erase(v.begin());
+      v.pop_back();
+    }
+  }
+
+  /// Record macros that expand to `sizeof`/`_Alignof` applied to their
+  /// argument (`#define SZ(x) sizeof(x)`, `#define SZ sizeof`, aliases).
+  /// The token stream is the raw source, so a macro-wrapped sizeof would
+  /// otherwise leave its operand unmarked and checked as evaluated.
+  void collectSizeofMacros() {
+    struct Def {
+      std::string name;
+      bool functionLike = false;
+      std::vector<std::string> params;
+      std::vector<std::string> body;
+    };
+    std::vector<Def> defs;
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (!isPunct(i, "#"))
+        continue;
+      size_t before = prevSig(i);
+      if (before != kNPos && toks_[before].line == toks_[i].line)
+        continue;
+      size_t d = nextSig(i);
+      if (d >= toks_.size() || !isIdent(d, "define"))
+        continue;
+      size_t name = nextSig(d);
+      if (name >= toks_.size() ||
+          toks_[name].kind != TokKind::Identifier)
+        continue;
+      Def def;
+      def.name = toks_[name].text;
+      size_t k = nextSig(name);
+      if (isPunct(k, "(") &&
+          toks_[k].offset == toks_[name].offset + toks_[name].text.size()) {
+        def.functionLike = true;
+        size_t rp = match(k, "(", ")");
+        if (rp == kNPos)
+          continue;
+        for (size_t p = nextSig(k); p < rp;) {
+          if (toks_[p].kind == TokKind::Identifier)
+            def.params.push_back(toks_[p].text);
+          size_t q = p;
+          while (q < rp && !isPunct(q, ","))
+            q = nextSig(q);
+          if (q >= rp)
+            break;
+          p = nextSig(q);
+        }
+        k = nextSig(rp);
+      }
+      unsigned bodyLine = toks_[name].line;
+      for (; k < toks_.size() && toks_[k].line == bodyLine; k = nextSig(k)) {
+        if (k >= toks_.size() || trivia(k))
+          break;
+        def.body.push_back(toks_[k].text);
+      }
+      defs.push_back(std::move(def));
+    }
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (const Def &d : defs) {
+        if (sizeofMacros_.count(d.name))
+          continue;
+        std::vector<std::string> body = d.body;
+        stripOuterParens(body);
+        bool like = false;
+        if (!body.empty() && isSizeKeywordText(body[0])) {
+          if (!d.functionLike)
+            like = body.size() == 1;
+          else if (d.params.size() == 1) {
+            std::vector<std::string> rest(body.begin() + 1, body.end());
+            stripOuterParens(rest);
+            like = rest.size() == 1 && rest[0] == d.params[0];
+          }
+        } else if (!body.empty() && sizeofMacros_.count(body[0])) {
+          if (!d.functionLike)
+            like = body.size() == 1;
+          else if (d.params.size() == 1) {
+            std::vector<std::string> rest(body.begin() + 1, body.end());
+            stripOuterParens(rest);
+            like = rest.size() == 1 && rest[0] == d.params[0];
+          }
+        }
+        if (like) {
+          sizeofMacros_[d.name] = d.functionLike;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  /// Precompute every token that sits in an unevaluated operand: the operand
+  /// of `sizeof`/`_Alignof`, an unselected `_Generic` association, or the dead
+  /// short-circuit/conditional arm decidable from a constant condition
+  /// (issue #941).  Doing this once keeps the per-token checks O(1) on large
+  /// TUs.
+  void collectUnevaluatedTokens() {
+    unevaluated_.assign(toks_.size(), false);
+    collectSizeofMacros();
+    auto markRange = [&](size_t a, size_t b) {
+      for (size_t k = a; k < b && k < toks_.size(); ++k)
+        unevaluated_[k] = true;
+    };
+    auto exprEnd = [&](size_t start) -> size_t {
+      int par = 0, brk = 0, brc = 0;
+      size_t end = start;
+      for (size_t k = start; k < toks_.size(); ++k) {
+        if (isPunct(k, "(")) ++par;
+        else if (isPunct(k, ")")) { if (par == 0) break; --par; }
+        else if (isPunct(k, "[")) ++brk;
+        else if (isPunct(k, "]")) { if (brk == 0) break; --brk; }
+        else if (isPunct(k, "{")) ++brc;
+        else if (isPunct(k, "}")) { if (brc == 0) break; --brc; }
+        else if (par == 0 && brk == 0 && brc == 0 &&
+                 (isPunct(k, ";") || isPunct(k, ",") || isPunct(k, "?") ||
+                  isPunct(k, ":")))
+          break;
+        end = k + 1;
+      }
+      return end;
+    };
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (toks_[i].kind == TokKind::Identifier) {
+        auto mit = sizeofMacros_.find(toks_[i].text);
+        if (mit != sizeofMacros_.end()) {
+          if (mit->second) {
+            size_t lp = nextSig(i);
+            if (isPunct(lp, "(")) {
+              size_t rp = match(lp, "(", ")");
+              if (rp != kNPos)
+                markRange(lp, rp + 1);
+            }
+          } else {
+            size_t start = nextSig(i);
+            if (start < toks_.size())
+              markRange(i + 1, unaryExprEnd(start));
+          }
+          continue;
+        }
+      }
+      if (isIdent(i, "sizeof") || isIdent(i, "_Alignof") ||
+          isIdent(i, "alignof") || isIdent(i, "__alignof__") ||
+          isIdent(i, "__alignof")) {
+        size_t start = nextSig(i);
+        if (start < toks_.size())
+          markRange(i + 1, unaryExprEnd(start));
+        continue;
+      }
+      if (isIdent(i, "_Generic")) {
+        size_t lp = nextSig(i);
+        if (!isPunct(lp, "("))
+          continue;
+        size_t rp = match(lp, "(", ")");
+        if (rp == kNPos)
+          continue;
+        int par = 0, brk = 0, brc = 0;
+        for (size_t k = lp + 1; k < rp; ++k) {
+          if (isPunct(k, "(")) ++par;
+          else if (isPunct(k, ")")) --par;
+          else if (isPunct(k, "[")) ++brk;
+          else if (isPunct(k, "]")) --brk;
+          else if (isPunct(k, "{")) ++brc;
+          else if (isPunct(k, "}")) --brc;
+          else if (par == 0 && brk == 0 && brc == 0 && isPunct(k, ",")) {
+            // C11 6.5.1.1p2: the controlling expression of a generic
+            // selection is not evaluated, so an out-of-bounds subscript in
+            // it is not an access (issue #967).  The associations after the
+            // first top-level comma are handled below/AST (issue #941).
+            markRange(lp + 1, k);
+            markRange(k, rp);
+            break;
+          }
+        }
+        continue;
+      }
+      if (isPunct(i, "&&") || isPunct(i, "||")) {
+        size_t prev = prevSig(i);
+        if (prev == kNPos ||
+            !(toks_[prev].kind == TokKind::Number || isPunct(prev, ")") ||
+              isPunct(prev, "!")))
+          continue; // only a literal-decididable left operand can fold
+        long v = 0;
+        if (!literalConstValue(exprStartBefore(i), i, &v))
+          continue;
+        bool sc = (isPunct(i, "&&") && v == 0) || (isPunct(i, "||") && v != 0);
+        if (!sc)
+          continue;
+        size_t start = nextSig(i);
+        markRange(start, exprEnd(start));
+        continue;
+      }
+      if (isPunct(i, "?")) {
+        size_t prev = prevSig(i);
+        if (prev == kNPos ||
+            !(toks_[prev].kind == TokKind::Number || isPunct(prev, ")") ||
+              isPunct(prev, "!")))
+          continue;
+        size_t ci = kNPos;
+        int par = 0, brk = 0, brc = 0, td = 0;
+        for (size_t k = i + 1; k < toks_.size(); ++k) {
+          if (isPunct(k, "(")) { ++par; continue; }
+          if (isPunct(k, ")")) { if (par == 0) break; --par; continue; }
+          if (isPunct(k, "[")) { ++brk; continue; }
+          if (isPunct(k, "]")) { if (brk == 0) break; --brk; continue; }
+          if (isPunct(k, "{")) { ++brc; continue; }
+          if (isPunct(k, "}")) { if (brc == 0) break; --brc; continue; }
+          if (par || brk || brc) continue;
+          if (isPunct(k, ";") || isPunct(k, ",")) break;
+          if (isPunct(k, "?")) ++td;
+          else if (isPunct(k, ":")) {
+            if (td == 0) { ci = k; break; }
+            --td;
+          }
+        }
+        if (ci == kNPos)
+          continue;
+        long cond = 0;
+        if (!literalConstValue(exprStartBefore(i), i, &cond))
+          continue;
+        if (cond == 0)
+          markRange(i + 1, ci);
+        else {
+          size_t start = nextSig(ci);
+          markRange(start, exprEnd(start));
+        }
+      }
+    }
+  }
+
+  /// True when `from` sits inside an unevaluated operand: `sizeof`, an
+  /// unselected `_Generic` association, or a dead short-circuit/conditional
+  /// arm (issue #941).
   bool inUnevaluatedContext(size_t from) const {
+    if (from < unevaluated_.size() && unevaluated_[from])
+      return true;
     int paren = 0;
     for (size_t k = from; k > 0;) {
       --k;
@@ -4275,6 +5432,8 @@ private:
   /// extent.  Only call sites that pass the address of a *provable* array
   /// alias are recorded, so an unknown inner pointer stays silent.
   std::map<std::string, TrackedArrayPointer> ptr2Params_;
+  std::vector<bool> unevaluated_;
+  std::map<std::string, bool> sizeofMacros_; // name -> function-like
 
   void collectPointerToPointerParams() {
     for (size_t i = 0; i < toks_.size(); ++i) {
@@ -4308,6 +5467,7 @@ private:
   }
 
   void checkPointerToPointerSubscript(size_t i) {
+    if (inUnevaluatedContext(i)) return;
     auto it = ptr2Params_.find(toks_[i].text);
     if (it == ptr2Params_.end()) return;
     // `(*pp)[k]`: the identifier is the operand of `*`, and the subscript
@@ -4504,17 +5664,18 @@ private:
     auto fromAlias = [&](const TrackedArrayPointer &tp) {
       if (tp.dims.empty())
         return false;
+      long tpOffset = tp.offsetAt(pos);
       if (tp.rowPointer) {
         if (dim >= tp.dims.size())
           return false;
         *count = static_cast<long>(tp.dims[dim]);
-        *offset = (dim == 0) ? tp.offset : 0;
+        *offset = (dim == 0) ? tpOffset : 0;
       } else {
         long long total = 1;
         for (size_t d : tp.dims)
           total *= static_cast<long long>(d);
         *count = static_cast<long>(total);
-        *offset = tp.offset;
+        *offset = tpOffset;
       }
       return *count > 0;
     };
@@ -4639,6 +5800,18 @@ private:
   }
 
   void checkParamIndexSubscript(size_t i) {
+    // Only dereferences and subscripts need the unevaluated-context test;
+    // running it for every token made large files quadratic.
+    if (!isPunct(i, "*") && toks_[i].kind != TokKind::Identifier)
+      return;
+    if (toks_[i].kind == TokKind::Identifier) {
+      size_t lb0 = nextSig(i);
+      bool bracket = isPunct(lb0, "[");
+      bool deref = isPunct(lb0, ")") && isPunct(prevSig(i), "*") &&
+                   isPunct(nextSig(lb0), "[");
+      if (!bracket && !deref)
+        return;
+    }
     if (inUnevaluatedContext(i))
       return;
     // Formed dereference `*(base + idx)` (or `idx + base`).
@@ -4742,6 +5915,72 @@ private:
     }
   }
 
+  /// True when a declaration type specifier appears between `from` and the
+  /// start of the enclosing statement/parameter-list boundary.  Used to tell
+  /// a comma-separated declaration (`int a, *p;`) from a call argument
+  /// (`f(a, *p)`) so the dereference check is not skipped in argument lists.
+  bool hasDeclTypeBefore(size_t from) const {
+    if (from == kNPos)
+      return false;
+    int paren = 0, bracket = 0, brace = 0;
+    for (size_t k = from + 1; k > 0; --k) {
+      size_t t = k - 1;
+      if (isPunct(t, ")")) {
+        ++paren;
+      } else if (isPunct(t, "(")) {
+        if (paren == 0)
+          return false;
+        --paren;
+      } else if (isPunct(t, "]")) {
+        ++bracket;
+      } else if (isPunct(t, "[")) {
+        if (bracket == 0)
+          return false;
+        --bracket;
+      } else if (isPunct(t, "}")) {
+        ++brace;
+      } else if (isPunct(t, "{")) {
+        if (brace == 0)
+          return false;
+        --brace;
+      }
+      if (paren || bracket || brace)
+        continue;
+      if (isPunct(t, ";"))
+        return false;
+      if (toks_[t].kind == TokKind::Identifier &&
+          (isTypeWord(toks_[t].text) || isIdent(t, "struct") ||
+           isIdent(t, "union") || isIdent(t, "enum")))
+        return true;
+    }
+    return false;
+  }
+
+  /// True when `*id` (with the star at `star`) is a pointer declarator rather
+  /// than a unary dereference.  A call argument after a comma is not a
+  /// declarator, so `printf("%d", *p)` is checked.
+  bool isPointerDeclaratorAt(size_t star, size_t id) const {
+    size_t after = nextSig(id);
+    if (!(isPunct(after, ";") || isPunct(after, ",") || isPunct(after, "=") ||
+          isPunct(after, "[") || isPunct(after, ")")))
+      return false;
+    size_t before = prevSig(star);
+    while (before != kNPos &&
+           (isPunct(before, "*") || isIdent(before, "const") ||
+            isIdent(before, "volatile") || isIdent(before, "restrict") ||
+            isIdent(before, "__restrict") || isIdent(before, "__restrict__")))
+      before = prevSig(before);
+    if (before == kNPos)
+      return false;
+    if (toks_[before].kind == TokKind::Identifier &&
+        (isTypeWord(toks_[before].text) || isIdent(before, "struct") ||
+         isIdent(before, "union") || isIdent(before, "enum")))
+      return true;
+    if (isPunct(before, ","))
+      return hasDeclTypeBefore(prevSig(before));
+    return false;
+  }
+
   /// Rules (negative index, one-past pointer, multi-dimensional bounds):
   /// check a dereference or a subscript chain through a tracked alias.  Every
   /// index and every extent used here is a compile-time constant, so valid
@@ -4769,12 +6008,28 @@ private:
     for (size_t dim : tp.dims)
       total *= static_cast<long long>(dim);
     bool byteUnit = false;
-    if (!tp.rowPointer && byteCastAliases_.count(toks_[i].text)) {
+    bool scaledUnit = false;
+    if (!tp.rowPointer) {
       size_t elemBytes = arrayElemBytes(tp.array, i);
-      if (elemBytes == 0)
-        return; // no provable byte bound
-      byteUnit = true;
-      total *= static_cast<long long>(elemBytes);
+      if (tp.pointeeBytes != 0 && elemBytes != 0) {
+        if (elemBytes == tp.pointeeBytes) {
+          scaledUnit = true;
+        } else if (elemBytes % tp.pointeeBytes == 0) {
+          total *= static_cast<long long>(elemBytes / tp.pointeeBytes);
+          scaledUnit = true;
+        } else if (tp.pointeeBytes % elemBytes == 0) {
+          total /= static_cast<long long>(tp.pointeeBytes / elemBytes);
+          scaledUnit = true;
+        } else {
+          return;
+        }
+      }
+      if (!scaledUnit && byteCastAliases_.count(toks_[i].text)) {
+        if (elemBytes == 0)
+          return; // no provable byte bound
+        byteUnit = true;
+        total *= static_cast<long long>(elemBytes);
+      }
     }
 
     size_t lb = nextSig(i);
@@ -4782,6 +6037,7 @@ private:
     // subscript follows the closing parenthesis rather than the identifier.
     if (isPunct(lb, ")") && isPunct(prevSig(i), "*"))
       lb = nextSig(lb);
+    long tpOffset = tp.offsetAt(i);
     if (isPunct(lb, "[")) {
       if (tp.rowPointer) {
         // Pointer-to-row: the k-th subscript is checked against dims[k].
@@ -4794,7 +6050,7 @@ private:
           if (aliasIndexAt(cursor + 1, rb, &idx)) {
             // `int (*r)[W] = &a[K]` selects row K; the first subscript must
             // be added to K before comparing with the row count.
-            long absolute = idx + (d == 0 ? tp.offset : 0);
+            long absolute = idx + (d == 0 ? tpOffset : 0);
             if (absolute < 0)
               reportNegativeAliasIndex(toks_[cursor], absolute, tp.array,
                                        toks_[i].text);
@@ -4816,7 +6072,7 @@ private:
         // `&p[0]` only forms a pointer; do not treat it as an access.
         if (isPunct(prevSig(i), "&"))
           return;
-        long absolute = tp.offset + idx;
+        long absolute = tpOffset + idx;
         if (absolute < 0)
           reportNegativeAliasIndex(toks_[lb], absolute, tp.array,
                                    toks_[i].text);
@@ -4834,14 +6090,11 @@ private:
       return;
     if (isPunct(prevSig(prevSig(i)), "&"))
       return;
-    size_t before = prevSig(prevSig(i));
-    if (before != kNPos &&
-        ((toks_[before].kind == TokKind::Identifier &&
-          isTypeWord(toks_[before].text)) ||
-         isPunct(before, ",") || isPunct(before, "*")))
+    if (isPointerDeclaratorAt(prevSig(i), i))
       return;
-    long absolute = tp.rowPointer ? 0 : tp.offset;
-    long long extent = byteUnit ? total : static_cast<long long>(tp.dims[0]);
+    long absolute = tp.rowPointer ? 0 : tpOffset;
+    long long extent =
+        (byteUnit || scaledUnit) ? total : static_cast<long long>(tp.dims[0]);
     if (absolute < 0)
       reportNegativeAliasIndex(toks_[i], absolute, tp.array, toks_[i].text);
     else if (static_cast<long long>(absolute) >= extent)
@@ -4863,18 +6116,30 @@ private:
     if (rp == kNPos)
       return;
     size_t name = nextSig(lp);
-    if (name >= rp || toks_[name].kind != TokKind::Identifier)
-      return;
-    size_t op = nextSig(name);
-    if (!isPunct(op, "+"))
-      return;
     long amount = 0;
-    if (!constantIndexAt(nextSig(op), rp, &amount))
+    if (name < rp && toks_[name].kind == TokKind::Identifier) {
+      size_t op = nextSig(name);
+      if (!isPunct(op, "+") || !constantIndexAt(nextSig(op), rp, &amount))
+        return;
+    } else if (name < rp) {
+      if (!number(toks_[name], &amount))
+        return;
+      size_t op = nextSig(name);
+      if (!isPunct(op, "+"))
+        return;
+      name = nextSig(op);
+      if (name >= rp || toks_[name].kind != TokKind::Identifier ||
+          nextSig(name) != rp && nextSig(name) >= rp)
+        return;
+      if (nextSig(name) < rp)
+        return;
+    } else {
       return;
+    }
     size_t extent = 0;
     if (!findExtent(toks_[name].text, i, &extent) || extent == 0)
       return;
-    if (amount == static_cast<long>(extent))
+    if (amount >= static_cast<long>(extent))
       reportAliasOutOfBounds(toks_[i], amount, toks_[name].text, extent,
                              toks_[name].text + std::string(" + ") +
                                  std::to_string(amount));
@@ -4883,8 +6148,15 @@ private:
   void checkPointerArithmetic(size_t i) {
     if (toks_[i].kind != TokKind::Identifier)
       return;
-    size_t arrayExtent = 0;
-    if (!findExtent(toks_[i].text, i, &arrayExtent))
+    if (inUnevaluatedContext(i))
+      return;
+    const std::vector<size_t> *dims = nullptr;
+    if (!findShape(toks_[i].text, i, &dims) || dims->empty())
+      return;
+    long long arrayExtent = 1;
+    for (size_t d : *dims)
+      arrayExtent *= static_cast<long long>(d);
+    if (arrayExtent <= 0)
       return;
     size_t op = nextSig(i);
     if (!isPunct(op, "+") && !isPunct(op, "-"))
@@ -4895,7 +6167,52 @@ private:
     long amount = 0;
     if (!number(toks_[numTok], &amount))
       return;
-    if (isPunct(op, "+") && amount > static_cast<long>(arrayExtent))
+    size_t pointee = 0;
+    size_t close = prevSig(i);
+    if (close != kNPos && isPunct(close, ")")) {
+      size_t open = kNPos;
+      int depth = 0;
+      for (size_t k = close; k > 0;) {
+        k = prevSig(k);
+        if (k == kNPos)
+          break;
+        if (isPunct(k, ")")) {
+          ++depth;
+        } else if (isPunct(k, "(")) {
+          if (depth == 0) {
+            open = k;
+            break;
+          }
+          --depth;
+        }
+      }
+      if (open != kNPos) {
+        bool hasStar = false;
+        std::string words;
+        for (size_t k = open + 1; k < close; ++k) {
+          if (isPunct(k, "*")) {
+            hasStar = true;
+            break;
+          }
+          if (toks_[k].kind == TokKind::Identifier &&
+              isTypeWord(toks_[k].text)) {
+            if (!words.empty())
+              words += " ";
+            words += toks_[k].text;
+          }
+        }
+        if (hasStar)
+          pointee = typeSize(words);
+      }
+    }
+    size_t elemBytes = arrayElemBytes(toks_[i].text, i);
+    if (pointee != 0 && elemBytes != 0) {
+      long long scaled = arrayExtent * static_cast<long long>(elemBytes) /
+                         static_cast<long long>(pointee);
+      if (scaled != 0)
+        arrayExtent = scaled;
+    }
+    if (isPunct(op, "+") && amount > arrayExtent)
       errorAt(toks_[op], "pointer arithmetic more than one past the end of '" +
                              toks_[i].text + "'");
     if (isPunct(op, "-") && amount < 0)
@@ -5398,6 +6715,11 @@ private:
         if (findShape(toks_[id].text, id, &dims) && !dims->empty()) {
           out->base = toks_[id].text;
           out->elemBytes = arrayElemBytes(out->base, from);
+          if (out->elemBytes == 0) {
+            size_t width = 0;
+            if (stringArrayElemBytes(toks_[id].text, id, &width))
+              out->elemBytes = width;
+          }
         } else {
           size_t width = 0;
           if (!stringArrayElemBytes(toks_[id].text, id, &width))
@@ -5417,6 +6739,11 @@ private:
       if (findShape(name, from, &dims) && !dims->empty()) {
         base.base = name;
         base.elemBytes = arrayElemBytes(name, from);
+        if (base.elemBytes == 0) {
+          size_t width = 0;
+          if (stringArrayElemBytes(name, from, &width))
+            base.elemBytes = width;
+        }
       } else {
         size_t width = 0;
         if (stringArrayElemBytes(name, from, &width)) {
@@ -5577,8 +6904,21 @@ private:
              isIdent(tagKw, "enum")))
           afterType = true;
       }
-      if (afterType ||
-          (prev != kNPos && (isPunct(prev, ";") || isPunct(prev, "}"))))
+      bool isThreadLocal = false;
+      size_t tscan = i;
+      while (tscan > 0) {
+        --tscan;
+        if (isPunct(tscan, ";") || isPunct(tscan, "}"))
+          break;
+        if (isIdent(tscan, "_Thread_local") || isIdent(tscan, "thread_local") ||
+            isIdent(tscan, "__thread"))
+          isThreadLocal = true;
+      }
+      // Each thread has its own instance of a thread-local object, so it is
+      // never a shared global between threads.
+      if (!isThreadLocal &&
+          (afterType ||
+           (prev != kNPos && (isPunct(prev, ";") || isPunct(prev, "}")))))
         globals_.insert(toks_[i].text);
         bool isVolatile = false;
         size_t scan = i;
@@ -9284,6 +10624,9 @@ private:
   std::map<std::string, std::map<size_t, long>> paramConstUnique_;
   std::map<std::string, std::set<size_t>> paramConstSeen_;
   std::set<size_t> constantVlaDeclPos_;
+  std::map<std::string, TypedefVla> typedefVlas_;
+  std::map<std::string, TypedefVlaPointer> typedefVlaPtrs_;
+  std::map<std::string, TypedefVlaPointerAlias> typedefVlaPtrTypes_;
   // A realloc/cplus_realloc whose new size cannot be folded replaces a known
   // extent with an unknown one; positions here invalidate older shapes.
   std::map<std::string, std::vector<size_t>> reallocInvalidAt_;

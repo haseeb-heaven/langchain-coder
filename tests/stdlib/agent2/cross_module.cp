@@ -81,7 +81,7 @@ int main(void) {
     stdlib_telemetry_set_enabled(1);
 
     {
-        error cm_err = error();
+        Error cm_err = Error();
         char cm_path[128];
         const char *cm_payload =
             "{\"a\":11,\"b\":22,\"c\":33,\"nested\":{\"d\":44},\"arr\":[55,66,77]}";

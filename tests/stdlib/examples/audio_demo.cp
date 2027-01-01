@@ -16,13 +16,26 @@ static void on_audio(ma_device *device, void *output, const void *input,
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     unsigned char wav[256];
     unsigned len = 0;
     unsigned i;
-    const char *riff = "RIFFWAVEfmt ";
-    for (i = 0; i < 12; i++)
+    const unsigned samples = 50;
+    const unsigned data_bytes = samples * 2;
+    const char *riff = "RIFF";
+    const char *wave = "WAVE";
+    const char *fmt = "fmt ";
+    const char *data = "data";
+    for (i = 0; i < 4; i++)
         wav[len++] = (unsigned char)riff[i];
+    wav[len++] = (unsigned char)((36 + data_bytes) & 0xff);
+    wav[len++] = (unsigned char)(((36 + data_bytes) >> 8) & 0xff);
+    wav[len++] = 0;
+    wav[len++] = 0;
+    for (i = 0; i < 4; i++)
+        wav[len++] = (unsigned char)wave[i];
+    for (i = 0; i < 4; i++)
+        wav[len++] = (unsigned char)fmt[i];
     wav[len++] = 16;
     wav[len++] = 0;
     wav[len++] = 0;
@@ -43,17 +56,18 @@ int main(void) {
     wav[len++] = 0;
     wav[len++] = 16;
     wav[len++] = 0;
-    {
-        const char *data = "data";
-        for (i = 0; i < 4; i++)
-            wav[len++] = (unsigned char)data[i];
+    for (i = 0; i < 4; i++)
+        wav[len++] = (unsigned char)data[i];
+    wav[len++] = (unsigned char)(data_bytes & 0xff);
+    wav[len++] = (unsigned char)((data_bytes >> 8) & 0xff);
+    wav[len++] = 0;
+    wav[len++] = 0;
+    for (i = 0; i < samples; i++) {
+        int sample = (i % 20 < 10) ? 8000 : -8000;
+        unsigned value = (unsigned)(sample & 0xffff);
+        wav[len++] = (unsigned char)(value & 0xff);
+        wav[len++] = (unsigned char)((value >> 8) & 0xff);
     }
-    wav[len++] = 100;
-    wav[len++] = 0;
-    wav[len++] = 0;
-    wav[len++] = 0;
-    for (i = 0; i < 100; i++)
-        wav[len++] = (unsigned char)((i % 20 < 10) ? 30 : 220);
 
     audio_decoder decoder = decoder_from_memory(wav, len, &err);
     print("decoder", decoder.valid(), decoder.sample_rate(), decoder.channels(),

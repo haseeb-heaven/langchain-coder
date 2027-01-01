@@ -727,7 +727,7 @@ private:
       }
       if (toks_[k].kind != TokKind::Identifier)
         continue;
-      if (toks_[k].text == "defer")
+      if (toks_[k].text == "defer" && isDeferStatement(k))
         return true;
       if (!resourceTypes_.count(toks_[k].text))
         continue;
@@ -848,7 +848,59 @@ private:
     return jumpSkipsOwnerInit(body + 1, matchingBrace(body));
   }
 
+  /// True when the `defer` token at `i` is a C+ defer statement.  The word is
+  /// an ordinary C identifier in a declaration (`int defer = 4;`), a member
+  /// name, or any expression position; only a `defer` at statement start
+  /// inside a function body, followed by a statement, is the keyword.  This is
+  /// the same per-occurrence discipline as try/throw (issue #874), and keeps
+  /// the RAII lowering from treating a file-scope identifier as a defer
+  /// statement (issue #897).
+  bool isDeferStatement(size_t i) const {
+    if (!inFunction_ || scopes_.empty())
+      return false;
+    // A `defer` inside another defer's cleanup body is part of that body, not
+    // a nested statement; never lower it recursively.
+    for (const auto &d : defers_)
+      if (toks_[i].offset >= d.startOffset && toks_[i].offset < d.endOffset)
+        return false;
+    size_t p = prevSig(i);
+    if (p != kNPos &&
+        !(isPunct(p, ";") || isPunct(p, "{") || isPunct(p, "}") ||
+          isPunct(p, ":") || isPunct(p, ")") || isIdent(p, "else") ||
+          isIdent(p, "do")))
+      return false;
+    // The deferred body may be any statement: a block, a call/assignment
+    // beginning with an identifier, or a statement/expression beginning with
+    // a prefix operator (`defer (cleanup());`, `defer *(&flag) = 5;`,
+    // `defer ++flag;`).  A token that continues an expression whose operand is
+    // `defer` itself (assignment, subscript, member access, postfix ++/--, or
+    // a bare `;`) means this is an ordinary identifier instead.
+    size_t body = nextSig(i);
+    if (body >= toks_.size())
+      return false;
+    const Token &b = toks_[body];
+    if (b.kind == TokKind::Identifier || isPunct(body, "{"))
+      return true;
+    if (b.kind != TokKind::Punct)
+      return false;
+    if (isPunct(body, "(") || isPunct(body, "*") || isPunct(body, "&") ||
+        isPunct(body, "!") || isPunct(body, "~") || isPunct(body, "-") ||
+        isPunct(body, "+"))
+      return true;
+    if (isPunct(body, "++") || isPunct(body, "--")) {
+      size_t operand = nextSig(body);
+      return operand < toks_.size() &&
+             (toks_[operand].kind == TokKind::Identifier ||
+              isPunct(operand, "(") || isPunct(operand, "*"));
+    }
+    return false;
+  }
+
   void handleDefer(size_t i) {
+    if (scopes_.empty()) {
+      errorAt("defer is only allowed inside a function", toks_[i]);
+      return;
+    }
     // A braced cleanup body `defer { ... }` is its own statement: it ends at
     // the matching `}` (with an optional trailing `;`), not at the next
     // top-level `;`.  Scanning past the block pulled the statements that
@@ -856,7 +908,7 @@ private:
     // and their source position was left empty (issue #339).
     size_t end = kNPos;
     bool braced = false;
-    size_t body = nextSig(i + 1);
+    size_t body = nextSig(i);
     if (body != kNPos && isPunct(body, "{")) {
       size_t close = matchingBrace(body);
       if (close != kNPos) {
@@ -1264,7 +1316,7 @@ private:
   }
 
   void handleIdentifier(size_t i, const Token &t) {
-    if (t.text == "defer") {
+    if (t.text == "defer" && isDeferStatement(i)) {
       handleDefer(i);
       return;
     }
@@ -2150,6 +2202,83 @@ private:
     return false;
   }
 
+  /// True when the initializer or assignment source in [begin, end) can
+  /// evaluate to a live resource owner by value (RES-4). Looks through
+  /// parentheses, conditional arms and the right operand of a comma operator.
+  /// A `cplus_move(...)` transfer, an address-of borrow and a member or
+  /// subscript read are not copies.
+  bool implicitCopySource(size_t begin, size_t end,
+                          std::string &source) const {
+    while (begin < end && isTrivia(begin))
+      ++begin;
+    while (begin < end && isPunct(begin, "(")) {
+      size_t close = matchingParen(begin);
+      if (close == kNPos || close >= end)
+        break;
+      if (nextSig(close) < end)
+        break;
+      begin = nextSig(begin);
+      while (begin < end && isTrivia(begin))
+        ++begin;
+      end = close;
+    }
+    if (begin == kNPos || begin >= end)
+      return false;
+    if (isPunct(begin, "{"))
+      return false; // GNU statement expression: not a plain copy
+    int paren = 0, brack = 0, brace = 0;
+    size_t qmark = kNPos, colon = kNPos, comma = kNPos;
+    for (size_t k = begin; k < end; ++k) {
+      const std::string &t = toks_[k].text;
+      if (t == "(")
+        ++paren;
+      else if (t == ")" && paren > 0)
+        --paren;
+      else if (t == "[")
+        ++brack;
+      else if (t == "]" && brack > 0)
+        --brack;
+      else if (t == "{")
+        ++brace;
+      else if (t == "}" && brace > 0)
+        --brace;
+      if (paren || brack || brace)
+        continue;
+      if (t == "?" && qmark == kNPos)
+        qmark = k;
+      else if (t == ":" && qmark != kNPos && colon == kNPos)
+        colon = k;
+      else if (t == ",")
+        comma = k;
+    }
+    if (comma != kNPos)
+      return implicitCopySource(comma + 1, end, source);
+    if (qmark != kNPos && colon != kNPos) {
+      std::string first;
+      if (implicitCopySource(qmark + 1, colon, first)) {
+        source = first;
+        return true;
+      }
+      return implicitCopySource(colon + 1, end, source);
+    }
+    const Token &t = toks_[begin];
+    if (t.kind != TokKind::Identifier || t.text == "cplus_move")
+      return false;
+    size_t nxt = nextSig(begin);
+    if (nxt != kNPos && nxt < end &&
+        (isPunct(nxt, ".") || isPunct(nxt, "->") || isPunct(nxt, "[") ||
+         isPunct(nxt, "(") || isPunct(nxt, "=") || isPunct(nxt, "+=") ||
+         isPunct(nxt, "-=") || isPunct(nxt, "*=") || isPunct(nxt, "/=") ||
+         isPunct(nxt, "%=") || isPunct(nxt, "&=") || isPunct(nxt, "|=") ||
+         isPunct(nxt, "^=") || isPunct(nxt, "<<=") || isPunct(nxt, ">>=") ||
+         isPunct(nxt, "++") || isPunct(nxt, "--")))
+      return false;
+    if (!hasLiveOwner(t.text))
+      return false;
+    source = t.text;
+    return true;
+  }
+
   void checkAssignment(size_t i) {
     // Track function-pointer aliases of process terminators / longjmp helpers.
     // A call through such an alias never returns, so any cleanup injected after
@@ -2232,6 +2361,17 @@ private:
                 toks_[lhs],
                 "transfer ownership with cplus_move(" + rhsOwner->name +
                     ")");
+        return;
+      }
+    }
+    if (toks_[i].text == "=" && rhs != kNPos) {
+      size_t semi = statementEnd(i);
+      std::string src;
+      if (semi != kNPos && implicitCopySource(rhs, semi, src)) {
+        errorAt("resource '" + lhsOwner->name + "' cannot be copied from '" +
+                    src + "'",
+                toks_[lhs],
+                "transfer ownership with cplus_move(" + src + ")");
         return;
       }
     }
@@ -2904,6 +3044,89 @@ private:
           externalFunctions_.insert(name);
         break;
       }
+    }
+    // Issue #932: a file-scope prototype without `extern` (e.g.
+    // `void helper(void);`) still has external linkage and no visible body.
+    // Its ability to throw is unknowable, so STRICT must fail closed on a
+    // call made while a try-region owner is live, just like an explicit
+    // `extern` declaration.  Every declarator in a comma-separated list is
+    // recorded.  `definedFunctions_` already holds every function defined in
+    // this TU, so a prototype followed by its definition stays analyzable by
+    // body.  Function-pointer declarations are excluded by the `(*name)`
+    // shape, and generated `cplus_` runtime helpers are skipped.
+    int braceDepth = 0;
+    size_t stmtStart = 0;
+    for (size_t i = 0; i < toks_.size(); ++i) {
+      if (isPunct(i, "{")) {
+        ++braceDepth;
+        stmtStart = i + 1;
+        continue;
+      }
+      if (isPunct(i, "}")) {
+        if (braceDepth > 0)
+          --braceDepth;
+        stmtStart = i + 1;
+        continue;
+      }
+      if (braceDepth != 0)
+        continue;
+      if (isPunct(i, "#")) {
+        // Preprocessor directives are not terminated by `;`. Start the next
+        // statement after the whole directive so its tokens (e.g. `#define`'s
+        // body) cannot poison the declaration scan that follows.
+        unsigned line = toks_[i].line;
+        while (i + 1 < toks_.size() && toks_[i + 1].line == line)
+          ++i;
+        stmtStart = i + 1;
+        continue;
+      }
+      if (isPunct(i, ";")) {
+        stmtStart = i + 1;
+        continue;
+      }
+      if (!isPunct(i, "("))
+        continue;
+      size_t close = matchingParen(i);
+      if (close == kNPos)
+        continue;
+      // Issue #944: an attribute (or other parenthesised declarator suffix
+      // such as `asm("name")`) sits between the parameter list and the
+      // terminating `;` or `,`.  Skip every such suffix so a bodyless
+      // prototype is still recorded and STRICT fails closed on its call.
+      size_t afterClose = nextSig(close);
+      while (afterClose < toks_.size() &&
+             toks_[afterClose].kind == TokKind::Identifier &&
+             isPunct(nextSig(afterClose), "(")) {
+        size_t argClose = matchingParen(nextSig(afterClose));
+        if (argClose == kNPos)
+          break;
+        afterClose = nextSig(argClose);
+      }
+      if (!isPunct(afterClose, ";") && !isPunct(afterClose, ","))
+        continue;
+      if (isPunct(nextSig(i), "*"))
+        continue;
+      size_t nm = prevSig(i);
+      if (nm == kNPos || nm <= stmtStart ||
+          toks_[nm].kind != TokKind::Identifier)
+        continue;
+      bool skip = false;
+      for (size_t k = stmtStart; k < nm; ++k) {
+        if (isTrivia(k))
+          continue;
+        if (isPunct(k, "=") || isPunct(k, "#") || isIdent(k, "typedef") ||
+            isIdent(k, "static")) {
+          skip = true;
+          break;
+        }
+      }
+      if (skip)
+        continue;
+      const std::string &name = toks_[nm].text;
+      if (definedFunctions_.count(name) || startsWith(name, "cplus_") ||
+          startsWith(name, "__cplus_"))
+        continue;
+      externalFunctions_.insert(name);
     }
   }
 

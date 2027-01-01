@@ -22,7 +22,7 @@
 CPLUS_STL_SLOTS(int, POLICY_TAG)
 
 int main(void) {
-    error status = error();
+    Error status = Error();
     stdlib_telemetry_stats stats;
     int * CPLUS_NULLABLE first = (int *)0;
     int * CPLUS_NULLABLE later = (int *)0;

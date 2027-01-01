@@ -208,7 +208,7 @@ static int io_check(void) {
     int iv = 12345;
     long lv = 12345;
     double dv = 1.5;
-    error err = error();
+    Error err = Error();
 
     (void)freopen("/dev/null", "r", stdin);
     if (read_int(&iv, &err) != STDLIB_EOF || !err.ok()) {

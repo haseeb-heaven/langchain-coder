@@ -49,7 +49,7 @@ int main(void) {
 
     kid = fork();
     if (kid == 0) {
-        error err = error();
+        Error err = Error();
         int write_rc;
         signal(SIGPIPE, SIG_DFL);
         {

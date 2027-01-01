@@ -7,10 +7,12 @@
 //   c+ -c main.cp -o main.o
 //   c+ -fsyntax-only main.cp    [--release|--debug] [--legacy-c]
 //   c+ verify main.cp           [--backend frama-c|esbmc|all] [--report json]
+//   c+ fmt [-i|--check] main.cp format C+ source
 //
 //===----------------------------------------------------------------------===//
 
 #include "Driver/Driver.h"
+#include "Format.h"
 #include "LangFeatures.h"
 
 #include "llvm/Support/FileSystem.h"
@@ -54,6 +56,9 @@ struct Options {
   bool preprocessOnly = false;
   bool assemblyOnly = false;
   bool syntaxOnly = false;
+  bool generateDeps = false;
+  std::string depFile;
+  std::string depTarget;
   std::vector<std::string> extraArgs;
 };
 
@@ -105,7 +110,9 @@ void printUsage(raw_ostream &os) {
   os << "  c+ main.cp -o app        lower C+ and link a native executable\n";
   os << "  c+ main.cp               link the default output a.out\n";
   os << "  c+ -c main.cp -o main.o  compile to an object file\n";
-  os << "  c+ -fsyntax-only main.cp lower and type-check without writing output\n\n";
+  os << "  c+ -fsyntax-only main.cp lower and type-check without writing output\n";
+  os << "  c+ fmt main.cp           format C+ source (stdout; -i rewrites,\n";
+  os << "                           --check exits 1 when a file is not formatted)\n\n";
   os << "options:\n";
   os << "  -o <file>        output path (default: a.out, or <stem>.o with -c)\n";
   os << "  -c               compile only; do not link\n";
@@ -134,6 +141,9 @@ void printUsage(raw_ostream &os) {
   os << "  --no-sanitize    plain unsanitized build (alias: --sanitize=none)\n";
   os << "  --auto-runtime   runtime safety violations become catchable C+ exceptions "
         "inside try/catch; fatal when no handler exists\n";
+  os << "  -MMD -MF <file>  write make-style header dependencies; with -c -o\n";
+  os << "                   <object> the file defaults to <object>.d, and\n";
+  os << "                   -MT <target> overrides the rule's target name\n";
   os << "  --emit-c <file>  write the lowered C source for inspection\n";
   os << "  --keep-temp      keep the generated C file\n";
   os << "  --diagnostics-format=json\n";
@@ -143,7 +153,9 @@ void printUsage(raw_ostream &os) {
   os << "  --log            enable compiler/runtime logging (off by default)\n";
   os << "  --log-level LVL  trace|debug|info|warn|error|fatal (default warn)\n";
   os << "  --print-sanitizers  print sanitizer names and backend, no build\n";
-  os << "  --target=<name>  compilation target: native (default) or wasm32-wasi\n";
+  os << "  --target=<name>  compilation target: native (default), wasm32-wasi\n";
+  os << "                   or wasm32-emscripten (browser WebAssembly: SDL3 + "
+        "WebGPU)\n";
   os << "  --print-targets  list the supported targets, no build\n";
   os << "  --print-target-capabilities[=<name>]\n";
   os << "                   print one target's capability matrix, no build\n";
@@ -186,6 +198,71 @@ int runVerify(int argc, char **argv) {
   return rc;
 }
 
+/// Parts of the invocation the JSON diagnostics record reports when the
+/// command line is rejected while options are parsed (#1048).
+struct CliInvocationInfo {
+  bool json = false;
+  std::string command = "build";
+  std::vector<std::string> inputs;
+};
+
+CliInvocationInfo scanInvocation(int argc, char **argv) {
+  CliInvocationInfo info;
+  bool syntaxOnly = false;
+  std::vector<std::string> positional;
+  for (int i = 1; i < argc; ++i) {
+    std::string a = argv[i];
+    if (a == "--")
+      break;
+    if (a == "--diagnostics-format=json") {
+      info.json = true;
+      continue;
+    }
+    if (a == "--diagnostics-format") {
+      if (i + 1 < argc && std::string(argv[++i]) == "json")
+        info.json = true;
+      continue;
+    }
+    if (a == "-fsyntax-only") {
+      syntaxOnly = true;
+      continue;
+    }
+    if (a == "-I" || a == "-D" || a == "-U" || a == "-L" || a == "-l" ||
+        a == "-isysroot" || a == "-isystem" || a == "-iquote" ||
+        a == "-idirafter" || a == "-include" || a == "-imacros" ||
+        a == "-arch" || a == "-target" || a == "-o" || a == "-x" ||
+        a == "-MF" || a == "-MT" || a == "-MQ" || a == "--emit-c" ||
+        a == "--target" || a == "--sysroot" || a == "--ld-path" ||
+        a == "--language" || a == "--sanitize" || a == "--log-level" ||
+        a == "--format" || a == "-framework" || a == "-weak_framework") {
+      if (i + 1 < argc)
+        ++i;
+      continue;
+    }
+    if (a.size() > 1 && a[0] == '-')
+      continue;
+    positional.push_back(a);
+  }
+  if (!positional.empty() && (positional[0] == "build" ||
+                              positional[0] == "run" ||
+                              positional[0] == "check")) {
+    info.command = positional[0];
+    info.inputs.assign(positional.begin() + 1, positional.end());
+  } else {
+    info.inputs = positional;
+  }
+  if (syntaxOnly)
+    info.command = "check";
+  return info;
+}
+
+/// Emit the single JSON diagnostics record for a rejection answered while the
+/// command line is parsed (#1048); returns 1 as the process exit code.
+int rejectInvocation(const CliInvocationInfo &info, const std::string &message) {
+  return emitDiagnosticsFailureRecord(info.command, info.inputs, message, 1,
+                                      info.json, outs());
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -195,9 +272,18 @@ int main(int argc, char **argv) {
       !llvm::sys::fs::exists(argv[1]))
     return runVerify(argc - 2, argv + 2);
 
+  // `c+ fmt` is a source-formatter command, not a compilation: it needs no
+  // backend or driver options and is dispatched before option parsing.
+  if (argc >= 2 && std::string(argv[1]) == "fmt" &&
+      !llvm::sys::fs::exists(argv[1]))
+    return runFormatCommand(argc - 2, argv + 2, outs(), errs());
+
   Options opts;
+  const CliInvocationInfo invocation = scanInvocation(argc, argv);
   std::vector<std::string> positional;
   bool passThrough = false;
+  bool hasLinkInput = false;
+  bool linkOnly = false;
 
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -256,12 +342,13 @@ int main(int argc, char **argv) {
         name = argv[++i];
       if (name.empty()) {
         errs() << "error: --print-target-capabilities requires a target name "
-                  "(native or wasm32-wasi)\n";
+                  "(native, wasm32-wasi or wasm32-emscripten)\n";
         return 1;
       }
       if (!printTargetCapabilities(name, outs(), wantsJsonFormat(argc, argv))) {
         errs() << "error: unknown target '" << name
-               << "' (supported targets: native, wasm32-wasi)\n";
+               << "' (supported targets: native, wasm32-wasi, "
+                  "wasm32-emscripten)\n";
         return 1;
       }
       return 0;
@@ -300,7 +387,7 @@ int main(int argc, char **argv) {
       if (a == "--sanitize") {
         if (i + 1 >= argc) {
           errs() << "error: --sanitize requires a value\n";
-          return 1;
+          return rejectInvocation(invocation, "--sanitize requires a value");
         }
         value = argv[++i];
       } else if (a.rfind("-fsanitize=", 0) == 0) {
@@ -339,7 +426,10 @@ int main(int argc, char **argv) {
           errs() << "error: invalid sanitizer '" << name
                  << "' (expected none|address|undefined|memory|thread|leak|"
                     "cfi|integer)\n";
-          return 1;
+          return rejectInvocation(
+              invocation, "invalid sanitizer '" + name +
+                              "' (expected none|address|undefined|memory|"
+                              "thread|leak|cfi|integer)");
         }
         if (comma == std::string::npos)
           break;
@@ -410,7 +500,7 @@ int main(int argc, char **argv) {
     if (a == "--log-level") {
       if (i + 1 >= argc) {
         errs() << "error: --log-level requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, "--log-level requires a value");
       }
       opts.logLevel = argv[++i];
       continue;
@@ -422,7 +512,7 @@ int main(int argc, char **argv) {
     if (a == "-o") {
       if (i + 1 >= argc) {
         errs() << "error: -o requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, "-o requires a value");
       }
       opts.output = argv[++i];
       continue;
@@ -434,7 +524,7 @@ int main(int argc, char **argv) {
     if (a == "-x") {
       if (i + 1 >= argc) {
         errs() << "error: -x requires a language argument\n";
-        return 1;
+        return rejectInvocation(invocation, "-x requires a language argument");
       }
       std::string value = argv[++i];
       static const char *const kValidLangs[] = {
@@ -451,7 +541,8 @@ int main(int argc, char **argv) {
       }
       if (!validLang) {
         errs() << "error: invalid language '" << value << "' for -x\n";
-        return 1;
+        return rejectInvocation(invocation,
+                                "invalid language '" + value + "' for -x");
       }
       opts.extraArgs.emplace_back(a);
       opts.extraArgs.emplace_back(value);
@@ -463,7 +554,7 @@ int main(int argc, char **argv) {
     if (a == "-framework" || a == "-weak_framework") {
       if (i + 1 >= argc) {
         errs() << "error: " << a << " requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, a + " requires a value");
       }
       opts.extraArgs.emplace_back(a);
       opts.extraArgs.emplace_back(argv[++i]);
@@ -481,6 +572,7 @@ int main(int argc, char **argv) {
              ends(".o") || ends(".obj") || ends(".tbd");
     };
     if (isLinkInputArg(a)) {
+      hasLinkInput = true;
       opts.extraArgs.emplace_back(a);
       continue;
     }
@@ -490,7 +582,7 @@ int main(int argc, char **argv) {
         a == "-arch" || a == "-target") {
       if (i + 1 >= argc) {
         errs() << "error: " << a << " requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, a + " requires a value");
       }
       std::string value = argv[++i];
       opts.extraArgs.emplace_back(a);
@@ -502,7 +594,8 @@ int main(int argc, char **argv) {
       if (a == "--diagnostics-format") {
         if (i + 1 >= argc) {
           errs() << "error: --diagnostics-format requires a value\n";
-          return 1;
+          return rejectInvocation(invocation,
+                                  "--diagnostics-format requires a value");
         }
         value = argv[++i];
       } else {
@@ -511,7 +604,8 @@ int main(int argc, char **argv) {
       if (value != "json") {
         errs() << "error: invalid diagnostics format '" << value
                << "' (expected json)\n";
-        return 1;
+        return rejectInvocation(invocation, "invalid diagnostics format '" +
+                                                value + "' (expected json)");
       }
       opts.diagnosticsFormat = value;
       continue;
@@ -519,9 +613,39 @@ int main(int argc, char **argv) {
     if (a == "--emit-c") {
       if (i + 1 >= argc) {
         errs() << "error: --emit-c requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, "--emit-c requires a value");
       }
       opts.emitC = argv[++i];
+      continue;
+    }
+    // Make-style dependency generation (gcc -MMD/-MD/-MF/-MT vocabulary).
+    if (a == "-MMD" || a == "-MD") {
+      opts.generateDeps = true;
+      continue;
+    }
+    if (a == "-MF" || a.rfind("-MF", 0) == 0) {
+      if (a == "-MF") {
+        if (i + 1 >= argc) {
+          errs() << "error: -MF requires a value\n";
+          return rejectInvocation(invocation, "-MF requires a value");
+        }
+        opts.depFile = argv[++i];
+      } else {
+        opts.depFile = a.substr(3);
+      }
+      continue;
+    }
+    if (a == "-MT" || a == "-MQ" || a.rfind("-MT", 0) == 0 ||
+        a.rfind("-MQ", 0) == 0) {
+      if (a == "-MT" || a == "-MQ") {
+        if (i + 1 >= argc) {
+          errs() << "error: " << a << " requires a value\n";
+          return rejectInvocation(invocation, a + " requires a value");
+        }
+        opts.depTarget = argv[++i];
+      } else {
+        opts.depTarget = a.substr(3);
+      }
       continue;
     }
     // Target selection is driver-owned: only the defined targets are accepted,
@@ -531,7 +655,7 @@ int main(int argc, char **argv) {
       if (a == "--target") {
         if (i + 1 >= argc) {
           errs() << "error: --target requires a value\n";
-          return 1;
+          return rejectInvocation(invocation, "--target requires a value");
         }
         value = argv[++i];
       } else {
@@ -540,7 +664,7 @@ int main(int argc, char **argv) {
       std::string terr;
       if (!parseTargetName(value, &opts.target, &terr)) {
         errs() << "error: " << terr << "\n";
-        return 1;
+        return rejectInvocation(invocation, terr);
       }
       continue;
     }
@@ -550,7 +674,7 @@ int main(int argc, char **argv) {
     if (a == "--sysroot" || a == "--ld-path" || a == "--language") {
       if (i + 1 >= argc) {
         errs() << "error: " << a << " requires a value\n";
-        return 1;
+        return rejectInvocation(invocation, a + " requires a value");
       }
       opts.extraArgs.emplace_back(a);
       opts.extraArgs.emplace_back(argv[++i]);
@@ -578,7 +702,7 @@ int main(int argc, char **argv) {
     if (a.size() > 1 && a[0] == '-' && a != "-") {
       errs() << "error: unknown option '" << a << "'\n";
       errs() << "try 'c+ --help' for supported options\n";
-      return 1;
+      return rejectInvocation(invocation, "unknown option '" + a + "'");
     }
     positional.emplace_back(a);
   }
@@ -586,56 +710,87 @@ int main(int argc, char **argv) {
   if (positional.empty()) {
     if (opts.syntaxOnly) {
       errs() << "error: no input files\n";
-      return 1;
+      return rejectInvocation(invocation, "no input files");
     }
-    printUsage(errs());
-    return 1;
-  }
-  if (positional[0] == "help") {
-    printUsage(outs());
-    return 0;
-  }
-
-  // `build`, `run` and `check` remain accepted as legacy aliases only when the
-  // first word is not an existing file, so a source file named `build` or
-  // `check` still compiles as a normal input.
-  auto isLegacyCommand = [](const std::string &s) {
-    return s == "build" || s == "run" || s == "check";
-  };
-  if (isLegacyCommand(positional[0]) && !llvm::sys::fs::exists(positional[0])) {
-    opts.command = positional[0];
-    for (size_t i = 1; i < positional.size(); ++i)
-      opts.inputs.push_back(positional[i]);
+    // Issue #881: object files and archives are link-only inputs. When they
+    // are the sole inputs this is a separate-compilation link step, not an
+    // empty invocation.
+    if (!hasLinkInput || opts.compileOnly || opts.assemblyOnly ||
+        opts.preprocessOnly) {
+      printUsage(errs());
+      return rejectInvocation(invocation, "no input files");
+    }
+    opts.command = "build";
+    linkOnly = true;
   } else {
-    opts.command = opts.syntaxOnly ? "check" : "build";
-    for (const auto &arg : positional)
-      opts.inputs.push_back(arg);
+    // A directory cannot be a source file, so a `build/`, `run/` or `check/`
+    // directory in the CWD must not shadow the legacy subcommand. Only an
+    // existing regular file with the command's name is treated as an input.
+    auto isExistingSourceFile = [](const std::string &s) {
+      llvm::sys::fs::file_status st;
+      if (llvm::sys::fs::status(s, st))
+        return false;
+      return st.type() == llvm::sys::fs::file_type::regular_file;
+    };
+    if (positional[0] == "help" && !isExistingSourceFile(positional[0])) {
+      printUsage(outs());
+      return 0;
+    }
+
+    // `build`, `run` and `check` remain accepted as legacy aliases only when
+    // the first word is not an existing regular file, so a source file named
+    // `build` or `check` still compiles as a normal input.
+    auto isLegacyCommand = [](const std::string &s) {
+      return s == "build" || s == "run" || s == "check";
+    };
+    if (isLegacyCommand(positional[0]) &&
+        !isExistingSourceFile(positional[0])) {
+      opts.command = positional[0];
+      for (size_t i = 1; i < positional.size(); ++i)
+        opts.inputs.push_back(positional[i]);
+    } else {
+      opts.command = opts.syntaxOnly ? "check" : "build";
+      for (const auto &arg : positional)
+        opts.inputs.push_back(arg);
+    }
+    if (opts.syntaxOnly)
+      opts.command = "check";
+    if (!opts.inputs.empty())
+      opts.input = opts.inputs[0];
   }
-  if (opts.syntaxOnly)
-    opts.command = "check";
-  if (!opts.inputs.empty())
-    opts.input = opts.inputs[0];
 
   if (opts.command != "build" && opts.command != "run" &&
       opts.command != "check") {
     errs() << "error: unknown command '" << opts.command << "'\n";
     printUsage(errs());
-    return 1;
+    return rejectInvocation(invocation,
+                            "unknown command '" + opts.command + "'");
   }
 
-  if (opts.input.empty()) {
+  if (opts.input.empty() && !linkOnly) {
     errs() << "error: no input files\n";
-    return 1;
+    return rejectInvocation(invocation, "no input files");
   }
 
   // `run` forwards the program's stdout, so a diagnostics record on the same
   // stream could not be told apart from program output. Build first, then run
   // the artifact, when a machine-readable record is wanted.
+  if (opts.generateDeps && opts.command != "build") {
+    errs() << "error: -MMD/-MD dependency generation is only supported for "
+              "builds (use 'c+ -c' with 'c+ check' separately)\n";
+    return rejectInvocation(
+        invocation, "-MMD/-MD dependency generation is only supported for "
+                    "builds (use 'c+ -c' with 'c+ check' separately)");
+  }
+
   if (opts.command == "run" && !opts.diagnosticsFormat.empty()) {
     errs() << "error: --diagnostics-format cannot be combined with `run`: the "
               "program's own stdout would be interleaved with the record; use "
               "`c+` and execute the artifact separately\n";
-    return 1;
+    return rejectInvocation(
+        invocation, "--diagnostics-format cannot be combined with `run`: the "
+                    "program's own stdout would be interleaved with the "
+                    "record; use `c+` and execute the artifact separately");
   }
 
   if (opts.output.empty())
@@ -672,5 +827,8 @@ int main(int argc, char **argv) {
   d.compileOnly = opts.compileOnly;
   d.preprocessOnly = opts.preprocessOnly;
   d.assemblyOnly = opts.assemblyOnly;
+  d.generateDeps = opts.generateDeps;
+  d.depFile = opts.depFile;
+  d.depTarget = opts.depTarget;
   return runDriver(d, outs(), errs());
 }

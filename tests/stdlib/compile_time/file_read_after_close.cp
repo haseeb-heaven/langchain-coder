@@ -8,7 +8,7 @@
 #include "stdlib/file.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     char buf[8];
     file f = file_temp(&err);
     if (!f.is_open())

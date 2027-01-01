@@ -12,12 +12,12 @@
 int g_condition;
 
 struct Holder {
-    error *slot;
+    Error *slot;
 };
 
 int main(void) {
     struct Holder holder;
     if (g_condition)
-        holder.slot = (error *)cplus_alloc(sizeof(error));
+        holder.slot = (Error *)cplus_alloc(sizeof(Error));
     return holder.slot->failed; /* field uninitialized on the false path */
 }

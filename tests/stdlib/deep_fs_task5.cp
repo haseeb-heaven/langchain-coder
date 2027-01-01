@@ -130,7 +130,7 @@ static int f5_count_tmp(const char *prefix) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     char pidtag[32];
     char prefix[64];
     char path[256], path2[256], path3[256], path4[256];

@@ -40,7 +40,7 @@ static void ehc_check(const char *tag, int cond) {
 }
 
 /* ---- D: reentrant callback state --------------------------------------- */
-static error *ehc_cb_target = (error *)0;
+static Error *ehc_cb_target = (Error *)0;
 static int ehc_cb_calls = 0;
 static int ehc_cb_depth = 0;
 static int ehc_cb_overflow = 0;
@@ -66,7 +66,7 @@ static void ehc_reentrant_cb(int category, cplus_exit_code code,
         ehc_cb_msg_null = 0;
         ehc_cb_msg_len = (int)strlen(message);
     }
-    if (ehc_cb_target != (error *)0)
+    if (ehc_cb_target != (Error *)0)
         error_fail(ehc_cb_target, CPLUS_EXIT_RESOURCE, "nested");
     ehc_cb_depth--;
 }
@@ -80,7 +80,7 @@ struct ehc_sig {
     char text[STDLIB_ERROR_SIZE];
 };
 
-static void ehc_capture(struct ehc_sig *out, error *slot) {
+static void ehc_capture(struct ehc_sig *out, Error *slot) {
     int n;
     out->failed = slot->failed_now();
     out->category = slot->category();
@@ -94,7 +94,7 @@ static void ehc_capture(struct ehc_sig *out, error *slot) {
 }
 
 /* A fixed, allocation-free failure sequence used by section E. */
-static void ehc_failure_sequence(error *slot) {
+static void ehc_failure_sequence(Error *slot) {
     error_fail(slot, CPLUS_EXIT_IO, "seq-io");
     error_fail(slot, CPLUS_EXIT_BOUNDS, "seq-bounds");
     error_fail(slot, CPLUS_EXIT_RESOURCE, "seq-memory");
@@ -118,8 +118,8 @@ int main(void) {
 
     /* ---- A: construct / clear / reset / NULL helpers ---------------------- */
     {
-        error ehc_a_slot = error();
-        error ehc_a_guard = error();
+        Error ehc_a_slot = Error();
+        Error ehc_a_guard = Error();
         ehc_check("ehc_a_fresh",
                   ehc_a_slot.ok() == 1 && ehc_a_slot.failed_now() == 0 &&
                       ehc_a_slot.code() == (int)CPLUS_EXIT_OK &&
@@ -185,7 +185,7 @@ int main(void) {
         static const char *ehc_tags[7] = {
             "ehc_b_len_0", "ehc_b_len_1", "ehc_b_len_254", "ehc_b_len_255",
             "ehc_b_len_256", "ehc_b_len_257", "ehc_b_len_300"};
-        error ehc_b_slot = error();
+        Error ehc_b_slot = Error();
         char ehc_payload[320];
         int ehc_j;
         int ehc_k;
@@ -242,7 +242,7 @@ int main(void) {
 
     /* ---- C: code -> category mapping ------------------------------------- */
     {
-        error ehc_c_slot = error();
+        Error ehc_c_slot = Error();
         error_fail(&ehc_c_slot, CPLUS_EXIT_OK, "m");
         ehc_check("ehc_c_code_ok",
                   ehc_c_slot.failed_now() == 1 &&
@@ -312,7 +312,7 @@ int main(void) {
 
     /* ---- D: reentrant callback + recursion guard (single TU) ------------- */
     {
-        error ehc_d_slot = error();
+        Error ehc_d_slot = Error();
         ehc_cb_target = &ehc_d_slot;
         ehc_cb_calls = 0;
         ehc_cb_depth = 0;
@@ -374,13 +374,13 @@ int main(void) {
         ehc_check("ehc_d_callback_cleared",
                   ehc_cb_calls == 0 && ehc_d_slot.failed_now() == 1 &&
                       strcmp(ehc_d_slot.what(), "no-callback") == 0);
-        ehc_cb_target = (error *)0;
+        ehc_cb_target = (Error *)0;
         stdlib_telemetry_set_enabled(0);
     }
 
     /* ---- E: telemetry on/off parity -------------------------------------- */
     {
-        error ehc_e_slot = error();
+        Error ehc_e_slot = Error();
         int ehc_same = 1;
         stdlib_set_error_callback((stdlib_error_callback)0);
 
@@ -451,7 +451,7 @@ int main(void) {
 
     /* ---- F: bounded failure/recovery cycles, no stale state -------------- */
     {
-        error ehc_f_slot = error();
+        Error ehc_f_slot = Error();
         char ehc_f_payload[300];
         int ehc_round;
         int ehc_j;

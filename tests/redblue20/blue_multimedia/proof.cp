@@ -292,7 +292,7 @@ static int blue_write_file(const char *path, const unsigned char *data,
 
 /* Returns 0 on success, nonzero on setup failure. */
 static int blue_setup(const char *log_path, const char *clip_path) {
-    error e = error();
+    Error e = Error();
     unsigned char img_src36[36];
     unsigned char wav[512];
     unsigned wav_len;
@@ -419,7 +419,7 @@ static int blue_setup(const char *log_path, const char *clip_path) {
 
 /* ---- window.hp scenarios ---------------------------------------------- */
 static struct blue_outcome blue_window(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int dim = (int)(r[0] % 4097u);
     int dim2 = (int)(r[1] % 4097u);
     int ok = 0;
@@ -481,7 +481,7 @@ static struct blue_outcome blue_window(int kind, unsigned long long *r) {
 
 /* ---- graphics.hp scenarios -------------------------------------------- */
 static struct blue_outcome blue_graphics(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int x = (int)(r[0] % 8192u) - 4096;
     int y = (int)(r[1] % 4096u) - 2048;
     int ok = 0;
@@ -546,7 +546,7 @@ static struct blue_outcome blue_graphics(int kind, unsigned long long *r) {
 
 /* ---- gui.hp scenarios -------------------------------------------------- */
 static struct blue_outcome blue_gui(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int ok = 0;
     int expected = RES_REFUSED;
 
@@ -668,7 +668,7 @@ static struct blue_outcome blue_input(int kind, unsigned long long *r) {
 
 /* ---- image.hp scenarios ------------------------------------------------ */
 static struct blue_outcome blue_image(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int ok = 0;
     int expected = RES_REFUSED;
     int dim = (int)(r[0] % 4097u);
@@ -765,7 +765,7 @@ static struct blue_outcome blue_image(int kind, unsigned long long *r) {
 
 /* ---- audio.hp scenarios ------------------------------------------------ */
 static struct blue_outcome blue_audio(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int ok = 0;
     int expected = RES_REFUSED;
 
@@ -844,7 +844,7 @@ static struct blue_outcome blue_audio(int kind, unsigned long long *r) {
 
 /* ---- video.hp scenarios ------------------------------------------------ */
 static struct blue_outcome blue_video(int kind, unsigned long long *r) {
-    error e = error();
+    Error e = Error();
     int ok = 0;
     int expected = RES_REFUSED;
 
@@ -899,7 +899,7 @@ static struct blue_outcome blue_video(int kind, unsigned long long *r) {
         break;
     }
     case 7: { /* double drop of a frame: idempotent */
-        error e2 = error();
+        Error e2 = Error();
         frame f = frame(&e2);
         f.drop();
         int v1 = f.valid();

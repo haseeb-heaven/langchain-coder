@@ -8,8 +8,8 @@
 int g_condition; /* models a runtime decision */
 
 int main(void) {
-    error *slot;
+    Error *slot;
     if (g_condition)
-        slot = (error *)cplus_alloc(sizeof(error));
+        slot = (Error *)cplus_alloc(sizeof(Error));
     return slot->failed; /* uninitialized on the false path */
 }

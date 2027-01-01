@@ -28,7 +28,7 @@ static void lr_loop_first_cb(uv_timer_t *h) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     int rc = 0;
 
     /* (a) A due timer is not dispatched by another timer's drop(), and the

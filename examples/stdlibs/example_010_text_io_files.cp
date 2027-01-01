@@ -20,31 +20,8 @@
 #include "stdlib/string.hp"
 #include "stdlib/file.hp"
 
-/* Small, explicit file reader.  The RAII `file` wrapper owns the handle, so
- * every return path closes it without a manual fclose(). */
-static int read_file(const char *path, char *buf, size_t cap, size_t *out_len,
-                     error *err) {
-    file input = file(path, "rb");
-    size_t n;
-    if (buf == NULL || cap == 0 || out_len == NULL) {
-        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
-                       "read_file: invalid buffer");
-        return STDLIB_FAIL;
-    }
-    if (!input.is_open()) {
-        error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
-                       "read_file: cannot open file");
-        return STDLIB_FAIL;
-    }
-    n = fread(buf, 1, cap - 1, input.native());
-    buf[n] = '\0';
-    *out_len = n;
-    input.drop();
-    return STDLIB_OK;
-}
-
 int main(void) {
-    error err = error();
+    Error read_error = Error();
 
     /* 1. print / println -------------------------------------------------- */
     print("C+ text I/O demo\n");
@@ -57,30 +34,30 @@ int main(void) {
     println("scan={}", scanned);
 
     int parsed = 0;
-    if (read_int(&parsed, &err) == STDLIB_OK) {
+    if (read_int(&parsed, &read_error) == STDLIB_OK) {
         println("read_int={}", parsed);
     } else {
-        println("read_int failed: {}", err.what());
+        println("read_int failed: {}", read_error.what());
     }
 
     char line[64] = {0};
-    if (read_line(line, sizeof(line), &err) == STDLIB_OK) {
+    if (read_line(line, sizeof(line), &read_error) == STDLIB_OK) {
         println("read_line='{}'", line);
     } else {
-        println("read_line failed: {}", err.what());
+        println("read_line failed: {}", read_error.what());
     }
 
     /* 3. string trim / remove / replace ----------------------------------- */
     string spaced = string("  alpha, beta, gamma  ");
     spaced.trim();
-    println("trim='{}' len={}", spaced.c_str(), spaced.len());
+    println("trim='{}' len={}", spaced, spaced.len());
 
     string text = string("alpha, beta, gamma");
     text.replace(",", " ");
-    println("replace='{}'", text.c_str());
+    println("replace='{}'", text);
 
     text.remove(" beta");
-    println("remove='{}'", text.c_str());
+    println("remove='{}'", text);
 
     /* 4. string split on a delimiter -------------------------------------- */
     string csv = string("red,green,blue");
@@ -90,33 +67,37 @@ int main(void) {
             fields[0], fields[1], fields[2]);
 
     /* 5. explicit conversion (strtol / strtod) ---------------------------- */
-    char endbuf[2] = {0};
-    char *end = endbuf;
-    long number = strtol("1234", &end, 10);
-    double real = strtod("2.75", &end);
+    long number = strtol("1234", NULL, 10);
+    double real = strtod("2.75", NULL);
     println("convert int={} double={}", number, real);
 
     /* 6. file write then read back ---------------------------------------- */
-    const char *path = "cplus_example_010.txt";
-    file output = file(path, "wb");
+    string path = string("cplus_example_010.txt");
+    file output = file(path.c_str(), "wb");
     if (output.is_open()) {
         output.write("line one\nline two\n");
         output.drop();
     }
 
+    file input = file(path.c_str(), "rb");
     char file_text[128] = {0};
-    size_t file_len = 0;
-    if (read_file(path, file_text, sizeof(file_text), &file_len, &err) ==
-        STDLIB_OK) {
-        println("file bytes={} contents='{}'", file_len, file_text);
+    size_t file_length = 0;
+    if (input.is_open()) {
+        file_length = fread(file_text, 1, sizeof(file_text) - 1, input.native());
+        file_text[file_length] = '\0';
+        input.drop();
+    }
+    if (file_length > 0) {
+        println("file bytes={} contents='{}'", file_length, file_text);
     } else {
-        println("file read failed: {}", err.what());
+        println("file read failed");
     }
 
     /* 7. RAII cleanup: strings and file handles close at scope exit. */
     spaced.drop();
     text.drop();
     csv.drop();
+    path.drop();
     println("done");
     return 0;
 }

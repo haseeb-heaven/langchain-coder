@@ -79,6 +79,11 @@ jobs:
         # Shared native/WASM corpus, negative target/sanitizer/thread/STRICT
         # checks, capability reporting and reproducible rebuilds.
         run: CPLUS_BIN="$PWD/build/c+" PATH="/usr/lib/llvm-20/bin:$PATH" sh tests/wasm/run.sh
+      - name: Browser target (Emscripten) header coverage
+        # Builds one probe per graphics/GUI header with --target=wasm32-emscripten
+        # (SDL3 + emdawnwebgpu ports) and runs the DOM-free probes under node.
+        # Reports UNSUPPORTED and exits 0 when no emscripten toolchain is present.
+        run: CPLUS_BIN="$PWD/build/c+" sh tests/wasm-emscripten/run.sh
       - name: CTest (repo tests + demos)
         run: ctest --test-dir build --output-on-failure
       - name: Core safety suite
@@ -344,6 +349,11 @@ jobs:
         # Shared native/WASM corpus, negative target/sanitizer/thread/STRICT
         # checks, capability reporting and reproducible rebuilds.
         run: CPLUS_BIN="$PWD/build/c+" PATH="/usr/lib/llvm-20/bin:$PATH" sh tests/wasm/run.sh
+      - name: Browser target (Emscripten) header coverage
+        # Builds one probe per graphics/GUI header with --target=wasm32-emscripten
+        # (SDL3 + emdawnwebgpu ports) and runs the DOM-free probes under node.
+        # Reports UNSUPPORTED and exits 0 when no emscripten toolchain is present.
+        run: CPLUS_BIN="$PWD/build/c+" sh tests/wasm-emscripten/run.sh
       - name: CTest (repo tests + demos)
         run: ctest --test-dir build --output-on-failure
       - name: Core safety suite
@@ -598,6 +608,11 @@ jobs:
           /usr/lib/llvm-20/bin/clang --version | head -1
       - name: WASI target conformance (issue #438)
         run: CPLUS_BIN="$PWD/build/c+" PATH="/usr/lib/llvm-20/bin:$PATH" sh tests/wasm/run.sh
+      - name: Browser target (Emscripten) header coverage
+        # Builds one probe per graphics/GUI header with --target=wasm32-emscripten
+        # (SDL3 + emdawnwebgpu ports) and runs the DOM-free probes under node.
+        # Reports UNSUPPORTED and exits 0 when no emscripten toolchain is present.
+        run: CPLUS_BIN="$PWD/build/c+" sh tests/wasm-emscripten/run.sh
       - name: Build Linux sandbox helper and enable user namespaces
         # The OS-enforced sandbox (issue #408) is a small C launcher beside the
         # service. Ubuntu 24.04 restricts unprivileged user namespaces through
@@ -687,6 +702,11 @@ jobs:
         # Shared native/WASM corpus, negative target/sanitizer/thread/STRICT
         # checks, capability reporting and reproducible rebuilds.
         run: CPLUS_BIN="$PWD/build/c+" PATH="/usr/lib/llvm-20/bin:$PATH" sh tests/wasm/run.sh
+      - name: Browser target (Emscripten) header coverage
+        # Builds one probe per graphics/GUI header with --target=wasm32-emscripten
+        # (SDL3 + emdawnwebgpu ports) and runs the DOM-free probes under node.
+        # Reports UNSUPPORTED and exits 0 when no emscripten toolchain is present.
+        run: CPLUS_BIN="$PWD/build/c+" sh tests/wasm-emscripten/run.sh
       - name: CTest (repo tests + demos)
         run: ctest --test-dir build --output-on-failure
       - name: Core safety suite

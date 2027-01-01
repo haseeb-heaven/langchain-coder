@@ -22,19 +22,37 @@ namespace {
 
 const char *kHeader = "cplus-ownership-summary 1";
 
-std::string joinSlots(const std::set<int> &slots) {
-  if (slots.empty())
-    return "-";
+std::string joinSlots(const std::set<int> &slots,
+                      const std::map<int, std::set<std::string>> &fields) {
   std::string out;
-  for (int slot : slots) {
+  auto append = [&](const std::string &item) {
     if (!out.empty())
       out += ",";
-    out += std::to_string(slot);
-  }
-  return out;
+    out += item;
+  };
+  for (int slot : slots)
+    append(std::to_string(slot));
+  for (const auto &kv : fields)
+    for (const std::string &path : kv.second)
+      if (!path.empty())
+        append(std::to_string(kv.first) + "." + path);
+  return out.empty() ? "-" : out;
 }
 
-bool parseSlots(const std::string &text, std::set<int> &out) {
+bool isIdentifierSegment(const std::string &seg) {
+  if (seg.empty())
+    return false;
+  for (char c : seg) {
+    const bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    const bool digit = c >= '0' && c <= '9';
+    if (!alpha && !digit && c != '_')
+      return false;
+  }
+  return true;
+}
+
+bool parseFreeSlots(const std::string &text, std::set<int> &slots,
+                    std::map<int, std::set<std::string>> *fields) {
   if (text == "-")
     return true;
   std::stringstream ss(text);
@@ -42,14 +60,35 @@ bool parseSlots(const std::string &text, std::set<int> &out) {
   while (std::getline(ss, item, ',')) {
     if (item.empty())
       return false;
-    std::stringstream is(item);
+    const size_t dot = item.find('.');
+    const std::string head =
+        dot == std::string::npos ? item : item.substr(0, dot);
+    std::stringstream is(head);
     int slot = 0;
     char extra = 0;
     if (!(is >> slot) || slot < 0 || (is >> extra))
       return false;
-    out.insert(slot);
+    if (dot == std::string::npos) {
+      slots.insert(slot);
+      continue;
+    }
+    if (!fields)
+      return false;
+    const std::string path = item.substr(dot + 1);
+    if (path.empty() || path.front() == '.' || path.back() == '.')
+      return false;
+    std::stringstream ps(path);
+    std::string seg;
+    while (std::getline(ps, seg, '.'))
+      if (!isIdentifierSegment(seg))
+        return false;
+    (*fields)[slot].insert(path);
   }
   return true;
+}
+
+bool parseSlots(const std::string &text, std::set<int> &out) {
+  return parseFreeSlots(text, out, nullptr);
 }
 
 } // namespace
@@ -72,9 +111,10 @@ bool writeOwnershipSummarySidecar(
   os << "source " << sourceName << "\n";
   for (const auto &kv : summaries) {
     const OwnershipSummary &s = kv.second;
-    os << "fn " << kv.first << " frees=" << joinSlots(s.freesArgs)
-       << " borrows=" << joinSlots(s.borrowsArgs)
-       << " takes=" << joinSlots(s.takesOwnershipArgs)
+    os << "fn " << kv.first << " frees="
+       << joinSlots(s.freesArgs, s.freesFields)
+       << " borrows=" << joinSlots(s.borrowsArgs, {})
+       << " takes=" << joinSlots(s.takesOwnershipArgs, {})
        << " returns=" << (s.returnsOwned ? 1 : 0) << "\n";
   }
   if (!os.good()) {
@@ -123,7 +163,8 @@ bool readOwnershipSummarySidecar(
       return false;
     }
     OwnershipSummary summary;
-    if (!parseSlots(freesTok.substr(6), summary.freesArgs) ||
+    if (!parseFreeSlots(freesTok.substr(6), summary.freesArgs,
+                        &summary.freesFields) ||
         !parseSlots(borrowsTok.substr(8), summary.borrowsArgs) ||
         !parseSlots(takesTok.substr(6), summary.takesOwnershipArgs) ||
         (returnsTok.substr(8) != "0" && returnsTok.substr(8) != "1")) {

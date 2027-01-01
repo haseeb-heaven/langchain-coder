@@ -51,7 +51,7 @@ static int serve_once(int fd) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     http h_global = http(&err);
     http_headers h_headers = http_headers();
     http_headers h_dropheaders = http_headers();

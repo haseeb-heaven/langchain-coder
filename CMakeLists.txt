@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(cplus
-  VERSION 0.4.0
+  VERSION 0.5.0
   DESCRIPTION "C+ : C with modern memory safety, deterministic RAII, and lightweight classes"
   LANGUAGES C CXX)
 
@@ -139,6 +139,7 @@ endif()
 
 add_library(cplus_core STATIC
   compiler/Diagnostics.cpp
+  compiler/Format.cpp
   compiler/SourceManager.cpp
   compiler/Analysis/OwnershipAnalysis.cpp
   compiler/Analysis/OwnershipSummary.cpp
@@ -397,11 +398,40 @@ target_compile_definitions(cplus_core PRIVATE
   CPLUS_RUNTIME_LIB="$<TARGET_FILE:cplus_runtime>")
 add_dependencies(c+ cplus_runtime)
 
+# Safe-C (`stdlib/safe/...`) programs link libcplus_safecrt.a and
+# libcplus_hardened.a automatically, so the `c+` target must produce both
+# archives; otherwise the documented README workflow fails to link.  The
+# helper scripts are incremental and write into the build tree the driver
+# searches next to the compiler binary.
+if(NOT MSVC)
+  add_custom_target(cplus_safecrt_archive
+    COMMAND ${CMAKE_COMMAND} -E env
+            "CPLUS_SAFECRT_OUT=${CMAKE_BINARY_DIR}/safe"
+            /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_safecrt.sh
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Building Safe-C runtime archive (libcplus_safecrt.a)"
+    VERBATIM)
+  add_custom_target(cplus_hardened_libc_archive
+    COMMAND ${CMAKE_COMMAND} -E env
+            "CPLUS_LIBC_OUT=${CMAKE_BINARY_DIR}/libc"
+            /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/libc/build_libc.sh
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Building hardened libc archive (libcplus_hardened.a)"
+    VERBATIM)
+  add_dependencies(c+ cplus_safecrt_archive cplus_hardened_libc_archive)
+endif()
+
 install(TARGETS c+ cplus_runtime
   RUNTIME DESTINATION bin
   ARCHIVE DESTINATION lib)
 install(DIRECTORY runtime/include/cplus/ DESTINATION include/cplus
   FILES_MATCHING PATTERN "*.h")
+# Expose the top-level C+ stdlib headers under the same `<cplus/...>` include
+# namespace as the runtime headers, so `#include <cplus/gfx_sdl3.hp>` works
+# without adding the stdlib directory to the search path (issue #1010).
+file(GLOB CPLUS_STDLIB_PUBLIC_HEADERS CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/*.hp")
+install(FILES ${CPLUS_STDLIB_PUBLIC_HEADERS} DESTINATION include/cplus)
 # The driver instruments runtime/cplus_runtime.c (bounds checks) for sanitizer
 # builds and looks for it relative to its own install tree.  Ship the source so
 # an extracted release tarball can do that without a source checkout; without

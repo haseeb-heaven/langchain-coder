@@ -17,6 +17,7 @@ Modern C+ zero-heap standard library examples (`print`/`println`/`scan`/`read_*`
 | `example_009_raii_scope.cp` | `stdlib/ctl/vector.hp`, `string.hp` | Deterministic scope-exit RAII cleanup |
 | `example_010_text_io_files.cp` | `stdlib/io.hp`, `string.hp`, `file.hp` | `print`, `println`, `scan`, `read_int`, `read_line`, file read/write, `trim`, `remove`, `replace`, `split`, `strtol`/`strtod` |
 | `example_011_language_tour.cp` | `stdlib/ctl/array.hp` | `class`, constructor, `this->`, `drop()`, `struct`, `enum`, `switch`, loops, `try`/`catch` |
+| `example_012_filesystem.cp` | `stdlib/filesystem.hp`, `stdlib/file.hp` | `File` create/write/append/read/copy/rename/remove, `Directory` create_all/list_files/remove_all, `Path` filename/stem/extension/parent/join |
 
 ## Build & Run
 

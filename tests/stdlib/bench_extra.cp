@@ -14,7 +14,7 @@ static double ms_since(struct timespec a, struct timespec b) {
 int main(void) {
     struct timespec t0;
     struct timespec t1;
-    error err = error();
+    Error err = Error();
     const char *text =
         "{\"name\":\"cplus\",\"stars\":5,\"ratio\":1.5,\"ok\":true,"
         "\"tags\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\"]}";

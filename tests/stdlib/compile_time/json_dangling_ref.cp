@@ -21,14 +21,14 @@
 #include "stdlib/json.hp"
 
 static json_view make_dangling(void) {
-    error err = error();
+    Error err = Error();
     json doc = json("{\"name\":\"dangling\"}", &err);
     json_view root = doc.root();
     return root.member("name");   /* borrow escapes the owner's scope */
 } /* doc is destroyed here; the returned view dangles */
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     json_view escaped = make_dangling();
     const char *value = NULL;
     int rc = escaped.get_string(&value, &err);

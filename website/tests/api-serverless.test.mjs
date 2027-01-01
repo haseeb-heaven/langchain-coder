@@ -135,6 +135,8 @@ async function callRaw(path, { method = "GET", headers = {} } = {}) {
 const HELLO = '#include <stdio.h>\nint main(void){printf("hello\\n");return 0;}\n';
 const SUM = '#include <stdio.h>\nint main(void){int a=0,b=0;scanf("%d %d",&a,&b);printf("sum=%d\\n",a+b);return 0;}\n';
 const BOUNDS = "int main(void){int a[4]={0};return a[5];}\n";
+const DEEP_NESTED = "int main(void){int x=" + "(".repeat(3000) + "1" + ")".repeat(3000) + ";return x;}\n";
+const NUL_SOURCE = "int main(void){return 7;}\n\0\nint main(void){return 0;}\n";
 const MEMORY_HOG = [
   "#include <stdio.h>",
   "#include <stdlib.h>",
@@ -278,6 +280,33 @@ test("check passes a program that compiles, and honours the caller's file name",
   assert.equal(response.json.safety.memory_safety_checked, false);
   assert.equal(response.json.safety.warnings_as_errors, false);
   assert.equal(response.json.toolchain.frontend.parity, "reduced_lowering_only");
+});
+
+test("deeply nested source fails with a diagnostic and does not poison the cached compiler", async () => {
+  const before = await call("/api/check", { body: { source: { content: HELLO } } });
+  assert.equal(before.json.status, "PASS", JSON.stringify(before.json));
+  const deep = await call("/api/check", { body: { source: { content: DEEP_NESTED } } });
+  assert.equal(deep.status, 200);
+  assert.equal(deep.json.status, "FAIL", JSON.stringify(deep.json));
+  assert.ok(
+    deep.json.diagnostics.some((d) => /bracket nesting level exceeded maximum of 256/.test(d.message)),
+    JSON.stringify(deep.json.diagnostics),
+  );
+  assert.doesNotMatch(deep.json.backend_log, /table index is out of bounds/);
+  const after = await call("/api/check", { body: { source: { content: HELLO } } });
+  assert.equal(after.json.status, "PASS", JSON.stringify(after.json));
+});
+
+test("a source containing a NUL byte is rejected instead of truncated and executed", async () => {
+  const response = await call("/api/run", { body: { source: { content: NUL_SOURCE } } });
+  assert.equal(response.status, 200);
+  assert.equal(response.json.compile.status, "FAIL", JSON.stringify(response.json));
+  assert.ok(
+    response.json.compile.diagnostics.some((d) => /null character/i.test(d.message)),
+    JSON.stringify(response.json.compile.diagnostics),
+  );
+  assert.equal(response.json.execution.status, "NOT_RUN");
+  assert.equal(response.json.execution.exit_code, null);
 });
 
 test("a compile that exhausts its budget is UNKNOWN with limits_only and keeps the timeout reason", async () => {

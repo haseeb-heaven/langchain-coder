@@ -11,7 +11,7 @@
 #include "stdlib/net.hp"
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     listener server = listener(0);
     if (!server.is_valid()) {
         print("bind-failed");

@@ -7,6 +7,11 @@
 #ifndef CPLUS_STD_WINDOW_HP
 #define CPLUS_STD_WINDOW_HP
 
+#if defined(__has_include)
+#if !__has_include(<SDL3/SDL.h>)
+#error "stdlib/window.hp requires SDL3 development files; link with pkg-config sdl3 (e.g. brew install sdl3)"
+#endif
+#endif
 #include <SDL3/SDL.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
@@ -16,7 +21,7 @@ class sdl {
     int initialized;
     unsigned flags;
 
-    sdl(unsigned flags, error *err) {
+    sdl(unsigned flags, Error *err) {
         do {
             error_reset(err);
             this->initialized = 0;
@@ -52,7 +57,7 @@ static inline const char *sdl_backend_error(void) {
 class window {
     SDL_Window *handle;
 
-    window(const char *title, int width, int height, unsigned flags, error *err) {
+    window(const char *title, int width, int height, unsigned flags, Error *err) {
         error_reset(err);
         this->handle = NULL;
         if (width <= 0 || height <= 0) {
@@ -75,7 +80,7 @@ class window {
         return this->handle;
     }
 
-    int size(int *width, int *height, error *err) {
+    int size(int *width, int *height, Error *err) {
         error_reset(err);
         if (this->handle == NULL || width == NULL || height == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "window::size: invalid window");
@@ -90,7 +95,7 @@ class window {
         return STDLIB_OK;
     }
 
-    int set_title(const char *title, error *err) {
+    int set_title(const char *title, Error *err) {
         error_reset(err);
         if (this->handle == NULL || title == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "window::set_title: invalid window");

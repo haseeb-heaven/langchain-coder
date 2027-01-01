@@ -1,7 +1,34 @@
-/* C+ standard library: clocks and sleeping (POSIX clock_gettime).
+/* C+ standard library: clocks, sleeping, durations, calendar time, stopwatch.
  *
  * Portable, stateless helpers.  No type is named `time` (that is a libc
  * function); the names are explicit about the clock and unit.
+ *
+ * Clock and unit contract (all values are documented against this):
+ *   - `time_now_*` / `DateTime_now` / `DateTime_utc_now` read CLOCK_REALTIME
+ *     (the wall clock).  Its epoch is the Unix epoch, 1970-01-01T00:00:00Z.
+ *   - `time_monotonic_*` and `Stopwatch` read CLOCK_MONOTONIC.  The monotonic
+ *     clock never goes backwards and has no calendar meaning; use it only for
+ *     elapsed intervals, never for timestamps.
+ *   - `Duration` stores unsigned 64-bit nanoseconds (0 .. 18446744073709551615
+ *     ns, about 584 years).  `to_milliseconds` truncates toward zero and
+ *     `to_seconds` returns the exact value as a double.
+ *   - `DateTime` stores signed 64-bit Unix seconds (UTC) plus an explicit
+ *     offset in seconds east of UTC (0 for UTC).  `DateTime_now` is local time
+ *     (the host's offset at that instant), `DateTime_utc_now` is UTC.
+ *     `to_utc` and `to_local` are the explicit timezone conversions.
+ *
+ * Overflow contract: every Duration construction or arithmetic step that
+ * cannot be represented saturates to the maximum (`is_valid() == 0`) instead
+ * of wrapping, trapping or dividing by an out-of-range factor.  Check
+ * `is_valid()` when exactness matters.
+ *
+ * C+ has no static class methods, so C++-style static factories are free
+ * functions with the class name as a prefix (`Duration_seconds(5)`,
+ * `DateTime_utc_now()`, `DateTime_from_unix_seconds(0)`), and returned values
+ * are ordinary value types with no heap ownership.
+ *
+ * The deterministic PRNG lives in stdlib/random.hp (`Random`) and is NOT
+ * cryptographically secure.
  */
 #ifndef CPLUS_STD_TIME_HP
 #define CPLUS_STD_TIME_HP
@@ -11,6 +38,7 @@
 #include <time.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
+#include "stdlib/string.hp"
 
 static inline unsigned long long time_now_ns(void) {
     struct timespec now;
@@ -52,7 +80,7 @@ static inline void time_sleep_ms(unsigned ms) {
 
 /* UTC ISO-8601; truncation is an error, never silent. */
 static inline int time_format_iso8601(unsigned long long unix_ns, char * CPLUS_NULLABLE buf,
-                                      size_t size, error *err) {
+                                      size_t size, Error *err) {
     unsigned long long secs_u = unix_ns / 1000000000ULL;
     time_t seconds;
     struct tm parts;
@@ -83,5 +111,402 @@ static inline int time_format_iso8601(unsigned long long unix_ns, char * CPLUS_N
     }
     return STDLIB_OK;
 }
+
+/* ------------------------------------------------------------------------ */
+/* Duration: an unsigned count of nanoseconds (unit and range documented).   */
+/* ------------------------------------------------------------------------ */
+
+#define DURATION_NANOSECONDS_PER_MILLISECOND 1000000ULL
+#define DURATION_NANOSECONDS_PER_SECOND 1000000000ULL
+#define DURATION_MAX_NANOSECONDS 18446744073709551615ULL
+
+class Duration {
+    unsigned long long total_nanoseconds;
+    int valid_flag;
+
+    /* Single constructor; prefer the Duration_* factories below. */
+    Duration(unsigned long long count, int is_valid) {
+        this->total_nanoseconds = count;
+        this->valid_flag = is_valid;
+    }
+
+    unsigned long long to_nanoseconds(void) {
+        return this->total_nanoseconds;
+    }
+
+    /* Whole milliseconds, truncated. */
+    unsigned long long to_milliseconds(void) {
+        return this->total_nanoseconds / DURATION_NANOSECONDS_PER_MILLISECOND;
+    }
+
+    /* Exact value in seconds as a double (lost above 2^53 ns). */
+    double to_seconds(void) {
+        return (double)this->total_nanoseconds / 1000000000.0;
+    }
+
+    /* 0 after any saturation (overflow or underflow); 1 when exact. */
+    int is_valid(void) {
+        return this->valid_flag;
+    }
+
+    int equals(Duration other) {
+        return this->total_nanoseconds == other.total_nanoseconds;
+    }
+
+    int less_than(Duration other) {
+        return this->total_nanoseconds < other.total_nanoseconds;
+    }
+
+    /* Saturating: the sum never wraps, an unrepresentable sum clamps to
+     * DURATION_MAX_NANOSECONDS and is_valid() becomes 0. */
+    Duration add(Duration other) {
+        unsigned long long other_value = other.total_nanoseconds;
+        if (this->total_nanoseconds > DURATION_MAX_NANOSECONDS - other_value)
+            return Duration(DURATION_MAX_NANOSECONDS, 0);
+        return Duration(this->total_nanoseconds + other_value,
+                        this->valid_flag && other.valid_flag);
+    }
+
+    /* Saturating: subtracting a larger duration yields zero with
+     * is_valid() == 0, never a wrapped value. */
+    Duration subtract(Duration other) {
+        if (other.total_nanoseconds > this->total_nanoseconds)
+            return Duration(0ULL, 0);
+        return Duration(this->total_nanoseconds - other.total_nanoseconds,
+                        this->valid_flag && other.valid_flag);
+    }
+
+    /* Saturating: `factor` is checked before multiplying. */
+    Duration multiply(unsigned long long factor) {
+        if (factor == 0ULL)
+            return Duration(0ULL, this->valid_flag);
+        if (this->total_nanoseconds > DURATION_MAX_NANOSECONDS / factor)
+            return Duration(DURATION_MAX_NANOSECONDS, 0);
+        return Duration(this->total_nanoseconds * factor, this->valid_flag);
+    }
+};
+
+static inline Duration Duration_nanoseconds(unsigned long long count) {
+    return Duration(count, 1);
+}
+
+static inline Duration Duration_milliseconds(unsigned long long count) {
+    if (count > DURATION_MAX_NANOSECONDS / DURATION_NANOSECONDS_PER_MILLISECOND)
+        return Duration(DURATION_MAX_NANOSECONDS, 0);
+    return Duration(count * DURATION_NANOSECONDS_PER_MILLISECOND, 1);
+}
+
+static inline Duration Duration_seconds(unsigned long long count) {
+    if (count > DURATION_MAX_NANOSECONDS / DURATION_NANOSECONDS_PER_SECOND)
+        return Duration(DURATION_MAX_NANOSECONDS, 0);
+    return Duration(count * DURATION_NANOSECONDS_PER_SECOND, 1);
+}
+
+/* ------------------------------------------------------------------------ */
+/* DateTime: a Unix-epoch instant plus an explicit UTC offset.               */
+/* ------------------------------------------------------------------------ */
+
+/* Days since 1970-01-01 for a proleptic Gregorian civil date (Howard
+ * Hinnant's days_from_civil, public domain).  Used to recover the local UTC
+ * offset without the non-standard timegm(). */
+static inline long long stdlib_datetime_days_from_civil(long long year,
+                                                        int month, int day) {
+    long long adjusted_year;
+    long long era;
+    unsigned long long year_of_era;
+    unsigned long long day_of_year;
+    unsigned long long day_of_era;
+    int shift = month;
+    adjusted_year = year - (shift <= 2 ? 1 : 0);
+    era = (adjusted_year >= 0 ? adjusted_year : adjusted_year - 399) / 400;
+    year_of_era = (unsigned long long)(adjusted_year - era * 400);
+    day_of_year = (unsigned long long)
+        ((153 * (shift + (shift > 2 ? -3 : 9)) + 2) / 5 + day - 1);
+    day_of_era = year_of_era * 365ULL + year_of_era / 4ULL -
+                 year_of_era / 100ULL + day_of_year;
+    return era * 146097LL + (long long)day_of_era - 719468LL;
+}
+
+static inline long long stdlib_datetime_seconds_from_utc_parts(
+    const struct tm *parts) {
+    long long days = stdlib_datetime_days_from_civil(
+        (long long)parts->tm_year + 1900LL, parts->tm_mon + 1, parts->tm_mday);
+    return days * 86400LL + (long long)parts->tm_hour * 3600LL +
+           (long long)parts->tm_min * 60LL + (long long)parts->tm_sec;
+}
+
+/* Host UTC offset in seconds east of UTC at an instant (0 when unavailable). */
+static inline int stdlib_datetime_local_offset_at(long long unix_seconds) {
+    time_t seconds;
+    struct tm local_parts;
+    struct tm utc_parts;
+    long long local_seconds;
+    long long delta;
+    if ((long long)(time_t)unix_seconds != unix_seconds)
+        return 0;
+    seconds = (time_t)unix_seconds;
+    if (localtime_r(&seconds, &local_parts) == NULL)
+        return 0;
+    if (gmtime_r(&seconds, &utc_parts) == NULL)
+        return 0;
+    local_seconds = stdlib_datetime_seconds_from_utc_parts(&local_parts);
+    delta = local_seconds - (long long)seconds;
+    if (delta < -86400LL || delta > 86400LL)
+        return 0;
+    return (int)delta;
+}
+
+/* Broken-down UTC view of (unix_seconds + offset_seconds).  Returns 1 and
+ * fills parts on success, 0 when the shifted instant is out of range. */
+static inline int stdlib_datetime_to_tm(long long unix_seconds,
+                                        int offset_seconds, struct tm *parts) {
+    long long shifted;
+    time_t seconds;
+    if (offset_seconds < -86400 || offset_seconds > 86400)
+        return 0;
+    if (offset_seconds > 0 &&
+        unix_seconds > LLONG_MAX - (long long)offset_seconds)
+        return 0;
+    if (offset_seconds < 0 &&
+        unix_seconds < LLONG_MIN - (long long)offset_seconds)
+        return 0;
+    shifted = unix_seconds + (long long)offset_seconds;
+    if ((long long)(time_t)shifted != shifted)
+        return 0;
+    seconds = (time_t)shifted;
+    return gmtime_r(&seconds, parts) != NULL;
+}
+
+class DateTime {
+    long long unix_seconds_value;
+    int utc_offset_value;
+    int valid_flag;
+
+    /* Single constructor; use the DateTime_* factories below. */
+    DateTime(long long unix_seconds, int offset_seconds, int is_valid) {
+        this->unix_seconds_value = unix_seconds;
+        this->utc_offset_value = offset_seconds;
+        this->valid_flag = is_valid;
+    }
+
+    /* Seconds since 1970-01-01T00:00:00Z (always UTC, never shifted). */
+    long long to_unix_seconds(void) {
+        return this->unix_seconds_value;
+    }
+
+    /* Seconds east of UTC this view is formatted in (0 for UTC). */
+    int utc_offset_seconds(void) {
+        return this->utc_offset_value;
+    }
+
+    int is_valid(void) {
+        return this->valid_flag;
+    }
+
+    /* Calendar/clock fields in this DateTime's own offset (0 when invalid). */
+    int year(void) {
+        struct tm parts;
+        if (!this->valid_flag ||
+            !stdlib_datetime_to_tm(this->unix_seconds_value,
+                                   this->utc_offset_value, &parts))
+            return 0;
+        return parts.tm_year + 1900;
+    }
+
+    int month(void) {
+        struct tm parts;
+        if (!this->valid_flag ||
+            !stdlib_datetime_to_tm(this->unix_seconds_value,
+                                   this->utc_offset_value, &parts))
+            return 0;
+        return parts.tm_mon + 1;
+    }
+
+    int day(void) {
+        struct tm parts;
+        if (!this->valid_flag ||
+            !stdlib_datetime_to_tm(this->unix_seconds_value,
+                                   this->utc_offset_value, &parts))
+            return 0;
+        return parts.tm_mday;
+    }
+
+    int hour(void) {
+        struct tm parts;
+        if (!this->valid_flag ||
+            !stdlib_datetime_to_tm(this->unix_seconds_value,
+                                   this->utc_offset_value, &parts))
+            return 0;
+        return parts.tm_hour;
+    }
+
+    int minute(void) {
+        struct tm parts;
+        if (!this->valid_flag ||
+            !stdlib_datetime_to_tm(this->unix_seconds_value,
+                                   this->utc_offset_value, &parts))
+            return 0;
+        return parts.tm_min;
+    }
+
+    int second(void) {
+        struct tm parts;
+        if (!this->valid_flag ||
+            !stdlib_datetime_to_tm(this->unix_seconds_value,
+                                   this->utc_offset_value, &parts))
+            return 0;
+        return parts.tm_sec;
+    }
+
+    /* strftime pattern applied to this DateTime's own offset (e.g.
+     * "%Y-%m-%d %H:%M:%S").  Returns an owned C+ string; on a NULL pattern,
+     * an invalid DateTime or a pattern that produces no output / exceeds the
+     * 512-byte internal buffer, returns an empty string and fills err.
+     * %z and %Z describe the broken-down UTC time, not the stored offset;
+     * read utc_offset_seconds() for the offset itself. */
+    string format(const char *pattern, Error *err) {
+        char buffer[512];
+        struct tm parts;
+        error_reset(err);
+        if (pattern == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID,
+                           CPLUS_EXIT_UNSUPPORTED,
+                           "DateTime::format: null pattern");
+            return string("");
+        }
+        if (!this->valid_flag ||
+            !stdlib_datetime_to_tm(this->unix_seconds_value,
+                                   this->utc_offset_value, &parts)) {
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                           "DateTime::format: timestamp out of range");
+            return string("");
+        }
+        if (strftime(buffer, sizeof(buffer), pattern, &parts) == 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS,
+                           "DateTime::format: empty result or buffer too small");
+            return string("");
+        }
+        return string(buffer);
+    }
+
+    /* Explicit timezone conversions: same instant, new offset. */
+    DateTime to_utc(void) {
+        if (!this->valid_flag)
+            return DateTime(0, 0, 0);
+        return DateTime(this->unix_seconds_value, 0, 1);
+    }
+
+    DateTime to_local(void) {
+        int offset;
+        if (!this->valid_flag)
+            return DateTime(0, 0, 0);
+        offset = stdlib_datetime_local_offset_at(this->unix_seconds_value);
+        return DateTime(this->unix_seconds_value, offset, 1);
+    }
+};
+
+/* Factories.  Invalid instants are still returned; is_valid() reports 0. */
+static inline DateTime DateTime_from_unix_seconds_in_zone(
+    long long unix_seconds, int utc_offset_seconds) {
+    struct tm probe;
+    if (utc_offset_seconds < -86400 || utc_offset_seconds > 86400)
+        return DateTime(unix_seconds, utc_offset_seconds, 0);
+    return DateTime(unix_seconds, utc_offset_seconds,
+                    stdlib_datetime_to_tm(unix_seconds, utc_offset_seconds,
+                                          &probe)
+                        ? 1 : 0);
+}
+
+static inline DateTime DateTime_from_unix_seconds(long long unix_seconds) {
+    return DateTime_from_unix_seconds_in_zone(unix_seconds, 0);
+}
+
+/* Wall clock, UTC. */
+static inline DateTime DateTime_utc_now(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now) != 0 || now.tv_sec < 0)
+        return DateTime(0, 0, 0);
+    return DateTime_from_unix_seconds((long long)now.tv_sec);
+}
+
+/* Wall clock, host local time (offset captured at that instant). */
+static inline DateTime DateTime_now(void) {
+    struct timespec now;
+    long long seconds;
+    if (clock_gettime(CLOCK_REALTIME, &now) != 0 || now.tv_sec < 0)
+        return DateTime(0, 0, 0);
+    seconds = (long long)now.tv_sec;
+    return DateTime_from_unix_seconds_in_zone(
+        seconds, stdlib_datetime_local_offset_at(seconds));
+}
+
+/* ------------------------------------------------------------------------ */
+/* Stopwatch: elapsed time on the monotonic clock.                           */
+/* ------------------------------------------------------------------------ */
+
+class Stopwatch {
+    unsigned long long start_nanoseconds;
+    unsigned long long accumulated_nanoseconds;
+    int running_flag;
+
+    Stopwatch(void) {
+        this->start_nanoseconds = 0ULL;
+        this->accumulated_nanoseconds = 0ULL;
+        this->running_flag = 0;
+    }
+
+    /* Starts or resumes timing; calling start() twice is a no-op. */
+    void start(void) {
+        if (this->running_flag)
+            return;
+        this->start_nanoseconds = time_monotonic_ns();
+        this->running_flag = 1;
+    }
+
+    /* Stops and keeps what was accumulated; stop() while stopped is a no-op. */
+    void stop(void) {
+        unsigned long long now;
+        unsigned long long segment;
+        if (!this->running_flag)
+            return;
+        now = time_monotonic_ns();
+        segment = now >= this->start_nanoseconds
+                      ? now - this->start_nanoseconds : 0ULL;
+        if (this->accumulated_nanoseconds >
+            DURATION_MAX_NANOSECONDS - segment)
+            this->accumulated_nanoseconds = DURATION_MAX_NANOSECONDS;
+        else
+            this->accumulated_nanoseconds += segment;
+        this->running_flag = 0;
+        this->start_nanoseconds = 0ULL;
+    }
+
+    /* Clears elapsed time and stops the stopwatch. */
+    void reset(void) {
+        this->accumulated_nanoseconds = 0ULL;
+        this->start_nanoseconds = 0ULL;
+        this->running_flag = 0;
+    }
+
+    /* Monotonic elapsed time: accumulated time plus the live segment when
+     * running.  Never decreases.  Saturates with is_valid() == 0. */
+    Duration elapsed(void) {
+        unsigned long long total = this->accumulated_nanoseconds;
+        if (this->running_flag) {
+            unsigned long long now = time_monotonic_ns();
+            unsigned long long segment = now >= this->start_nanoseconds
+                                             ? now - this->start_nanoseconds
+                                             : 0ULL;
+            if (total > DURATION_MAX_NANOSECONDS - segment)
+                return Duration(DURATION_MAX_NANOSECONDS, 0);
+            total += segment;
+        }
+        return Duration(total, 1);
+    }
+
+    int is_running(void) {
+        return this->running_flag;
+    }
+};
 
 #endif

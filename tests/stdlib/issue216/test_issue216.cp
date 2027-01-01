@@ -35,7 +35,7 @@ static int all_bytes(const unsigned char *p, size_t n, unsigned char value) {
 
 /* Exact reported size, byte-exact text and an intact tail canary. */
 static void check_serialization(stdlib_window *w, const char *expected,
-                                const char *tag, error *err) {
+                                const char *tag, Error *err) {
     size_t need = 0u;
     char serial[256];
     size_t text_len = strlen(expected);
@@ -65,7 +65,7 @@ static void check_serialization(stdlib_window *w, const char *expected,
 }
 
 int main(void) {
-    error e = error();
+    Error e = Error();
     stdlib_window w;
     size_t need = 0u;
     char serial[256];

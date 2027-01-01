@@ -1,0 +1,320 @@
+{
+  "schema": 1,
+  "description": "Unified verification matrix for C+ (CPLU-260, Agent 10). Every dimension maps to dimension fixtures under tests/verify/cases/<id>/ plus the existing deep suites it reuses. A probe is PASS only when it exits 0 or every fixture meets its exact expectation; any other outcome is reported distinctly and never counted as a pass.",
+  "statuses": ["PASS", "FAIL", "UNSUPPORTED", "NOT_TESTED", "UNAVAILABLE", "INFRA_ERROR"],
+  "dimensions": [
+    {
+      "id": "positive_compilation",
+      "title": "Positive compilation",
+      "description": "Valid C and C+ programs compile, link, run and print the exact expected stdout.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/positive_compilation"},
+        {
+          "id": "spec-conformance",
+          "kind": "command",
+          "description": "C+ specification conformance corpus (docs/spec/cplus-0.3-spec.md)",
+          "command": ["sh", "tests/spec_conformance/run_spec_conformance.sh"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "negative_compilation",
+      "title": "Negative compilation",
+      "description": "Invalid programs are rejected by the C+ front end with exit 1 and the named diagnostic; a crash or acceptance is a failure.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/negative_compilation"},
+        {
+          "id": "strict-fail-closed",
+          "kind": "command",
+          "description": "Strict-mode fail-closed rule matrix",
+          "command": ["python3", "tests/compiler/strict_rules/run_strict_fail_closed.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 600
+        },
+        {
+          "id": "strict-rules",
+          "kind": "command",
+          "description": "Strict-mode rule fixtures with positive/negative pairs",
+          "command": ["python3", "tests/compiler/strict_rules/run_strict_rules.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "runtime_correctness",
+      "title": "Runtime correctness",
+      "description": "Compiled programs produce the exact expected output and exit status across control flow, classes, RAII and runtime services.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/runtime_correctness"},
+        {
+          "id": "core-safety",
+          "kind": "command",
+          "description": "Core compiler safety suite",
+          "command": ["sh", "tests/core/run.sh"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "boundary_conditions",
+      "title": "Boundary conditions",
+      "description": "First, last and one-past-the-end indices, empty ranges and signed/unsigned edges behave as specified; out-of-range access traps.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/boundary_conditions"},
+        {
+          "id": "bounds-arithmetic",
+          "kind": "command",
+          "description": "Bounds and arithmetic regressions (#830, #831, #832)",
+          "command": ["python3", "tests/compiler/bounds_arithmetic/run_suite.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "invalid_operations",
+      "title": "Invalid operations",
+      "description": "Null dereference, use-after-free, double free, division by zero, checked overflow and double release fail safely (static rejection or deterministic runtime trap).",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/invalid_operations"},
+        {
+          "id": "safety-matrix",
+          "kind": "command",
+          "description": "DEFAULT/STRICT/DEBUG/RELEASE safety matrix",
+          "command": ["python3", "tests/compiler/safety_matrix/run_safety_matrix.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "allocation_failures",
+      "title": "Allocation failures",
+      "description": "Checked size overflow, allocation failure paths and allocator fault injection fail deterministically instead of corrupting memory.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/allocation_failures"},
+        {
+          "id": "alloc-fault-matrix",
+          "kind": "command",
+          "description": "Deterministic allocation fault-injection matrix (294 checks)",
+          "command": ["sh", "tests/libc/run_alloc_fault_matrix.sh"],
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "repeated_construction_destruction",
+      "title": "Repeated construction and destruction",
+      "description": "A class or resource constructed and destroyed many times runs every constructor and destructor exactly once and leaks nothing.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/repeated_construction_destruction"},
+        {
+          "id": "raii-cleanup",
+          "kind": "command",
+          "description": "RAII cleanup and early-exit suite",
+          "command": ["python3", "tests/compiler/raii_cleanup/run_suite.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "nested_containers",
+      "title": "Nested containers",
+      "description": "Containers of containers with owning policies push, read, erase and drop without leaks or corruption.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/nested_containers"},
+        {
+          "id": "stl-templates",
+          "kind": "command",
+          "description": "STL template container gate including nested owning containers",
+          "command": ["sh", "tests/cplus_stl/run_templates.sh"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "generic_user_defined_types",
+      "title": "Generic user-defined types",
+      "description": "Templates instantiated over user-defined struct and resource types keep layout, method and destructor behaviour.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/generic_user_defined_types"},
+        {
+          "id": "generic-functions",
+          "kind": "command",
+          "description": "Function templates and _Generic generic swap",
+          "command": ["sh", "tests/compiler/generic_functions/run_generic_functions.sh"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 600
+        }
+      ]
+    },
+    {
+      "id": "move_copy",
+      "title": "Move and copy",
+      "description": "Ownership transfer via cplus_move, by-value transfer and explicit moves runs destructors once and leaves the moved-from object inert; copies are rejected for resource types.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/move_copy"},
+        {
+          "id": "raii-transfer",
+          "kind": "command",
+          "description": "RAII ownership transfer suite",
+          "command": ["python3", "tests/compiler/raii_transfer/run_suite.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 600
+        }
+      ]
+    },
+    {
+      "id": "cross_tu_behaviour",
+      "title": "Cross-translation-unit behaviour",
+      "description": "Separate translation units declare, link and call each other; cross-TU ownership effects are still diagnosed.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/cross_tu_behaviour"},
+        {
+          "id": "ownership-summary",
+          "kind": "command",
+          "description": "Cross-TU ownership summaries (#376)",
+          "command": ["python3", "tests/compiler/ownership_summary/run_suite.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "c_interoperability",
+      "title": "C interoperability",
+      "description": "C code calls C+ functions and C+ code calls C functions with unchanged calling convention and symbol names.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/c_interoperability"},
+        {
+          "id": "abi-gate",
+          "kind": "command",
+          "description": "Single C-ABI preservation gate (#186/#187/#190)",
+          "command": ["bash", "tests/compiler/abi_gate/run.sh"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "abi_compatibility",
+      "title": "ABI compatibility",
+      "description": "Public struct/union/pointer layouts and exported symbol sets match the host C compiler.",
+      "probes": [
+        {
+          "id": "abi-layouts",
+          "kind": "command",
+          "description": "Public-type layout agreement between host C compiler and c+",
+          "command": ["sh", "tests/abi/run_abi_layouts.sh"],
+          "timeout": 900
+        },
+        {
+          "id": "abi-compat",
+          "kind": "command",
+          "description": "C/C+ ABI compatibility and symbol-surface checks",
+          "command": ["sh", "tests/abi/run_abi_compat.sh"],
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "multithreading",
+      "title": "Multithreading",
+      "description": "Mutex-guarded shared state works and unsynchronized access is rejected as a race.",
+      "probes": [
+        {"id": "fixtures", "kind": "fixtures", "dir": "cases/multithreading"},
+        {
+          "id": "concurrency",
+          "kind": "command",
+          "description": "Concurrency and data-race detection suite (#378)",
+          "command": ["python3", "tests/compiler/concurrency/run_suite.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 1800,
+          "slow": true
+        }
+      ]
+    },
+    {
+      "id": "sanitizers",
+      "title": "Sanitizers",
+      "description": "AddressSanitizer and UndefinedBehaviorSanitizer are supported by the toolchain and probed with real builds; an unsupported sanitizer is UNSUPPORTED, never PASS.",
+      "probes": [
+        {
+          "id": "sanitizer-probes",
+          "kind": "command",
+          "description": "ASan/UBSan toolchain probes through gate_sanitizers.sh",
+          "command": ["sh", "tests/safety_qualification/gate_sanitizers.sh"],
+          "timeout": 600
+        }
+      ]
+    },
+    {
+      "id": "fuzzing",
+      "title": "Fuzzing",
+      "description": "Retained fuzz corpus replays terminate with a compiler verdict; the frontend, typechecker and ASan fuzz harnesses run a bounded smoke campaign.",
+      "probes": [
+        {
+          "id": "fuzz-corpus",
+          "kind": "command",
+          "description": "Retained fuzz corpus replay against c+",
+          "command": ["sh", "tests/compiler/fuzz/check_corpus.sh"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        },
+        {
+          "id": "fuzz-smoke",
+          "kind": "command",
+          "description": "Bounded frontend/typechecker/ASan fuzz smoke harnesses",
+          "command": ["sh", "tests/safety_qualification/gate_fuzz.sh"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 1800,
+          "slow": true
+        }
+      ]
+    },
+    {
+      "id": "regressions",
+      "title": "Regressions",
+      "description": "The collected campaign regressions and the full test suite pass on the integrated tree.",
+      "probes": [
+        {
+          "id": "campaign-regression",
+          "kind": "command",
+          "description": "Collected P0/P1/P2 campaign reproducers",
+          "command": ["python3", "tests/compiler/campaign_regression/run_suite.py"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 900
+        },
+        {
+          "id": "full-suite",
+          "kind": "command",
+          "description": "tests/run_tests.sh full suite",
+          "command": ["sh", "tests/run_tests.sh"],
+          "env": {"CPLUS_BIN": "{cplus}"},
+          "timeout": 1800,
+          "slow": true
+        }
+      ]
+    },
+    {
+      "id": "performance",
+      "title": "Performance",
+      "description": "The hot-path bounds benchmark compiles, runs and prints its exact expected result with the bounds check active.",
+      "probes": [
+        {
+          "id": "benchmark-smoke",
+          "kind": "command",
+          "description": "bounds_sum benchmark output correctness (wall time recorded, not a timing claim)",
+          "command": ["python3", "tests/verify/run_performance_smoke.py", "{cplus}"],
+          "timeout": 300
+        }
+      ]
+    }
+  ]
+}

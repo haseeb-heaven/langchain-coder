@@ -209,6 +209,32 @@ if matches "cross_tu_free_ok"; then
   fi
 fi
 
+# --- strict cross-TU throwing helper with a live owner (issue #932) --------
+
+if matches "cross_tu_strict_throw"; then
+  if "$CPLUS" --strict --sanitize=none -fsyntax-only \
+        "$ROOT/tests/multitu/strict_throw_past_owner.cp" \
+        "$ROOT/tests/multitu/strict_throw_lib.cp" \
+        >"$OUT/cross_tu_strict_throw.log" 2>&1; then
+    fail "cross_tu_strict_throw" "bodyless cross-TU throwing helper accepted; see tests/out/cross_tu_strict_throw.log"
+  elif ! grep -q "may throw and bypass C+ cleanup" "$OUT/cross_tu_strict_throw.log"; then
+    fail "cross_tu_strict_throw" "diagnostic does not name the throwing helper; see tests/out/cross_tu_strict_throw.log"
+  else
+    pass "cross_tu_strict_throw"
+  fi
+fi
+
+if matches "cross_tu_strict_throw_ok"; then
+  if "$CPLUS" --strict --sanitize=none -fsyntax-only \
+        "$ROOT/tests/multitu/strict_call_no_owner.cp" \
+        "$ROOT/tests/multitu/strict_throw_lib.cp" \
+        >"$OUT/cross_tu_strict_throw_ok.log" 2>&1; then
+    pass "cross_tu_strict_throw_ok"
+  else
+    fail "cross_tu_strict_throw_ok" "valid cross-TU call rejected; see tests/out/cross_tu_strict_throw_ok.log"
+  fi
+fi
+
 # --- cross-translation-unit ownership summaries (issue #376) ---------------
 
 if matches "ownership_summary"; then
@@ -261,6 +287,19 @@ if matches "ownership_lifetime"; then
   fi
 fi
 
+# --- runtime print/scan regressions (#969/#971) -----------------------------
+
+if matches "runtime_969_971"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/runtime/issues_969_971/run_suite.py" \
+      >"$OUT/runtime_969_971.suite.log" 2>&1; then
+    pass "runtime_969_971"
+  else
+    cat "$OUT/runtime_969_971.suite.log" >&2
+    fail "runtime_969_971" "see tests/out/runtime_969_971.suite.log"
+  fi
+fi
+
 # --- runtime guard regressions (#164/#165/#166, wired so a future
 # reconciliation cannot silently drop them again) -----------------------------
 
@@ -300,6 +339,20 @@ if matches "arithmetic"; then
   fi
 fi
 
+# --- codegen instrumentation regressions (#878, #879, #880) ----------------
+
+if matches "codegen_instrumentation"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/codegen_instrumentation_878_880/run_suite.py" \
+      >"$OUT/codegen_instrumentation.suite.log" 2>&1; then
+    pass "codegen_instrumentation"
+  else
+    cat "$OUT/codegen_instrumentation.suite.log" >&2
+    fail "codegen_instrumentation" \
+      "see tests/out/codegen_instrumentation.suite.log"
+  fi
+fi
+
 # --- bounds and arithmetic audit regressions (#830, #831, #832) ------------
 
 if matches "bounds_arithmetic"; then
@@ -310,6 +363,19 @@ if matches "bounds_arithmetic"; then
   else
     cat "$OUT/bounds_arithmetic.suite.log" >&2
     fail "bounds_arithmetic" "see tests/out/bounds_arithmetic.suite.log"
+  fi
+fi
+
+# --- auto from a function returning a .hp class (issue #930) ----------------
+
+if matches "hp_auto_class_return"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/hp_auto_class_return/run_suite.py" \
+      >"$OUT/hp_auto_class_return.suite.log" 2>&1; then
+    pass "hp_auto_class_return"
+  else
+    cat "$OUT/hp_auto_class_return.suite.log" >&2
+    fail "hp_auto_class_return" "see tests/out/hp_auto_class_return.suite.log"
   fi
 fi
 
@@ -515,6 +581,289 @@ if matches "link_input_filter"; then
   fi
 fi
 
+# --- object-only link step (issue #881) ------------------------------------
+
+if matches "link_objects_only"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/link_objects_only.sh" \
+      >"$OUT/link_objects_only.suite.log" 2>&1; then
+    pass "link_objects_only"
+  else
+    cat "$OUT/link_objects_only.suite.log" >&2
+    fail "link_objects_only" "see tests/out/link_objects_only.suite.log"
+  fi
+fi
+
+# --- driver defects #918, #919, #920, #921 ---------------------------------
+
+if matches "driver_issue_918_921"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/driver_issue_918_921.sh" \
+      >"$OUT/driver_issue_918_921.suite.log" 2>&1; then
+    pass "driver_issue_918_921"
+  else
+    cat "$OUT/driver_issue_918_921.suite.log" >&2
+    fail "driver_issue_918_921" "see tests/out/driver_issue_918_921.suite.log"
+  fi
+fi
+
+if matches "driver_issue_927_928"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/driver_issue_927_928.sh" \
+      >"$OUT/driver_issue_927_928.suite.log" 2>&1; then
+    pass "driver_issue_927_928"
+  else
+    cat "$OUT/driver_issue_927_928.suite.log" >&2
+    fail "driver_issue_927_928" "see tests/out/driver_issue_927_928.suite.log"
+  fi
+fi
+
+# --- defect #940: --legacy-c standard compatibility ------------------------
+
+if matches "issue_940"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_940.sh" \
+      >"$OUT/issue_940.suite.log" 2>&1; then
+    pass "issue_940"
+  else
+    cat "$OUT/issue_940.suite.log" >&2
+    fail "issue_940" "see tests/out/issue_940.suite.log"
+  fi
+fi
+
+# --- defect #937: function-scope VLA typedef lowering ----------------------
+
+if matches "issue_937"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_937.sh" \
+      >"$OUT/issue_937.suite.log" 2>&1; then
+    pass "issue_937"
+  else
+    cat "$OUT/issue_937.suite.log" >&2
+    fail "issue_937" "see tests/out/issue_937.suite.log"
+  fi
+fi
+
+# --- defect #956: VLA typedef alias bounds checking ------------------------
+
+if matches "issue_956"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_956.sh" \
+      >"$OUT/issue_956.suite.log" 2>&1; then
+    pass "issue_956"
+  else
+    cat "$OUT/issue_956.suite.log" >&2
+    fail "issue_956" "see tests/out/issue_956.suite.log"
+  fi
+fi
+
+# --- defect #968: method-call argument in print()/println() ---------------
+
+if matches "issue_968"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_968.sh" \
+      >"$OUT/issue_968.suite.log" 2>&1; then
+    pass "issue_968"
+  else
+    cat "$OUT/issue_968.suite.log" >&2
+    fail "issue_968" "see tests/out/issue_968.suite.log"
+  fi
+fi
+
+# --- defect #970: managed realloc rebind bounds ----------------------------
+
+if matches "issue_970"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_970.sh" \
+      >"$OUT/issue_970.suite.log" 2>&1; then
+    pass "issue_970"
+  else
+    cat "$OUT/issue_970.suite.log" >&2
+    fail "issue_970" "see tests/out/issue_970.suite.log"
+  fi
+fi
+
+# --- defect #972: try locals survive longjmp at -O2 ------------------------
+
+if matches "issue_972"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_972.sh" \
+      >"$OUT/issue_972.suite.log" 2>&1; then
+    pass "issue_972"
+  else
+    cat "$OUT/issue_972.suite.log" >&2
+    fail "issue_972" "see tests/out/issue_972.suite.log"
+  fi
+fi
+
+# --- defect #961: VLA typedef dynamic/alias bounds --------------------------
+
+if matches "issue_961"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_961.sh" \
+      >"$OUT/issue_961.suite.log" 2>&1; then
+    pass "issue_961"
+  else
+    cat "$OUT/issue_961.suite.log" >&2
+    fail "issue_961" "see tests/out/issue_961.suite.log"
+  fi
+fi
+
+# --- defect #979: try body after if/while/for/do marked no-opt -----------
+
+if matches "issue_979"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_979.sh" \
+      >"$OUT/issue_979.suite.log" 2>&1; then
+    pass "issue_979"
+  else
+    cat "$OUT/issue_979.suite.log" >&2
+    fail "issue_979" "see tests/out/issue_979.suite.log"
+  fi
+fi
+
+# --- defect #987: dynamic member-array bounds check ------------------------
+
+if matches "issue_987"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_987.sh" \
+      >"$OUT/issue_987.suite.log" 2>&1; then
+    pass "issue_987"
+  else
+    cat "$OUT/issue_987.suite.log" >&2
+    fail "issue_987" "see tests/out/issue_987.suite.log"
+  fi
+fi
+
+# --- defect #989: decayed member-array bounds check ------------------------
+
+if matches "issue_989"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_989.sh" \
+      >"$OUT/issue_989.suite.log" 2>&1; then
+    pass "issue_989"
+  else
+    cat "$OUT/issue_989.suite.log" >&2
+    fail "issue_989" "see tests/out/issue_989.suite.log"
+  fi
+fi
+
+# --- defect #1039: oversized fixed-capacity template argument --------------
+
+if matches "issue_1039"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1039.sh" \
+      >"$OUT/issue_1039.suite.log" 2>&1; then
+    pass "issue_1039"
+  else
+    cat "$OUT/issue_1039.suite.log" >&2
+    fail "issue_1039" "see tests/out/issue_1039.suite.log"
+  fi
+fi
+
+# --- defect #1043: #if/#elif constant expression evaluation ----------------
+
+if matches "issue_1043"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1043.sh" \
+      >"$OUT/issue_1043.suite.log" 2>&1; then
+    pass "issue_1043"
+  else
+    cat "$OUT/issue_1043.suite.log" >&2
+    fail "issue_1043" "see tests/out/issue_1043.suite.log"
+  fi
+fi
+# --- defect #1020: multi-dimensional/alias dynamic bounds checks -----------
+
+if matches "issue_1020"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1020.sh" \
+      >"$OUT/issue_1020.suite.log" 2>&1; then
+    pass "issue_1020"
+  else
+    cat "$OUT/issue_1020.suite.log" >&2
+    fail "issue_1020" "see tests/out/issue_1020.suite.log"
+  fi
+fi
+
+# --- defect #1026: one-past pointer on struct member array -----------------
+
+if matches "issue_1026"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1026.sh" \
+      >"$OUT/issue_1026.suite.log" 2>&1; then
+    pass "issue_1026"
+  else
+    cat "$OUT/issue_1026.suite.log" >&2
+    fail "issue_1026" "see tests/out/issue_1026.suite.log"
+  fi
+fi
+
+# --- dereference liveness guard: freed-object reads through side tables ------
+
+if matches "deref_liveness"; then
+  if CPLUS_BIN="$CPLUS" python3 \
+      "$ROOT/tests/compiler/deref_liveness/run_suite.py" \
+      >"$OUT/deref_liveness.suite.log" 2>&1; then
+    pass "deref_liveness"
+  else
+    cat "$OUT/deref_liveness.suite.log" >&2
+    fail "deref_liveness" "see tests/out/deref_liveness.suite.log"
+  fi
+fi
+
+# --- defect #1042: CRLF line-spliced string literal extent -----------------
+
+if matches "issue_1042"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1042.sh" \
+      >"$OUT/issue_1042.suite.log" 2>&1; then
+    pass "issue_1042"
+  else
+    cat "$OUT/issue_1042.suite.log" >&2
+    fail "issue_1042" "see tests/out/issue_1042.suite.log"
+  fi
+fi
+
+# --- defect #1038: file-scope and multi-declarator class construction ------
+
+if matches "issue_1038"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1038.sh" \
+      >"$OUT/issue_1038.suite.log" 2>&1; then
+    pass "issue_1038"
+  else
+    cat "$OUT/issue_1038.suite.log" >&2
+    fail "issue_1038" "see tests/out/issue_1038.suite.log"
+  fi
+fi
+
+# --- defect #1040: using-alias declarator lowering -------------------------
+
+if matches "issue_1040"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1040.sh" \
+      >"$OUT/issue_1040.suite.log" 2>&1; then
+    pass "issue_1040"
+  else
+    cat "$OUT/issue_1040.suite.log" >&2
+    fail "issue_1040" "see tests/out/issue_1040.suite.log"
+  fi
+fi
+
+# --- core language and type system extensions ------------------------------
+
+if matches "core_language"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/core_language.sh" \
+      >"$OUT/core_language.suite.log" 2>&1; then
+    pass "core_language"
+  else
+    cat "$OUT/core_language.suite.log" >&2
+    fail "core_language" "see tests/out/core_language.suite.log"
+  fi
+fi
+
 # --- nullptr / NULL null-pointer keywords ---------------------------------
 if matches "nullptr"; then
   if CPLUS_BIN="$CPLUS" /bin/sh \
@@ -551,6 +900,58 @@ if matches "version_json"; then
   else
     cat "$OUT/version_json.suite.log" >&2
     fail "version_json" "see $OUT/version_json.suite.log"
+  fi
+fi
+
+# --- source formatter (`c+ fmt`) -------------------------------------------
+
+if matches "fmt"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/fmt_test.sh" \
+      >"$OUT/fmt.suite.log" 2>&1; then
+    pass "fmt"
+  else
+    cat "$OUT/fmt.suite.log" >&2
+    fail "fmt" "see tests/out/fmt.suite.log"
+  fi
+fi
+
+# --- make-style dependency generation (-MMD/-MF/-MT) -----------------------
+
+if matches "deps"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/deps_test.sh" \
+      >"$OUT/deps.suite.log" 2>&1; then
+    pass "deps"
+  else
+    cat "$OUT/deps.suite.log" >&2
+    fail "deps" "see tests/out/deps.suite.log"
+  fi
+fi
+
+# --- machine-readable diagnostics record (issue #1048) ---------------------
+
+if matches "diagnostics_json"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/diagnostics_json_test.sh" \
+      >"$OUT/diagnostics_json.suite.log" 2>&1; then
+    pass "diagnostics_json"
+  else
+    cat "$OUT/diagnostics_json.suite.log" >&2
+    fail "diagnostics_json" "see tests/out/diagnostics_json.suite.log"
+  fi
+fi
+
+# --- diagnostic lines are not shifted by the STL prelude (issue #1049) -----
+
+if matches "stl_line"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/cli/stl_line_numbers_test.sh" \
+      >"$OUT/stl_line.suite.log" 2>&1; then
+    pass "stl_line_numbers"
+  else
+    cat "$OUT/stl_line.suite.log" >&2
+    fail "stl_line_numbers" "see tests/out/stl_line.suite.log"
   fi
 fi
 

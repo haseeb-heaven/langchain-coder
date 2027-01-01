@@ -24,7 +24,7 @@
 static char * CPLUS_NULLABLE g_null_buf = (char * CPLUS_NULLABLE)0;
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     char b[17];   /* capacity = 16 characters */
     char tiny[2]; /* 1-byte destination + a one-past sentinel */
     int st;

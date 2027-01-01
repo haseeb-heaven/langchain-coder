@@ -14,7 +14,7 @@
 #include "stdlib/error.hp"
 #include "stdlib/json.hp"
 
-static int first_tag_is(json_view tags, const char *expected, error *err) {
+static int first_tag_is(json_view tags, const char *expected, Error *err) {
     json_view first = tags.at(0);       /* view of a view: still borrowed */
     const char *value = NULL;
     if (first.get_string(&value, err) != STDLIB_OK || value == NULL)
@@ -23,7 +23,7 @@ static int first_tag_is(json_view tags, const char *expected, error *err) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     json doc = json("{\"project\":\"igi\",\"tags\":[\"alpha\",\"beta\"]}", &err);
     if (!doc.valid())
         return 1;

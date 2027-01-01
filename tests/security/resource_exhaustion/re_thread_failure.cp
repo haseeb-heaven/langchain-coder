@@ -45,7 +45,7 @@ static void *re_tf_noop(void *arg) {
 
 static void re_tf_child(void) {
     struct rlimit re_tf_saved;
-    error re_tf_err = error();
+    Error re_tf_err = Error();
     int re_tf_i;
     int re_tf_failed_at = -1;
     int re_tf_rc;
@@ -86,7 +86,7 @@ static void re_tf_child(void) {
 
 int main(void) {
     struct re_watchdog_result re_tf_wd;
-    error re_tf_err = error();
+    Error re_tf_err = Error();
     thread re_tf_parent = thread();
     int re_tf_rc;
 

@@ -23,7 +23,7 @@ extern void cplus_ctl_queue_check_nonempty(size_t length);
     int released;                                                              \
   } TAG##_queue;                                                               \
   static inline TAG##_queue *TAG##_create(void) {                              \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     cplus_stl_mark mark = cplus_stl_enter(POLICY, &e);                         \
     TAG##_queue *q;                                                            \
     if (mark.policy < 0) return (TAG##_queue*)0;                               \
@@ -40,7 +40,7 @@ extern void cplus_ctl_queue_check_nonempty(size_t length);
     return q;                                                                  \
   }                                                                            \
   static inline int TAG##_push(TAG##_queue *q, T value) {                      \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     if (q == (TAG##_queue*)0 || q->released) return -1;                        \
     if (q->len == q->cap) {                                                    \
       cplus_stl_mark_node *saved_marks;                                        \
@@ -115,7 +115,7 @@ extern void cplus_ctl_queue_check_nonempty(size_t length);
     if (q && !q->released) { q->head = 0u; q->len = 0u; }                      \
   }                                                                            \
   static inline void TAG##_destroy(TAG##_queue *q) {                           \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     cplus_stl_owner owner;                                                     \
     if (q == (TAG##_queue*)0 || q->released) return;                           \
     q->released = 1; q->buf = (T*)0; q->len = 0u; q->cap = 0u;                 \

@@ -43,7 +43,7 @@ static void mol_callback(int category, cplus_exit_code code,
  * without changing the API results.  The interior address is queried, never
  * dereferenced; a stale generation token is refused through the error object. */
 static void mol_parity_scenario(int enable, long *out, int n) {
-    error e = error();
+    Error e = Error();
     CPLUS_NULLABLE void *a = (void *)0;
     CPLUS_NULLABLE void *b = (void *)0;
     CPLUS_NULLABLE void *dst = (void *)0;
@@ -120,7 +120,7 @@ int main(void) {
     void *alias;
     CPLUS_NULLABLE void *dst;
     void *src;
-    error e;
+    Error e;
 
     stdlib_set_error_callback((stdlib_error_callback)0);
     stdlib_alloc_fail_reset();
@@ -191,7 +191,7 @@ int main(void) {
     }
 
     stdlib_telemetry_snapshot(&pre);
-    e = error();
+    e = Error();
     p = stdlib_alloc(64u);
     mol_check("mol_interior_alloc", p != (void *)0);
     if (p != (void *)0) {
@@ -249,7 +249,7 @@ int main(void) {
                   stdlib_alloc_check_generation(dst, g0) == 0);
         mol_check("mol_xfer_new_token_ok",
                   stdlib_alloc_check_generation(dst, g1) == 1);
-        e = error();
+        e = Error();
         mol_check("mol_xfer_stale_guarded_write",
                   stdlib_mem_set(dst, 0u, 0x33, 16u, g0, &e) == STDLIB_FAIL &&
                       e.category() == STDLIB_CATEGORY_LIFECYCLE &&

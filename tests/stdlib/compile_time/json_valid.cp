@@ -14,7 +14,7 @@
 #include "stdlib/error.hp"
 #include "stdlib/json.hp"
 
-static int read_count(json_view root, error *err) {
+static int read_count(json_view root, Error *err) {
     json_view n = root.member("n");
     int count = -1;
     if (n.get_int(&count, err) != STDLIB_OK)
@@ -23,7 +23,7 @@ static int read_count(json_view root, error *err) {
 }
 
 int main(void) {
-    error err = error();
+    Error err = Error();
     json doc = json("{\"n\":7,\"name\":\"cplus\",\"tags\":[\"ok\"]}", &err);
     if (!doc.valid())
         return 1;

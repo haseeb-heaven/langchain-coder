@@ -87,7 +87,7 @@ static __thread stdlib_datastack cplus_stl_backing_ds[CPLUS_STL_POLICY_COUNT];
 static __thread cplus_stl_state cplus_stl_state_table[CPLUS_STL_POLICY_COUNT];
 
 /* VM-only backing: no heap path is taken, even if reservation refuses. */
-static stdlib_datastack *cplus_stl_ds(int policy, error *err) {
+static stdlib_datastack *cplus_stl_ds(int policy, Error *err) {
     stdlib_datastack *ds;
     if (policy < cplus_stl_policy_arena || policy >= CPLUS_STL_POLICY_COUNT)
         return (stdlib_datastack *)0;
@@ -99,7 +99,7 @@ static stdlib_datastack *cplus_stl_ds(int policy, error *err) {
     return ds;
 }
 
-static cplus_stl_state *cplus_stl_get_state(int policy, error *err) {
+static cplus_stl_state *cplus_stl_get_state(int policy, Error *err) {
     cplus_stl_state *st;
     error_reset(err);
     if (policy < cplus_stl_policy_arena || policy >= CPLUS_STL_POLICY_COUNT)
@@ -121,7 +121,7 @@ static cplus_stl_state *cplus_stl_get_state(int policy, error *err) {
  * it is here (both the bump and sizeof(cplus_stl_segment) are 8/16 aligned),
  * so no backing block is obtained from the checked allocator. */
 static cplus_stl_segment *cplus_stl_open_segment(cplus_stl_state *st,
-                                                  size_t bytes, error *err) {
+                                                  size_t bytes, Error *err) {
     stdlib_datastack *ds = cplus_stl_ds(st->policy, err);
     size_t payload = bytes > st->chunk ? bytes : st->chunk;
     size_t raw = sizeof(cplus_stl_segment) + sizeof(stdlib_arena_block) +
@@ -145,7 +145,7 @@ static cplus_stl_segment *cplus_stl_open_segment(cplus_stl_state *st,
 /* Bump inside one segment.  Refuse to spill: a new segment is opened by the
  * caller instead, keeping every earlier pointer in place. */
 static void *cplus_stl_take(cplus_stl_segment *seg, size_t bytes,
-                            size_t align, error *err) {
+                            size_t align, Error *err) {
     stdlib_arena *a = &seg->arena;
     uintptr_t p = (uintptr_t)a->cursor;
     size_t mask = align - 1u;
@@ -172,7 +172,7 @@ typedef struct cplus_stl_pool_slot {
 static __thread cplus_stl_pool_slot *cplus_stl_pool_free;
 static __thread size_t cplus_stl_pool_live;
 
-static void *cplus_stl_pool_take(size_t bytes, size_t align, error *err) {
+static void *cplus_stl_pool_take(size_t bytes, size_t align, Error *err) {
     stdlib_datastack *ds = cplus_stl_ds(pool, err);
     size_t slots = (bytes + CPLUS_STL_POOL_SLOT - 1u) / CPLUS_STL_POOL_SLOT;
     size_t want;
@@ -183,6 +183,8 @@ static void *cplus_stl_pool_take(size_t bytes, size_t align, error *err) {
     if (cplus_stl_pool_free != (cplus_stl_pool_slot *)0) {
         slot = cplus_stl_pool_free;
         cplus_stl_pool_free = slot->next;
+        /* The slot is handed out again: the dereference guard must pass it. */
+        cplus_unpoison_address((const void *)slot);
         return slot;
     }
     if (cplus_stl_pool_live >= CPLUS_STL_POOL_MAX)
@@ -201,6 +203,9 @@ static int cplus_stl_pool_put(void *ptr) {
     if (slot == (cplus_stl_pool_slot *)0) return 0;
     slot->next = cplus_stl_pool_free;
     cplus_stl_pool_free = slot;
+    /* The slot is recycled, not freed: arm the dereference guard so a read of
+     * the released slot traps instead of returning the available-slot link. */
+    cplus_poison_address((const void *)slot);
     return 1;
 }
 
@@ -217,6 +222,9 @@ static void cplus_stl_pool_invalidate_from(unsigned char *top) {
         cplus_stl_pool_slot *slot = *link;
         if ((unsigned char *)slot >= top) {
             *link = slot->next;
+            /* Reclaimed storage is handed back to the data stack, so it is no
+             * longer a released slot: drop its dereference-guard poison. */
+            cplus_unpoison_address((const void *)slot);
             if (cplus_stl_pool_live > 0u) --cplus_stl_pool_live;
         } else {
             link = &slot->next;
@@ -225,7 +233,7 @@ static void cplus_stl_pool_invalidate_from(unsigned char *top) {
 }
 
 /* Public internal helpers.  The policy argument is one of the five tags. */
-static void *cplus_stl_alloc(int policy, size_t bytes, size_t align, error *err) {
+static void *cplus_stl_alloc(int policy, size_t bytes, size_t align, Error *err) {
     cplus_stl_state *st;
     stdlib_datastack *ds;
     void *out;
@@ -264,7 +272,7 @@ static int cplus_stl_can_alloc(int policy, size_t bytes, size_t align) {
     stdlib_datastack *ds;
     cplus_stl_segment *tail;
     stdlib_arena *arena;
-    error err = error();
+    Error err = Error();
     size_t available, pad, slots, overhead, payload, raw;
     if (bytes == 0 || align == 0 || (align & (align - 1u)) != 0)
         return 0;
@@ -305,7 +313,7 @@ static int cplus_stl_can_alloc(int policy, size_t bytes, size_t align) {
     return stdlib_datastack_slot(raw) <= available;
 }
 
-static int cplus_stl_release(int policy, void *ptr, size_t bytes, error *err) {
+static int cplus_stl_release(int policy, void *ptr, size_t bytes, Error *err) {
     error_reset(err);
     if (policy == stack) {
         stdlib_datastack *ds = cplus_stl_ds(policy, err);
@@ -327,7 +335,7 @@ static int cplus_stl_release(int policy, void *ptr, size_t bytes, error *err) {
 }
 
 /* Scope marks and RAII guard. */
-static cplus_stl_mark cplus_stl_enter(int policy, error *err) {
+static cplus_stl_mark cplus_stl_enter(int policy, Error *err) {
     cplus_stl_mark m;
     cplus_stl_state *st;
     stdlib_datastack *ds;
@@ -361,7 +369,7 @@ static cplus_stl_mark cplus_stl_enter(int policy, error *err) {
 }
 
 static void cplus_stl_unwind_top(cplus_stl_state *st, stdlib_datastack *ds,
-                                 error *err) {
+                                 Error *err) {
     cplus_stl_mark m;
     cplus_stl_segment *seg;
     unsigned char *cursor;
@@ -391,7 +399,7 @@ static void cplus_stl_unwind_top(cplus_stl_state *st, stdlib_datastack *ds,
     --st->depth;
 }
 
-static int cplus_stl_leave(int policy, cplus_stl_mark m, error *err) {
+static int cplus_stl_leave(int policy, cplus_stl_mark m, Error *err) {
     cplus_stl_state *st;
     stdlib_datastack *ds;
     size_t idx;
@@ -422,7 +430,7 @@ static int cplus_stl_leave(int policy, cplus_stl_mark m, error *err) {
 }
 
 static int cplus_stl_owner_init(cplus_stl_owner *owner, int policy,
-                                cplus_stl_mark mark, error *err) {
+                                cplus_stl_mark mark, Error *err) {
     cplus_stl_mark_node *node;
     if (owner == (cplus_stl_owner *)0 || mark.policy != policy)
         return STDLIB_FAIL;
@@ -444,7 +452,7 @@ static int cplus_stl_owner_extend(cplus_stl_owner *owner) {
     stdlib_datastack *ds;
     cplus_stl_mark mark;
     cplus_stl_mark_node *node;
-    error e = error();
+    Error e = Error();
     if (owner == (cplus_stl_owner *)0 || owner->marks == (cplus_stl_mark_node *)0)
         return STDLIB_FAIL;
     st = &cplus_stl_state_table[owner->policy];
@@ -469,7 +477,7 @@ static int cplus_stl_owner_extend(cplus_stl_owner *owner) {
     return STDLIB_OK;
 }
 
-static int cplus_stl_owner_release(cplus_stl_owner *owner, error *err) {
+static int cplus_stl_owner_release(cplus_stl_owner *owner, Error *err) {
     cplus_stl_mark_node *node;
     cplus_stl_mark_node *prev;
     cplus_stl_mark cur_mark;
@@ -493,12 +501,12 @@ static int cplus_stl_owner_release(cplus_stl_owner *owner, error *err) {
 class cplus_stl_scope {
     cplus_stl_mark guard_mark;
     int guard_policy;
-    cplus_stl_scope(int policy, error *err) {
+    cplus_stl_scope(int policy, Error *err) {
         this->guard_policy = policy;
         this->guard_mark = cplus_stl_enter(policy, err);
     }
     void drop(void) {
-        error e = error();
+        Error e = Error();
         if (this->guard_policy >= 0) {
             cplus_stl_leave(this->guard_policy, this->guard_mark, &e);
             this->guard_policy = -1;
@@ -510,7 +518,7 @@ class cplus_stl_scope {
  * extra indirection expands -D tags before token pasting. */
 #define CPLUS_STL_SLOTS(T, POLICY) CPLUS_STL_SLOTS_IMPL(T, POLICY)
 #define CPLUS_STL_SLOTS_IMPL(T, POLICY)                                       \
-    static T *cplus_stl_slots_##POLICY##_##T(size_t n, error *err) {           \
+    static T *cplus_stl_slots_##POLICY##_##T(size_t n, Error *err) {           \
         if (n > (size_t)-1 / sizeof(T)) {                                      \
             error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,      \
                            "stl policy: element count overflow");             \

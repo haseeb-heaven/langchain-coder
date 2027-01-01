@@ -71,7 +71,7 @@ extern size_t cplus_ctl_list_node_size(size_t elem_size);
     memset(elem, 0, sizeof(*elem));                                            \
   }                                                                            \
   static inline TAG##_list *TAG##_create(void) {                               \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     cplus_stl_mark mark = cplus_stl_enter(POLICY, &e);                         \
     TAG##_list *l;                                                             \
     if (mark.policy < 0) return (TAG##_list*)0;                                \
@@ -88,7 +88,7 @@ extern size_t cplus_ctl_list_node_size(size_t elem_size);
     return l;                                                                  \
   }                                                                            \
   static inline TAG##_lnode *TAG##_alloc_node(TAG##_list *l) {                 \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     cplus_stl_mark_node *saved_marks;                                          \
     TAG##_lnode *n;                                                            \
     if (!TAG##_is_live(l)) return (TAG##_lnode*)0;                             \
@@ -357,7 +357,7 @@ extern size_t cplus_ctl_list_node_size(size_t elem_size);
     return 1;                                                                  \
   }                                                                            \
   static inline void TAG##_destroy(TAG##_list *l) {                            \
-    error e = error();                                                         \
+    Error e = Error();                                                         \
     cplus_stl_owner owner;                                                     \
     if (!TAG##_is_live(l)) return;                                             \
     TAG##_clear(l);                                                            \

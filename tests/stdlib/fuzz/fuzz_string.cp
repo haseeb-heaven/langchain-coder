@@ -8,7 +8,7 @@
 #include "stdlib/vector.hp"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-    error err = error();
+    Error err = Error();
     string s = string("");
     vector v = vector();
     char piece[2];
