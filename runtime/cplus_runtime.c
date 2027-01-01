@@ -1004,6 +1004,56 @@ static size_t cplus_recent_index(const void *p) {
   return (size_t)(cplus_hash(p) & (CPLUS_RECENT_SLOTS - 1u));
 }
 
+/* Dereference-guard filter.  A small lock-free 4-way tile holds addresses
+ * that were released by a managed release (recorded together with the
+ * retirement above) or poisoned explicitly by a policy that recycles memory
+ * without calling free (the stl pool free list).  The emitted guard reads it
+ * without the allocator lock; a hit is confirmed against the live table under
+ * the lock, so an address legitimately reused by a fresh allocation never
+ * traps.  A tie in a full bucket overwrites one way: collisions only lose
+ * coverage (bounded false negative), they never produce a false positive. */
+#define CPLUS_POISON_BUCKETS 1024u
+#define CPLUS_POISON_WAYS 4u
+static void *cplus_poison_tile[CPLUS_POISON_BUCKETS][CPLUS_POISON_WAYS];
+static size_t cplus_poison_cursor = 0;
+
+static size_t cplus_poison_bucket(const void *p) {
+  return (size_t)(cplus_hash(p) & (CPLUS_POISON_BUCKETS - 1u));
+}
+
+static int cplus_poison_contains(const void *p) {
+  size_t b = cplus_poison_bucket(p);
+  for (size_t w = 0; w < CPLUS_POISON_WAYS; ++w)
+    if (__atomic_load_n(&cplus_poison_tile[b][w], __ATOMIC_ACQUIRE) == p)
+      return 1;
+  return 0;
+}
+
+static void cplus_poison_record(const void *p) {
+  if (!p)
+    return;
+  size_t b = cplus_poison_bucket(p);
+  for (size_t w = 0; w < CPLUS_POISON_WAYS; ++w)
+    if (__atomic_load_n(&cplus_poison_tile[b][w], __ATOMIC_RELAXED) == p)
+      return; /* already poisoned */
+  for (size_t w = 0; w < CPLUS_POISON_WAYS; ++w)
+    if (__atomic_load_n(&cplus_poison_tile[b][w], __ATOMIC_RELAXED) == NULL) {
+      __atomic_store_n(&cplus_poison_tile[b][w], (void *)p, __ATOMIC_RELEASE);
+      return;
+    }
+  size_t w = cplus_poison_cursor++ & (CPLUS_POISON_WAYS - 1u);
+  __atomic_store_n(&cplus_poison_tile[b][w], (void *)p, __ATOMIC_RELEASE);
+}
+
+static void cplus_poison_clear(const void *p) {
+  if (!p)
+    return;
+  size_t b = cplus_poison_bucket(p);
+  for (size_t w = 0; w < CPLUS_POISON_WAYS; ++w)
+    if (__atomic_load_n(&cplus_poison_tile[b][w], __ATOMIC_RELAXED) == p)
+      __atomic_store_n(&cplus_poison_tile[b][w], NULL, __ATOMIC_RELEASE);
+}
+
 /* The recent cache is the first-level retirement record; ledger entries for
  * evicted recent slots keep the persistent coverage. */
 static int cplus_recent_has(const void *p) {
@@ -1058,6 +1108,7 @@ static void cplus_live_insert(const void *p, size_t size, uint64_t generation) {
   cplus_live[i].size = size;
   cplus_live[i].generation = generation;
   ++cplus_live_count;
+  cplus_poison_clear(p); /* a fresh allocation revives the address */
 }
 
 static void cplus_live_grow(void);
@@ -1085,6 +1136,7 @@ static int cplus_live_insert_fresh(const void *p, size_t size,
       cplus_live[i].size = size;
       cplus_live[i].generation = generation;
       ++cplus_live_count;
+      cplus_poison_clear(p); /* a fresh allocation revives the address */
       return 1;
     }
     if (slot == CPLUS_TOMBSTONE && tombstone == cplus_live_cap)
@@ -1242,6 +1294,9 @@ static void cplus_record_retired(const void *p, uint64_t generation) {
     cplus_retired_insert(slot->ptr, slot->generation);
   slot->ptr = (void *)p;
   slot->generation = generation;
+  /* Arm the dereference guard for this address.  A later allocation of the
+   * same address clears it again (see cplus_live_insert*). */
+  cplus_poison_record(p);
 }
 
 /* Called with the allocator lock held.  Only grow when the *live* set needs
@@ -1590,6 +1645,33 @@ void cplus_check_live(const void *ptr) {
     cplus_print_fatal(CPLUS_EXIT_TYPE_CONFUSION, "dangling pointer", NULL, 0,
                       "pointer is no longer a live C+ allocation");
 }
+
+/* Dereference guard emitted ahead of a dereference of a managed pointer
+ * (the lowered `__cplus_live(p)` form).  It is deliberately tolerant of
+ * pointers this runtime does not track: stack objects, string literals, raw
+ * malloc blocks and third-party buffers are not poisoned, so the guard passes
+ * them through unchanged and never mis-traps polymorphic table contents.  An
+ * address that was released (or handed back to a pool free list) traps unless
+ * a fresh allocation has taken it over since. */
+void cplus_check_deref(const void *ptr) {
+  if (!ptr || !cplus_poison_contains(ptr))
+    return;
+  cplus_alloc_lock();
+  cplus_live_slot *slot = cplus_find_live(ptr);
+  cplus_alloc_unlock();
+  if (slot)
+    return; /* a fresh allocation reuses the address: poison entry is stale */
+  cplus_log(CPLUS_LOG_WARN, "use-after-free on dereference ptr=%p", ptr);
+  cplus_print_fatal(CPLUS_EXIT_USE_AFTER_FREE, "use-after-free", NULL, 0,
+                    "dereference of a released allocation");
+}
+
+/* Additive hooks for memory policies that recycle storage without calling
+ * free() (the stl pool free list, issue: stale policy slot).  Poisoning an
+ * address arms the dereference guard; unpoisoning it when the slot is handed
+ * out again clears the guard.  Both are idempotent and allocation-free. */
+void cplus_poison_address(const void *ptr) { cplus_poison_record(ptr); }
+void cplus_unpoison_address(const void *ptr) { cplus_poison_clear(ptr); }
 
 size_t cplus_alloc_bytes(const void *ptr) {
   cplus_log(CPLUS_LOG_TRACE, "cplus_alloc_bytes ptr=%p", ptr);
