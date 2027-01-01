@@ -466,6 +466,7 @@ static void explorer_bind(GtkSignalListItemFactory *factory, GtkListItem *item,
     gtk_label_set_text(
         GTK_LABEL(gtk_tree_expander_get_child(GTK_TREE_EXPANDER(expander))),
         base ? base + 1 : path);
+    g_object_unref(object);
 }
 
 static void on_explorer_activate(GtkListView *view, guint position,
@@ -489,6 +490,7 @@ static void on_explorer_activate(GtkListView *view, guint position,
     if (path && g_file_test(path, G_FILE_TEST_IS_REGULAR) &&
         gtk4_open_file(desktop, path))
         notify(desktop, GTK4_ACTION_FILE_LOADED);
+    g_object_unref(object);
 }
 
 int gtk4_set_explorer_root(void *handle, const char *path) {
@@ -672,6 +674,8 @@ void gtk4_show_about_dialog(void *handle) {
     gtk_window_set_transient_for(GTK_WINDOW(dialog), desktop->window);
     gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
     gtk_window_present(GTK_WINDOW(dialog));
+    /* The toplevel keeps the dialog alive while it is on screen. */
+    g_object_unref(dialog);
 }
 
 /* --- window construction ---------------------------------------------------- */
@@ -823,8 +827,7 @@ void *gtk4_open(const char *title, int width, int height) {
         return NULL;
     desktop = build_desktop(title, width, height);
     if (!desktop->window) {
-        g_free(desktop->error);
-        g_free(desktop);
+        gtk4_close(desktop);
         return NULL;
     }
     gtk_window_present(desktop->window);
@@ -980,6 +983,7 @@ void gtk4_close(void *handle) {
     }
     g_clear_object(&desktop->menubar_model);
     g_clear_object(&desktop->file_filter);
+    g_clear_object(&desktop->buffer);
     g_clear_pointer(&desktop->current_path, g_free);
     g_clear_pointer(&desktop->text_cache, g_free);
     g_clear_pointer(&desktop->explorer_root, g_free);
