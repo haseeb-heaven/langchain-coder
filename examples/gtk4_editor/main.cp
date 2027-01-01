@@ -78,7 +78,7 @@ static void on_action(void *userdata, int action) {
         app->show_about_dialog();
         break;
     case GTK4_ACTION_QUIT:
-        app->close();
+        app->quit();
         break;
     case GTK4_ACTION_FILE_LOADED:
         snprintf(message, sizeof message, "Loaded %s (%d characters).",

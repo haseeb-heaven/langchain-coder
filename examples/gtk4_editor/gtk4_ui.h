@@ -52,6 +52,8 @@ typedef void (*gtk4_action_handler)(void *userdata, int action);
 void *gtk4_open(const char *title, int width, int height);
 void gtk4_run(void *desktop, int argc, char **argv);
 int gtk4_pump(void *desktop, int rounds);
+/* Closes the window so gtk4_run returns; gtk4_close then frees everything. */
+void gtk4_quit(void *desktop);
 void gtk4_close(void *desktop);
 
 /* Menus and toolbar. Entries are appended in call order; a menu is created by

@@ -37,6 +37,7 @@ class gtk4_desktop_app {
 
     void run(int argc, char **argv) { gtk4_run(this->desktop, argc, argv); }
     int pump(int rounds) { return gtk4_pump(this->desktop, rounds); }
+    void quit(void) { gtk4_quit(this->desktop); }
 
     void close(void) {
         gtk4_close(this->desktop);

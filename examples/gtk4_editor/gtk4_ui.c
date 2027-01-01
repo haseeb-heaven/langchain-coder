@@ -655,6 +655,10 @@ static gtk4_desktop *build_desktop(const char *title, int width, int height) {
 
     desktop->window = GTK_WINDOW(
         gtk_application_window_new(desktop->application));
+    /* The window can be closed by the user at any time, which frees it; the
+     * weak pointer clears the handle so teardown never touches freed memory. */
+    g_object_add_weak_pointer(G_OBJECT(desktop->window),
+                              (gpointer *)&desktop->window);
     gtk_window_set_title(desktop->window, title ? title : "C+ GTK4 editor");
     gtk_window_set_default_size(desktop->window, width > 0 ? width : 1000,
                                 height > 0 ? height : 680);
@@ -854,11 +858,20 @@ const char *gtk4_error(const void *handle) {
     return desktop->error;
 }
 
+void gtk4_quit(void *handle) {
+    gtk4_desktop *desktop = (gtk4_desktop *)handle;
+    if (!desktop || !desktop->window)
+        return;
+    gtk_window_destroy(desktop->window);
+}
+
 void gtk4_close(void *handle) {
     gtk4_desktop *desktop = (gtk4_desktop *)handle;
     if (!desktop)
         return;
     if (desktop->window) {
+        g_object_remove_weak_pointer(G_OBJECT(desktop->window),
+                                     (gpointer *)&desktop->window);
         gtk_window_destroy(desktop->window);
         desktop->window = NULL;
     }
