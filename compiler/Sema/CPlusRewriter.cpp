@@ -4586,6 +4586,10 @@ private:
     // Preserve the user-specified element type and qualifiers.  `auto` is
     // the only spelling that is inferred, and even there qualifiers such as
     // `const auto` are retained instead of being discarded.
+    bool elementIsAuto = false;
+    for (size_t k = first; k < name; ++k)
+      if (ts.isIdent(k, "auto"))
+        elementIsAuto = true;
     std::string elementType;
     for (size_t k = first; k < name; ++k) {
       if (ts.isTrivia(k))
@@ -4597,6 +4601,10 @@ private:
                   (ts[k].text == "*" || ts[k].text == "&"))) {
         if (isContainer && ts[k].kind == TokKind::Punct && ts[k].text == "&")
           continue;
+        // `auto *p` over a `T *` array deduces `p` as `T *`, the type the
+        // element expression already has; appending `*` would make `T **`.
+        if (elementIsAuto && ts.isPunct(k, "*"))
+          continue;
         elementType += ts[k].text + " ";
       } else {
         return false; // not a declarator we can lower faithfully
@@ -4604,10 +4612,6 @@ private:
     }
     if (elementType.empty())
       return false;
-    bool elementIsAuto = false;
-    for (size_t k = first; k < name; ++k)
-      if (ts.isIdent(k, "auto"))
-        elementIsAuto = true;
     if (elementIsAuto && !elementClass.empty()) {
       VarBinding b;
       b.name = var;
