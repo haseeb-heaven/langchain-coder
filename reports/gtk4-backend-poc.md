@@ -42,7 +42,7 @@ includes a GTK header, and GTK stays behind one plain-C translation unit.
 
 ## 2. What was built
 
-`examples/gtk4_editor/` (line counts at this revision):
+`examples/gtk4_editor/` (2,073 lines of source, 2,210 with the README, at this revision):
 
 | File | Lines | Role |
 |---|---|---|
@@ -51,8 +51,8 @@ includes a GTK header, and GTK stays behind one plain-C translation unit.
 | `gtk_app.hp` | 98 | C+ public class `gtk4_desktop_app` with descriptive method names (no `cplus_` prefix). |
 | `main.cp` | 237 | C+ application and its `--smoke` self-test. |
 | `lang-specs/cplus.lang` | 225 | GtkSourceView 5 (format 2.0) language definition for C+. |
-| `CMakeLists.txt` | 218 | Build and install: pkg-config with a direct header/library fallback, platform guards, missing-package fatal message, two CTest entries. |
-| `smoke.sh` | 74 | Runs the binary in `--smoke` mode and asserts the result; resolves relative or absolute paths. |
+| `CMakeLists.txt` | 221 | Build and install: pkg-config with a direct header/library fallback, platform guards, missing-package fatal message, two CTest entries. |
+| `smoke.sh` | 78 | Runs the binary in `--smoke` mode and asserts the result; resolves relative or absolute paths. |
 | `shim_check.c` | 115 | Lifecycle checks: closed window, pending dialog, NULL handles. |
 
 C ABI is untouched: the shim is plain C, linked after `c+` compiles the C+
