@@ -5,7 +5,7 @@
 #include "stdlib/video.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     media clip = media("build/stdlib-tests/clip.mp4", &err);
     if (!clip.valid()) {
         print("open failed", err.what());

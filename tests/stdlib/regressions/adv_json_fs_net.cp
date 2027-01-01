@@ -146,7 +146,7 @@ static const char *const g_bad_json[] = {
 static char g_first_msg[32][192];
 
 static void json_family(void) {
-    Error err = Error();
+    error err = error();
     const int count = (int)(sizeof(g_bad_json) / sizeof(g_bad_json[0]));
     int i;
     int round;
@@ -263,7 +263,7 @@ static void json_family(void) {
 
 /* --------------------------------------------------------------------- FS */
 static void fs_family(void) {
-    Error err = Error();
+    error err = error();
     int ok = 1;
     char badtmpl[32];
     int i;
@@ -381,7 +381,7 @@ static int raw_loopback_bound(unsigned short *port_out) {
 }
 
 static void net_family(void) {
-    Error err = Error();
+    error err = error();
     int sentinel = -1;
     int fd_before = -1;
     int i;

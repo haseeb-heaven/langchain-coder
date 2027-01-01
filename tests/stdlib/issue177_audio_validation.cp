@@ -29,7 +29,7 @@ static void on_audio(ma_device *device, void *output, const void *input,
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     audio_context ctx = audio_context(1, &e);
     audio_engine engine;
     audio_device bad_rate;

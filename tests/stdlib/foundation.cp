@@ -9,7 +9,7 @@
 #include "stdlib/thread.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
 
     string s = string("hello");
     int appended = s.append(" world");

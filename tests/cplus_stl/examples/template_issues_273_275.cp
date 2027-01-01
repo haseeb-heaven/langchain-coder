@@ -32,7 +32,7 @@ int main(void) {
 
     /* #274: failed map construction leaves deterministic empty/released state. */
     {
-        Error e = Error();
+        error e = error();
         cplus_stl_mark held[CPLUS_STL_MAX_SCOPES];
         size_t held_n = 0u;
         while (held_n < CPLUS_STL_MAX_SCOPES) {

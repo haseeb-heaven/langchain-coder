@@ -33,7 +33,7 @@ static void check(int condition, const char *what) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int sentinel = open("/dev/null", O_RDONLY);
     check(sentinel >= 3, "sentinel fd opened");
 

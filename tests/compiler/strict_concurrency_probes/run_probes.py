@@ -175,38 +175,12 @@ PROBES = [
         "strict_expected": "reject_not_established",
         "default_expected": "accept",
     },
-    # --- regression probes for wave 6G analyzer gaps -----------------------
-    {
-        "name": "host_write_locked_worker_race",
-        "files": ["host_write_locked_worker_race.c"],
-        "category": "inconsistent_protection",
-        "summary": "Unlocked host write races with a locked worker write to the same global (#1030).",
-        "strict_expected": "reject_detected",
-        "default_expected": "detect",
-    },
-    {
-        "name": "disjoint_mutex_one_entry",
-        "files": ["disjoint_mutex_one_entry.c"],
-        "category": "inconsistent_protection",
-        "summary": "One thread entry protects a shared global with two disjoint mutexes (#1031).",
-        "strict_expected": "reject_detected",
-        "default_expected": "detect",
-    },
-    {
-        "name": "lock_order_one_function",
-        "files": ["lock_order_one_function.c"],
-        "category": "lock_order",
-        "summary": "One worker function takes ma->mb on one path and mb->ma on the other (#1032).",
-        "strict_expected": "reject_detected",
-        "default_expected": "detect",
-    },
 ]
 
 DETECTED_MARKERS = (
     "possible data race",
     "inconsistent mutex protection",
     "accessed both atomically and non-atomically",
-    "inconsistent lock order",
     "DETECTED ",
 )
 

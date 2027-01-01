@@ -19,7 +19,7 @@ int main(void) {
     char buf[64];
     int sp[2];
     connection cprobe;
-    Error eprobe = Error();
+    error eprobe = error();
 
     if (fp != (FILE *)0) {
         fprintf(fp, "probe rc=%d\n", (int)curl_url_set(u, CURLUPART_URL, "http://[bad", 0));

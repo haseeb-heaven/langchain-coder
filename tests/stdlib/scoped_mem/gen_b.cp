@@ -6,7 +6,7 @@ extern stdlib_datastack g_a;
 extern stdlib_datastack g_b;
 
 int gen_b(void) {
-    Error e = Error();
+    error e = error();
     if (stdlib_datastack_init(&g_b, 1024u, &e) != STDLIB_OK) return 1;
     return g_b.generation == g_a.generation ? 1 : 0;
 }

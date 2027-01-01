@@ -6,7 +6,7 @@
 #include "stdlib/no_heap.hp"  /* policy macros AFTER all headers */
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_scoped_stack *ds = stdlib_scoped_stack_current(&e);
     unsigned char *first;
     size_t before, after, committed0, committed1, committed2, gen0;

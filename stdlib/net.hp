@@ -84,22 +84,22 @@ class connection {
     }
 
     /* Reads at most size bytes: byte count, STDLIB_EOF at end of stream,
-     * STDLIB_FAIL with status set. */
-    int read(char *buffer, size_t capacity, Error *status) {
+     * STDLIB_FAIL with err set. */
+    int read(char *buf, size_t capacity, error *err) {
         ssize_t n;
-        error_reset(status);
-        if (!this->is_valid() || buffer == NULL || capacity == 0) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
+        error_reset(err);
+        if (!this->is_valid() || buf == NULL || capacity == 0) {
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
                            "connection::read: invalid argument");
             return STDLIB_FAIL;
         }
         if (capacity > (size_t)INT_MAX)
             capacity = (size_t)INT_MAX;
         do {
-            n = read(this->fd, buffer, capacity);
+            n = read(this->fd, buf, capacity);
         } while (n < 0 && errno == EINTR);
         if (n < 0) {
-            error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                            "connection::read failed");
             return STDLIB_FAIL;
         }
@@ -108,14 +108,14 @@ class connection {
         return (int)n;
     }
 
-    int write(const char *data, size_t length, Error *status) {
+    int write(const char *data, size_t length, error *err) {
         size_t sent = 0;
 #if !defined(MSG_NOSIGNAL) && !defined(SO_NOSIGPIPE)
         net_sigpipe_scope sigpipe_scope;
 #endif
-        error_reset(status);
+        error_reset(err);
         if (!this->is_valid() || data == NULL) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
                            "connection::write: invalid argument");
             return STDLIB_FAIL;
         }
@@ -132,7 +132,7 @@ class connection {
             if (n < 0) {
                 if (errno == EINTR)
                     continue;
-                error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                                "connection::write failed");
 #if !defined(MSG_NOSIGNAL) && !defined(SO_NOSIGPIPE)
                 net_sigpipe_scope_leave(&sigpipe_scope);
@@ -140,7 +140,7 @@ class connection {
                 return STDLIB_FAIL;
             }
             if (n == 0) {
-                error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                                "connection::write made no progress");
 #if !defined(MSG_NOSIGNAL) && !defined(SO_NOSIGPIPE)
                 net_sigpipe_scope_leave(&sigpipe_scope);

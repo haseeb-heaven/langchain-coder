@@ -45,7 +45,7 @@ static int fail_here(const char *label) {
 
 static int check_invariants(void) {
     unsigned char *b = (unsigned char *)ga;
-    Error e = Error();
+    error e = error();
     size_t k;
     if (ga == (void *)0) return fail_here("null.handle");
     if (stdlib_mem_capacity(ga) != cap) return fail_here("capacity");
@@ -84,7 +84,7 @@ int main(void) {
         unsigned int r1 = rnd();
         unsigned int r2 = rnd();
         int kind = (int)(r0 % (unsigned int)NOPS);
-        Error err = Error();
+        error err = error();
 
         digest = mix(digest, (unsigned long long)i);
         digest = mix(digest, (unsigned long long)kind);
@@ -135,7 +135,7 @@ int main(void) {
         case 2: /* transfer invalidates the token; transfer back invalidates it again */
             {
                 void *gb = (void *)0;
-                Error e2 = Error();
+                error e2 = error();
                 old_token = cur_token;
                 have_old = 1;
                 if (stdlib_mem_transfer(&gb, &ga, &err) != STDLIB_OK)

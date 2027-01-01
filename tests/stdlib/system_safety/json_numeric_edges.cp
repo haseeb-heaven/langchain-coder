@@ -34,7 +34,7 @@ static void jne_check(const char *tag, int cond) {
 /* Assert a JSON doc with member "n" cannot be parsed (controlled failure). */
 static void jne_bad_number(const char *tag, const char *number_text) {
     char jne_buf[128];
-    Error jne_err = Error();
+    error jne_err = error();
     json jne_doc;
     int jne_ok;
     snprintf(jne_buf, sizeof(jne_buf), "{\"n\":%s}", number_text);
@@ -48,7 +48,7 @@ static void jne_bad_number(const char *tag, const char *number_text) {
 
 /* Parse {"n":<text>}, read member "n" as int, return get_int's rc.
  * Returns -99 if the document itself failed to parse. */
-static int jne_probe_int(const char *number_text, int *out, Error *err) {
+static int jne_probe_int(const char *number_text, int *out, error *err) {
     char jne_buf[128];
     json jne_doc;
     json_view jne_root;
@@ -66,7 +66,7 @@ static int jne_probe_int(const char *number_text, int *out, Error *err) {
 }
 
 /* Parse {"n":<text>}, read member "n" as double. Returns -99 on parse fail. */
-static int jne_probe_double(const char *number_text, double *out, Error *err) {
+static int jne_probe_double(const char *number_text, double *out, error *err) {
     char jne_buf[128];
     json jne_doc;
     json_view jne_root;
@@ -84,7 +84,7 @@ static int jne_probe_double(const char *number_text, double *out, Error *err) {
 }
 
 int main(void) {
-    Error jne_err = Error();
+    error jne_err = error();
     int jne_iv;
     double jne_dv;
     int jne_rc;

@@ -88,7 +88,7 @@ static char nsp_byte_at(int i) {
 }
 
 int main(void) {
-    Error nsp_err = Error();
+    error nsp_err = error();
     int nsp_status = 0;
 
     (void)!signal(SIGPIPE, nsp_ignore);

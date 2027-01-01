@@ -71,18 +71,18 @@ static void fsq(const char *tag, int cond) {
 }
 
 /* error-record predicates: size helper returns -1, op helper returns FAIL. */
-static int fsq_io_size(long long rc, Error *e) {
+static int fsq_io_size(long long rc, error *e) {
     return rc == -1 && e->category() == STDLIB_CATEGORY_IO &&
            e->code() == CPLUS_EXIT_IO;
 }
-static int fsq_io_fail(int rc, Error *e) {
+static int fsq_io_fail(int rc, error *e) {
     return rc == STDLIB_FAIL && e->category() == STDLIB_CATEGORY_IO &&
            e->code() == CPLUS_EXIT_IO;
 }
-static int fsq_invalid_size(long long rc, Error *e) {
+static int fsq_invalid_size(long long rc, error *e) {
     return rc == -1 && e->category() == STDLIB_CATEGORY_INVALID;
 }
-static int fsq_invalid_fail(int rc, Error *e) {
+static int fsq_invalid_fail(int rc, error *e) {
     return rc == STDLIB_FAIL && e->category() == STDLIB_CATEGORY_INVALID;
 }
 
@@ -147,7 +147,7 @@ static int fsq_count_tmp(const char *prefix) {
 }
 
 int main(void) {
-    Error fsq_err = Error();
+    error fsq_err = error();
     char fsq_pid[32], fsq_prefix[64];
     char fsq_sandbox[160], fsq_work[220], fsq_safe[220], fsq_secret[240];
     char fsq_escape[280], fsq_elink[240], fsq_elink_target[220];

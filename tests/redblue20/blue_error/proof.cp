@@ -357,7 +357,7 @@ static int case_callback(void) {
     thread wt1 = thread();
     thread wt2 = thread();
     thread wt3 = thread();
-    Error thr_err = Error();
+    error thr_err = error();
     int r0;
     int r1;
     int r2;

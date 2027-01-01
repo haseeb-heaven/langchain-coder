@@ -31,7 +31,7 @@ static void mt_report(const char *method, int ok) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int sp[2];
     int ok;
     char buf[32];

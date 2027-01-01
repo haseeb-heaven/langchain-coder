@@ -33,7 +33,7 @@ static long long ha_live(void) {
 }
 
 static void ha_heap_zero_old(void) {
-    Error err = Error();
+    error err = error();
     stdlib_allocator heap = stdlib_heap_allocator();
     void *p;
     void *q;
@@ -48,7 +48,7 @@ static void ha_heap_zero_old(void) {
 }
 
 static void ha_heap_copy(void) {
-    Error err = Error();
+    error err = error();
     stdlib_allocator heap = stdlib_heap_allocator();
     void *p;
     void *q;
@@ -69,7 +69,7 @@ static void ha_heap_copy(void) {
 }
 
 static void ha_heap_fail(void) {
-    Error err = Error();
+    error err = error();
     stdlib_allocator heap = stdlib_heap_allocator();
     stdlib_telemetry_stats before_alloc;
     stdlib_telemetry_stats after;
@@ -97,7 +97,7 @@ static void ha_heap_fail(void) {
 }
 
 static void ha_arena_null(void) {
-    Error err = Error();
+    error err = error();
     stdlib_arena a;
     void *p;
     unsigned char *b;
@@ -129,7 +129,7 @@ static void ha_arena_null(void) {
 }
 
 static void ha_arena_copy(void) {
-    Error err = Error();
+    error err = error();
     stdlib_arena a;
     void *x;
     void *y;

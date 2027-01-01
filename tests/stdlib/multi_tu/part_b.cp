@@ -5,7 +5,7 @@
 #include "stdlib/io.hp"
 
 int part_b(void) {
-    Error err = Error();
+    error err = error();
     char line[16];
     int i;
     int counted = 0;

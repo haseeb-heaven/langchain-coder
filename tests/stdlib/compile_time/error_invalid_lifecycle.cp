@@ -6,7 +6,7 @@
 #include "stdlib/error.hp"
 
 int main(void) {
-    Error *slot = (Error *)cplus_alloc(sizeof(Error));
+    error *slot = (error *)cplus_alloc(sizeof(error));
     error_reset(slot);
     cplus_release(slot);
 

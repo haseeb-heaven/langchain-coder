@@ -181,7 +181,7 @@ static void make_wav(unsigned char *dst, int frames) {
  */
 static int run_case(unsigned long long id, int kind, unsigned long long *r,
                     const char *clip, const char *trunc, const char *garbage) {
-    Error err = Error();
+    error err = error();
     int bad = 0;
     unsigned long long a = r[0], b = r[1], c = r[2];
     int dim = (int)(a % 9);

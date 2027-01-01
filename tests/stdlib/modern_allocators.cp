@@ -17,7 +17,7 @@ static void ck(int cond, const char *label) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_set_error_callback((stdlib_error_callback)0);
 
     /* ---- Arena: alignment, chaining, reset, generation ---------------- */

@@ -48,7 +48,7 @@ static const char *PATH_DROP = "/tmp/cplus_jlt_log_drop.log";
 static const char *PATH_OPEN = "/tmp/cplus_jlt_log_open.log";
 
 int main(void) {
-    Error err = Error();
+    error err = error();
 
     /* log_level_name: all six fixed names plus the unknown fallback. */
     REPORT("log_level_name",

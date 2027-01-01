@@ -24,7 +24,7 @@ static int failures = 0;
     } while (0)
 
 int main(void) {
-    Error err = Error();
+    error err = error();
 
     /* time_now_ns: realtime clock returns a non-zero epoch-nanosecond value. */
     {

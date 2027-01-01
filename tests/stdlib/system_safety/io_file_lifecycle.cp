@@ -40,7 +40,7 @@ static int iflc_fd_count(void) {
 }
 
 int main(void) {
-    Error iflc_err = Error();
+    error iflc_err = error();
     char iflc_buf[32];
     int iflc_st;
     int iflc_before;

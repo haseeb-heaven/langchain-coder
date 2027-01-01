@@ -52,7 +52,7 @@ static void as_stop_cb(uv_timer_t *t) {
 }
 
 int main(void) {
-    Error as_err = Error();
+    error as_err = error();
     const char *as_fixture = "tests/stdlib/method_tests/thread_async/fixture.txt";
 
     /* ================= loop (7) ================= */

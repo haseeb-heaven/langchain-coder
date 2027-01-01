@@ -285,7 +285,7 @@ static int fam_meta_stress(int id) {
 /* ======================================================================= */
 static int fam_callback(int id) {
     int sub = id % 6;
-    Error e = Error();
+    error e = error();
     const char *msg = "callback-probe";
     stdlib_telemetry_reset();
     stdlib_telemetry_set_enabled(1);
@@ -379,7 +379,7 @@ static int fam_telemetry(int id) {
         stdlib_telemetry_reset();
         stdlib_telemetry_set_enabled(1);
         for (i = 0; i < n; ++i)
-            error_fail((Error *)0, CPLUS_EXIT_IO, "tm");
+            error_fail((error *)0, CPLUS_EXIT_IO, "tm");
         stdlib_telemetry_snapshot(&s);
         if (s.api_failures != (unsigned long long)n) return V_CORRUPT;
         if (s.invalid_ops != (unsigned long long)n) return V_CORRUPT;
@@ -389,7 +389,7 @@ static int fam_telemetry(int id) {
     if (sub == 1) {                      /* disabled telemetry stays inert */
         stdlib_telemetry_reset();
         stdlib_telemetry_set_enabled(0);
-        error_fail((Error *)0, CPLUS_EXIT_IO, "off");
+        error_fail((error *)0, CPLUS_EXIT_IO, "off");
         stdlib_telemetry_snapshot(&s);
         if (s.api_failures != 0u) return V_CORRUPT;
         return V_REFUSED;
@@ -398,7 +398,7 @@ static int fam_telemetry(int id) {
         stdlib_telemetry_reset();
         stdlib_telemetry_set_enabled(1);
         stdlib_telemetry_snapshot(&a);
-        error_fail((Error *)0, CPLUS_EXIT_IO, "mono");
+        error_fail((error *)0, CPLUS_EXIT_IO, "mono");
         stdlib_telemetry_snapshot(&b);
         if (b.api_failures < a.api_failures || b.invalid_ops < a.invalid_ops)
             return V_CORRUPT;
@@ -516,7 +516,7 @@ static int fam_transfer(int id) {
 /* ======================================================================= */
 static int fam_error_obj(int id) {
     int sub = id % 6;
-    Error e = Error();
+    error e = error();
     static const char longmsg[400] =
         "01234567890123456789012345678901234567890123456789"
         "01234567890123456789012345678901234567890123456789"
@@ -575,9 +575,9 @@ static int fam_error_obj(int id) {
             }
         }
     } else {
-        error_reset((Error *)0);
-        error_fail((Error *)0, CPLUS_EXIT_IO, "null-target");
-        error_fail_cat((Error *)0, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO, "null");
+        error_reset((error *)0);
+        error_fail((error *)0, CPLUS_EXIT_IO, "null-target");
+        error_fail_cat((error *)0, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO, "null");
     }
     return V_REFUSED;
 }

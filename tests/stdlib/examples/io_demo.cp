@@ -7,7 +7,7 @@
 #include "stdlib/io.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     char name[32];
     int age = 0;
     double score = 0;

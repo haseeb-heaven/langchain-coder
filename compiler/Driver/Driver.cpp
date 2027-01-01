@@ -5,7 +5,6 @@
 
 #include "Analysis/OwnershipAnalysis.h"
 #include "Analysis/InterfaceManifest.h"
-#include "Sema/CPlusLexer.h"
 #include "Sema/CPlusRewriter.h"
 #include "Sema/NonNullCheck.h"
 #include "Sema/RaiiLowering.h"
@@ -33,7 +32,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -269,26 +267,6 @@ std::string defaultOutputName(const std::string &input) {
   return result;
 }
 
-/// Sidecars are written beside the object file. Destinations such as
-/// /dev/null or /dev/stdout are valid compile outputs but not regular files
-/// in a writable directory, so there is nowhere to place a sidecar there.
-static bool outputCanHostSidecar(const std::string &path) {
-  llvm::sys::fs::file_status st;
-  if (!llvm::sys::fs::status(path, st) &&
-      st.type() != llvm::sys::fs::file_type::regular_file)
-    return false;
-  llvm::StringRef parent = llvm::sys::path::parent_path(path);
-  if (parent.empty())
-    parent = ".";
-#ifndef _WIN32
-  if (::access(parent.str().c_str(), W_OK) != 0)
-    return false;
-#else
-  (void)parent;
-#endif
-  return true;
-}
-
 /// Paths that this invocation may write as its build result. A failed build
 /// removes them so a previous executable/object cannot be mistaken for the
 /// output of the current invocation. Issue #833.
@@ -324,7 +302,7 @@ plannedOutputPaths(const DriverOptions &opts,
     if (!opts.output.empty()) {
       add(opts.output);
     } else {
-      const char *suffix = opts.assemblyOnly ? ".s" : ".o";
+      const char *suffix = opts.compileOnly ? ".o" : ".s";
       for (const auto &in : inputs)
         add(defaultOutputName(in) + suffix);
     }
@@ -332,12 +310,8 @@ plannedOutputPaths(const DriverOptions &opts,
   }
   if (!opts.output.empty())
     add(opts.output);
-  else if (opts.target == TargetKind::Wasm32Wasi)
-    add("a.wasm");
-  else if (opts.target == TargetKind::Wasm32Emscripten)
-    add("a.html");
   else
-    add("a.out");
+    add(opts.target == TargetKind::Wasm32Wasi ? "a.wasm" : "a.out");
   return paths;
 }
 
@@ -402,34 +376,6 @@ std::vector<std::string> cplusIncludeArgs() {
     std::string libcInc = joinPath(sdkRoot, "libc/install-include");
     if (llvm::sys::fs::exists(joinPath(libcInc, "cplus_libc.h")))
       args.push_back("-I" + libcInc);
-    // Vendored headers that the stdlib facades include by bare filename
-    // (yyjson.h, nuklear.h, stb_*.h, miniaudio.h): ship their directories on
-    // the default search path so `#include <cplus/json.hp>` and friends need
-    // no extra -I for the vendored part.
-    for (const char *dep : {"nuklear", "yyjson", "stb", "miniaudio"}) {
-      std::string vendored =
-          joinPath(sdkRoot, std::string("third_party/") + dep);
-      if (llvm::sys::fs::is_directory(vendored))
-        args.push_back("-isystem" + vendored);
-    }
-  }
-  // System SDKs that the stdlib facades wrap (SDL3, libcurl, libuv) normally
-  // live under a platform prefix that clang does not search by default on
-  // macOS (/opt/homebrew/include, /usr/local/include).  Add those prefixes as
-  // system directories when a facade's header is present there, so
-  // `#include <cplus/gfx_sdl3.hp>` resolves its `<SDL3/SDL.h>` out of the box.
-  for (const char *prefixInc :
-       {"/opt/homebrew/include", "/usr/local/include"}) {
-    static const char *const kFacadeHeaders[] = {
-        "SDL3/SDL.h", "curl/curl.h", "uv.h"};
-    bool hasAny = false;
-    for (const char *header : kFacadeHeaders)
-      if (fileExists(joinPath(prefixInc, header))) {
-        hasAny = true;
-        break;
-      }
-    if (hasAny)
-      args.push_back("-isystem" + std::string(prefixInc));
   }
   return args;
 }
@@ -863,72 +809,11 @@ struct JsonDiagRecord {
 
 } // namespace
 
-int emitDiagnosticsFailureRecord(const std::string &command,
-                                 const std::vector<std::string> &inputs,
-                                 const std::string &message, int code,
-                                 bool jsonMode, llvm::raw_ostream &os) {
-  if (!jsonMode)
-    return code;
-  JsonDiagRecord json;
-  json.enabled = true;
-  json.command = command;
-  json.inputs = inputs;
-  Diag d;
-  d.level = DiagLevel::Error;
-  d.message = message;
-  json.diagnostics.push_back(std::move(d));
-  return json.finish(code, os);
-}
-
-/// Issue #906: Clang's recursive-descent expression parser consumes stack
-/// proportional to delimiter nesting and overflows around 1500 nested
-/// parentheses, aborting the compiler with SIGILL/SIGSEGV instead of a
-/// diagnostic. Refuse such input up front. The bound is comfortably above
-/// real code (Clang's own default bracket depth is 256) and far below the
-/// depth at which the parser stack overflows.
-static constexpr unsigned kMaxNestingDepth = 512;
-
-/// Report an error and return false once delimiter nesting exceeds the limit.
-/// Tokens come from the C+ lexer, so comments and string/char literals cannot
-/// trip the guard. Digraph spellings (`<:`, `<%`, `:>`, `%>`) count as their
-/// primary bracket forms.
-static bool checkNestingDepth(const std::string &source,
-                              const std::string &filename,
-                              DiagnosticEngine &diags) {
-  unsigned depth = 0;
-  for (const Token &tok : lexCPlus(source)) {
-    if (tok.kind != TokKind::Punct)
-      continue;
-    bool open = tok.text == "(" || tok.text == "[" || tok.text == "{" ||
-                tok.text == "<:" || tok.text == "<%";
-    bool close = tok.text == ")" || tok.text == "]" || tok.text == "}" ||
-                 tok.text == ":>" || tok.text == "%>";
-    if (open)
-      ++depth;
-    else if (close && depth > 0)
-      --depth;
-    if (depth > kMaxNestingDepth) {
-      diags.error("[CPLUS-PARSE] nesting depth exceeds maximum of " +
-                      std::to_string(kMaxNestingDepth) +
-                      "; reduce the nesting to avoid a parser stack overflow",
-                  filename, tok.line, tok.column);
-      return false;
-    }
-  }
-  return true;
-}
-
 /// Lower one translation unit (source file or header) to plain C.
 std::string lowerUnit(const std::string &text, const std::string &name,
                       DiagnosticEngine &diags, Mode mode, bool *ok,
                       RewrittenSource *outRewritten = nullptr,
                       bool headerMode = false, bool strict = false) {
-  if (!checkNestingDepth(text, name, diags)) {
-    if (outRewritten)
-      *outRewritten = RewrittenSource{};
-    *ok = false;
-    return std::string();
-  }
   RewrittenSource rewritten = rewriteCPlusSource(text, diags, name, headerMode);
   if (mode == Mode::Safe) {
     checkStaticBounds(text, rewritten.arrayLengths, diags, name, strict);
@@ -982,28 +867,11 @@ std::string resolveInclude(const std::string &name,
     dirs.push_back(root + "/runtime/include");
   }
 
-  auto search = [&](const std::string &relative) -> std::string {
-    for (const auto &dir : dirs) {
-      std::string candidate = joinPath(dir, relative);
-      if (fileExists(candidate))
-        return candidate;
-    }
-    return std::string();
-  };
-  if (std::string found = search(name); !found.empty())
-    return found;
-  // The shipped stdlib headers live in `stdlib/` but are exposed under the
-  // `<cplus/...>` namespace, so `<cplus/gfx_sdl3.hp>` maps to
-  // `stdlib/gfx_sdl3.hp`.  Bare `<gfx_sdl3.hp>` resolves there too.
-  llvm::StringRef prefix("cplus/");
-  llvm::StringRef nameRef(name);
-  if (nameRef.starts_with(prefix)) {
-    if (std::string found = search("stdlib/" + nameRef.drop_front(prefix.size()).str());
-        !found.empty())
-      return found;
+  for (const auto &dir : dirs) {
+    std::string candidate = joinPath(dir, name);
+    if (fileExists(candidate))
+      return candidate;
   }
-  if (std::string found = search("stdlib/" + name); !found.empty())
-    return found;
   return std::string();
 }
 
@@ -1058,404 +926,25 @@ static std::string maskComments(const std::string &line,
   return masked;
 }
 
-/// Result of one `#if` / `#elif` sub-expression.  `known == false` means the
-/// value depends on a macro the driver has not expanded (or the expression is
-/// not a constant expression), so the caller keeps the conservative behaviour
-/// of rewriting includes in that branch.
-struct IfValue {
-  bool known;
-  unsigned long long value;
-};
-
-/// Evaluates the integer constant expression of a `#if` / `#elif` line with
-/// the preprocessor's operator precedence, so `0 || USE_MODERN`, `1 && 0` and
-/// `1 - 1` get their real value instead of the value of their leading literal.
-/// Identifiers, `defined`, floating literals and malformed input stay unknown:
-/// the driver does not expand macros here, and an unknown branch keeps having
-/// its `.hp` includes rewritten.  Short-circuit rules are honoured, so
-/// `1 || NAME` is definitely true and `0 && NAME` definitely false even when
-/// `NAME` is unknown.
-class IfConditionEvaluator {
-public:
-  IfConditionEvaluator(const std::string &text, size_t pos)
-      : s(text), p(pos) {}
-
-  std::optional<bool> evaluate() {
-    IfValue v = parseConditional();
-    skipSpace();
-    if (failed || p != s.size() || !v.known)
-      return std::nullopt;
-    return v.value != 0;
+/// Integer literal after a #if/#elif: only 0 (false) and a nonzero decimal
+/// literal are known; everything else stays unknown so includes in that
+/// branch keep being rewritten instead of being silently dropped.
+static std::optional<bool> literalBool(const std::string &s, size_t pos) {
+  while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t'))
+    ++pos;
+  size_t start = pos;
+  bool nonzero = false;
+  while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) {
+    if (s[pos] != '0')
+      nonzero = true;
+    ++pos;
   }
-
-private:
-  const std::string &s;
-  size_t p;
-  bool failed = false;
-
-  static IfValue unknown() { return IfValue{false, 0}; }
-  static IfValue known(unsigned long long v) { return IfValue{true, v}; }
-
-  void skipSpace() {
-    while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r'))
-      ++p;
-  }
-
-  bool eat(char c) {
-    skipSpace();
-    if (p >= s.size() || s[p] != c)
-      return false;
-    ++p;
-    return true;
-  }
-
-  /// Single-character operator that must not be the first half of a
-  /// two-character one (`&` vs `&&`, `|` vs `||`, `<` vs `<<`, `>` vs `>>`).
-  bool eatSingle(char c) {
-    skipSpace();
-    if (p >= s.size() || s[p] != c)
-      return false;
-    if (p + 1 < s.size() && s[p + 1] == c)
-      return false;
-    ++p;
-    return true;
-  }
-
-  bool eatOperator(const char *op) {
-    skipSpace();
-    size_t len = std::strlen(op);
-    if (s.compare(p, len, op) != 0)
-      return false;
-    p += len;
-    return true;
-  }
-
-  IfValue parseConditional() {
-    IfValue cond = parseLogicalOr();
-    skipSpace();
-    if (p >= s.size() || s[p] != '?')
-      return cond;
-    ++p;
-    IfValue whenTrue = parseConditional();
-    if (!eat(':')) {
-      failed = true;
-      return unknown();
-    }
-    IfValue whenFalse = parseConditional();
-    if (!cond.known)
-      return unknown();
-    return cond.value != 0 ? whenTrue : whenFalse;
-  }
-
-  IfValue parseLogicalOr() {
-    IfValue v = parseLogicalAnd();
-    while (eatOperator("||")) {
-      IfValue r = parseLogicalAnd();
-      if ((v.known && v.value != 0) || (r.known && r.value != 0))
-        v = known(1);
-      else if (v.known && r.known)
-        v = known(0);
-      else
-        v = unknown();
-    }
-    return v;
-  }
-
-  IfValue parseLogicalAnd() {
-    IfValue v = parseBitOr();
-    while (eatOperator("&&")) {
-      IfValue r = parseBitOr();
-      if ((v.known && v.value == 0) || (r.known && r.value == 0))
-        v = known(0);
-      else if (v.known && r.known)
-        v = known(1);
-      else
-        v = unknown();
-    }
-    return v;
-  }
-
-  IfValue parseBitOr() {
-    IfValue v = parseBitXor();
-    while (eatSingle('|')) {
-      IfValue r = parseBitXor();
-      v = (v.known && r.known) ? known(v.value | r.value) : unknown();
-    }
-    return v;
-  }
-
-  IfValue parseBitXor() {
-    IfValue v = parseBitAnd();
-    while (eatSingle('^')) {
-      IfValue r = parseBitAnd();
-      v = (v.known && r.known) ? known(v.value ^ r.value) : unknown();
-    }
-    return v;
-  }
-
-  IfValue parseBitAnd() {
-    IfValue v = parseEquality();
-    while (eatSingle('&')) {
-      IfValue r = parseEquality();
-      v = (v.known && r.known) ? known(v.value & r.value) : unknown();
-    }
-    return v;
-  }
-
-  IfValue parseEquality() {
-    IfValue v = parseRelational();
-    for (;;) {
-      if (eatOperator("==")) {
-        IfValue r = parseRelational();
-        v = (v.known && r.known) ? known(v.value == r.value ? 1 : 0) : unknown();
-      } else if (eatOperator("!=")) {
-        IfValue r = parseRelational();
-        v = (v.known && r.known) ? known(v.value != r.value ? 1 : 0) : unknown();
-      } else {
-        return v;
-      }
-    }
-  }
-
-  IfValue parseRelational() {
-    IfValue v = parseShift();
-    for (;;) {
-      if (eatOperator("<=")) {
-        IfValue r = parseShift();
-        v = (v.known && r.known)
-                ? known(static_cast<long long>(v.value) <=
-                                static_cast<long long>(r.value)
-                            ? 1
-                            : 0)
-                : unknown();
-      } else if (eatOperator(">=")) {
-        IfValue r = parseShift();
-        v = (v.known && r.known)
-                ? known(static_cast<long long>(v.value) >=
-                                static_cast<long long>(r.value)
-                            ? 1
-                            : 0)
-                : unknown();
-      } else if (eatOperator("<")) {
-        IfValue r = parseShift();
-        v = (v.known && r.known)
-                ? known(static_cast<long long>(v.value) <
-                                static_cast<long long>(r.value)
-                            ? 1
-                            : 0)
-                : unknown();
-      } else if (eatOperator(">")) {
-        IfValue r = parseShift();
-        v = (v.known && r.known)
-                ? known(static_cast<long long>(v.value) >
-                                static_cast<long long>(r.value)
-                            ? 1
-                            : 0)
-                : unknown();
-      } else {
-        return v;
-      }
-    }
-  }
-
-  IfValue parseShift() {
-    IfValue v = parseAdditive();
-    for (;;) {
-      if (eatOperator("<<")) {
-        IfValue r = parseAdditive();
-        if (v.known && r.known && r.value < 64u)
-          v = known(v.value << r.value);
-        else
-          v = unknown();
-      } else if (eatOperator(">>")) {
-        IfValue r = parseAdditive();
-        if (v.known && r.known && r.value < 64u)
-          v = known(v.value >> r.value);
-        else
-          v = unknown();
-      } else {
-        return v;
-      }
-    }
-  }
-
-  IfValue parseAdditive() {
-    IfValue v = parseMultiplicative();
-    for (;;) {
-      if (eatOperator("+")) {
-        IfValue r = parseMultiplicative();
-        v = (v.known && r.known) ? known(v.value + r.value) : unknown();
-      } else if (eatSingle('-')) {
-        IfValue r = parseMultiplicative();
-        v = (v.known && r.known) ? known(v.value - r.value) : unknown();
-      } else {
-        return v;
-      }
-    }
-  }
-
-  IfValue parseMultiplicative() {
-    IfValue v = parseUnary();
-    for (;;) {
-      if (eatOperator("*")) {
-        IfValue r = parseUnary();
-        v = (v.known && r.known) ? known(v.value * r.value) : unknown();
-      } else if (eatOperator("/")) {
-        IfValue r = parseUnary();
-        v = (v.known && r.known && r.value != 0)
-                ? known(v.value / r.value)
-                : unknown();
-      } else if (eatOperator("%")) {
-        IfValue r = parseUnary();
-        v = (v.known && r.known && r.value != 0)
-                ? known(v.value % r.value)
-                : unknown();
-      } else {
-        return v;
-      }
-    }
-  }
-
-  IfValue parseUnary() {
-    skipSpace();
-    if (p < s.size()) {
-      char c = s[p];
-      bool notEquals = c == '!' && p + 1 < s.size() && s[p + 1] == '=';
-      if (c == '!' && !notEquals) {
-        ++p;
-        IfValue v = parseUnary();
-        return v.known ? known(v.value == 0 ? 1u : 0u) : unknown();
-      }
-      if (c == '~') {
-        ++p;
-        IfValue v = parseUnary();
-        return v.known ? known(~v.value) : unknown();
-      }
-      if (c == '-') {
-        ++p;
-        IfValue v = parseUnary();
-        return v.known ? known(0u - v.value) : unknown();
-      }
-      if (c == '+') {
-        ++p;
-        return parseUnary();
-      }
-    }
-    return parsePrimary();
-  }
-
-  IfValue parsePrimary() {
-    skipSpace();
-    if (p >= s.size()) {
-      failed = true;
-      return unknown();
-    }
-    char c = s[p];
-    if (c == '(') {
-      ++p;
-      IfValue v = parseConditional();
-      if (!eat(')'))
-        failed = true;
-      return v;
-    }
-    if (std::isdigit(static_cast<unsigned char>(c)))
-      return parseNumber();
-    if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
-      return parseIdentifier();
-    if (c == '\'')
-      return parseCharacterLiteral();
-    failed = true;
-    return unknown();
-  }
-
-  IfValue parseNumber() {
-    size_t start = p;
-    while (p < s.size() &&
-           (std::isalnum(static_cast<unsigned char>(s[p])) || s[p] == '_' ||
-            s[p] == '.'))
-      ++p;
-    std::string text = s.substr(start, p - start);
-    if (text.find('.') != std::string::npos) {
-      // A floating literal is not a valid #if operand.
-      failed = true;
-      return unknown();
-    }
-    while (!text.empty() && (text.back() == 'u' || text.back() == 'U' ||
-                             text.back() == 'l' || text.back() == 'L'))
-      text.pop_back();
-    if (text.empty()) {
-      failed = true;
-      return unknown();
-    }
-    char *end = nullptr;
-    errno = 0;
-    unsigned long long value = std::strtoull(text.c_str(), &end, 0);
-    if (end == nullptr || *end != '\0' || errno == ERANGE)
-      return unknown();
-    return known(value);
-  }
-
-  IfValue parseIdentifier() {
-    while (p < s.size() &&
-           (std::isalnum(static_cast<unsigned char>(s[p])) || s[p] == '_'))
-      ++p;
-    // An identifier (including `defined X`) depends on the command line's
-    // macro definitions, which this pre-pass does not expand.  Swallow a
-    // function-like argument list so the rest of the expression still parses.
-    skipSpace();
-    if (p < s.size() && s[p] == '(') {
-      int depth = 0;
-      while (p < s.size()) {
-        if (s[p] == '(')
-          ++depth;
-        else if (s[p] == ')' && --depth == 0) {
-          ++p;
-          break;
-        }
-        ++p;
-      }
-      if (depth != 0)
-        failed = true;
-    }
-    return unknown();
-  }
-
-  IfValue parseCharacterLiteral() {
-    ++p; // opening quote
-    unsigned long long value = 0;
-    bool sawChar = false;
-    while (p < s.size() && s[p] != '\'') {
-      unsigned long long code = static_cast<unsigned char>(s[p]);
-      if (s[p] == '\\' && p + 1 < s.size()) {
-        ++p;
-        switch (s[p]) {
-        case 'n': code = '\n'; break;
-        case 't': code = '\t'; break;
-        case 'r': code = '\r'; break;
-        case '0': code = 0; break;
-        case '\\': code = '\\'; break;
-        case '\'': code = '\''; break;
-        default: code = static_cast<unsigned char>(s[p]); break;
-        }
-      }
-      value = (value << 8) | code;
-      sawChar = true;
-      ++p;
-    }
-    if (p >= s.size() || !sawChar) {
-      failed = true;
-      return unknown();
-    }
-    ++p; // closing quote
-    return known(value);
-  }
-};
-
-/// Value of the constant expression after a #if/#elif, or unknown when it
-/// depends on a macro: unknown branches keep being rewritten so no `.hp`
-/// include is silently dropped.
-static std::optional<bool> ifConditionValue(const std::string &s, size_t pos) {
-  return IfConditionEvaluator(s, pos).evaluate();
+  if (pos == start) return std::nullopt;
+  if (pos < s.size() &&
+      (std::isalnum(static_cast<unsigned char>(s[pos])) || s[pos] == '_' ||
+       s[pos] == '.'))
+    return std::nullopt;
+  return nonzero;
 }
 
 struct If0Frame {
@@ -1522,7 +1011,7 @@ std::string preprocessModernHeaders(
       while (p < masked.size() && (masked[p] == ' ' || masked[p] == '\t'))
         ++p;
       if (wordAt(masked, p, "if")) {
-        auto v = ifConditionValue(masked, p + 2);
+        auto v = literalBool(masked, p + 2);
         conditions.push_back(
             {skipIncludes, v.has_value(), v.value_or(true), false});
         skipIncludes = currentSkip();
@@ -1533,7 +1022,7 @@ std::string preprocessModernHeaders(
         skipIncludes = currentSkip();
       } else if (wordAt(masked, p, "elif")) {
         if (!conditions.empty()) {
-          auto v = ifConditionValue(masked, p + 4);
+          auto v = literalBool(masked, p + 4);
           conditions.back().condKnown = v.has_value();
           conditions.back().condValue = v.value_or(true);
           conditions.back().inElse = false;
@@ -1553,17 +1042,15 @@ std::string preprocessModernHeaders(
 
     if (!skipIncludes && isDirective && wordAt(masked, p, "include")) {
       size_t after = p + 7; // strlen("include")
-      while (after < masked.size() &&
-             (masked[after] == ' ' || masked[after] == '\t'))
-        ++after;
-      if (after < masked.size() &&
-          (masked[after] == '"' || masked[after] == '<')) {
-        char closer = masked[after] == '<' ? '>' : '"';
-        size_t q1 = after;
+      if (after == masked.size() || masked[after] == '"' ||
+          masked[after] == '<' || masked[after] == ' ' ||
+          masked[after] == '\t') {
+        size_t q1 = line.find('"', after);
         size_t q2 = q1 == std::string::npos ? std::string::npos
-                                            : line.find(closer, q1 + 1);
-        // Verify both delimiters came from source text, not from a comment.
-        if (q2 != std::string::npos && masked[q2] == closer) {
+                                            : line.find('"', q1 + 1);
+        // Verify both quotes came from source text, not from a comment.
+        if (q1 != std::string::npos && q2 != std::string::npos &&
+            masked[q1] == '"' && masked[q2] == '"') {
           std::string inc = line.substr(q1 + 1, q2 - q1 - 1);
           if (llvm::StringRef(inc).ends_with(".hp")) {
             std::string path = resolveInclude(inc, currentPath);
@@ -1625,9 +1112,6 @@ std::string preprocessModernHeaders(
                           lowered.find(cls + "_ctor(") != std::string::npos);
                     for (const auto &res : headerInfo.resourceTypes)
                       registerExternalResource(res);
-                    for (const auto &entry : headerInfo.functionReturnClasses)
-                      registerExternalFunctionReturnClass(entry.first,
-                                                          entry.second);
                     if (!writeFd(headerFd, lowered, &err))
                       llvm::sys::fs::remove(tempPath);
                   }
@@ -1697,11 +1181,8 @@ static Sanitizer effectiveSanitizer(const DriverOptions &opts) {
     return Sanitizer::None;
   // The pinned WASI sysroot carries no sanitizer runtime. An implicit default
   // is dropped here; an explicit request is rejected in runDriver() instead
-  // of silently building without the requested instrumentation. The browser
-  // target has the same contract for the same reason.
-  if ((opts.target == TargetKind::Wasm32Wasi ||
-       opts.target == TargetKind::Wasm32Emscripten) &&
-      !opts.sanitizerExplicit)
+  // of silently building without the requested instrumentation.
+  if (opts.target == TargetKind::Wasm32Wasi && !opts.sanitizerExplicit)
     return Sanitizer::None;
 #if defined(_WIN32)
   // The official LLVM Windows packages ship no usable UBSan runtime (the x64
@@ -2026,16 +1507,6 @@ static bool isSafeOptimizationFlag(llvm::StringRef s) {
   return false;
 }
 
-/// Link inputs given as bare paths (static archives, shared objects and
-/// object files) are files, not flags. They must survive the linker-only
-/// filter on a `-c` step and are accepted by the STRICT allow-list, where
-/// cross-TU ABI is checked through each object's interface manifest.
-static bool isLinkInputPath(llvm::StringRef s) {
-  return s.ends_with(".a") || s.ends_with(".so") || s.ends_with(".dylib") ||
-         s.ends_with(".lib") || s.ends_with(".o") || s.ends_with(".obj") ||
-         s.ends_with(".tbd");
-}
-
 static bool strictSafePassthroughAllowed(const std::vector<std::string> &extra) {
   for (size_t i = 0; i < extra.size(); ++i) {
     llvm::StringRef raw = extra[i];
@@ -2045,11 +1516,6 @@ static bool strictSafePassthroughAllowed(const std::vector<std::string> &extra) 
     // Never allow the @ spelling in STRICT.
     if (raw.starts_with("@"))
       return false;
-    // Objects and archives reach the STRICT link through the manifest check
-    // below; rejecting them as pass-through tokens made every separate
-    // compilation link fail in STRICT while --default accepted it.
-    if (!raw.starts_with("-") && isLinkInputPath(raw))
-      continue;
     // A double-dash token is NOT merely a spelling variant of its single-dash
     // form: Clang reserves `--foo` for its own options, several of which change
     // behaviour (--ld-path=, --language=, --include=, --target=). Deciding on
@@ -2496,190 +1962,6 @@ static std::vector<std::string> wasmBackendFlags(const std::string &sysroot,
   return flags;
 }
 
-/// Emscripten toolchain for the browser target. The pinned minimum is the
-/// first release that ships both the SDL3 port and the emdawnwebgpu remote
-/// port (the WebGPU C API); an older toolchain is diagnosed up front instead
-/// of failing later inside the port machinery.
-static const int kEmscriptenMinMajor = 4;
-static const int kEmscriptenMinMinor = 0;
-static const int kEmscriptenMinPatch = 10;
-
-/// First line of `<emcc> --version`.
-static std::string emscriptenVersionBanner(const std::string &emcc) {
-  llvm::SmallString<256> outPath;
-  if (llvm::sys::fs::createTemporaryFile("cplus-emccver", ".txt", outPath))
-    return std::string();
-  TempFile guard;
-  guard.path = outPath.str().str();
-  std::vector<llvm::StringRef> argv;
-  argv.push_back(emcc);
-  argv.push_back("--version");
-  std::optional<llvm::StringRef> redirects[3] = {
-      std::nullopt, llvm::StringRef(outPath.str()), std::nullopt};
-  int rc = llvm::sys::ExecuteAndWait(
-      emcc, argv, std::nullopt,
-      llvm::ArrayRef<std::optional<llvm::StringRef>>(redirects), 0, 0);
-  if (rc != 0)
-    return std::string();
-  std::ifstream in(outPath.str().str());
-  std::string line;
-  std::getline(in, line);
-  return line;
-}
-
-/// Pull "major.minor.patch" out of an `emcc --version` banner such as
-/// `emcc (Emscripten gcc/clang-like replacement ...) 7.0.5-git`.
-static bool parseEmscriptenVersion(const std::string &banner, int *major,
-                                   int *minor, int *patch) {
-  size_t pos = banner.rfind(')');
-  std::string rest =
-      pos == std::string::npos ? banner : banner.substr(pos + 1);
-  size_t start = rest.find_first_of("0123456789");
-  if (start == std::string::npos)
-    return false;
-  int a = 0, b = 0, c = 0;
-  if (std::sscanf(rest.c_str() + start, "%d.%d.%d", &a, &b, &c) < 1)
-    return false;
-  *major = a;
-  *minor = b;
-  *patch = c;
-  return true;
-}
-
-/// Resolve `emcc` for --target=wasm32-emscripten. Order: CPLUS_EMSCRIPTEN
-/// (an emcc path or a directory containing emcc; ignored in STRICT like the
-/// other environment overrides), an active emsdk (EMSDK), PATH, and the usual
-/// install prefixes. An explicit CPLUS_EMSCRIPTEN path is returned as-is even
-/// when it is missing, so validation can name the broken path.
-static std::string findEmscriptenCompiler() {
-  if (!g_strictSafePaths) {
-    std::string env = envOr("CPLUS_EMSCRIPTEN");
-    if (!env.empty()) {
-      if (!llvm::sys::fs::is_directory(env))
-        return env;
-      for (const char *rel : {"emcc", "bin/emcc", "upstream/emscripten/emcc",
-                              "emscripten/emcc"}) {
-        std::string cand = joinPath(env, rel);
-        if (fileExists(cand))
-          return cand;
-      }
-      return joinPath(env, "emcc");
-    }
-    std::string emsdk = envOr("EMSDK");
-    if (!emsdk.empty()) {
-      for (const char *rel : {"upstream/emscripten/emcc",
-                              "emscripten/emcc", "emcc"}) {
-        std::string cand = joinPath(emsdk, rel);
-        if (fileExists(cand))
-          return cand;
-      }
-    }
-  }
-  if (auto found = llvm::sys::findProgramByName("emcc"))
-    return *found;
-  for (const char *cand : {"/opt/homebrew/bin/emcc", "/usr/local/bin/emcc",
-                           "/usr/bin/emcc"}) {
-    if (fileExists(cand))
-      return cand;
-  }
-  return std::string();
-}
-
-/// The C++ linker driver (`em++`) beside emcc. The emdawnwebgpu port and the
-/// C++ runtime it pulls in require a C++ link, so the browser target links
-/// through em++ while each translation unit is still compiled as C.
-static std::string emscriptenLinkerFor(const std::string &emcc) {
-  std::string dir = llvm::sys::path::parent_path(emcc).str();
-  if (dir.empty())
-    return std::string();
-  std::string emxx = joinPath(dir, "em++");
-  return fileExists(emxx) ? emxx : std::string();
-}
-
-/// Diagnose the toolchain version and return the banner when it is new enough
-/// to provide the SDL3 and emdawnwebgpu ports the target compiles against.
-static bool emscriptenVersionCompatible(const std::string &emcc,
-                                        std::string *versionOut,
-                                        std::string *error) {
-  std::string banner = emscriptenVersionBanner(emcc);
-  if (versionOut)
-    *versionOut = banner;
-  if (banner.empty()) {
-    if (error)
-      *error = "target wasm32-emscripten could not run '" + emcc +
-               " --version' to determine the Emscripten version";
-    return false;
-  }
-  int major = 0, minor = 0, patch = 0;
-  if (!parseEmscriptenVersion(banner, &major, &minor, &patch)) {
-    if (error)
-      *error = "target wasm32-emscripten cannot parse the Emscripten version "
-               "from '" + banner + "'";
-    return false;
-  }
-  if (major > kEmscriptenMinMajor ||
-      (major == kEmscriptenMinMajor &&
-       (minor > kEmscriptenMinMinor ||
-        (minor == kEmscriptenMinMinor && patch >= kEmscriptenMinPatch))))
-    return true;
-  if (error)
-    *error = "target wasm32-emscripten requires Emscripten >= " +
-             std::to_string(kEmscriptenMinMajor) + "." +
-             std::to_string(kEmscriptenMinMinor) + "." +
-             std::to_string(kEmscriptenMinPatch) + " (found '" + banner +
-             "'); the target links the SDL3 and emdawnwebgpu ports";
-  return false;
-}
-
-/// `emcc --show-ports` output, cached per toolchain path for this process.
-static const std::string &emscriptenPortList(const std::string &emcc) {
-  static std::map<std::string, std::string> cache;
-  auto it = cache.find(emcc);
-  if (it != cache.end())
-    return it->second;
-  std::string ports;
-  llvm::SmallString<256> outPath;
-  if (!llvm::sys::fs::createTemporaryFile("cplus-emccports", ".txt", outPath)) {
-    TempFile guard;
-    guard.path = outPath.str().str();
-    std::vector<llvm::StringRef> argv;
-    argv.push_back(emcc);
-    argv.push_back("--show-ports");
-    std::optional<llvm::StringRef> redirects[3] = {
-        std::nullopt, llvm::StringRef(outPath.str()), std::nullopt};
-    if (llvm::sys::ExecuteAndWait(
-            emcc, argv, std::nullopt,
-            llvm::ArrayRef<std::optional<llvm::StringRef>>(redirects), 0, 0) ==
-        0) {
-      std::string ignored;
-      ports = readFile(outPath.str().str(), &ignored);
-    }
-  }
-  return cache[emcc] = ports;
-}
-
-static bool emscriptenHasPort(const std::string &ports, const char *port) {
-  return ports.find(std::string("\n    ") + port + " ") != std::string::npos;
-}
-
-/// Target flags shared by every wasm32-emscripten compile and link step: the
-/// SDL3 port (windows, renderer, input, audio, Nuklear's SDL3 backend) and the
-/// emdawnwebgpu port (the WebGPU C API that stdlib/webgpu.hp wraps).
-static std::vector<std::string> emscriptenBackendFlags() {
-  std::vector<std::string> flags;
-  flags.push_back("-sUSE_SDL=3");
-  flags.push_back("--use-port=emdawnwebgpu");
-  flags.push_back("-Wno-deprecated");
-  flags.push_back("-DSTDLIB_DATASTACK_RESERVE=(512u*1024u)");
-  flags.push_back("-DCPLUS_STL_STRING_RESERVE=(64u*1024u)");
-  flags.push_back("-DSTDLIB_ARENA_RESERVE=(64u*1024u)");
-  // Emscripten's dlmalloc aligns to 8 bytes on wasm32; the checked allocator
-  // verifies that its backing blocks meet STDLIB_ALIGN_DEFAULT, so the target
-  // declares its real malloc alignment instead of the 16-byte LP64 default.
-  flags.push_back("-DSTDLIB_ALIGN_DEFAULT=8u");
-  return flags;
-}
-
 bool parseTargetName(const std::string &value, TargetKind *out,
                      std::string *error) {
   if (value == "native" || value == llvm::sys::getDefaultTargetTriple()) {
@@ -2690,15 +1972,11 @@ bool parseTargetName(const std::string &value, TargetKind *out,
     *out = TargetKind::Wasm32Wasi;
     return true;
   }
-  if (value == "wasm32-emscripten" || value == "wasm32-unknown-emscripten") {
-    *out = TargetKind::Wasm32Emscripten;
-    return true;
-  }
   if (error) {
     *error = "unsupported target '" + value +
-             "': supported targets are native, wasm32-wasi and "
-             "wasm32-emscripten (wasm32-unknown-unknown, wasm64, threads, "
-             "SIMD and the component model are not supported)";
+             "': supported targets are native and wasm32-wasi "
+             "(wasm32-unknown-unknown, wasm64, threads, SIMD and the "
+             "component model are not supported)";
   }
   return false;
 }
@@ -2784,97 +2062,16 @@ static void printWasmCapabilities(llvm::raw_ostream &os, bool json,
     os << cap.name << ": " << cap.status << " - " << cap.note << "\n";
 }
 
-static void printEmscriptenCapabilities(llvm::raw_ostream &os, bool json,
-                                        const std::string &emcc,
-                                        const std::string &emxx,
-                                        const std::string &version,
-                                        const std::string &reason,
-                                        bool sdl3, bool webgpu) {
-  const bool available = !emcc.empty() && reason.empty() && sdl3 && webgpu;
-  const std::vector<TargetCapability> caps = {
-      {"c_plus_lowering", "supported",
-       "same LLVM-free frontend as native (rewriter, RAII, STL, bounds)"},
-      {"ast_safety_analysis", "supported",
-       "runs on the lowered C before Emscripten code generation"},
-      {"ownership_analysis", "supported",
-       "same per-TU analysis and cross-TU summaries as native"},
-      {"strict_mode", "supported",
-       "fail-closed; never falls back to DEFAULT or LEGACY"},
-      {"bounds_checks", "supported", "static + dynamic instrumentation"},
-      {"null_checks", "supported", "non-null analysis and runtime checks"},
-      {"raii_move_defer", "supported", "lowered before target selection"},
-      {"checked_arithmetic", "supported", "C+ runtime compiled for emscripten"},
-      {"sdl3_port", sdl3 ? "supported" : "unavailable",
-       "Emscripten SDL3 port (-sUSE_SDL=3): windows, renderer, input, audio"},
-      {"webgpu_port", webgpu ? "supported" : "unavailable",
-       "emdawnwebgpu port (--use-port=emdawnwebgpu): webgpu.h C API in "
-       "stdlib/webgpu.hp"},
-      {"webgl", "supported",
-       "SDL3's browser renderer draws through WebGL2 on the page canvas"},
-      {"dom_apis", "supported",
-       "Emscripten provides the browser event loop, canvas and fetch APIs"},
-      {"threads", "unsupported",
-       "single-threaded browser profile; no SharedArrayBuffer/COOP-COEP "
-       "requirement"},
-      {"runtime_sanitizers", "unsupported",
-       "the Emscripten sysroot ships no sanitizer runtime"},
-      {"simd", "unsupported", "no SIMD capability is advertised or tested"},
-      {"wasm64", "unsupported", "target triple is not selectable"},
-      {"component_model", "unsupported", "no component-model support"},
-      {"filesystem", "partial",
-       "Emscripten MEMFS in memory; persistence needs IDBFS or host preopens"},
-      {"network", "partial",
-       "browser fetch/WebSocket APIs via Emscripten; raw sockets are absent"},
-  };
-  if (json) {
-    os << "{\"schema\":\"cplus.target-capabilities/1\""
-       << ",\"target\":\"wasm32-emscripten\""
-       << ",\"triple\":\"wasm32-unknown-emscripten\""
-       << ",\"status\":\"" << (available ? "supported" : "unavailable") << "\""
-       << ",\"backend\":\"" << emcc << "\""
-       << ",\"linker\":\"" << emxx << "\""
-       << ",\"version\":\"" << version << "\"";
-    if (!reason.empty())
-      os << ",\"reason\":\"" << reason << "\"";
-    os << ",\"ports\":{\"sdl3\":\"" << (sdl3 ? "available" : "unavailable")
-       << "\",\"emdawnwebgpu\":\""
-       << (webgpu ? "available" : "unavailable") << "\"}"
-       << ",\"capabilities\":{";
-    for (size_t i = 0; i < caps.size(); ++i) {
-      if (i)
-        os << ",";
-      os << "\"" << caps[i].name << "\":\"" << caps[i].status << "\"";
-    }
-    os << "}}\n";
-    return;
-  }
-  os << "target: wasm32-emscripten\n";
-  os << "triple: wasm32-unknown-emscripten\n";
-  os << "status: " << (available ? "supported" : "unavailable") << "\n";
-  os << "backend: " << (emcc.empty() ? "(not found)" : emcc) << "\n";
-  os << "linker: " << (emxx.empty() ? "(not found)" : emxx) << "\n";
-  os << "version: "
-     << (version.empty() ? "(not determined)" : version) << "\n";
-  if (!reason.empty())
-    os << "reason: " << reason << "\n";
-  for (const auto &cap : caps)
-    os << cap.name << ": " << cap.status << " - " << cap.note << "\n";
-}
-
 void printTargets(llvm::raw_ostream &os, bool json) {
   std::string host = llvm::sys::getDefaultTargetTriple();
   if (json) {
     os << "{\"schema\":\"cplus.targets/1\",\"targets\":["
        << "{\"name\":\"native\",\"triple\":\"" << host << "\"},"
-       << "{\"name\":\"wasm32-wasi\",\"triple\":\"wasm32-wasi\"},"
-       << "{\"name\":\"wasm32-emscripten\","
-       << "\"triple\":\"wasm32-unknown-emscripten\"}]}\n";
+       << "{\"name\":\"wasm32-wasi\",\"triple\":\"wasm32-wasi\"}]}\n";
     return;
   }
   os << "native      " << host << "  host C and C+ executable (default)\n";
   os << "wasm32-wasi wasm32-wasi    WASI preview1 WebAssembly module\n";
-  os << "wasm32-emscripten wasm32-unknown-emscripten  browser WebAssembly "
-        "module (Emscripten: SDL3 + WebGPU)\n";
 }
 
 bool printTargetCapabilities(const std::string &target, llvm::raw_ostream &os,
@@ -2906,40 +2103,6 @@ bool printTargetCapabilities(const std::string &target, llvm::raw_ostream &os,
     os << "strict_mode: supported\n";
     os << "runtime_sanitizers: supported (host backend, compile-and-run probed)\n";
     os << "threads: supported\n";
-    return true;
-  }
-  if (target == "wasm32-emscripten" || target == "wasm32-unknown-emscripten") {
-    std::string emcc = findEmscriptenCompiler();
-    std::string emxx =
-        emcc.empty() ? std::string() : emscriptenLinkerFor(emcc);
-    std::string version;
-    std::string reason;
-    bool sdl3 = false;
-    bool webgpu = false;
-    if (emcc.empty()) {
-      reason = "emcc not found; install Emscripten >= " +
-               std::to_string(kEmscriptenMinMajor) + "." +
-               std::to_string(kEmscriptenMinMinor) + "." +
-               std::to_string(kEmscriptenMinPatch) +
-               ", put emcc/em++ on PATH, or set CPLUS_EMSCRIPTEN";
-    } else if (!fileExists(emcc)) {
-      reason = "CPLUS_EMSCRIPTEN='" + emcc + "' does not exist";
-    } else if (!emscriptenVersionCompatible(emcc, &version, &reason)) {
-      // reason is already populated
-    } else if (emxx.empty()) {
-      reason = "em++ not found next to '" + emcc + "'";
-    } else {
-      const std::string &ports = emscriptenPortList(emcc);
-      sdl3 = emscriptenHasPort(ports, "sdl3");
-      webgpu = emscriptenHasPort(ports, "emdawnwebgpu");
-      if (!sdl3)
-        reason = "the Emscripten SDL3 port is not available in this toolchain";
-      else if (!webgpu)
-        reason = "the emdawnwebgpu port is not available in this toolchain "
-                 "(requires Emscripten >= 4.0.10)";
-    }
-    printEmscriptenCapabilities(os, json, emcc, emxx, version, reason, sdl3,
-                                webgpu);
     return true;
   }
   if (target != "wasm32-wasi")
@@ -3151,17 +2314,10 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
   for (size_t i = 0; i < args.size(); ++i) {
     llvm::StringRef a = args[i];
     if (a == "-L" || a == "-l" || a == "-framework" ||
-        a == "-weak_framework" || a == "-x" || a == "--language") {
+        a == "-weak_framework" || a == "-isystem" || a == "-include" ||
+        a == "-imacros" || a == "-x" || a == "--language") {
       if (i + 1 < args.size())
         ++i;
-      continue;
-    }
-    // -isystem DIR, -include FILE and -imacros FILE are compile-affecting
-    // preprocessor options, not linker flags; keep them on the compile step.
-    if (a == "-isystem" || a == "-include" || a == "-imacros") {
-      out.push_back(a.str());
-      if (i + 1 < args.size())
-        out.push_back(args[++i]);
       continue;
     }
     // -xc / -xc++ / -xobjective-c (joined) and --language=c
@@ -3173,6 +2329,11 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
     // objects and object files) must not reach a -c compile step. Otherwise
     // a c+ invocation hands a multi-megabyte archive to Clang as C
     // source, which parses it for minutes.
+    auto isLinkInput = [](llvm::StringRef s) {
+      return s.ends_with(".a") || s.ends_with(".so") || s.ends_with(".dylib") ||
+             s.ends_with(".lib") || s.ends_with(".o") || s.ends_with(".obj") ||
+             s.ends_with(".tbd");
+    };
     // -fuse-ld=* and -static-lib* are equally link-only: Clang rejects them
     // with -Wunused-command-line-argument on a -c invocation. -pthread and
     // -static are deliberately kept: the former defines _REENTRANT while
@@ -3181,7 +2342,7 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
         a.starts_with("-Wl,") || a == "-shared" ||
         a.starts_with("-fuse-ld") || a.starts_with("-static-lib") ||
         a.starts_with("-framework") || a.starts_with("-weak_framework") ||
-        isLinkInputPath(a))
+        isLinkInput(a))
       continue;
     out.push_back(args[i]);
   }
@@ -3190,11 +2351,7 @@ withoutLinkerFlags(const std::vector<std::string> &args) {
 
 static std::vector<std::string> backendArgs(const DriverOptions &opts) {
   std::vector<std::string> args;
-  // Issue #940: the legacy C compatibility mode must accept the same standard
-  // C99/C11 constructs as clang's default and Safe mode. Explicit user -std=
-  // flags are appended after the backend arguments and still win.
-  args.push_back("-std=gnu17");
-  args.push_back("-fbracket-depth=" + std::to_string(kMaxNestingDepth));
+  args.push_back(opts.mode == Mode::LegacyC ? "-std=gnu89" : "-std=gnu17");
   args.push_back("-fno-common");
   args.push_back("-Wno-unused-parameter");
   args.push_back("-DCPLUS=1");
@@ -3208,11 +2365,8 @@ static std::vector<std::string> backendArgs(const DriverOptions &opts) {
 #if !defined(_WIN32)
     // The MSVC/clang-cl target has no -pthread flag and rejects it as an
     // unused argument under the warnings-as-errors policy. wasm32-wasi is
-    // single-threaded: no threads profile is advertised. The browser target
-    // is single-threaded too: -pthread would demand SharedArrayBuffer and
-    // cross-origin isolation from the page.
-    if (opts.target != TargetKind::Wasm32Wasi &&
-        opts.target != TargetKind::Wasm32Emscripten)
+    // single-threaded: no threads profile is advertised.
+    if (opts.target != TargetKind::Wasm32Wasi)
       args.push_back("-pthread");
 #endif
     // Issue #34: these gates are unconditional in Safe mode. `-w` is consumed
@@ -3266,91 +2420,15 @@ static std::vector<std::string> backendArgs(const DriverOptions &opts) {
   return args;
 }
 
-/// Default dependency file for `-c -o <path>`: the object path with `.d`.
-static std::string defaultDepPath(const std::string &objectPath) {
-  size_t slash = objectPath.find_last_of("/\\");
-  size_t dot = objectPath.find_last_of('.');
-  if (dot != std::string::npos &&
-      (slash == std::string::npos || dot > slash))
-    return objectPath.substr(0, dot) + ".d";
-  return objectPath + ".d";
-}
-
-/// The backend's `-MMD` record names the lowered temporary C file and the
-/// lowered temporary copies of C+ `.hp` headers. Rewrite those paths to the
-/// original sources so the generated rule depends on the files the user
-/// edits, not on temp files that no longer exist.
-static bool rewriteDepFile(
-    const std::string &depPath, const std::string &tempC,
-    const std::string &input,
-    const std::map<std::string, std::string> &processedHeaders,
-    std::string *err) {
-  std::ifstream in(depPath, std::ios::binary);
-  if (!in) {
-    *err = "cannot read generated dependency file";
-    return false;
-  }
-  std::ostringstream buf;
-  buf << in.rdbuf();
-  std::string text = buf.str();
-  in.close();
-  auto replaceAll = [&text](const std::string &needle,
-                            const std::string &replacement) {
-    if (needle.empty())
-      return false;
-    bool any = false;
-    size_t pos = 0;
-    while ((pos = text.find(needle, pos)) != std::string::npos) {
-      text.replace(pos, needle.size(), replacement);
-      pos += replacement.size();
-      any = true;
-    }
-    return any;
-  };
-  // Header temp copies first: their paths are distinct random names.
-  for (const auto &kv : processedHeaders) {
-    if (kv.first.empty() || kv.second.empty())
-      continue;
-    replaceAll(kv.second, kv.first);
-    llvm::SmallString<256> absHeader;
-    if (llvm::sys::fs::current_path(absHeader))
-      absHeader.clear();
-    llvm::sys::path::append(absHeader,
-                            llvm::sys::path::filename(kv.second));
-    replaceAll(std::string(absHeader.str()), kv.first);
-  }
-  std::string tempBase = llvm::sys::path::filename(tempC).str();
-  llvm::SmallString<256> absTemp;
-  if (llvm::sys::fs::current_path(absTemp))
-    absTemp.clear();
-  llvm::sys::path::append(absTemp, tempBase);
-  bool replaced = false;
-  for (const std::string &needle :
-       {tempC, tempBase, std::string(absTemp.str())})
-    if (replaceAll(needle, input))
-      replaced = true;
-  if (!replaced) {
-    *err = "dependency record does not name the lowered source";
-    return false;
-  }
-  std::ofstream out(depPath, std::ios::binary | std::ios::trunc);
-  out << text;
-  if (!out) {
-    *err = "cannot write dependency file";
-    return false;
-  }
-  return true;
-}
-
 int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
               llvm::raw_ostream &errs) {
   g_logEnabled = opts.logging;
   g_logLevel = logLevelFromString(opts.logLevel);
   DRIVER_LOG(CLOG_INFO, "c+ driver start: command=%s files=%zu",
              opts.command.c_str(), opts.inputs.size());
-  std::vector<std::string> inputs = opts.inputs;
-  if (inputs.empty() && !opts.input.empty())
-    inputs.push_back(opts.input);
+  std::vector<std::string> inputs = opts.inputs.empty()
+                                        ? std::vector<std::string>{opts.input}
+                                        : opts.inputs;
   JsonDiagRecord json;
   json.enabled = opts.diagnosticsFormat == "json";
   json.command = opts.command;
@@ -3359,34 +2437,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   // every human line the driver would print there moves to stderr instead. The
   // transcript a person sees is unchanged; only the stream differs.
   llvm::raw_ostream &human = json.enabled ? errs : os;
-  // Issue #1048: the record is part of the contract for every rejection, so a
-  // path that refuses the invocation records its diagnostic and finishes the
-  // record instead of returning bare.
-  auto reject = [&](const std::string &message) {
-    Diag d;
-    d.level = DiagLevel::Error;
-    d.message = message;
-    json.diagnostics.push_back(std::move(d));
-    return json.finish(1, os);
-  };
   if (inputs.empty()) {
-    // Issue #881: a link step may consist solely of object files/archives
-    // passed through extraArgs. Compile-only modes still need source input.
-    bool hasLinkInput = false;
-    for (const auto &a : opts.extraArgs) {
-      llvm::StringRef s(a);
-      if (s.ends_with(".a") || s.ends_with(".so") || s.ends_with(".dylib") ||
-          s.ends_with(".lib") || s.ends_with(".o") || s.ends_with(".obj") ||
-          s.ends_with(".tbd")) {
-        hasLinkInput = true;
-        break;
-      }
-    }
-    if (!hasLinkInput || opts.compileOnly || opts.assemblyOnly ||
-        opts.preprocessOnly || opts.command == "check") {
-      errs << "error: no input files\n";
-      return reject("no input files");
-    }
+    errs << "error: no input files\n";
+    return 1;
   }
   // A failed build must not leave a previous output at the target path
   // (issue #833). Disarmed on every successful build result below.
@@ -3405,10 +2458,6 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   std::string clang = findClangBinary();
   if (opts.target == TargetKind::Wasm32Wasi)
     clang = findWasmClangBinary();
-  // Linker driver for targets that cannot link with the compile backend: the
-  // wasm32-emscripten link runs through em++ (the emdawnwebgpu port needs a
-  // C++ link) even though every translation unit is compiled as C by emcc.
-  std::string targetLinker;
   // Validate the sanitizer selection before doing any work. Conflicts are
   // configuration errors, so they are diagnosed for every command, including
   // `check`. Never silently ignore an option or let an unsupported combination
@@ -3417,7 +2466,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   const std::string conflict = sanitizerConflict(san);
   if (!conflict.empty()) {
     errs << "error: unsupported sanitizer combination: " << conflict << "\n";
-    return reject("unsupported sanitizer combination: " + conflict);
+    return 1;
   }
   // wasm32-wasi: validate the target contract before any lowering or compile.
   std::string wasmSysroot;
@@ -3428,30 +2477,21 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
               "wasm32-wasi: the pinned WASI sysroot ships no sanitizer "
               "runtime; remove --sanitize/--no-sanitize or use the native "
               "target\n";
-      return reject("runtime sanitizers are not supported for target "
-                    "wasm32-wasi: the pinned WASI sysroot ships no sanitizer "
-                    "runtime; remove --sanitize/--no-sanitize or use the "
-                    "native target");
+      return 1;
     }
     if (opts.command == "run") {
       errs << "error: the `run` command is not supported for target "
               "wasm32-wasi; build the module with `c+ --target=wasm32-wasi` "
               "and run it under a WASI preview1 runtime (see "
               "tests/wasm/run.sh)\n";
-      return reject("the `run` command is not supported for target "
-                    "wasm32-wasi; build the module with "
-                    "`c+ --target=wasm32-wasi` and run it under a WASI "
-                    "preview1 runtime (see tests/wasm/run.sh)");
+      return 1;
     }
     if (opts.autoRuntime) {
       errs << "error: --auto-runtime is not supported for target wasm32-wasi: "
               "the pinned WASM C+ runtime does not provide the "
               "auto-runtime trap handler; runtime safety violations trap the "
               "module instead\n";
-      return reject("--auto-runtime is not supported for target wasm32-wasi: "
-                    "the pinned WASM C+ runtime does not provide the "
-                    "auto-runtime trap handler; runtime safety violations "
-                    "trap the module instead");
+      return 1;
     }
     wasmAssetDir = findWasmAssetDir();
     std::string sysrootErr;
@@ -3459,117 +2499,24 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     if (wasmSysroot.empty()) {
       errs << "error: target wasm32-wasi toolchain unavailable: " << sysrootErr
            << "\n";
-      return reject("target wasm32-wasi toolchain unavailable: " + sysrootErr);
+      return 1;
     }
     if (!clangSupportsWasm(clang)) {
       errs << "error: target wasm32-wasi requires a backend that accepts "
               "--target=wasm32-wasi with -mllvm -wasm-enable-sjlj; '"
            << clang << "' does not\n";
-      return reject("target wasm32-wasi requires a backend that accepts "
-                    "--target=wasm32-wasi with -mllvm -wasm-enable-sjlj; '" +
-                    clang + "' does not");
+      return 1;
     }
     std::string versionErr;
     if (!wasmBackendVersionCompatible(clang, &versionErr)) {
       errs << "error: " << versionErr << "\n";
-      return reject(versionErr);
+      return 1;
     }
     if (findWasmLinker(clang).empty()) {
       errs << "error: target wasm32-wasi requires the wasm-ld linker; install "
               "LLVM's lld package or put wasm-ld on PATH\n";
-      return reject("target wasm32-wasi requires the wasm-ld linker; install "
-                    "LLVM's lld package or put wasm-ld on PATH");
+      return 1;
     }
-  }
-  // wasm32-emscripten: validate the browser target contract, resolve emcc and
-  // em++ and check the SDL3 + emdawnwebgpu ports before any lowering.
-  if (opts.target == TargetKind::Wasm32Emscripten) {
-    if (opts.sanitizerExplicit && san != Sanitizer::None) {
-      errs << "error: runtime sanitizers are not supported for target "
-              "wasm32-emscripten: the Emscripten sysroot ships no sanitizer "
-              "runtime; remove --sanitize/--no-sanitize or use the native "
-              "target\n";
-      return reject("runtime sanitizers are not supported for target "
-                    "wasm32-emscripten: the Emscripten sysroot ships no "
-                    "sanitizer runtime; remove --sanitize/--no-sanitize or "
-                    "use the native target");
-    }
-    if (opts.command == "run") {
-      errs << "error: the `run` command is not supported for target "
-              "wasm32-emscripten; build with "
-              "`c+ --target=wasm32-emscripten` and open the generated HTML "
-              "(or run the emitted .js under node)\n";
-      return reject("the `run` command is not supported for target "
-                    "wasm32-emscripten; build with "
-                    "`c+ --target=wasm32-emscripten` and open the "
-                    "generated HTML (or run the emitted .js under node)");
-    }
-    if (opts.autoRuntime) {
-      errs << "error: --auto-runtime is not supported for target "
-              "wasm32-emscripten: the browser C+ runtime does not provide the "
-              "auto-runtime trap handler; runtime safety violations trap the "
-              "module instead\n";
-      return reject("--auto-runtime is not supported for target "
-                    "wasm32-emscripten: the browser C+ runtime does not "
-                    "provide the auto-runtime trap handler; runtime safety "
-                    "violations trap the module instead");
-    }
-    std::string emcc = findEmscriptenCompiler();
-    if (emcc.empty()) {
-      errs << "error: target wasm32-emscripten toolchain unavailable: emcc "
-              "was not found; install Emscripten >= "
-           << kEmscriptenMinMajor << "." << kEmscriptenMinMinor << "."
-           << kEmscriptenMinPatch
-           << ", put emcc/em++ on PATH, or set CPLUS_EMSCRIPTEN to the "
-              "emscripten directory\n";
-      return reject("target wasm32-emscripten toolchain unavailable: emcc "
-                    "was not found; install Emscripten >= " +
-                    std::to_string(kEmscriptenMinMajor) + "." +
-                    std::to_string(kEmscriptenMinMinor) + "." +
-                    std::to_string(kEmscriptenMinPatch) +
-                    ", put emcc/em++ on PATH, or set CPLUS_EMSCRIPTEN to the "
-                    "emscripten directory");
-    }
-    if (!fileExists(emcc)) {
-      errs << "error: target wasm32-emscripten toolchain unavailable: '" << emcc
-           << "' does not exist (set CPLUS_EMSCRIPTEN to the emscripten "
-              "directory or an emcc executable)\n";
-      return reject("target wasm32-emscripten toolchain unavailable: '" + emcc +
-                    "' does not exist (set CPLUS_EMSCRIPTEN to the emscripten "
-                    "directory or an emcc executable)");
-    }
-    std::string versionErr;
-    if (!emscriptenVersionCompatible(emcc, nullptr, &versionErr)) {
-      errs << "error: " << versionErr << "\n";
-      return reject(versionErr);
-    }
-    std::string emxx = emscriptenLinkerFor(emcc);
-    if (emxx.empty()) {
-      errs << "error: target wasm32-emscripten toolchain unavailable: em++ "
-              "was not found next to '"
-           << emcc << "'\n";
-      return reject("target wasm32-emscripten toolchain unavailable: em++ "
-                    "was not found next to '" + emcc + "'");
-    }
-    const std::string &ports = emscriptenPortList(emcc);
-    if (!emscriptenHasPort(ports, "sdl3")) {
-      errs << "error: target wasm32-emscripten requires the Emscripten SDL3 "
-              "port, which this toolchain ('"
-           << emcc << "') does not list in --show-ports\n";
-      return reject("target wasm32-emscripten requires the Emscripten SDL3 "
-                    "port, which this toolchain ('" + emcc +
-                    "') does not list in --show-ports");
-    }
-    if (!emscriptenHasPort(ports, "emdawnwebgpu")) {
-      errs << "error: target wasm32-emscripten requires the emdawnwebgpu port "
-              "for <webgpu/webgpu.h>, which this toolchain ('"
-           << emcc << "') does not list in --show-ports\n";
-      return reject("target wasm32-emscripten requires the emdawnwebgpu port "
-                    "for <webgpu/webgpu.h>, which this toolchain ('" + emcc +
-                    "') does not list in --show-ports");
-    }
-    clang = emcc;
-    targetLinker = emxx;
   }
   // Native arithmetic guards are suppressed when checkAstSafety's gate sees
   // the driver-selected Undefined sanitizer. A pass-through -fno-sanitize=
@@ -3579,9 +2526,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     errs << "error: pass-through flags disable the signed-integer-overflow "
             "sanitizer that C+ relies on to suppress native guards; remove "
             "'-fno-sanitize=undefined' or use --sanitize=none\n";
-    return reject("pass-through flags disable the signed-integer-overflow "
-                  "sanitizer that C+ relies on to suppress native guards; "
-                  "remove '-fno-sanitize=undefined' or use --sanitize=none");
+    return 1;
   }
   // STRICT never trusts an environment-supplied runtime library: a pass-through
   // runtime would strip every trap while `check` still reported a clean result.
@@ -3608,8 +2553,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
             std::string(env) != std::string(canonical.str())) {
           errs << "error: CPLUS_CONTRACT_PATH must name a canonical absolute "
                   "regular file in STRICT Safe mode\n";
-          return reject("CPLUS_CONTRACT_PATH must name a canonical absolute "
-                        "regular file in STRICT Safe mode");
+          return 1;
         }
       }
     }
@@ -3619,72 +2563,58 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   // a bounds-check helper to a no-op) from every other check. Reject the @
   // spelling explicitly with a clear diagnostic before the general allow-list.
   if (strictSafe) {
-    const char *responseFileErr =
-        "@response files are not allowed in STRICT Safe mode: clang expands "
-        "them after the C+ safety gates; pass flags directly instead";
     auto rejectResponseFile = [&](llvm::StringRef a) {
       if (a.starts_with("@")) {
-        errs << "error: " << responseFileErr << "\n";
+        errs << "error: @response files are not allowed in STRICT Safe mode: "
+                "clang expands them after the C+ safety gates; pass flags "
+                "directly instead\n";
         return true;
       }
       return false;
     };
-    for (const auto &a : opts.extraArgs) {
+    for (const auto &a : opts.extraArgs)
       if (rejectResponseFile(a))
-        return reject(responseFileErr);
-    }
+        return 1;
     // Clang expands any argv token beginning with '@', not just pass-through
     // flags. -o's value is forwarded verbatim to the backend, so `-o @rsp`
     // could otherwise smuggle -include/-Wl flags past every gate above.
     if (rejectResponseFile(opts.output))
-      return reject(responseFileErr);
+      return 1;
   }
   if (strictSafe && extraArgsChangeParse(opts.extraArgs)) {
     errs << "error: pass-through flags change how the C+ safety AST parses "
             "the program but are not forwarded to it (-include, -imacros, "
             "-isystem, -x/--language, -include-pch); STRICT would analyse a "
             "different program than it compiles\n";
-    return reject("pass-through flags change how the C+ safety AST parses "
-                  "the program but are not forwarded to it (-include, "
-                  "-imacros, -isystem, -x/--language, -include-pch); STRICT "
-                  "would analyse a different program than it compiles");
+    return 1;
   }
   if (strictSafe && extraArgsChangeLinker(opts.extraArgs)) {
     errs << "error: pass-through flags change the linker used by the build "
             "(--ld-path=); STRICT cannot verify a program linked by a "
             "replaced linker\n";
-    return reject("pass-through flags change the linker used by the build "
-                  "(--ld-path=); STRICT cannot verify a program linked by a "
-                  "replaced linker");
+    return 1;
   }
   if (strictSafe && extraArgsWeakenSanitizerAbort(opts.extraArgs)) {
     errs << "error: pass-through flags weaken sanitizer abort behaviour "
             "(-fsanitize-recover / -fno-sanitize-trap) that C+ relies on; "
             "remove them or use --sanitize=none\n";
-    return reject("pass-through flags weaken sanitizer abort behaviour "
-                  "(-fsanitize-recover / -fno-sanitize-trap) that C+ relies "
-                  "on; remove them or use --sanitize=none");
+    return 1;
   }
   if (strictSafe && extraArgsDisablePointerSanitizers(opts.extraArgs)) {
     errs << "error: pass-through flags disable bounds/null/alignment "
             "sanitizers that witness the C+ runtime checks\n";
-    return reject("pass-through flags disable bounds/null/alignment "
-                  "sanitizers that witness the C+ runtime checks");
+    return 1;
   }
   if (strictSafe && extraArgsWeakenSafetyWarnings(opts.extraArgs)) {
     errs << "error: pass-through flags downgrade a STRICT safety warning "
             "promoted to error (-Wno-error=<safety> / -Wno-<safety>)\n";
-    return reject("pass-through flags downgrade a STRICT safety warning "
-                  "promoted to error (-Wno-error=<safety> / -Wno-<safety>)");
+    return 1;
   }
   if (strictSafe && redefinesReservedCPlusMacro(opts.extraArgs)) {
     errs << "error: pass-through -D/-U redefines a reserved C+ gate macro "
             "(CPLUS*) or a compiler/runtime instrumentation helper; STRICT "
             "cannot verify a program whose safety helpers are replaced\n";
-    return reject("pass-through -D/-U redefines a reserved C+ gate macro "
-                  "(CPLUS*) or a compiler/runtime instrumentation helper; "
-                  "STRICT cannot verify a program whose safety helpers are "
-                  "replaced");
+    return 1;
   }
   // Catch-all: anything not on the conservative allow-list fails closed. This
   // is what stops unseen spellings (-Xclang injection, @response files,
@@ -3697,13 +2627,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
             "-U, -x, -Ofast, -Wno-* and long-form clang options (--ld-path=, "
             "--language=, --target=) are rejected because they can change "
             "the analysed program, the linker, or downgrade a gate\n";
-    return reject("pass-through flag outside the STRICT Safe allow-list "
-                  "(-I/-D/-std=/-isysroot/-O[0-3szg]/-W/-L/-l/-g/-pthread/...); "
-                  "flags such as -Xclang, @response, -include/-imacros/"
-                  "-isystem, -U, -x, -Ofast, -Wno-* and long-form clang "
-                  "options (--ld-path=, --language=, --target=) are rejected "
-                  "because they can change the analysed program, the linker, "
-                  "or downgrade a gate");
+    return 1;
   }
   // Capability probing compiles and runs a defect program. `check` must stay
   // a pure static-analysis command, so explicitly selected sanitizers are
@@ -3716,36 +2640,28 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
         errs << "error: sanitizer '" << entry.name
              << "' is not supported by the selected backend (" << clang
              << "); detected by a compile-and-run probe\n";
-        return reject("sanitizer '" + std::string(entry.name) +
-                      "' is not supported by the selected backend (" + clang +
-                      "); detected by a compile-and-run probe");
+        return 1;
       }
     }
   }
   std::string output = opts.output;
   if (output.empty() && !opts.preprocessOnly) {
-    if (opts.assemblyOnly)
-      output = defaultOutputName(inputs[0]) + ".s";
-    else if (opts.compileOnly)
+    if (opts.compileOnly)
       output = defaultOutputName(inputs[0]) + ".o";
-    else if (opts.target == TargetKind::Wasm32Wasi)
-      output = "a.wasm";
-    else if (opts.target == TargetKind::Wasm32Emscripten)
-      output = "a.html";
+    else if (opts.assemblyOnly)
+      output = defaultOutputName(inputs[0]) + ".s";
     else
-      output = "a.out";
+      output =
+          opts.target == TargetKind::Wasm32Wasi ? "a.wasm" : "a.out";
   }
   if (!opts.output.empty() && inputs.size() > 1 &&
       (opts.compileOnly || opts.assemblyOnly || opts.preprocessOnly)) {
     errs << "error: cannot specify -o with -c, -S or -E with multiple files\n";
-    return reject("cannot specify -o with -c, -S or -E with multiple files");
+    return 1;
   }
   std::vector<std::string> base = backendArgs(opts);
   if (opts.target == TargetKind::Wasm32Wasi)
     for (const auto &f : wasmBackendFlags(wasmSysroot, wasmAssetDir))
-      base.push_back(f);
-  if (opts.target == TargetKind::Wasm32Emscripten)
-    for (const auto &f : emscriptenBackendFlags())
       base.push_back(f);
   // `check` and `build` must feed the safety analyser the SAME gate tokens.
   // backendArgs() omits sanitizer flags for `check` (it only type-checks and
@@ -3798,8 +2714,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
                                              objPath)) {
         errs << "error: cannot create temporary object for runtime "
                 "instrumentation\n";
-        return reject("cannot create temporary object for runtime "
-                      "instrumentation");
+        return 1;
       }
       // Same POSIX-only restriction as writeFd above (clang-cl/MSVC CRT has
       // no S_IRUSR/S_IWUSR).
@@ -3817,24 +2732,13 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       // unused" warning into a hard error. The shared filter keeps the
       // compilation-affecting flags (-D/-I/-fsanitize=*) intact, and the
       // final link step still receives every original extraArgs verbatim.
-      // User -include/-imacros/-isystem injections belong to the app's
-      // translation units only; forwarding them here would compile the
-      // injected header into the runtime object as duplicate symbols.
-      std::vector<std::string> rtExtra = withoutLinkerFlags(opts.extraArgs);
-      for (size_t i = 0; i < rtExtra.size(); ++i) {
-        if (rtExtra[i] == "-include" || rtExtra[i] == "-imacros" ||
-            rtExtra[i] == "-isystem") {
-          if (i + 1 < rtExtra.size())
-            ++i;
-          continue;
-        }
-        rtArgs.push_back(rtExtra[i]);
-      }
+      for (const auto &a : withoutLinkerFlags(opts.extraArgs))
+        rtArgs.push_back(a);
       appendSafetyTail(rtArgs);
       if (runProgram(clang, rtArgs) != 0) {
         errs << "error: failed to compile instrumented C+ runtime\n";
         llvm::sys::fs::remove(objPath);
-        return reject("failed to compile instrumented C+ runtime");
+        return 1;
       }
       objects.push_back(std::string(objPath.str()));
       TempFile rtGuard;
@@ -3854,10 +2758,10 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     std::string localManifestErr;
     std::string fileOutput = output;
     if (opts.output.empty()) {
-      if (opts.assemblyOnly)
-        fileOutput = defaultOutputName(input) + ".s";
-      else if (opts.compileOnly)
+      if (opts.compileOnly)
         fileOutput = defaultOutputName(input) + ".o";
+      else if (opts.assemblyOnly)
+        fileOutput = defaultOutputName(input) + ".s";
     }
     clearExternalClasses();
     DiagnosticEngine diags;
@@ -3865,7 +2769,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     std::string source = readFile(input, &err);
     if (!err.empty()) {
       errs << "error: cannot read '" << input << "': " << err << "\n";
-      return reject("cannot read '" + input + "': " + err);
+      return 1;
     }
 
     std::vector<TempFile> headerGuards;
@@ -3891,36 +2795,18 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       }
       return false;
     };
-    // Issue #1049: the STL prelude used to be spliced into the C+ source as
-    // its own line, which shifted every later token line by one (diagnostic
-    // lines and the snippets read back for them pointed at the wrong line).
-    // The source keeps its line count: the position that used to receive the
-    // include is marked with a trailing comment, and the generated C gets the
-    // `#include` there with a `#line` resync.
-    static constexpr const char *kPreludeMarker =
-        "/*__cplus_stl_prelude_include__*/";
-    std::string preludeInclude;
-    unsigned preludeAfterLine = 0;
     if (opts.mode == Mode::Safe &&
         source.find("stdlib/cplus_stl/template_runtime.hp") ==
             std::string::npos &&
         (usesStlTemplates(source) || usesCplusStlHeader(source))) {
-      const std::string prelude = preprocessModernHeaders(
-          "#include \"stdlib/cplus_stl/template_runtime.hp\"\n", input, diags,
-          opts.mode, headerGuards, processedHeaders, headerState);
-      if (prelude.rfind("#include \"", 0) == 0)
-        preludeInclude = prelude;
-      // After the first `cplus/` line the prelude follows the header that
-      // line includes, so a macro override defined before it still wins.
       size_t incPos = source.find("cplus/");
-      if (incPos != std::string::npos) {
-        size_t lineEnd = source.find('\n', incPos);
-        size_t markAt = lineEnd == std::string::npos ? source.size() : lineEnd;
-        preludeAfterLine = static_cast<unsigned>(
-                               std::count(source.begin(), source.begin() + markAt,
-                                          '\n')) +
-                           1;
-        source.insert(markAt, std::string(" ") + kPreludeMarker);
+      size_t lineEnd =
+          incPos != std::string::npos ? source.find('\n', incPos) : std::string::npos;
+      if (lineEnd != std::string::npos) {
+        source.insert(lineEnd + 1,
+                      "#include \"stdlib/cplus_stl/template_runtime.hp\"\n");
+      } else {
+        source = "#include \"stdlib/cplus_stl/template_runtime.hp\"\n" + source;
       }
     }
     source = preprocessModernHeaders(source, input, diags, opts.mode,
@@ -3934,30 +2820,6 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     RewrittenSource rewritten;
     std::string loweredText = lowerUnit(source, input, diags, opts.mode, &ok,
                                         &rewritten, false, opts.strict);
-    if (!preludeInclude.empty()) {
-      size_t mark = loweredText.find(kPreludeMarker);
-      if (preludeAfterLine == 0 || mark == std::string::npos) {
-        loweredText = preludeInclude + loweredText;
-      } else {
-        size_t eraseFrom =
-            mark > 0 && loweredText[mark - 1] == ' ' ? mark - 1 : mark;
-        loweredText.erase(eraseFrom,
-                          mark + std::strlen(kPreludeMarker) - eraseFrom);
-        std::string escaped;
-        for (char c : input) {
-          if (c == '\\' || c == '"')
-            escaped += '\\';
-          escaped += c;
-        }
-        std::string resync = "#line " + std::to_string(preludeAfterLine + 1) +
-                             " \"" + escaped + "\"\n";
-        size_t lineEnd = loweredText.find('\n', eraseFrom);
-        if (lineEnd == std::string::npos)
-          loweredText += "\n" + preludeInclude + resync;
-        else
-          loweredText.insert(lineEnd + 1, preludeInclude + resync);
-      }
-    }
     if (textUsesSafeLibs(source) || textUsesSafeLibs(loweredText)) {
       needsSafeLibs = true;
     } else {
@@ -4011,9 +2873,6 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
                               const OwnershipSummary &s) {
         OwnershipSummary &dst = siblingSummaries[fn];
         dst.freesArgs.insert(s.freesArgs.begin(), s.freesArgs.end());
-        for (const auto &field : s.freesFields)
-          dst.freesFields[field.first].insert(field.second.begin(),
-                                              field.second.end());
         dst.borrowsArgs.insert(s.borrowsArgs.begin(), s.borrowsArgs.end());
         dst.takesOwnershipArgs.insert(s.takesOwnershipArgs.begin(),
                                       s.takesOwnershipArgs.end());
@@ -4026,18 +2885,8 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
         std::string sibling = readFile(inputs[j], &serr);
         if (!serr.empty())
           continue;
-        // The summary is extracted from lowered C: C+ syntax (auto, class,
-        // defer, ...) does not parse as C and would silently produce an empty
-        // map, hiding cross-TU effects (issue #929). Use a private diagnostic
-        // sink because the sibling is analysed on its own in this invocation.
-        DiagnosticEngine siblingDiags;
-        bool siblingOk = false;
-        std::string loweredSibling = lowerUnit(sibling, inputs[j], siblingDiags,
-                                               opts.mode, &siblingOk);
-        if (!siblingOk)
-          continue;
         for (const auto &kv :
-             extractOwnershipSummaries(loweredSibling, astArgs, inputs[j]))
+             extractOwnershipSummaries(sibling, astArgs, inputs[j]))
           mergeSummary(kv.first, kv.second);
       }
       for (const auto &a : opts.extraArgs) {
@@ -4298,7 +3147,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       llvm::SmallString<256> objPath;
       if (llvm::sys::fs::createTemporaryFile("cplus", ".o", objPath)) {
         errs << "error: cannot create a unique temporary object file\n";
-        return reject("cannot create a unique temporary object file");
+        return 1;
       }
       args.push_back("-c");
       args.push_back("-o");
@@ -4328,30 +3177,6 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       if (!wasmSysroot.empty())
         args.push_back("-ffile-prefix-map=" + wasmSysroot + "=wasi-sysroot");
     }
-    std::string depOutput;
-    if (opts.generateDeps) {
-      depOutput = opts.depFile;
-      if (depOutput.empty()) {
-        if (opts.compileOnly && !opts.assemblyOnly && !fileOutput.empty()) {
-          depOutput = defaultDepPath(fileOutput);
-        } else {
-          errs << "error: -MMD requires -MF <file> unless -c -o <object> is "
-                  "used\n";
-          return json.finish(1, os);
-        }
-      }
-      args.push_back("-MMD");
-      args.push_back("-MF");
-      args.push_back(depOutput);
-      // The backend compiles a temporary object, so name the rule's target
-      // explicitly: -MT if given, else the requested output, else the input.
-      std::string depRuleTarget =
-          !opts.depTarget.empty()
-              ? opts.depTarget
-              : (!fileOutput.empty() ? fileOutput : input);
-      args.push_back("-MT");
-      args.push_back(depRuleTarget);
-    }
     args.push_back(tempPath.str().str());
 
     if (opts.verbose) {
@@ -4366,24 +3191,14 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       DRIVER_LOG(CLOG_ERROR, "compile failed: %s rc=%d", input.c_str(), rc);
       return json.finish(rc, os);
     }
-    if (opts.generateDeps) {
-      std::string derr;
-      if (!rewriteDepFile(depOutput, tempPath.str().str(), input,
-                          processedHeaders, &derr)) {
-        errs << "error: cannot write dependency file '" << depOutput
-             << "': " << derr << "\n";
-        return json.finish(1, os);
-      }
-    }
-    if (opts.mode == Mode::Safe && opts.compileOnly && !opts.assemblyOnly &&
-        !fileOutput.empty() && outputCanHostSidecar(fileOutput)) {
-      // Emit the out-of-band ownership summary beside this TU's object so a
-      // separately compiled dependent TU can consume its effects.
+    if (opts.mode == Mode::Safe && opts.compileOnly && !output.empty()) {
+      // Emit the out-of-band ownership summary beside the object so a
+      // separately compiled dependent TU can consume this TU's effects.
       std::string serr;
       std::map<std::string, OwnershipSummary> ownSummaries =
-          extractOwnershipSummaries(loweredText, astArgs, input);
+          extractOwnershipSummaries(source, astArgs, input);
       if (!writeOwnershipSummarySidecar(
-              ownershipSummarySidecarPath(fileOutput), input, ownSummaries,
+              ownershipSummarySidecarPath(output), input, ownSummaries,
               &serr)) {
         errs << "error: cannot write ownership summary: " << serr << "\n";
         return json.finish(1, os);
@@ -4391,8 +3206,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       if (haveLocalManifest) {
         std::string ierr;
         if (!writeInterfaceManifestFile(
-                interfaceManifestPathForObject(fileOutput), localManifest,
-                &ierr)) {
+                interfaceManifestPathForObject(output), localManifest, &ierr)) {
           errs << "error: cannot write interface manifest: " << ierr << "\n";
           return json.finish(1, os);
         }
@@ -4421,28 +3235,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       return false;
     };
     for (const auto &a : opts.extraArgs) {
-      llvm::StringRef ar(a);
-      if (!(ar.ends_with(".o") || ar.ends_with(".obj"))) {
-        // Archives and shared libraries carry no C+ interface manifest, so
-        // STRICT cannot verify their ABI; reject them unless explicitly
-        // trusted, matching how a manifest-less object is treated.
-        if (ar.starts_with("-") || !isLinkInputPath(ar))
-          continue;
-        if (isTrustedObject(a)) {
-          if (opts.verbose)
-            human << "note: trusted legacy link input without manifest: " << a
-                  << "\n";
-          continue;
-        }
-        if (opts.strict) {
-          errs << "error: [CPLUS-ABI] UNKNOWN: link input '" << a
-               << "' has no C+ interface manifest; STRICT cannot establish "
-                  "cross-TU ABI compatibility (set CPLUS_TRUSTED_ABI_OBJECTS="
-               << a << " for a legacy or trusted archive)\n";
-          return json.finish(1, os);
-        }
+      if (!(llvm::StringRef(a).ends_with(".o") ||
+            llvm::StringRef(a).ends_with(".obj")))
         continue;
-      }
       std::string ipath = interfaceManifestPathForObject(a);
       if (!llvm::sys::fs::exists(ipath)) {
         if (isTrustedObject(a)) {
@@ -4534,47 +3329,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       linkArgs.push_back("-lm");
 #endif
   }
-  if (opts.target == TargetKind::Wasm32Emscripten) {
-    // The pinned wasm32-wasi runtime objects use the WASI ABI and cannot be
-    // linked into an emscripten module: build the C+ runtime with emcc for
-    // this link instead. The object is a build temporary like every other
-    // backend object, so no stale runtime can be picked up later.
-    std::string runtimeSrc = runtimeSourcePath();
-    if (runtimeSrc.empty()) {
-      errs << "error: C+ runtime source not found; cannot link the "
-              "wasm32-emscripten runtime\n";
-      return json.finish(1, os);
-    }
-    llvm::SmallString<256> rtObj;
-    if (llvm::sys::fs::createTemporaryFile("cplus_runtime_emscripten", ".o",
-                                           rtObj)) {
-      errs << "error: cannot create temporary object for the "
-              "wasm32-emscripten C+ runtime\n";
-      return json.finish(1, os);
-    }
-    TempFile rtGuard;
-    rtGuard.path = rtObj.str().str();
-    guards.push_back(std::move(rtGuard));
-    std::vector<std::string> rtArgs = withoutLinkerFlags(base);
-    rtArgs.push_back("-c");
-    rtArgs.push_back("-o");
-    rtArgs.push_back(rtObj.str().str());
-    rtArgs.push_back(runtimeSrc);
-    if (opts.verbose) {
-      human << "runtime: " << clang << "\n";
-      for (const auto &a : rtArgs)
-        human << "  " << a << "\n";
-    }
-    if (runProgram(clang, rtArgs) != 0) {
-      errs << "error: failed to compile the C+ runtime for "
-              "wasm32-emscripten\n";
-      return json.finish(1, os);
-    }
-    linkArgs.push_back(rtObj.str().str());
-    // C+ headers reserve a data stack and STL arenas; a browser module must be
-    // allowed to grow its memory past the default initial size.
-    linkArgs.push_back("-sALLOW_MEMORY_GROWTH=1");
-  } else if (opts.target == TargetKind::Wasm32Wasi) {
+  if (opts.target == TargetKind::Wasm32Wasi) {
     // wasm32-wasi links the pinned wasm runtime objects: the mmap shim (the
     // WASI sysroot has no usable mmap), the safe-libs shim when
     // `*_s` functions are lowered, and the C+ runtime itself.
@@ -4594,9 +3349,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   linkArgs.push_back(output);
 
   DRIVER_LOG(CLOG_INFO, "link %s", output.c_str());
-  const std::string linkDriver = targetLinker.empty() ? clang : targetLinker;
-  int rc = runProgram(linkDriver, linkArgs,
-                      json.enabled ? &json.backendLog : nullptr,
+  int rc = runProgram(clang, linkArgs, json.enabled ? &json.backendLog : nullptr,
                       &json.backendTruncated);
   if (rc != 0) {
     DRIVER_LOG(CLOG_ERROR, "link failed rc=%d", rc);

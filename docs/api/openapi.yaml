@@ -1316,10 +1316,10 @@ components:
             version:
               type: string
               description: Compiler release version reported by `c+ --version`.
-              examples: ["C+ 0.5.0-alpha"]
+              examples: ["C+ 0.4.0-alpha"]
             language_version:
               type: string
-              examples: ["C+ 0.5.0-alpha"]
+              examples: ["C+ 0.4.0-alpha"]
             git_sha:
               type: [string, "null"]
               pattern: "^[0-9a-f]{7,40}$"
@@ -1822,8 +1822,8 @@ components:
           limits_only: false
         toolchain:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: "2cb5ca7e"
             build_id: null
           backend:
@@ -1876,8 +1876,8 @@ components:
           limits_only: false
         toolchain:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: "2cb5ca7e"
             build_id: null
           backend:
@@ -1937,8 +1937,8 @@ components:
           sanitizer_probe_executed: false
         toolchain:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: "2cb5ca7e"
             build_id: null
           backend:
@@ -1993,8 +1993,8 @@ components:
           truncated: false
         toolchain:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: "2cb5ca7e"
             build_id: null
           backend:
@@ -2039,8 +2039,8 @@ components:
         artifact: null
         toolchain:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: "2cb5ca7e"
             build_id: null
           backend:
@@ -2098,8 +2098,8 @@ components:
             truncated: false
           toolchain:
             compiler:
-              version: "C+ 0.5.0-alpha"
-              language_version: "C+ 0.5.0-alpha"
+              version: "C+ 0.4.0-alpha"
+              language_version: "C+ 0.4.0-alpha"
               git_sha: "2cb5ca7e"
               build_id: null
             backend:
@@ -2144,8 +2144,8 @@ components:
             ambient_env: none
         toolchain:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: "2cb5ca7e"
             build_id: null
           backend:
@@ -2203,8 +2203,8 @@ components:
             truncated: false
           toolchain:
             compiler:
-              version: "C+ 0.5.0-alpha"
-              language_version: "C+ 0.5.0-alpha"
+              version: "C+ 0.4.0-alpha"
+              language_version: "C+ 0.4.0-alpha"
               git_sha: "2cb5ca7e"
               build_id: null
             backend:
@@ -2245,8 +2245,8 @@ components:
           isolation: none_compile_only
         toolchain:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: "2cb5ca7e"
             build_id: null
           backend:
@@ -2305,8 +2305,8 @@ components:
             truncated: false
           toolchain:
             compiler:
-              version: "C+ 0.5.0-alpha"
-              language_version: "C+ 0.5.0-alpha"
+              version: "C+ 0.4.0-alpha"
+              language_version: "C+ 0.4.0-alpha"
               git_sha: null
               build_id: null
             backend:
@@ -2353,8 +2353,8 @@ components:
             process_group: isolated
         toolchain:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: null
             build_id: null
           backend:
@@ -2418,8 +2418,8 @@ components:
           contract_sha256: 5b1e0e7f6a4d3c2b1a0918273645f5e4d3c2b1a0918273645f5e4d3c2b1a09
         compiler:
           compiler:
-            version: "C+ 0.5.0-alpha"
-            language_version: "C+ 0.5.0-alpha"
+            version: "C+ 0.4.0-alpha"
+            language_version: "C+ 0.4.0-alpha"
             git_sha: "2cb5ca7e"
             build_id: null
           backend:

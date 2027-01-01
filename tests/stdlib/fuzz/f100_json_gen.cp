@@ -117,7 +117,7 @@ static int f089_kind(json_view *v) {
 }
 
 int main(void) {
-    Error f089_err = Error();
+    error f089_err = error();
     unsigned long long f089_state = F089_SEED;
     unsigned long long f089_digest = 1469598103934665603ULL;
     char f089_hex[32];

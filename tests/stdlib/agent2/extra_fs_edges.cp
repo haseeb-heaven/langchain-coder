@@ -103,7 +103,7 @@ static int x_count_tmp(const char *prefix) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     char pidtag[32], prefix[64];
     char p1[256], p2[256], p3[256], p4[256], p5[256];
     char longpath[PATH_MAX + 128];

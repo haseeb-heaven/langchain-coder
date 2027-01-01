@@ -173,7 +173,7 @@ static void family_null_arg(int base) {
             snprintf(name, sizeof(name), "null_%03d", i);
             emit(base + i, "http_sink_write", name, "REFUSED", sent_ok, 1, ok);
         } else {
-            Error e = Error();
+            error e = error();
             http_client client = http_client(&e);
             int rc, ok, sent_ok, mode;
             const char *url = "http://127.0.0.1:1/offline";
@@ -443,7 +443,7 @@ static void family_header_line(int base) {
     int i;
     for (i = 0; i < 100; i++) {
         http_headers hh = http_headers();
-        Error e = Error();
+        error e = error();
         const char *line;
         size_t len;
         int rc, ok, sent_ok, is_null = (i % 7 == 0);
@@ -492,7 +492,7 @@ static void family_header_line(int base) {
 static void family_net_invalid(int base) {
     int i;
     for (i = 0; i < 100; i++) {
-        Error e = Error();
+        error e = error();
         int fd, mode, expect_cat = STDLIB_CATEGORY_OK, got, ok, sent_ok;
         char name[32];
         const char *api;
@@ -698,7 +698,7 @@ static void family_http_stream(int base, const HttpCase *tbl, int ntbl,
         size_t cap, got_n, expect_n;
         int sp[2], got, ok, sent_ok;
         connection cx;
-        Error e = Error();
+        error e = error();
         char name[40];
 
         fill(g_msg, sizeof(g_msg));
@@ -754,7 +754,7 @@ static void family_http_stream(int base, const HttpCase *tbl, int ntbl,
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     http global_http = http(&err);
     CURLU *uctrl = curl_url();
     CURLUcode rc;

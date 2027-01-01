@@ -113,45 +113,6 @@ UNSAFE = [
               "return 0; }\n",
         "stale pointer",
     ),
-    (
-        "struct_copy_use_after_free",
-        "#include <stdlib.h>\n#include <stdio.h>\n"
-        "struct S { int *p; };\n"
-        "int main(void) {\n"
-        "  struct S a;\n"
-        "  a.p = (int *)malloc(sizeof(int));\n"
-        "  *a.p = 7;\n"
-        "  struct S b = a;\n"
-        "  free(a.p);\n"
-        "  printf(\"%d\\n\", *b.p);\n"
-        "  return 0;\n"
-        "}\n",
-        "stale pointer",
-    ),
-    (
-        "struct_copy_double_release",
-        STD + "struct S { int *p; };\n"
-              "int main(void) { struct S a; a.p = malloc(sizeof(int)); "
-              "if (!a.p) return 1; struct S b = a; free(b.p); free(a.p); "
-              "return 0; }\n",
-        "double release",
-    ),
-    (
-        "struct_copy_assign_use_after_free",
-        STD + "struct S { int *p; };\n"
-              "int main(void) { struct S a; struct S b; "
-              "a.p = malloc(sizeof(int)); if (!a.p) return 1; "
-              "b = a; free(b.p); return *a.p; }\n",
-        "stale pointer",
-    ),
-    (
-        "struct_copy_nested_use_after_free",
-        STD + "struct Inner { int *p; };\nstruct Outer { struct Inner in; };\n"
-              "int main(void) { struct Outer o; "
-              "o.in.p = malloc(sizeof(int)); if (!o.in.p) return 1; "
-              "struct Outer c = o; free(c.in.p); return *o.in.p; }\n",
-        "stale pointer",
-    ),
 ]
 
 SAFE = [
@@ -210,24 +171,6 @@ SAFE = [
               "printf(\"%d\\n\", *p); free(p); return 0; }\n",
         "SHADOW_OK",
     ),
-    (
-        "struct_copy_use_both_before_free_ok",
-        STD + "struct S { int *p; };\n"
-              "int main(void) { struct S a; "
-              "a.p = malloc(sizeof(int)); if (!a.p) return 1; *a.p = 7; "
-              "struct S b = a; *b.p = 11; "
-              "int v = *a.p; free(a.p); return v == 11 ? 0 : 1; }\n",
-        "STRUCT_COPY_OK",
-    ),
-    (
-        "struct_copy_assign_use_both_before_free_ok",
-        STD + "struct S { int *p; };\n"
-              "int main(void) { struct S a; struct S b; "
-              "a.p = malloc(sizeof(int)); if (!a.p) return 1; *a.p = 3; "
-              "b = a; *a.p = 5; int v = *b.p; free(b.p); "
-              "return v == 5 ? 0 : 1; }\n",
-        "STRUCT_ASSIGN_OK",
-    ),
 ]
 
 
@@ -251,15 +194,6 @@ def main():
             f"rc={rc} want={want!r} found={want in combined} "
             f"diag={combined.splitlines()[:2]}",
         )
-
-    struct_path = os.path.join(CASE_DIR, "struct_copy_use_after_free.c")
-    rc, out, err = run([BIN, "check", "--strict", struct_path])
-    combined = (out + err).strip()
-    record(
-        "struct_copy_use_after_free_strict",
-        rc != 0 and "stale pointer" in combined,
-        f"rc={rc} strict_diag={'stale pointer' in combined}",
-    )
 
     for name, src, marker in SAFE:
         path = os.path.join(CASE_DIR, name + ".c")

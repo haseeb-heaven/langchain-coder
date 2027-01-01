@@ -133,7 +133,7 @@ static int all_bytes(const void *p, size_t n, unsigned char v) {
 
 /* 0: invalid size / alignment / NULL vtable dispatch must all refuse. */
 static void f_alloc_invalid(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_allocator A = stdlib_heap_allocator();
     void *p = (void *)0;
     int v = (int)(s->a % 7ULL);
@@ -150,7 +150,7 @@ static void f_alloc_invalid(struct case_spec *s, struct case_result *r) {
 
 /* 1: FINDING F-ALIGN-01 -- default allocator silently ignores over-alignment. */
 static void f_align_over(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     size_t align = (size_t)1 << (6u + (unsigned)(s->a % 11ULL)); /* 64..65536 */
     int k, bad = 0, got = 0;
     for (k = 0; k < 8; ++k) {
@@ -167,7 +167,7 @@ static void f_align_over(struct case_spec *s, struct case_result *r) {
 
 /* 2: arena invalid arguments must refuse, including SIZE_MAX block size. */
 static void f_arena_invalid(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     void *p = (void *)0;
     int v = (int)(s->a % 8ULL);
@@ -197,7 +197,7 @@ static void f_arena_invalid(struct case_spec *s, struct case_result *r) {
 
 /* 3: stale arena handles after reset/destroy must be rejected. */
 static void f_arena_stale(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     stdlib_arena_handle h;
     int v = (int)(s->a % 4ULL);
@@ -224,7 +224,7 @@ static void f_arena_stale(struct case_spec *s, struct case_result *r) {
 
 /* 4: caller buffer + mmap PROT_NONE guard page: no write past the buffer. */
 static void f_arena_guard(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     long ps = sysconf(_SC_PAGESIZE);
     size_t page = (size_t)ps;
     unsigned char *region;
@@ -255,7 +255,7 @@ static void f_arena_guard(struct case_spec *s, struct case_result *r) {
 
 /* 5: valid top-of-stack realloc grow/shrink keeps neighbour canary intact. */
 static void f_arena_realloc_top(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned char *base;
     unsigned char *nb;
@@ -277,7 +277,7 @@ static void f_arena_realloc_top(struct case_spec *s, struct case_result *r) {
 /* 6: FINDING F-ARENA-02 -- forged old_size aliases a non-top block with the
  *    top cursor, or drives an unbounded memcpy. */
 static void f_arena_realloc_forged(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned char *p;
     unsigned char *q;
@@ -305,7 +305,7 @@ static void f_arena_realloc_forged(struct case_spec *s, struct case_result *r) {
 
 /* 7: pool foreign-pointer free: other pool / stack / managed / wild. */
 static void f_pool_foreign(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_mem_pool pa, pb;
     void *sa;
     void *stack_obj;
@@ -330,7 +330,7 @@ static void f_pool_foreign(struct case_spec *s, struct case_result *r) {
 
 /* 8: double free / misaligned slot free must be refused. */
 static void f_pool_doublefree(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_mem_pool p;
     void *slot;
     int v = (int)(s->a % 3ULL);
@@ -352,7 +352,7 @@ static void f_pool_doublefree(struct case_spec *s, struct case_result *r) {
 
 /* 9: FINDING F-POOL-01 -- raw slab-size overflow wraps the bounds check. */
 static void f_pool_slab_ovf(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_mem_pool p;
     size_t per = (size_t)0x78787878787878cULL; /* slot_size=1, stride=33 */
     (void)s;
@@ -364,7 +364,7 @@ static void f_pool_slab_ovf(struct case_spec *s, struct case_result *r) {
 
 /* 10: FINDING F-POOL-02 -- slot_pool_init slot_size*capacity overflow. */
 static void f_pool_slot_ovf(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_slot_pool sp;
     stdlib_slot_ref ref;
     size_t ss;
@@ -378,7 +378,7 @@ static void f_pool_slot_ovf(struct case_spec *s, struct case_result *r) {
 
 /* 11: slot_ref stale get/free after free and after pool destroy. */
 static void f_slotref_stale(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_slot_pool sp;
     stdlib_slot_ref ref, copy;
     void *p;
@@ -408,7 +408,7 @@ static void f_slotref_stale(struct case_spec *s, struct case_result *r) {
 
 /* 12: legitimate slot-pool growth keeps handles and canary valid. */
 static void f_slotref_grow(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_slot_pool sp;
     stdlib_slot_ref r0, ri;
     unsigned char *p0;
@@ -427,7 +427,7 @@ static void f_slotref_grow(struct case_spec *s, struct case_result *r) {
 
 /* 13: datastack invalid arguments and zero-size init must refuse. */
 static void f_ds_invalid(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     void *p = (void *)0;
     int rc = STDLIB_OK;
@@ -455,7 +455,7 @@ static void f_ds_invalid(struct case_spec *s, struct case_result *r) {
 
 /* 14: VM reserve exhaustion / commit beyond capacity must refuse. */
 static void f_ds_vm_exhaust(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     int v = (int)(s->a % 3ULL);
     int rc;
@@ -477,7 +477,7 @@ static void f_ds_vm_exhaust(struct case_spec *s, struct case_result *r) {
 
 /* 15: FINDING F-DS-01 -- forged old_size on non-top realloc memcpy's it. */
 static void f_ds_realloc_forged(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     unsigned char *p;
     void *q;
@@ -497,7 +497,7 @@ static void f_ds_realloc_forged(struct case_spec *s, struct case_result *r) {
 /* 16: nested scratch scopes, including out-of-order leave; live prefix must
  *     keep its canary. */
 static void f_ds_scope(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     stdlib_scratch_mark m1, m2;
     unsigned char *p1;
@@ -523,7 +523,7 @@ static void f_ds_scope(struct case_spec *s, struct case_result *r) {
 
 /* 17: FINDING F-DS-02 -- forged release size rewinds top over a live block. */
 static void f_ds_release_forged(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     unsigned char *p1;
     unsigned char *p2;
@@ -546,7 +546,7 @@ static void f_ds_release_forged(struct case_spec *s, struct case_result *r) {
 
 /* 18: stale scratch mark after destroy must be ignored (generation guard). */
 static void f_ds_stale_mark(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     stdlib_scratch_mark m;
     (void)s;
@@ -562,7 +562,7 @@ static void f_ds_stale_mark(struct case_spec *s, struct case_result *r) {
 
 /* 19: FINDING F-ALIGN-01b -- default realloc also ignores over-alignment. */
 static void f_alloc_realign(struct case_spec *s, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     size_t align = (size_t)1 << (8u + (unsigned)(s->a % 9ULL)); /* 256..65536 */
     int k, bad = 0, got = 0;
     for (k = 0; k < 8; ++k) {

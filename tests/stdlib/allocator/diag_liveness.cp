@@ -53,7 +53,7 @@ static void dl_live_to_dead(void) {
     void *dl_old = dl_p;
     unsigned long long dl_g = stdlib_alloc_generation(dl_p);
     size_t dl_n = 1;
-    Error dl_err;
+    error dl_err;
 
     error_reset(&dl_err);
     dl_check("lv_live_state",
@@ -79,7 +79,7 @@ static void dl_live_to_dead(void) {
 static void dl_untracked_refusal(void) {
     void *dl_u = (void *)dl_untracked_storage;
     size_t dl_n = 1;
-    Error dl_err;
+    error dl_err;
     stdlib_telemetry_stats dl_tm0;
     stdlib_telemetry_stats dl_tm1;
 
@@ -139,7 +139,7 @@ static void dl_ownership_transfer(void) {
     void *dl_dst = NULL;
     void *dl_bad_src = (void *)dl_untracked_storage;
     unsigned long long dl_g = stdlib_alloc_generation(dl_src);
-    Error dl_err;
+    error dl_err;
 
     error_reset(&dl_err);
     dl_check("lv_transfer_ok",

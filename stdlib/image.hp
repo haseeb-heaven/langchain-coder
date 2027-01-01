@@ -27,7 +27,7 @@ class image {
 
     /* A NULL path yields an empty image without recording an error; the
      * from-pixels / from-memory helpers fill it in afterwards. */
-    image(const char *path, int desired_channels, Error *err) {
+    image(const char *path, int desired_channels, error *err) {
         do {
             error_reset(err);
             this->pixels = NULL;
@@ -88,7 +88,7 @@ class image {
                                   (size_t)this->channels_in_use;
     }
 
-    int write_png(const char *path, Error *err) {
+    int write_png(const char *path, error *err) {
         error_reset(err);
         if (path == NULL) {
             error_fail(err, CPLUS_EXIT_IO, "image::write_png: null path");
@@ -111,7 +111,7 @@ class image {
         return STDLIB_OK;
     }
 
-    int write_bmp(const char *path, Error *err) {
+    int write_bmp(const char *path, error *err) {
         error_reset(err);
         if (path == NULL) {
             error_fail(err, CPLUS_EXIT_IO, "image::write_bmp: null path");
@@ -144,7 +144,7 @@ class image {
  * memory that image_drop can release.  An image is move-only: transfer it
  * with cplus_move instead of copying the struct. */
 static inline image image_from_pixels(const unsigned char *source, int width,
-                                      int height, int channels, Error *err) {
+                                      int height, int channels, error *err) {
     image out = image(NULL, 0, err);
     size_t total;
     error_reset(err);
@@ -174,7 +174,7 @@ static inline image image_from_pixels(const unsigned char *source, int width,
 
 /* Decodes from a caller-owned buffer; the buffer is not retained. */
 static inline image image_from_memory(const unsigned char *data, int size,
-                                      int desired_channels, Error *err) {
+                                      int desired_channels, error *err) {
     image out = image(NULL, 0, err);
     error_reset(err);
     if (desired_channels < 0 || desired_channels > 4) {

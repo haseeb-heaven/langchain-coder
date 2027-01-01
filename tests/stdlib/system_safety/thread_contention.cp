@@ -94,7 +94,7 @@ static void *ct_once_worker(void *arg) {
 }
 
 int main(void) {
-    Error ct_err = Error();
+    error ct_err = error();
     pthread_t ct_raw[CT_WORKERS];
     pthread_t ct_yraw[CT_YIELDERS];
     int started = 0;

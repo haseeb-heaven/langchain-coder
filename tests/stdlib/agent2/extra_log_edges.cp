@@ -114,7 +114,7 @@ struct ex_call {
 
 /* Invoke one sink method with errno zeroed immediately before the call. */
 static struct ex_call ex_invoke(log_sink *sink, int kind, const char *msg,
-                                Error *err) {
+                                error *err) {
     struct ex_call out;
     errno = 0;
     if (kind == 0)
@@ -133,7 +133,7 @@ static struct ex_call ex_invoke(log_sink *sink, int kind, const char *msg,
 }
 
 int main(void) {
-    Error ex_err = Error();
+    error ex_err = error();
     char ex_path[128];
     char ex_msg[4096];
     char ex_longkey[700];

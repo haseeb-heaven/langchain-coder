@@ -136,7 +136,7 @@ class loop {
     int initialized;
     stdlib_async_token *token;
 
-    loop(Error *err) {
+    loop(error *err) {
         error_reset(err);
         this->initialized = 0;
         this->token = NULL;
@@ -167,7 +167,7 @@ class loop {
         return &this->native_loop;
     }
 
-    int run(int mode, Error *err) {
+    int run(int mode, error *err) {
         int rc;
         stdlib_async_token *tok;
         error_reset(err);
@@ -264,7 +264,7 @@ class timer {
     int initialized;
 
     /* Takes the native loop: a constructor must not use `->`. */
-    timer(uv_loop_t *owner_loop, Error *err) {
+    timer(uv_loop_t *owner_loop, error *err) {
         stdlib_async_token *tok;
         uv_timer_t *handle;
         stdlib_async_timer_rec *record;
@@ -309,7 +309,7 @@ class timer {
 
     /* repeat_ms of 0 fires once; user is reachable as handle->data. */
     int start(uv_timer_cb callback, unsigned long long timeout_ms,
-              unsigned long long repeat_ms, void *user, Error *err) {
+              unsigned long long repeat_ms, void *user, error *err) {
         error_reset(err);
         if (!this->valid() || callback == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "timer::start: invalid timer");
@@ -324,7 +324,7 @@ class timer {
         return STDLIB_OK;
     }
 
-    int stop(Error *err) {
+    int stop(error *err) {
         error_reset(err);
         if (!this->valid()) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "timer::stop: invalid timer");
@@ -375,7 +375,7 @@ class timer {
 
 /* Reads at most size bytes of path into the caller's buffer; byte count or -1. */
 static inline long long read_file(loop *owner, const char *path, char *buf,
-                                  size_t size, Error *err) {
+                                  size_t size, error *err) {
     uv_fs_t req;
     uv_file fd;
     long long read = -1;

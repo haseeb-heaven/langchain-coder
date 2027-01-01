@@ -2,7 +2,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 CC=${CPLUS_CLANG:-clang}
-OUT=${CPLUS_LIBC_OUT:-"$ROOT/build/libc"}
+OUT="$ROOT/build/libc"
 mkdir -p "$OUT"
 CFLAGS="-O2 -Wall -Wextra -pedantic -std=c99 -fno-builtin-fmax -fno-builtin-fmin -fno-builtin-fmaxf -fno-builtin-fminf -fno-builtin-fmaxl -fno-builtin-fminl -I$ROOT/libc -I$ROOT/libc/include -I$ROOT/libc/install-include"
 

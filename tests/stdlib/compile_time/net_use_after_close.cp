@@ -8,7 +8,7 @@
 #include "stdlib/net.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     char buf[8];
 
     connection c = connection_borrow(7);

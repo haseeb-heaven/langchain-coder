@@ -10,7 +10,7 @@
 #include "stdlib/time.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int value = 0;
 
     vector v = vector();

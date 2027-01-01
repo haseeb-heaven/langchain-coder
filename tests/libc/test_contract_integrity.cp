@@ -171,7 +171,7 @@ static void buf_free(struct buf *b) {
  * native_read() helper advances by strlen(), which is unsafe for files that
  * contain no embedded NUL (all command output and our JSON/text fixtures). */
 static long read_text_file(const char *path, char *buf, size_t cap) {
-    Error e = Error();
+    error e = error();
     file f = file(path, "r");
     FILE *stream;
     long size;
@@ -201,7 +201,7 @@ static char *read_file_alloc(const char *path) {
 }
 
 static int append_text(const char *path, const char *text) {
-    Error e = Error();
+    error e = error();
     file f = file(path, "a");
     if (!f.is_open())
         return -1;
@@ -268,7 +268,7 @@ static void find_repo(char *out, size_t cap, const char *override) {
         return;
     }
     for (;;) {
-        Error e = Error();
+        error e = error();
         file f;
         snprintf(probe, sizeof(probe), "%s/libc/contracts/contracts.json", cwd);
         f = file(probe, "r");
@@ -1228,7 +1228,7 @@ static int inline_validate(void) {
                 const char *rel = yyjson_get_str(yyjson_obj_get(fn, C17_KEYS[c]));
                 snprintf(buf, sizeof(buf), "%s/%s", g_tmp, rel);
                 {
-                    Error e = Error();
+                    error e = error();
                     file f = file(buf, "r");
                     if (!f.is_open()) {
                         rc = vfail("c17_contracts.json functions[%zu]: %s path "
@@ -1631,7 +1631,7 @@ static void parse_compiled_symbols(void) {
 static void cross_check_repository(void) {
     char path[4096];
     char *text;
-    Error e = Error();
+    error e = error();
     json doc;
     json_view root;
     json_view fns;
@@ -1713,7 +1713,7 @@ static void cross_check_repository(void) {
             json_view q = item.member(f == 0 ? "source" : "test");
             if (q.valid() && q.get_string(&rel, &e) == STDLIB_OK && rel &&
                 rel[0]) {
-                Error fe = Error();
+                error fe = error();
                 file ff;
                 snprintf(path, sizeof(path), "%s/%s", g_repo, rel);
                 ff = file(path, "r");
@@ -1742,7 +1742,7 @@ static void cross_check_repository(void) {
 
     /* Compiled symbols from the hardened libc archive */
     {
-        Error fe = Error();
+        error fe = error();
         file lib;
         snprintf(path, sizeof(path), "%s/build/libc/libcplus_hardened.a", g_repo);
         lib = file(path, "r");

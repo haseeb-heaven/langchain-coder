@@ -4,7 +4,7 @@
 #include "stdlib/mempool.hp"
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_mem_pool p;
     stdlib_pool_handle old_h;
     stdlib_pool_handle new_h;

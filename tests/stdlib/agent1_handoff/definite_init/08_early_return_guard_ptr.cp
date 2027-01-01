@@ -8,10 +8,10 @@
 int g_condition;
 
 int probe(void) {
-    Error *slot;
+    error *slot;
     int ready;
     if (g_condition) {
-        slot = (Error *)cplus_alloc(sizeof(Error));
+        slot = (error *)cplus_alloc(sizeof(error));
         ready = 1;
         return slot->failed; /* early return on the initialized path */
     }

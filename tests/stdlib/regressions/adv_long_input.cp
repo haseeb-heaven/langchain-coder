@@ -61,7 +61,7 @@ static FILE *ali_open_text(const char *ali_text, int ali_len) {
 /* ------------------------------------------------------------------ *
  * 1. 4096-byte numeric token into the small io.hp token buffer.
  * ------------------------------------------------------------------ */
-static void ali_case_token_4096(Error *ali_err) {
+static void ali_case_token_4096(error *ali_err) {
     FILE *ali_saved = stdin;
     int aib_st = 0;
     int aib_v = 0;
@@ -91,7 +91,7 @@ static void ali_case_token_4096(Error *ali_err) {
  * 2. 4096-byte numeric token into read_int / read_long: rejected, the
  *    destination is untouched, and the next token is read exactly.
  * ------------------------------------------------------------------ */
-static void ali_case_numeric_4096(Error *ali_err) {
+static void ali_case_numeric_4096(error *ali_err) {
     FILE *ali_saved = stdin;
     int aib_st = 0;
     int aib_iv = 0x12345678;
@@ -206,7 +206,7 @@ static void ali_case_token_4095(void) {
  * 5. INT_MIN/INT_MAX accepted; one past either end rejected; valid
  *    input immediately after each rejection stays aligned.
  * ------------------------------------------------------------------ */
-static void ali_case_int_limits(Error *ali_err) {
+static void ali_case_int_limits(error *ali_err) {
     FILE *ali_saved = stdin;
     int aib_st = 0;
     int aib_v = 0x0badf00d;
@@ -236,7 +236,7 @@ static void ali_case_int_limits(Error *ali_err) {
  * 6. LONG_MIN/LONG_MAX and UINT64_MAX/SIZE_MAX decimal tokens into
  *    read_long: limits accepted, anything above LLONG_MAX rejected.
  * ------------------------------------------------------------------ */
-static void ali_case_long_limits(Error *ali_err) {
+static void ali_case_long_limits(error *ali_err) {
     FILE *ali_saved = stdin;
     int aib_st = 0;
     long aib_v = 0x0badf00dL;
@@ -286,7 +286,7 @@ static void ali_case_long_limits(Error *ali_err) {
  * 7. Repeated malformed tokens: fail, fail, ok, fail, ok.  The stream
  *    must stay aligned across every rejection.
  * ------------------------------------------------------------------ */
-static void ali_case_repeated_malformed(Error *ali_err) {
+static void ali_case_repeated_malformed(error *ali_err) {
     FILE *ali_saved = stdin;
     int aib_st = 0;
     int aib_v = 0x0badf00d;
@@ -316,7 +316,7 @@ static void ali_case_repeated_malformed(Error *ali_err) {
 /* ------------------------------------------------------------------ *
  * 8. A long *but valid* numeric token (leading zeros) must be accepted.
  * ------------------------------------------------------------------ */
-static void ali_case_valid_long_token(Error *ali_err) {
+static void ali_case_valid_long_token(error *ali_err) {
     FILE *ali_saved = stdin;
     int aib_st = 0;
     int aib_v = 0;
@@ -334,7 +334,7 @@ static void ali_case_valid_long_token(Error *ali_err) {
  * 9. 4096-byte LINE truncation in io.hp::read_line and file::read_line.
  *    The remainder must be drained so the following record is readable.
  * ------------------------------------------------------------------ */
-static void ali_case_line_truncation(Error *ali_err) {
+static void ali_case_line_truncation(error *ali_err) {
     FILE *ali_saved = stdin;
     int aib_st = 0;
 
@@ -417,7 +417,7 @@ static void ali_case_line_truncation(Error *ali_err) {
  * 10. Truncation at physical EOF (no delimiter at all): the reader must
  *     report truncation (or EOF) and never loop or overrun the buffer.
  * ------------------------------------------------------------------ */
-static void ali_case_eof_truncation(Error *ali_err) {
+static void ali_case_eof_truncation(error *ali_err) {
     FILE *ali_saved = stdin;
     int aib_st = 0;
 
@@ -450,7 +450,7 @@ static void ali_case_eof_truncation(Error *ali_err) {
 }
 
 int main(void) {
-    Error ali_err = Error();
+    error ali_err = error();
     stdlib_set_error_callback(NULL);
 
     ali_case_token_4096(&ali_err);

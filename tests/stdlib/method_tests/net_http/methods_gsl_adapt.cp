@@ -25,7 +25,7 @@ static void mt_report(const char *method, int ok) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     signed char i8 = 0;
     unsigned char u8 = 0u;
     short i16 = 0;

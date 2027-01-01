@@ -103,7 +103,7 @@ static int f090_expected_ok(int type, int getter) {
 }
 
 int main(void) {
-    Error f090_err = Error();
+    error f090_err = error();
     unsigned long long f090_state = F090_SEED;
     unsigned long long f090_digest = 1469598103934665603ULL;
     char f090_hex[32];
@@ -205,9 +205,9 @@ int main(void) {
             if (iv != 55 || bv != 66 || dv != 77.0 || sv != (const char *)0)
                 ok = 0;
             /* NULL error pointer still enforces the type contract. */
-            if (f090_int_view.get_int((int *)0, (Error *)0) != STDLIB_FAIL)
+            if (f090_int_view.get_int((int *)0, (error *)0) != STDLIB_FAIL)
                 ok = 0;
-            if (f090_bool_view.get_int(&iv, (Error *)0) != STDLIB_FAIL || iv != 55)
+            if (f090_bool_view.get_int(&iv, (error *)0) != STDLIB_FAIL || iv != 55)
                 ok = 0;
             f090_check("f090_null_out_and_error_args", ok == 1);
             f090_null_doc.drop();

@@ -1,6 +1,0 @@
-A ctor
-B ctor
-Pair ctor
-vals 1 2
-B drop 2
-A drop 1

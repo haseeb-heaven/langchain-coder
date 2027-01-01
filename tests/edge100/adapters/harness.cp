@@ -102,12 +102,12 @@ static void add_case(int api, int kind, const char *name, int (*fn)(int)) {
 
 /* ---- expectation helpers ------------------------------------------------- */
 
-static int expect_ok(int rc, Error *e) {
-    return rc == STDLIB_OK && (e == (Error *)0 || !e->failed_now());
+static int expect_ok(int rc, error *e) {
+    return rc == STDLIB_OK && (e == (error *)0 || !e->failed_now());
 }
 
-static int expect_fail(int rc, Error *e, int cat, int code) {
-    return rc == STDLIB_FAIL && e != (Error *)0 && e->failed_now() &&
+static int expect_fail(int rc, error *e, int cat, int code) {
+    return rc == STDLIB_FAIL && e != (error *)0 && e->failed_now() &&
            e->category() == cat && e->code() == code;
 }
 
@@ -166,45 +166,45 @@ static void borrow_zero(lifetime_borrow *b) { memset(b, 0, sizeof(*b)); }
  * ========================================================================= */
 
 static int d_refuse_null(int kind) {
-    Error e = Error();
+    error e = error();
     if (kind == 0) return expect_fail(gsl_adapt_refuse_null(&e), &e,
                                      STDLIB_CATEGORY_INVALID, CPLUS_EXIT_NULL_POINTER);
     /* NULL err is fail-closed: error_fail_cat handles a NULL target safely. */
-    return gsl_adapt_refuse_null((Error *)0) == STDLIB_FAIL;
+    return gsl_adapt_refuse_null((error *)0) == STDLIB_FAIL;
 }
 
 static int d_refuse_range(int kind) {
-    Error e = Error();
+    error e = error();
     if (kind == 0) return expect_fail(gsl_adapt_refuse_range(&e), &e,
                                      STDLIB_CATEGORY_RANGE, CPLUS_EXIT_TYPE_CONFUSION);
-    return gsl_adapt_refuse_range((Error *)0) == STDLIB_FAIL;
+    return gsl_adapt_refuse_range((error *)0) == STDLIB_FAIL;
 }
 
 static int d_refuse_bounds(int kind) {
-    Error e = Error();
+    error e = error();
     if (kind == 0) return expect_fail(gsl_adapt_refuse_bounds(&e), &e,
                                      STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_BOUNDS);
-    return gsl_adapt_refuse_bounds((Error *)0) == STDLIB_FAIL;
+    return gsl_adapt_refuse_bounds((error *)0) == STDLIB_FAIL;
 }
 
 /* =========================================================================
  * 2. narrow helpers -- generic drivers over typed wrappers
  * ========================================================================= */
 
-typedef int (*narrow_i64_fn)(long long, void *, Error *);
-typedef int (*narrow_u64_fn)(unsigned long long, void *, Error *);
+typedef int (*narrow_i64_fn)(long long, void *, error *);
+typedef int (*narrow_u64_fn)(unsigned long long, void *, error *);
 
-static int n_i64_i8(long long u, void *o, Error *e) { return gsl_narrow_i64_i8(u, (signed char *)o, e); }
-static int n_i64_u8(long long u, void *o, Error *e) { return gsl_narrow_i64_u8(u, (unsigned char *)o, e); }
-static int n_i64_i16(long long u, void *o, Error *e) { return gsl_narrow_i64_i16(u, (short *)o, e); }
-static int n_i64_u16(long long u, void *o, Error *e) { return gsl_narrow_i64_u16(u, (unsigned short *)o, e); }
-static int n_i64_i32(long long u, void *o, Error *e) { return gsl_narrow_i64_i32(u, (int *)o, e); }
-static int n_i64_u32(long long u, void *o, Error *e) { return gsl_narrow_i64_u32(u, (unsigned int *)o, e); }
-static int n_i64_i64(long long u, void *o, Error *e) { return gsl_narrow_i64_i64(u, (long long *)o, e); }
-static int n_i64_u64(long long u, void *o, Error *e) { return gsl_narrow_i64_u64(u, (unsigned long long *)o, e); }
-static int n_u64_i64(unsigned long long u, void *o, Error *e) { return gsl_narrow_u64_i64(u, (long long *)o, e); }
-static int n_u64_u8(unsigned long long u, void *o, Error *e) { return gsl_narrow_u64_u8(u, (unsigned char *)o, e); }
-static int n_u64_u32(unsigned long long u, void *o, Error *e) { return gsl_narrow_u64_u32(u, (unsigned int *)o, e); }
+static int n_i64_i8(long long u, void *o, error *e) { return gsl_narrow_i64_i8(u, (signed char *)o, e); }
+static int n_i64_u8(long long u, void *o, error *e) { return gsl_narrow_i64_u8(u, (unsigned char *)o, e); }
+static int n_i64_i16(long long u, void *o, error *e) { return gsl_narrow_i64_i16(u, (short *)o, e); }
+static int n_i64_u16(long long u, void *o, error *e) { return gsl_narrow_i64_u16(u, (unsigned short *)o, e); }
+static int n_i64_i32(long long u, void *o, error *e) { return gsl_narrow_i64_i32(u, (int *)o, e); }
+static int n_i64_u32(long long u, void *o, error *e) { return gsl_narrow_i64_u32(u, (unsigned int *)o, e); }
+static int n_i64_i64(long long u, void *o, error *e) { return gsl_narrow_i64_i64(u, (long long *)o, e); }
+static int n_i64_u64(long long u, void *o, error *e) { return gsl_narrow_i64_u64(u, (unsigned long long *)o, e); }
+static int n_u64_i64(unsigned long long u, void *o, error *e) { return gsl_narrow_u64_i64(u, (long long *)o, e); }
+static int n_u64_u8(unsigned long long u, void *o, error *e) { return gsl_narrow_u64_u8(u, (unsigned char *)o, e); }
+static int n_u64_u32(unsigned long long u, void *o, error *e) { return gsl_narrow_u64_u32(u, (unsigned int *)o, e); }
 
 union nbuf {
     signed char c; unsigned char uc; short s; unsigned short us;
@@ -230,7 +230,7 @@ static int run_narrow_i64(narrow_i64_fn fn, size_t out_size, int is_signed,
                           long long lo, long long hi, int reject_below,
                           int reject_above, long long below, long long above,
                           int kind) {
-    Error e = Error();
+    error e = error();
     union nbuf u;
     unsigned long long used;
     int rc;
@@ -239,7 +239,7 @@ static int run_narrow_i64(narrow_i64_fn fn, size_t out_size, int is_signed,
         return expect_fail(fn(0, (void *)0, &e), &e,
                            STDLIB_CATEGORY_INVALID, CPLUS_EXIT_NULL_POINTER);
     }
-    if (kind == 6) return fn(0, &u, (Error *)0) == STDLIB_OK;
+    if (kind == 6) return fn(0, &u, (error *)0) == STDLIB_OK;
     if (kind == 0) used = 0;
     else if (kind == 1) used = (unsigned long long)lo;
     else if (kind == 2) used = (unsigned long long)hi;
@@ -257,7 +257,7 @@ static int run_narrow_i64(narrow_i64_fn fn, size_t out_size, int is_signed,
 static int run_narrow_u64(narrow_u64_fn fn, size_t out_size, int is_signed,
                           unsigned long long hi, int reject_above,
                           unsigned long long above, int kind) {
-    Error e = Error();
+    error e = error();
     union nbuf u;
     unsigned long long used;
     int rc;
@@ -266,7 +266,7 @@ static int run_narrow_u64(narrow_u64_fn fn, size_t out_size, int is_signed,
         return expect_fail(fn(0, (void *)0, &e), &e,
                            STDLIB_CATEGORY_INVALID, CPLUS_EXIT_NULL_POINTER);
     }
-    if (kind == 4) return fn(0, &u, (Error *)0) == STDLIB_OK;
+    if (kind == 4) return fn(0, &u, (error *)0) == STDLIB_OK;
     used = (kind == 1) ? hi : (kind == 2 ? above : 0);
     rc = fn(used, &u, &e);
     if (kind == 2 && reject_above)
@@ -300,7 +300,7 @@ D_U64(x, u64_u32, unsigned int,     0, (unsigned long long)UINT_MAX,  1, (unsign
  * ========================================================================= */
 
 static int d_nn_i32_make(int kind) {
-    Error e = Error();
+    error e = error();
     int x = 7;
     gsl_not_null_i32 nn;
     if (kind == 0) return expect_ok(gsl_not_null_i32_make(&x, &nn, &e), &e) && nn.ptr == &x;
@@ -313,7 +313,7 @@ static int d_nn_i32_make(int kind) {
 }
 
 static int d_nn_i32_get(int kind) {
-    Error e = Error();
+    error e = error();
     int x = 11;
     gsl_not_null_i32 nn;
     int *out = (int *)0;
@@ -338,8 +338,8 @@ static int d_nn_i32_swap(int kind) {
     int x = 1, y = 2;
     gsl_not_null_i32 a, b;
     memset(&a, 0, sizeof(gsl_not_null_i32)); memset(&b, 0, sizeof(gsl_not_null_i32));
-    gsl_not_null_i32_make(&x, &a, (Error *)0);
-    gsl_not_null_i32_make(&y, &b, (Error *)0);
+    gsl_not_null_i32_make(&x, &a, (error *)0);
+    gsl_not_null_i32_make(&y, &b, (error *)0);
     if (kind == 0) {
         gsl_not_null_i32_swap(&a, &b);
         return a.ptr == &y && b.ptr == &x;
@@ -357,7 +357,7 @@ static int d_nn_i32_swap(int kind) {
 }
 
 static int d_nn_void_make(int kind) {
-    Error e = Error();
+    error e = error();
     int x = 9;
     gsl_not_null_void nn;
     if (kind == 0) return expect_ok(gsl_not_null_void_make(&x, &nn, &e), &e) && nn.ptr == &x;
@@ -368,7 +368,7 @@ static int d_nn_void_make(int kind) {
 }
 
 static int d_nn_void_get(int kind) {
-    Error e = Error();
+    error e = error();
     int x = 13;
     gsl_not_null_void nn;
     void *out = (void *)0;
@@ -393,7 +393,7 @@ static int d_nn_void_get(int kind) {
  * ========================================================================= */
 
 static int d_span_view(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(64);
     gsl_span_i32 s;
     int rc;
@@ -425,7 +425,7 @@ static int d_span_view(int kind) {
 }
 
 static int d_span_make(int kind) {
-    Error e = Error();
+    error e = error();
     int stack[8];
     void *blk = stdlib_alloc(64);
     gsl_span_i32 s;
@@ -460,7 +460,7 @@ static int d_span_make(int kind) {
 }
 
 static int d_span_size(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(32);
     gsl_span_i32 s;
     size_t n;
@@ -476,7 +476,7 @@ static int d_span_size(int kind) {
 }
 
 static int d_span_size_bytes(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(32);
     gsl_span_i32 s;
     size_t n;
@@ -488,7 +488,7 @@ static int d_span_size_bytes(int kind) {
 }
 
 static int d_span_empty(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(32);
     gsl_span_i32 s, empty;
     int r;
@@ -503,7 +503,7 @@ static int d_span_empty(int kind) {
 }
 
 static int d_span_data(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(32);
     gsl_span_i32 s;
     int *p;
@@ -515,7 +515,7 @@ static int d_span_data(int kind) {
 }
 
 static int d_span_at(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(64);
     gsl_span_i32 s;
     int val = -1;
@@ -567,7 +567,7 @@ static int d_span_at(int kind) {
 }
 
 static int d_span_first(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(64);
     gsl_span_i32 s, out;
     int rc;
@@ -591,7 +591,7 @@ static int d_span_first(int kind) {
 }
 
 static int d_span_last(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(64);
     gsl_span_i32 s, out;
     int rc;
@@ -616,7 +616,7 @@ static int d_span_last(int kind) {
 }
 
 static int d_span_subspan(int kind) {
-    Error e = Error();
+    error e = error();
     void *blk = stdlib_alloc(64);
     gsl_span_i32 s, out;
     int rc;
@@ -649,7 +649,7 @@ static int d_span_subspan(int kind) {
  * ========================================================================= */
 
 static int d_lt_check(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner o;
     lifetime_borrow b;
     void *newp;
@@ -665,7 +665,7 @@ static int d_lt_check(int kind) {
     if (kind == 3) return expect_fail(lifetime_check(&stack, o.token, &e), &e,
                                      STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_USE_AFTER_FREE);
     if (kind == 4) { /* stale after release */
-        lifetime_check(o.ptr, o.token, (Error *)0); /* NULL err must be safe */
+        lifetime_check(o.ptr, o.token, (error *)0); /* NULL err must be safe */
         stdlib_release(o.ptr);
         return expect_fail(lifetime_check(o.ptr, o.token, &e), &e,
                            STDLIB_CATEGORY_LIFECYCLE, CPLUS_EXIT_USE_AFTER_FREE); }
@@ -678,7 +678,7 @@ static int d_lt_check(int kind) {
 }
 
 static int d_lt_owner_init(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner o;
     owner_zero(&o);
     if (kind == 0) return expect_ok(lifetime_owner_init(&o, 64, &e), &e) &&
@@ -689,14 +689,14 @@ static int d_lt_owner_init(int kind) {
         if (!expect_ok(lifetime_owner_init(&o, 64, &e), &e)) return 0;
         return expect_fail(lifetime_owner_init(&o, 32, &e), &e,
                            STDLIB_CATEGORY_OWNERSHIP, CPLUS_EXIT_OWNERSHIP); }
-    if (kind == 3) return expect_ok(lifetime_owner_init(&o, 0, (Error *)0), (Error *)0);
+    if (kind == 3) return expect_ok(lifetime_owner_init(&o, 0, (error *)0), (error *)0);
     /* kind 4: absurd request refused by checked allocator limit */
     return expect_fail(lifetime_owner_init(&o, SIZE_MAX, &e), &e,
                        STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE);
 }
 
 static int d_lt_owner_release(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner o, dst;
     void *newp;
     owner_zero(&o); owner_zero(&dst);
@@ -731,7 +731,7 @@ static int d_lt_owner_release(int kind) {
 }
 
 static int d_lt_transfer(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner src, dst, third;
     void *newp;
     owner_zero(&src); owner_zero(&dst); owner_zero(&third);
@@ -767,7 +767,7 @@ static int d_lt_transfer(int kind) {
 }
 
 static int d_lt_borrow_from(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner o, moved;
     lifetime_borrow b;
     owner_zero(&o); owner_zero(&moved); borrow_zero(&b);
@@ -787,7 +787,7 @@ static int d_lt_borrow_from(int kind) {
 }
 
 static int d_lt_borrow_live(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner o;
     lifetime_borrow b;
     void *newp;
@@ -809,7 +809,7 @@ static int d_lt_borrow_live(int kind) {
 }
 
 static int d_lt_owner_live(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner o;
     void *newp;
     int r;
@@ -828,7 +828,7 @@ static int d_lt_owner_live(int kind) {
 }
 
 static int d_lt_read(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner o;
     lifetime_borrow b;
     unsigned char dst[16];
@@ -871,7 +871,7 @@ static int d_lt_read(int kind) {
 }
 
 static int d_lt_write(int kind) {
-    Error e = Error();
+    error e = error();
     lifetime_owner o;
     lifetime_borrow b;
     unsigned char src[16];
@@ -950,7 +950,7 @@ static stdlib_allocator make_custom(void) {
 }
 
 static int d_allocate(int kind) {
-    Error e = Error();
+    error e = error();
     stdlib_allocator a = make_custom();
     void *p;
     int rc;
@@ -980,12 +980,12 @@ static int d_allocate(int kind) {
         stdlib_deallocate((const stdlib_allocator *)0, p, 16);
         return 1; }
     /* kind 5: fail with NULL err -- must not crash */
-    p = stdlib_allocate(&a, 0, 4, (Error *)0);
+    p = stdlib_allocate(&a, 0, 4, (error *)0);
     return p == (void *)0;
 }
 
 static int d_reallocate(int kind) {
-    Error e = Error();
+    error e = error();
     stdlib_allocator a = make_custom();
     void *p;
     void *q;
@@ -1015,14 +1015,14 @@ static int d_reallocate(int kind) {
         stdlib_deallocate((const stdlib_allocator *)0, q, 64);
         return 1; }
     /* kind 4: NULL err with invalid size */
-    p = stdlib_allocate(&a, 16, 8, (Error *)0);
-    q = stdlib_reallocate(&a, p, 16, 0, 8, (Error *)0);
+    p = stdlib_allocate(&a, 16, 8, (error *)0);
+    q = stdlib_reallocate(&a, p, 16, 0, 8, (error *)0);
     stdlib_deallocate(&a, (q != (void *)0) ? q : p, 16);
     return q == (void *)0;
 }
 
 static int d_deallocate(int kind) {
-    Error e = Error();
+    error e = error();
     stdlib_allocator a = make_custom();
     void *p;
     if (kind == 0) { /* custom release dispatch */
@@ -1058,7 +1058,7 @@ static int d_allocator_reset(int kind) {
 }
 
 static int d_heap_allocator(int kind) {
-    Error e = Error();
+    error e = error();
     stdlib_allocator h = stdlib_heap_allocator();
     void *p;
     if (kind == 0) return h.ctx == (void *)0 && h.alloc == 0 && h.realloc == 0 &&

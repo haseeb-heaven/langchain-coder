@@ -1,6 +1,0 @@
-/* spec: VIS-1: a header macro wrapper can be locally undefined. */
-#ifndef CPLUS_VISIBILITY_WRAP_HP
-#define CPLUS_VISIBILITY_WRAP_HP
-#include "provider.hp"
-#define WRAP(x) provider_secret(x)
-#endif

@@ -57,12 +57,9 @@ file's directory; path `.` and `..` segments are normalised before comparing.
 The C+ rewriter lexes the source before Clang sees it. When a `.hp` header is
 lowered (TU-4), each visibility declaration is registered with its declaring
 file, line and column. Every including translation unit is then checked at each
-direct call site whose name matches a registered declaration. Macros that
-expand to such a call (defined in the TU or in a lowered `.hp` header) are
-followed through their replacement tokens, so a macro use site is rejected as
-the call it expands to, provided the macro is defined before the use. The check
-runs at compile time in every TU independently of separate compilation, so a
-call from another translation unit is rejected when that unit is compiled.
+direct call site whose name matches a registered declaration. The check runs at
+compile time in every TU independently of separate compilation, so a call from
+another translation unit is rejected when that unit is compiled.
 
 Diagnostics carry the `[CPLUS-VISIBILITY]` code, the call site's file, line and
 column, and a `help:` line with the private/internal declaration's location

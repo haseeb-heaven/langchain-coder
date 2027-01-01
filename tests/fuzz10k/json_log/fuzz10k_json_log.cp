@@ -429,7 +429,7 @@ static void fill_msg(size_t len) {
 
 /* ---- scenario executor (runs in the child) ----------------------------- */
 static int run_scenario(void) {
-    Error e = Error();
+    error e = error();
     int observed = RES_FAIL;
     size_t depth;
     size_t len;
@@ -735,7 +735,7 @@ static int run_scenario(void) {
         int ok = 1;
         int level = (int)(g_r1 % (unsigned long long)LOG_LEVELS);
         const char *name = log_level_name(level);
-        Error pe = Error();
+        error pe = error();
         int parsed = log_level_parse(name, &pe);
         if (__builtin_strcmp(name, log_level_name(level)) != 0)
             ok = 0;
@@ -795,7 +795,7 @@ static void child_run(void) {
 /* ---- main: fork one child per scenario --------------------------------- */
 int main(int argc, char **argv) {
     const char *log_path = "results/scenarios.log";
-    Error log_err = Error();
+    error log_err = error();
     log_sink sink;
     char line[192];
     int id;

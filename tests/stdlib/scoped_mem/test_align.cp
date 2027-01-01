@@ -4,7 +4,7 @@
 #include "stdlib/datastack.hp"
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     static const size_t sizes[5] = { 1u, 3u, 7u, 13u, 33u };
     static const size_t aligns[5] = { 1u, 2u, 4u, 8u, 16u };

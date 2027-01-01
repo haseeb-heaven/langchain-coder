@@ -28,7 +28,7 @@ bad() { note "FAIL $*"; FAILED=1; }
 
 # 1. The default human output stays byte-identical.
 cat > "$TMP/human.expected" <<'EOF'
-C+ 0.5.0-alpha
+C+ 0.4.0-alpha
 Language: C+ (C with memory safety, deterministic RAII, lightweight classes)
 Backend: host Clang/LLVM
 EOF

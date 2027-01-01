@@ -2476,16 +2476,10 @@ extractOwnershipSummaries(const std::string &source,
              n == "strdup" || n == "strndup" || n == "aligned_alloc" ||
              n == "cplus_alloc" || n == "cplus_zalloc" ||
              n == "cplus_new" || n == "cplus_new_array" ||
-             n == "cplus_alloc_array" ||
-             // Lowered C wraps allocator calls in the managed-allocation
-             // registry (CPlusRewriter), so the summary must recognize the
-             // generated wrappers as well as the source-level names.
-             n == "cplus_register_allocation" ||
-             n == "cplus_realloc_registered";
+             n == "cplus_alloc_array";
     }
     static bool isRelease(const std::string &n) {
-      return n == "free" || n == "cplus_release" ||
-             n == "cplus_free_registered";
+      return n == "free" || n == "cplus_release";
     }
     static bool isLockAcquire(const std::string &n) {
       return n == "pthread_mutex_lock" || n == "pthread_mutex_trylock" ||
@@ -2498,7 +2492,6 @@ extractOwnershipSummaries(const std::string &source,
 
     struct FnState {
       std::map<std::string, int> slotOf; // name -> pointer parameter slot
-      std::map<std::string, int> structSlotOf; // by-value struct param slot
       std::set<std::string> ownedLocals;
       std::set<int> lockAcquires;
       std::set<int> lockReleases;
@@ -2519,64 +2512,6 @@ extractOwnershipSummaries(const std::string &source,
         return -1;
       auto it = st.slotOf.find(vd->getNameAsString());
       return it == st.slotOf.end() ? -1 : it->second;
-    }
-
-    /// Resolve a dotted field path rooted at a by-value struct parameter
-    /// (`b` or `b.inner.p`) to the parameter slot and field path.
-    bool structFieldOfExpr(const clang::Expr *e, const FnState &st, int &slot,
-                           std::string &path) const {
-      if (!e)
-        return false;
-      const clang::Expr *x = e->IgnoreParenImpCasts();
-      if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(x)) {
-        if (me->isArrow())
-          return false;
-        const auto *fd = llvm::dyn_cast<clang::FieldDecl>(me->getMemberDecl());
-        if (!fd)
-          return false;
-        int baseSlot = -1;
-        std::string basePath;
-        if (!structFieldOfExpr(me->getBase(), st, baseSlot, basePath))
-          return false;
-        slot = baseSlot;
-        path = basePath.empty() ? fd->getNameAsString()
-                                : basePath + "." + fd->getNameAsString();
-        return true;
-      }
-      const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(x);
-      if (!ref)
-        return false;
-      const auto *vd = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-      if (!vd)
-        return false;
-      auto it = st.structSlotOf.find(vd->getNameAsString());
-      if (it == st.structSlotOf.end())
-        return false;
-      slot = it->second;
-      path.clear();
-      return true;
-    }
-
-    /// The parameter variable behind an indirect call callee, so both
-    /// `cb(p)` and the dereferenced `(*cb)(p)` callback form are recognized.
-    static const clang::VarDecl *calleeParamVar(const clang::Expr *callee) {
-      const clang::Expr *e = callee;
-      while (e) {
-        e = e->IgnoreParenImpCasts();
-        const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e);
-        if (uo && uo->getOpcode() == clang::UO_Deref) {
-          e = uo->getSubExpr();
-          continue;
-        }
-        break;
-      }
-      if (!e)
-        return nullptr;
-      const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e);
-      if (!ref)
-        return nullptr;
-      const auto *vd = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-      return vd && llvm::isa<clang::ParmVarDecl>(vd) ? vd : nullptr;
     }
 
     static const clang::CallExpr *allocCallOf(const clang::Expr *e) {
@@ -2623,16 +2558,8 @@ extractOwnershipSummaries(const std::string &source,
                 call->getDirectCallee()->getNameAsString();
             if (isRelease(cn)) {
               int slot = slotOfExpr(call->getArg(0), fs);
-              if (slot >= 0) {
+              if (slot >= 0)
                 fs.summary.freesArgs.insert(slot);
-              } else {
-                int fieldSlot = -1;
-                std::string fieldPath;
-                if (structFieldOfExpr(call->getArg(0), fs, fieldSlot,
-                                      fieldPath) &&
-                    !fieldPath.empty())
-                  fs.summary.freesFields[fieldSlot].insert(fieldPath);
-              }
             }
             if (isLockAcquire(cn) || isLockRelease(cn)) {
               int slot = slotOfExpr(call->getArg(0), fs);
@@ -2651,8 +2578,8 @@ extractOwnershipSummaries(const std::string &source,
           // TU's caller rejects use-after-release instead of trusting the
           // callback blindly.
           const clang::VarDecl *calleeVar =
-              calleeParamVar(call->getCallee());
-          if (calleeVar) {
+              declOf(call->getCallee()->IgnoreParenImpCasts());
+          if (calleeVar && llvm::isa<clang::ParmVarDecl>(calleeVar)) {
             for (unsigned i = 0; i < call->getNumArgs(); ++i) {
               int slot = slotOfExpr(call->getArg(i), fs);
               if (slot >= 0)
@@ -2724,13 +2651,10 @@ extractOwnershipSummaries(const std::string &source,
         return true;
       FnState fs;
       for (const clang::ParmVarDecl *p : fd->parameters()) {
-        const std::string pname = p->getNameAsString();
-        if (pname.empty())
+        if (!p->getType()->isPointerType())
           continue;
-        if (p->getType()->isPointerType())
-          fs.slotOf[pname] = static_cast<int>(p->getFunctionScopeIndex());
-        else if (p->getType()->isRecordType())
-          fs.structSlotOf[pname] = static_cast<int>(p->getFunctionScopeIndex());
+        fs.slotOf[p->getNameAsString()] =
+            static_cast<int>(p->getFunctionScopeIndex());
       }
       scan(fd->getBody(), fs);
       OwnershipSummary sum = fs.summary;

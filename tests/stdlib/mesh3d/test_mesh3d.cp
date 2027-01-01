@@ -44,7 +44,7 @@ static mesh3d_vertex vertex_at(float x, float y, float z) {
     return v;
 }
 
-static int add_cube(mesh3d *m, Error *err) {
+static int add_cube(mesh3d *m, error *err) {
     static const float coords[8][3] = {
         {-1.0f, -1.0f, -1.0f}, { 1.0f, -1.0f, -1.0f},
         { 1.0f,  1.0f, -1.0f}, {-1.0f,  1.0f, -1.0f},
@@ -117,7 +117,7 @@ static void ta_reset(void *ctx) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     stdlib_allocator heap = stdlib_heap_allocator();
     mesh3d m;
     mesh3d_aabb box;

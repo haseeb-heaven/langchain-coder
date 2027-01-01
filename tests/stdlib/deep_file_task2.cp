@@ -55,7 +55,7 @@ static int t2_path_absent(const char *path) {
 }
 
 int main(void) {
-    Error t2_err = Error();
+    error t2_err = error();
     int t2_st;
     char t2_buf[16];
     char t2_pidtag[32];

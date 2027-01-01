@@ -46,7 +46,7 @@ static inline int ctl_span_backing_live(const ctl_span *s) {
 
 /* Checked init: only heap/arena tracked storage is accepted. */
 static inline int ctl_span_init(ctl_span *s, void *data, size_t len,
-                                size_t elem_size, Error *err) {
+                                size_t elem_size, error *err) {
     size_t bytes = 0;
     unsigned long long token = 0;
     error_reset(err);
@@ -106,7 +106,7 @@ static inline int ctl_span_init(ctl_span *s, void *data, size_t len,
 /* Explicit unsafe opt-in: accepts any raw pointer, including stack arrays.
  * The caller must keep the storage alive for the whole span lifetime. */
 static inline int ctl_span_init_unsafe(ctl_span *s, void *data, size_t len,
-                                       size_t elem_size, Error *err) {
+                                       size_t elem_size, error *err) {
     error_reset(err);
     if (s == (ctl_span *)0 || elem_size == 0u ||
         (len > 0u && data == (void *)0)) {
@@ -126,17 +126,17 @@ static inline int ctl_span_init_unsafe(ctl_span *s, void *data, size_t len,
  * The caller keeps ownership of the vector; the span never frees anything. */
 static inline int ctl_span_from_ctl_vector(void *items, size_t count,
                                             size_t elem_size, ctl_span *out,
-                                            Error *err) {
+                                            error *err) {
     return ctl_span_init(out, items, count, elem_size, err);
 }
 
 static inline int ctl_span_from_ctl_vector_unsafe(void *items, size_t count,
                                                    size_t elem_size,
-                                                   ctl_span *out, Error *err) {
+                                                   ctl_span *out, error *err) {
     return ctl_span_init_unsafe(out, items, count, elem_size, err);
 }
 
-static inline void *ctl_span_at(ctl_span *s, size_t index, Error *err) {
+static inline void *ctl_span_at(ctl_span *s, size_t index, error *err) {
     error_reset(err);
     if (s == (ctl_span *)0 || s->data == (void *)0 || index >= s->len) {
         error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
@@ -152,7 +152,7 @@ static inline void *ctl_span_at(ctl_span *s, size_t index, Error *err) {
 }
 
 static inline int ctl_span_slice(ctl_span *s, size_t off, size_t len,
-                                  ctl_span *out, Error *err) {
+                                  ctl_span *out, error *err) {
     error_reset(err);
     if (s == (ctl_span *)0 || out == (ctl_span *)0 ||
         off > s->len || len > s->len - off) {

@@ -22,7 +22,7 @@
 static int t5_checks = 0;
 static int t5_failures = 0;
 static int t5_reentrant_calls = 0;
-static Error *t5_reentrant_target = (Error *)0;
+static error *t5_reentrant_target = (error *)0;
 
 static void t5_check(const char *tag, int cond) {
     t5_checks++;
@@ -50,8 +50,8 @@ static void t5_reentrant_cb(int category, cplus_exit_code code,
     (void)code;
     (void)message;
     t5_reentrant_calls++;
-    if (t5_reentrant_target != (Error *)0) {
-        Error nested = Error();
+    if (t5_reentrant_target != (error *)0) {
+        error nested = error();
         error_fail(&nested, CPLUS_EXIT_RESOURCE, "nested");
     }
 }
@@ -59,7 +59,7 @@ static void t5_reentrant_cb(int category, cplus_exit_code code,
 /* One message-length boundary. Payload capacity is STDLIB_ERROR_SIZE-1 (255);
  * text[255] is always the NUL terminator. */
 static void t5_boundary(const char *tag, int n) {
-    Error slot = Error();
+    error slot = error();
     char payload[STDLIB_ERROR_SIZE + 16];
     int m;
     int expected;
@@ -91,7 +91,7 @@ int main(void) {
 
     /* A long message followed by a short one must leave no stale tail. */
     {
-        Error slot = Error();
+        error slot = error();
         char long_msg[STDLIB_ERROR_SIZE + 8];
         int m;
         for (m = 0; m < STDLIB_ERROR_SIZE + 7; m++)
@@ -108,7 +108,7 @@ int main(void) {
 
     /* ---- E2: NULL callback, then a reentrant callback ------------------- */
     {
-        Error slot = Error();
+        error slot = error();
         stdlib_set_error_callback((stdlib_error_callback)0);
         error_fail(&slot, CPLUS_EXIT_IO, "no-callback");
         t5_check("err_null_callback",
@@ -146,13 +146,13 @@ int main(void) {
                      tm.invalid_ops == 1ULL);
 
         stdlib_set_error_callback((stdlib_error_callback)0);
-        t5_reentrant_target = (Error *)0;
+        t5_reentrant_target = (error *)0;
         stdlib_telemetry_set_enabled(0);
     }
 
     /* ---- E3: 1000 reset/fail cycles with telemetry balance ------------- */
     {
-        Error slot = Error();
+        error slot = error();
         int i;
         int ok;
         stdlib_telemetry_reset();
@@ -180,9 +180,9 @@ int main(void) {
 
     /* ---- E4: copy / move of the plain error value ----------------------- */
     {
-        Error t5_orig = Error();
+        error t5_orig = error();
         t5_orig.set(CPLUS_EXIT_IO, "payload");
-        Error t5_copy = t5_orig;
+        error t5_copy = t5_orig;
         t5_check("err_copy_state",
                  t5_copy.failed_now() == 1 &&
                      t5_copy.category() == STDLIB_CATEGORY_IO &&
@@ -194,7 +194,7 @@ int main(void) {
                      t5_orig.code() == (int)CPLUS_EXIT_IO &&
                      strcmp(t5_copy.what(), "changed") == 0 &&
                      t5_copy.code() == (int)CPLUS_EXIT_BOUNDS);
-        Error t5_moved = cplus_move(t5_orig);
+        error t5_moved = cplus_move(t5_orig);
         t5_check("err_move_state",
                  t5_moved.failed_now() == 1 &&
                      t5_moved.code() == (int)CPLUS_EXIT_IO &&
@@ -205,7 +205,7 @@ int main(void) {
 
     /* ---- E5: invalid categories/codes and unknown-name fallback -------- */
     {
-        Error slot = Error();
+        error slot = error();
         t5_check("err_fresh_category_ok",
                  slot.ok() == 1 && slot.category() == STDLIB_CATEGORY_OK);
         error_fail_cat(&slot, 999, (cplus_exit_code)7777, "weird");

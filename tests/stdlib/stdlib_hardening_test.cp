@@ -16,7 +16,7 @@ static const char * CPLUS_NULLABLE g_null_key = (const char * CPLUS_NULLABLE)0;
 #include "stdlib/vector.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
 
     /* 1. io.hp: size==1 read_line must not underflow; overlong token must fail. */
     char tiny_buf[2];

@@ -5,7 +5,7 @@
 #include "stdlib/nuklear_cpp.hp"
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     NuklearScratchFrame frame = NuklearScratchFrame(ds);
     int init_rc = frame.init((struct nk_context *)0, (const struct nk_user_font *)0); /* forced TRY/CATCH refusal */

@@ -4,5 +4,5 @@
 #include "stdlib/memory.hp"
 
 int main(void) {
-    return stdlib_mem_transfer((void **)0, (void **)0, (Error *)0);
+    return stdlib_mem_transfer((void **)0, (void **)0, (error *)0);
 }

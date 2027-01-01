@@ -31,13 +31,6 @@ std::vector<Token> lexCPlus(const std::string &src) {
   unsigned line = 1;
   unsigned col = 1;
   const size_t n = src.size();
-  // A leading UTF-8 BOM is a file-level encoding marker, not source text.
-  // Skipping it here keeps the rewriter from moving it after a `#line`
-  // directive, where Clang would no longer strip it (issue #876).
-  if (n >= 3 && static_cast<unsigned char>(src[0]) == 0xEF &&
-      static_cast<unsigned char>(src[1]) == 0xBB &&
-      static_cast<unsigned char>(src[2]) == 0xBF)
-    i = 3;
 
   auto advance = [&](size_t count) {
     for (size_t k = 0; k < count && i < n; ++k, ++i) {

@@ -25,7 +25,7 @@ static void *rv_worker(void *arg) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     vector rv_items = vector();
     rv_ctx rv_shared;
     rv_shared.items = &rv_items;

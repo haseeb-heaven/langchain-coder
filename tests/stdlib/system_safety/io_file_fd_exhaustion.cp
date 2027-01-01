@@ -42,7 +42,7 @@ static void ifde_alarm_handler(int sig) {
 }
 
 int main(void) {
-    Error ifde_err = Error();
+    error ifde_err = error();
     char ifde_buf[16];
     int ifde_status = -1;
     pid_t ifde_pid;

@@ -41,7 +41,7 @@ static void jlc_skip(const char *tag, const char *reason) {
 }
 
 int main(void) {
-    Error jlc_err = Error();
+    error jlc_err = error();
     json jlc_doc;
     json_view jlc_root;
     json_view jlc_v;

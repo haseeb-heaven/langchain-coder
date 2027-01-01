@@ -46,7 +46,7 @@ static void * CPLUS_NULLABLE worker_auto_join(void *arg) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     stdlib_telemetry_stats tm;
     int failures = 0;
     int out = 0;

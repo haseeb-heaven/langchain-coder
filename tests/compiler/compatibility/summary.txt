@@ -1,7 +1,7 @@
 Native C compatibility suite (LEGACY C mode)
 ==============================================================
 compiler : /Users/haseeb-mir/Documents/Code/Cpp/c-plus-core/build/c+
-standard : gnu17
+standard : gnu89
 command  : <CPLUS_BIN> run --legacy-c <fixture>
 totals   : 21 passed / 21 total, 0 failed
 

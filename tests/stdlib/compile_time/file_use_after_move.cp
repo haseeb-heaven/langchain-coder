@@ -10,7 +10,7 @@
 #include "stdlib/file.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     file a = file_temp(&err);
     file b = cplus_move(a);
     if (b.write_bytes("x", 1, &err) != STDLIB_OK)

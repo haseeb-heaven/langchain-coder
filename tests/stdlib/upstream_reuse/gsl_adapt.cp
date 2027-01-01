@@ -31,7 +31,7 @@ static void ga_check(const char *tag, int cond) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     /* Out-params are pre-initialised: the strict checker proves initialization
      * locally, not through a callee's write to a pointer parameter. */
     signed char i8 = 0;

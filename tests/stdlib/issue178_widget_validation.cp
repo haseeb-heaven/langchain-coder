@@ -26,7 +26,7 @@ static void ck(int cond, const char *tag) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_window w;
     size_t index = 99u;
     int found = -1;

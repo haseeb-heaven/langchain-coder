@@ -75,7 +75,7 @@ static void on_audio(ma_device *device, void *output, const void *input,
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     unsigned char wav[512];
     unsigned wav_len = build_wav(wav, 200);
 

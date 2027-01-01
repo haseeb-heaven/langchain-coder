@@ -38,7 +38,7 @@ typedef struct stdlib_allocator {
 
 /* Dispatch helpers: NULL allocator means the checked HeapAllocator. */
 static inline void *stdlib_allocate(const stdlib_allocator *a, size_t size,
-                                    size_t align, Error *err) {
+                                    size_t align, error *err) {
     void *p;
     error_reset(err);
     if (align == 0) align = STDLIB_ALIGN_DEFAULT;
@@ -82,7 +82,7 @@ static inline void *stdlib_allocate(const stdlib_allocator *a, size_t size,
 
 static inline void *stdlib_reallocate(const stdlib_allocator *a, void *ptr,
                                       size_t old_size, size_t new_size,
-                                      size_t align, Error *err) {
+                                      size_t align, error *err) {
     void *p;
     error_reset(err);
     if (align == 0) align = STDLIB_ALIGN_DEFAULT;

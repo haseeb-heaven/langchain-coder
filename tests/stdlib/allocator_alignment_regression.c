@@ -12,7 +12,7 @@ static int is_aligned(const void *p, size_t align) {
 }
 
 static int test_default_alloc_align(void) {
-    Error e = Error();
+    error e = error();
     void *p = stdlib_allocate((stdlib_allocator *)0, 32u, 32u, &e);
     if (p != (void *)0) {
         stdlib_release(p);
@@ -27,7 +27,7 @@ static int test_default_alloc_align(void) {
 }
 
 static int test_default_realloc_align(void) {
-    Error e = Error();
+    error e = error();
     unsigned char *p = (unsigned char *)stdlib_alloc(32u);
     void *q;
     if (p == (unsigned char *)0) { printf("FAIL default realloc alloc\n"); return 1; }
@@ -48,7 +48,7 @@ static int test_default_realloc_align(void) {
 }
 
 static int test_pool_realloc_invalid_old(void) {
-    Error e = Error();
+    error e = error();
     stdlib_mem_pool pool;
     stdlib_allocator a;
     unsigned char bogus[64];
@@ -75,7 +75,7 @@ static int test_pool_realloc_invalid_old(void) {
 }
 
 static int test_datastack_realloc_alignment(void) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     unsigned char *p;
     unsigned char *q;

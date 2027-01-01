@@ -8,7 +8,7 @@
 #include "stdlib/net.hp"
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     /* sink one-over */
     char buf[8];
     http_sink s;

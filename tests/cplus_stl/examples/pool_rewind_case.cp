@@ -15,7 +15,7 @@
 #include "stdlib/stl_policies.hp"
 
 int main(void) {
-    Error status = Error();
+    error status = error();
     unsigned char * CPLUS_NULLABLE slot = (unsigned char *)0;
     unsigned char * CPLUS_NULLABLE first = (unsigned char *)0;
     unsigned char * CPLUS_NULLABLE second = (unsigned char *)0;

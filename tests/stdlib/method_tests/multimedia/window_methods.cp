@@ -19,7 +19,7 @@ static void ck(const char *header, const char *method, int ok) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     unsigned flags = (unsigned)(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
     int width = 0;
     int height = 0;

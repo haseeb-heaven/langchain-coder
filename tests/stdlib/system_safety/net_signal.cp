@@ -101,7 +101,7 @@ static int nssi_wait_child(pid_t pid, int *status) {
 }
 
 int main(void) {
-    Error nssi_err = Error();
+    error nssi_err = error();
     int nssi_status = 0;
 
     (void)!signal(SIGPIPE, nssi_ignore);
@@ -125,7 +125,7 @@ int main(void) {
             if (nssi_rd_kid == 0) {
                 char nssi_rd_go = 'R';
                 char nssi_rd_buf[16];
-                Error nssi_rd_child_err = Error();
+                error nssi_rd_child_err = error();
                 int nssi_rd_word[4];
                 close(nssi_rd_ready[0]);
                 close(nssi_rd_res[0]);

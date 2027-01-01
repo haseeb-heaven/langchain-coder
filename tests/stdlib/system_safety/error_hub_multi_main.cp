@@ -13,10 +13,10 @@
 
 extern int ehm_cb_calls;
 extern int ehm_overflow;
-void ehm_install(Error *target);
+void ehm_install(error *target);
 
 int main(void) {
-    Error ehm_slot = Error();
+    error ehm_slot = error();
     stdlib_set_error_callback((stdlib_error_callback)0);
     stdlib_alloc_fail_reset();
     stdlib_telemetry_reset();

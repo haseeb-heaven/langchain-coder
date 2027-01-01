@@ -5,7 +5,7 @@
 #include "stdlib/gameeng.hp"
 #include "stdlib/no_heap.hp"  /* policy macros AFTER all headers */
 int main(void) {
-    Error e = Error(); stdlib_scoped_stack *ds = stdlib_scoped_stack_current(&e);
+    error e = error(); stdlib_scoped_stack *ds = stdlib_scoped_stack_current(&e);
     stdlib_dyn_arena a; stdlib_handle_pool p; stdlib_pool_ref r; sqldb db; game_world w;
     int fails = 0;
     stdlib_set_error_callback((stdlib_error_callback)0);

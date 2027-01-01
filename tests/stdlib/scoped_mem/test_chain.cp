@@ -5,7 +5,7 @@
 #include "stdlib/scoped_mem.hp"
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack_chained c;
     unsigned char * CPLUS_NULLABLE a = (unsigned char * CPLUS_NULLABLE)0;
     unsigned char * CPLUS_NULLABLE b = (unsigned char * CPLUS_NULLABLE)0;

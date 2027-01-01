@@ -11,7 +11,7 @@
 static mutex * CPLUS_NULLABLE g_null_mutex = (mutex * CPLUS_NULLABLE)0;
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int failures = 0;
 
     vector v = vector();

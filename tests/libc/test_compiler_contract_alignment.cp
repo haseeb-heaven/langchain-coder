@@ -38,7 +38,7 @@
 
 static char g_contract_buf[CONTRACT_CAP + 1];
 static char g_msg[2048];
-static Error *g_err;            /* points at the error owned by run_checks() */
+static error *g_err;            /* points at the error owned by run_checks() */
 static size_t g_contract_len;
 static yyjson_doc *g_raw;
 
@@ -401,7 +401,7 @@ static int check_extended_semantics(yyjson_val *api, const char *where) {
 /* ---- file + parse ------------------------------------------------------ */
 
 static int load_contract(const char *path) {
-    Error err = Error();
+    error err = error();
     file f = file(path, "rb");
     long size = 0;
     size_t got;
@@ -436,7 +436,7 @@ static int parse_raw(const char *text, size_t len) {
 /* ---- main -------------------------------------------------------------- */
 
 static int run_checks(const char *path) {
-    Error err = Error();
+    error err = error();
     json doc;
     json_view root_view;
     yyjson_doc *raw;

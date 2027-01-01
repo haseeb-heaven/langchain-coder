@@ -5,7 +5,7 @@
 extern stdlib_datastack g_a;
 
 int gen_a(void) {
-    Error e = Error();
+    error e = error();
     if (stdlib_datastack_init(&g_a, 1024u, &e) != STDLIB_OK) return 1;
     return 0;
 }

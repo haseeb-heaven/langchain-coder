@@ -48,25 +48,25 @@
 
 /* Count container opens outside JSON strings, mirroring yyjson's `ctn_depth`
  * accounting (yyjson.c:5528-5562).  Escapes are tracked so a string such as
- * "a\\\"[[" cannot hide brackets from the budget.  Returns 0 with `status` set
+ * "a\\\"[[" cannot hide brackets from the budget.  Returns 0 with `err` set
  * when the input is unusable or over budget, 1 otherwise. */
 static inline int json_input_within_budget(const char *text, size_t len,
-                                           size_t max_depth, Error *status) {
+                                           size_t max_depth, error *err) {
     size_t i;
     size_t depth = 0;
     int in_string = 0;
     int escaped = 0;
 
-    error_reset(status);
+    error_reset(err);
     if (text == NULL || len == 0) {
-        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "json: null or zero-length input");
         return 0;
     }
     /* Same overflow guard as yyjson.c:6407 before the padding is appended. */
     if (len >= (size_t)(SIZE_MAX - YYJSON_PADDING_SIZE) ||
         len > CPLUS_JSON_MAX_INPUT_LENGTH) {
-        error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+        error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                        "json: input length exceeds budget");
         return 0;
     }
@@ -89,7 +89,7 @@ static inline int json_input_within_budget(const char *text, size_t len,
         } else if (ch == '{' || ch == '[') {
             depth++;
             if (depth > max_depth) {
-                error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                                "json: nesting depth exceeds budget");
                 return 0;
             }
@@ -132,17 +132,17 @@ class json_view {
         return yyjson_is_bool(this->value);
     }
 
-    int get_int(int *out, Error *status) {
-        error_reset(status);
+    int get_int(int *out, error *err) {
+        error_reset(err);
         if (out == NULL || !yyjson_is_int(this->value)) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "json_view::get_int: not an integer");
             return STDLIB_FAIL;
         }
         if (yyjson_is_sint(this->value)) {
             int64_t v = yyjson_get_sint(this->value);
             if (v < INT_MIN || v > INT_MAX) {
-                error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                                "json_view::get_int: out of range");
                 return STDLIB_FAIL;
             }
@@ -150,7 +150,7 @@ class json_view {
         } else {
             uint64_t u = yyjson_get_uint(this->value);
             if (u > (uint64_t)INT_MAX) {
-                error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                                "json_view::get_int: out of range");
                 return STDLIB_FAIL;
             }
@@ -159,10 +159,10 @@ class json_view {
         return STDLIB_OK;
     }
 
-    int get_double(double *out, Error *status) {
-        error_reset(status);
+    int get_double(double *out, error *err) {
+        error_reset(err);
         if (out == NULL || !yyjson_is_num(this->value)) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "json_view::get_double: not a number");
             return STDLIB_FAIL;
         }
@@ -170,10 +170,10 @@ class json_view {
         return STDLIB_OK;
     }
 
-    int get_bool(int *out, Error *status) {
-        error_reset(status);
+    int get_bool(int *out, error *err) {
+        error_reset(err);
         if (out == NULL || !yyjson_is_bool(this->value)) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "json_view::get_bool: not a bool");
             return STDLIB_FAIL;
         }
@@ -182,10 +182,10 @@ class json_view {
     }
 
     /* Borrowed string: valid while the owning document lives. */
-    int get_string(const char **out, Error *status) {
-        error_reset(status);
+    int get_string(const char **out, error *err) {
+        error_reset(err);
         if (out == NULL || !yyjson_is_str(this->value)) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "json_view::get_string: not a string");
             return STDLIB_FAIL;
         }
@@ -221,36 +221,36 @@ class json_view {
 };
 
 /* Parse a NUL-terminated source into `out`.  A NULL source yields an invalid
- * document without recording an error; the parse-file helper fills status.
+ * document without recording an error; the parse-file helper fills err.
  *
  * This is a function, not a constructor body, so the NULL guard is a real
  * terminating ReturnStmt: the STRICT analyser recognises that NULL never
  * reaches strlen()/yyjson.  Constructors cannot contain `return` in C+, and a
  * `break` out of a do-while is not accepted as a proving null guard. */
 static inline void json_parse_text(yyjson_doc **out, const char *text,
-                                   Error *status) {
+                                   error *err) {
     yyjson_read_err info;
     size_t len;
     *out = NULL;
-    error_reset(status);
+    error_reset(err);
     if (text == NULL)
         return;
     len = strlen(text);
     /* Budget check first: the vendored yyjson has no reader depth cap. */
-    if (!json_input_within_budget(text, len, CPLUS_JSON_MAX_DEPTH, status))
+    if (!json_input_within_budget(text, len, CPLUS_JSON_MAX_DEPTH, err))
         return;
     /* yyjson reads without modifying the buffer. */
     *out = yyjson_read_opts((char *)text, len, YYJSON_READ_NOFLAG, NULL, &info);
     if (*out == NULL)
-        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        info.msg != NULL ? info.msg : "JSON parse failed");
 }
 
 class json {
     yyjson_doc *document;
 
-    json(const char *text, Error *status) {
-        json_parse_text(&this->document, text, status);
+    json(const char *text, error *err) {
+        json_parse_text(&this->document, text, err);
     }
 
     int valid(void) {
@@ -288,22 +288,22 @@ class json {
  * upstream test_json_reader.c checks (NULL / zero length / SIZE_MAX length)
  * and the test_err_code.c DEPTH path, but rejects over-budget input before
  * handing it to yyjson.  `text` is neither modified nor required to be NUL
- * terminated; the returned json is invalid and `status` set on any failure. */
+ * terminated; the returned json is invalid and `err` set on any failure. */
 static inline json json_parse_budget(const char *text, size_t len,
-                                     size_t max_depth, Error *status) {
-    json out = json(NULL, status);
+                                     size_t max_depth, error *err) {
+    json out = json(NULL, err);
     yyjson_read_err info;
-    if (!json_input_within_budget(text, len, max_depth, status))
+    if (!json_input_within_budget(text, len, max_depth, err))
         return out;
     out.document = yyjson_read_opts((char *)text, len, YYJSON_READ_NOFLAG,
                                     NULL, &info);
     if (out.document == NULL)
-        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        info.msg != NULL ? info.msg : "json_parse_budget: parse failed");
     return out;
 }
 
-/* Parse a file: the returned json is invalid (and status set) on failure.
+/* Parse a file: the returned json is invalid (and err set) on failure.
  *
  * The depth/length budget documented at the top of this header applies to the
  * file path too.  The old implementation called yyjson_read_file() directly,
@@ -316,47 +316,47 @@ static inline json json_parse_budget(const char *text, size_t len,
 /* Close helper: keeps the fclose() out of the caller's stream-lifetime
  * analysis (the C+ checker otherwise flags every statement that follows a
  * local FILE* being closed, even on mutually-exclusive error paths). */
-static inline void json_close_stream(FILE *stream) {
-    if (stream != NULL)
-        (void)fclose(stream);
+static inline void json_close_stream(FILE *fp) {
+    if (fp != NULL)
+        (void)fclose(fp);
 }
 
-static inline json json_parse_file(const char *path, Error *status) {
-    json out = json(NULL, status);
+static inline json json_parse_file(const char *path, error *err) {
+    json out = json(NULL, err);
     yyjson_read_err info;
-    FILE *stream;
-    char *buffer = NULL;
+    FILE *fp;
+    char *buf = NULL;
     size_t len = 0;
     size_t used = 0;
     size_t cap = CPLUS_JSON_MAX_INPUT_LENGTH;
     long fsz;
 
-    error_reset(status);
+    error_reset(err);
     if (path == NULL) {
-        error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_IO,
                        "json::parse_file: null path");
         return out;
     }
-    stream = fopen(path, "rb");
-    if (stream == NULL) {
-        error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+    fp = fopen(path, "rb");
+    if (fp == NULL) {
+        error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                        "JSON file open failed");
         return out;
     }
     /* Early length pre-check for seekable (regular) files. */
-    if (fseek(stream, 0, SEEK_END) == 0) {
-        fsz = ftell(stream);
+    if (fseek(fp, 0, SEEK_END) == 0) {
+        fsz = ftell(fp);
         if (fsz > 0) {
             if ((unsigned long long)fsz > (unsigned long long)cap ||
                 (size_t)fsz >= (size_t)(SIZE_MAX - YYJSON_PADDING_SIZE - 1u)) {
-                json_close_stream(stream);
-                error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+                json_close_stream(fp);
+                error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                                "json: input length exceeds budget");
                 return out;
             }
             len = (size_t)fsz;
         }
-        (void)fseek(stream, 0, SEEK_SET);
+        (void)fseek(fp, 0, SEEK_SET);
     }
     for (;;) {
         size_t chunk;
@@ -365,9 +365,9 @@ static inline json json_parse_file(const char *path, Error *status) {
             break; /* regular file: exactly the stat size was read */
         if (used >= cap ||
             used >= (size_t)(SIZE_MAX - YYJSON_PADDING_SIZE - 2u)) {
-            json_close_stream(stream);
-            free(buffer);
-            error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+            json_close_stream(fp);
+            free(buf);
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                            "json: input length exceeds budget");
             return out;
         }
@@ -376,54 +376,54 @@ static inline json json_parse_file(const char *path, Error *status) {
             chunk = cap - used;
         /* Initialise the result at its declaration so the success/failure
          * branch below is recognised as the handled realloc idiom. */
-        char *tmp = (char *)realloc(buffer, used + chunk + 1u);
+        char *tmp = (char *)realloc(buf, used + chunk + 1u);
         if (!tmp) {
-            json_close_stream(stream);
-            free(buffer);
-            error_fail_cat(status, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+            json_close_stream(fp);
+            free(buf);
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
                            "json: allocation failed");
             return out;
         }
-        buffer = tmp;
-        got = fread(buffer + used, 1, chunk, stream);
+        buf = tmp;
+        got = fread(buf + used, 1, chunk, fp);
         used += got;
         if (len != 0) {
             if (got != chunk) { /* short read on a regular file */
-                json_close_stream(stream);
-                free(buffer);
-                error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+                json_close_stream(fp);
+                free(buf);
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                                "JSON file read failed");
                 return out;
             }
         } else if (got < chunk) {
-            if (ferror(stream)) {
-                json_close_stream(stream);
-                free(buffer);
-                error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+            if (ferror(fp)) {
+                json_close_stream(fp);
+                free(buf);
+                error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                                "JSON file read failed");
                 return out;
             }
             break; /* stream EOF */
         }
     }
-    json_close_stream(stream);
-    if (buffer == NULL) {
-        buffer = (char *)malloc(1u); /* empty file: a valid len-0 budget input */
-        if (buffer == NULL) {
-            error_fail_cat(status, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+    json_close_stream(fp);
+    if (buf == NULL) {
+        buf = (char *)malloc(1u); /* empty file: a valid len-0 budget input */
+        if (buf == NULL) {
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
                            "json: allocation failed");
             return out;
         }
     }
-    buffer[used] = '\0';
-    if (!json_input_within_budget(buffer, used, CPLUS_JSON_MAX_DEPTH, status)) {
-        free(buffer);
-        return out; /* status set by the budget check */
+    buf[used] = '\0';
+    if (!json_input_within_budget(buf, used, CPLUS_JSON_MAX_DEPTH, err)) {
+        free(buf);
+        return out; /* err set by the budget check */
     }
-    out.document = yyjson_read_opts(buffer, used, YYJSON_READ_NOFLAG, NULL, &info);
-    free(buffer); /* yyjson_read_opts copies strings; the input is not retained */
+    out.document = yyjson_read_opts(buf, used, YYJSON_READ_NOFLAG, NULL, &info);
+    free(buf); /* yyjson_read_opts copies strings; the input is not retained */
     if (out.document == NULL)
-        error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+        error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                        info.msg != NULL ? info.msg : "JSON file parse failed");
     return out;
 }
@@ -462,67 +462,67 @@ class json_builder {
      * the prebuilt value through the low-level yyjson_mut_obj_add instead.
      * The key copy lives in the document's arena and is released by drop(),
      * so no extra builder-owned storage or destructor work is required. */
-    int add_pair(const char * CPLUS_NULLABLE key, yyjson_mut_val *value, Error *status,
+    int add_pair(const char * CPLUS_NULLABLE key, yyjson_mut_val *value, error *err,
                  const char *failure_message) {
         yyjson_mut_val *owned_key = yyjson_mut_strcpy(this->document, key);
         if (owned_key == NULL || value == NULL ||
             !yyjson_mut_obj_add(this->root_value, owned_key, value)) {
-            error_fail_cat(status, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+            error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
                            failure_message);
             return STDLIB_FAIL;
         }
         return STDLIB_OK;
     }
 
-    int add_int(const char * CPLUS_NULLABLE key, int value, Error *status) {
-        error_reset(status);
+    int add_int(const char * CPLUS_NULLABLE key, int value, error *err) {
+        error_reset(err);
         if (!this->valid() || key == NULL) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "json_builder::add_int: invalid argument");
             return STDLIB_FAIL;
         }
-        return this->add_pair(key, yyjson_mut_int(this->document, value), status,
+        return this->add_pair(key, yyjson_mut_int(this->document, value), err,
                               "json_builder::add_int failed");
     }
 
-    int add_double(const char * CPLUS_NULLABLE key, double value, Error *status) {
-        error_reset(status);
+    int add_double(const char * CPLUS_NULLABLE key, double value, error *err) {
+        error_reset(err);
         if (!this->valid() || key == NULL) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "json_builder::add_double: invalid argument");
             return STDLIB_FAIL;
         }
         if (!isfinite(value)) {
-            error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
+            error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_BOUNDS,
                            "json_builder::add_double: non-finite value");
             return STDLIB_FAIL;
         }
-        return this->add_pair(key, yyjson_mut_double(this->document, value), status,
+        return this->add_pair(key, yyjson_mut_double(this->document, value), err,
                               "json_builder::add_double failed");
     }
 
-    int add_bool(const char * CPLUS_NULLABLE key, int value, Error *status) {
-        error_reset(status);
+    int add_bool(const char * CPLUS_NULLABLE key, int value, error *err) {
+        error_reset(err);
         if (!this->valid() || key == NULL) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "json_builder::add_bool: invalid argument");
             return STDLIB_FAIL;
         }
         return this->add_pair(key, yyjson_mut_bool(this->document, value != 0),
-                              status, "json_builder::add_bool failed");
+                              err, "json_builder::add_bool failed");
     }
 
     /* Copies the value, so the caller keeps ownership of its buffer; the key
      * is copied by add_pair, so the caller keeps ownership of that too. */
-    int add_string(const char * CPLUS_NULLABLE key, const char * CPLUS_NULLABLE value, Error *status) {
-        error_reset(status);
+    int add_string(const char * CPLUS_NULLABLE key, const char * CPLUS_NULLABLE value, error *err) {
+        error_reset(err);
         if (!this->valid() || key == NULL || value == NULL) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "json_builder::add_string: invalid argument");
             return STDLIB_FAIL;
         }
         return this->add_pair(key, yyjson_mut_strncpy(this->document, value,
-                                                     strlen(value)), status,
+                                                     strlen(value)), err,
                               "json_builder::add_string failed");
     }
 

@@ -50,103 +50,8 @@ export function formatDiagnostics(diagnostics) {
   }).join('\n') + '\n';
 }
 
-const MAX_BRACKET_DEPTH = 256;
-
-function locate(text, index) {
-  let line = 1;
-  let column = 1;
-  for (let i = 0; i < index; i++) {
-    if (text.charCodeAt(i) === 10) {
-      line++;
-      column = 1;
-    } else {
-      column++;
-    }
-  }
-  return { line: line, column: column };
-}
-
-function rejectUnsupportedSource(source, sourceName) {
-  const nul = source.indexOf('\0');
-  if (nul !== -1) {
-    const at = locate(source, nul);
-    return [{
-      level: 'error',
-      file: sourceName,
-      line: at.line,
-      column: at.column,
-      message: 'null character ignored [-Werror,-Wnull-character]',
-      help: ''
-    }];
-  }
-  let depth = 0;
-  let mode = 'code';
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i];
-    if (mode === 'line-comment') {
-      if (ch === '\n') mode = 'code';
-      continue;
-    }
-    if (mode === 'block-comment') {
-      if (ch === '*' && source[i + 1] === '/') {
-        mode = 'code';
-        i++;
-      }
-      continue;
-    }
-    if (mode === 'string' || mode === 'char') {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (ch === '\n') mode = 'code';
-      else if ((mode === 'string' && ch === '"') || (mode === 'char' && ch === "'")) mode = 'code';
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '/') {
-      mode = 'line-comment';
-      i++;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      mode = 'block-comment';
-      i++;
-      continue;
-    }
-    if (ch === '"') {
-      mode = 'string';
-      continue;
-    }
-    if (ch === "'") {
-      mode = 'char';
-      continue;
-    }
-    if (ch === '(' || ch === '[' || ch === '{') {
-      depth++;
-      if (depth > MAX_BRACKET_DEPTH) {
-        const at = locate(source, i);
-        return [{
-          level: 'error',
-          file: sourceName,
-          line: at.line,
-          column: at.column,
-          message: 'bracket nesting level exceeded maximum of ' + MAX_BRACKET_DEPTH,
-          help: 'reduce the nesting depth; the C+ compiler limits nesting to clang\'s default of ' + MAX_BRACKET_DEPTH
-        }];
-      }
-    } else if (ch === ')' || ch === ']' || ch === '}') {
-      if (depth > 0) depth--;
-    }
-  }
-  return [];
-}
-
 export function lowerSource(frontend, source, filename, strict) {
   const sourceName = filename || 'main.cp';
-  const rejected = rejectUnsupportedSource(source, sourceName);
-  if (rejected.length) {
-    return { lowered: '', diagnostics: rejected, ok: false, extraFiles: {} };
-  }
   const extraFiles = { ...HEADER_FILES };
   const loweredHeaders = new Map();
   const diagnostics = [];
@@ -199,16 +104,11 @@ export function lowerSource(frontend, source, filename, strict) {
     return text.split('\n').map(function (line) {
       const trimmed = line.trim();
       if (!trimmed.startsWith('#')) return line;
-      const match = trimmed.match(/^#\s*include\s*([<"])([^>"]+\.hp)[>"]/);
+      const match = trimmed.match(/^#\s*include\s+"([^"]+\.hp)"/);
       if (!match) return line;
-      let includeName = match[2];
-      if (!(includeName in RAW_HEADERS) && includeName.startsWith('cplus/')) {
-        const alias = 'stdlib/' + includeName.slice('cplus/'.length);
-        if (alias in RAW_HEADERS) includeName = alias;
-      }
+      const includeName = match[1];
       const virtual = lowerHeader(includeName);
-      const delimiter = match[1] === '<' ? '>' : '"';
-      return line.replace(match[1] + match[2] + delimiter, '"' + virtual + '"');
+      return line.replace('"' + includeName + '"', '"' + virtual + '"');
     }).join('\n');
   }
 

@@ -1,7 +1,7 @@
 {
   "suite": "native C compatibility (LEGACY C mode)",
-  "standard": "gnu17",
-  "standard_rationale": "Driver.cpp::backendArgs uses -std=gnu17 for both Mode::LegacyC and Mode::Safe (issue #940). The fixtures remain plain-C compatible; designated initializers, compound literals, flexible array members and restrict/__restrict are accepted by gnu17; __STDC__ is 1.",
+  "standard": "gnu89",
+  "standard_rationale": "Driver.cpp::backendArgs uses -std=gnu89 for Mode::LegacyC and -std=gnu17 only for Safe mode. Only gnu89 is in scope here. Designated initializers, compound literals, flexible array members and __restrict are GNU extensions accepted by clang's gnu89 mode; __STDC__ is 1.",
   "invocation": "<CPLUS_BIN> run --legacy-c <fixture>",
   "cases": [
     {

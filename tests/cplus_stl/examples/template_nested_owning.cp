@@ -14,7 +14,7 @@ static vector<int, stack> *null_vec_ptr(volatile int z, vector<int, stack> *fall
 }
 
 int main(void) {
-    Error acct_err = Error();
+    error acct_err = error();
     stdlib_datastack *ds_ds = cplus_stl_ds(data_stack, &acct_err);
     stdlib_datastack *ar_ds = cplus_stl_ds(cplus_stl_policy_arena, &acct_err);
     stdlib_datastack *st_ds = cplus_stl_ds(stack, &acct_err);
@@ -229,7 +229,7 @@ int main(void) {
         /* Add 3rd entry to mv and test partial-clone failure at positions 0, 1, 2. */
         if (!mv.set(12, row1)) return 51;
         {
-            Error be = Error();
+            error be = error();
             cplus_stl_mark bmk = cplus_stl_enter(data_stack, &be);
             vector<int, stack> *b0 = (vector<int, stack> *)cplus_stl_alloc(
                 data_stack, sizeof(vector<int, stack>) * 3u,

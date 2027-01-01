@@ -15,10 +15,10 @@ static inline void cplus_ctl_inject_alloc_failure(int countdown) {
 }
 
 static inline void *cplus_ctl_policy_alloc(int policy, size_t bytes,
-                                           size_t align, Error *err) {
+                                           size_t align, error *err) {
     if (cplus_ctl_fail_alloc_countdown > 0) {
         if (--cplus_ctl_fail_alloc_countdown == 0) {
-            if (err != (Error*)0)
+            if (err != (error*)0)
                 error_fail_cat(err, STDLIB_CATEGORY_MEMORY,
                                CPLUS_EXIT_RESOURCE,
                                "ctl: injected allocation failure");
@@ -30,7 +30,7 @@ static inline void *cplus_ctl_policy_alloc(int policy, size_t bytes,
 
 static inline void cplus_ctl_owner_rollback(cplus_stl_owner *owner,
                                             cplus_stl_mark_node *saved_marks) {
-    Error e = Error();
+    error e = error();
     if (owner == (cplus_stl_owner*)0) return;
     while (owner->marks != (cplus_stl_mark_node*)0 &&
            owner->marks != saved_marks) {
@@ -54,7 +54,7 @@ static inline int cplus_stl_ctl_can_alloc(size_t bytes) {
 }
 
 static inline void *cplus_stl_ctl_alloc(size_t bytes) {
-    Error e = Error();
+    error e = error();
     unsigned char *raw;
     size_t requested;
     if (cplus_stl_ctl_current < cplus_stl_policy_arena || cplus_stl_ctl_current > pool ||

@@ -14,7 +14,7 @@ static void app_error_callback(int category, cplus_exit_code code,
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     struct nk_allocator a;
     int fails = 0;
@@ -46,7 +46,7 @@ int main(void) {
     /* The host's callback must survive every allocator call above. */
     if (stdlib_state.callback != &app_error_callback) fails++;
     {
-        Error failed = Error();
+        error failed = error();
         if (stdlib_datastack_alloc(ds, 0u, 16u, &failed) != (void *)0) fails++;
         if (failed.ok() != 0) fails++;
         if (callback_hits == 0) fails++; /* callback still installed and live */

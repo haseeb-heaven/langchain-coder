@@ -136,7 +136,7 @@ static void *f087_worker(void *arg) {
 int main(void) {
     mutex f087_m = mutex();
     f087_ctx f087_shared;
-    Error f087_err = Error();
+    error f087_err = error();
     thread f087_t0 = thread();
     thread f087_t1 = thread();
     thread f087_t2 = thread();

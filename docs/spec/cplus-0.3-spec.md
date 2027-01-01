@@ -653,14 +653,11 @@ rejected with `[CPLUS-NONNULL] null constant assigned to non-nullable pointer
 
 **NULL-2.** This is a token-level syntax check, not a type system
 ([compiler/Sema/NonNullCheck.cpp:1-8](../../compiler/Sema/NonNullCheck.cpp#L1)).
-`nullptr` is treated as an exact null constant like `NULL` and `0` (it lowers
-to `((void *)0)`): `int *p = nullptr;` is rejected in direct declarations,
-returns, arguments and `cplus_nonnull` member initializers unless the pointer
-is marked `CPLUS_NULLABLE`. Null-valued object-like macros defined in the same
-translation unit and parenthesized `(0)` are also recognised.
+`nullptr` is exempt: it lowers to `((void *)0)` and is not an "exact null
+constant" for this check, so `int *p = nullptr;` compiles while
+`int *p = NULL;` does not. §18 records the asymmetry.
 
-*Enforcement:* `s08-nullability/pass/nul_nullptr_is_null.cp`,
-`tests/compiler/nonnull/neg_nullptr_*.cp`.
+*Enforcement:* `s08-nullability/pass/nul_nullptr_is_null.cp`.
 
 **NULL-3.** `CPLUS_NULLABLE` (or `cplus_nullable`) before a pointer declaration
 marks it nullable and suppresses the null-constant check; both spellings are
@@ -1177,10 +1174,11 @@ divergence is not lost.
 
 | # | Divergence | Tracked by | Recorded in |
 | --- | --- | --- | --- |
-| 1 | A resource type with no destructor is not reported as such: the lowered code calls an undeclared `T_drop`, and the user sees a C undeclared-function error. | #293 §18 | §4 RES-2 |
-| 2 | A `~T()` destructor spelling produces `a constructor cannot declare a return type` rather than a diagnostic naming the destructor convention (`T_drop` / `drop`). | #293 §18 | §16 CMP-2 |
-| 3 | `cplus_no_cleanup` is referenced by the RAII lowering but is not a documented, tested annotation; only `--legacy-c` and the `goto`/`longjmp` diagnostics cover that ground. | #293 §18 | §17 |
-| 4 | The `[CPLUS-ANALYSIS]` fail-closed path was observed once in STRICT mode and could not be reproduced, so DIA-8 is recorded as intent, not as behaviour. | #293 §18 | §15 DIA-8 |
+| 1 | `nullptr` is exempt from the `[CPLUS-NONNULL]` null-constant check while `NULL` and `0` are rejected, so the preferred C+ spelling of a null constant is the one that escapes the check. | #293 §18 | §8 NULL-2 |
+| 2 | A resource type with no destructor is not reported as such: the lowered code calls an undeclared `T_drop`, and the user sees a C undeclared-function error. | #293 §18 | §4 RES-2 |
+| 3 | A `~T()` destructor spelling produces `a constructor cannot declare a return type` rather than a diagnostic naming the destructor convention (`T_drop` / `drop`). | #293 §18 | §16 CMP-2 |
+| 4 | `cplus_no_cleanup` is referenced by the RAII lowering but is not a documented, tested annotation; only `--legacy-c` and the `goto`/`longjmp` diagnostics cover that ground. | #293 §18 | §17 |
+| 5 | The `[CPLUS-ANALYSIS]` fail-closed path was observed once in STRICT mode and could not be reproduced, so DIA-8 is recorded as intent, not as behaviour. | #293 §18 | §15 DIA-8 |
 
 These are diagnostic-quality and honesty issues rather than defects: they change
 no program's meaning.
@@ -1194,7 +1192,6 @@ must-fail case, and the rule above is the corrected truth.
 
 | Former divergence | Issue | Fixed by | Case now |
 | --- | --- | --- | --- |
-| `nullptr` escaped the `[CPLUS-NONNULL]` check while `NULL` and `0` were rejected, and was rejected in `cplus_nonnull` aggregate initializers | #293 §18 | nullability tightening in `NonNullCheck.cpp` | `s08-nullability/pass/nul_nullptr_is_null.cp`, `tests/compiler/nonnull/neg_nullptr_*.cp` |
 | a braced `defer { … }` block ran immediately and again at scope exit | #339 | `sema: reject a non-Exception catch type and defer a braced block once` | `s05-control-flow/pass/ctl_defer_block_once.cp` |
 | an in-class field initializer was dropped when the class had a constructor | #336 | `Sema: construct a bare class declaration so field initializers run` | `s11-classes-templates/pass/cls_field_init_with_ctor.cp` |
 | `catch (int e)` compiled and reinterpreted the `Exception` | #337 | same commit as #339 | `s07-exceptions/fail/exc_wrong_handler_type.cp` |

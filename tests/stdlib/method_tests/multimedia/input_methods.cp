@@ -20,7 +20,7 @@ static void ck(const char *header, const char *method, int ok) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     sdl core = sdl((unsigned)(SDL_INIT_VIDEO | SDL_INIT_EVENTS), &err);
     if (!core.valid())
         return 1;

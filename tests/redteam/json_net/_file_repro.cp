@@ -12,7 +12,7 @@ int main(void) {
     for (d = 0; d < 20000; d++) fputc('[', f);
     for (d = 0; d < 20000; d++) fputc(']', f);
     fclose(f);
-    Error e = Error();
+    error e = error();
     json j = json_parse_file(path, &e);
     printf("json_parse_file(20000-deep): valid=%d failed=%d\n", j.valid(), e.failed_now());
     if (j.valid()) j.drop();

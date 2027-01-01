@@ -4,5 +4,5 @@
 #include "stdlib/memory.hp"
 
 int main(void) {
-    return stdlib_mem_check_range((const void *)0, (size_t)0, (size_t)0, 0, (Error *)0);
+    return stdlib_mem_check_range((const void *)0, (size_t)0, (size_t)0, 0, (error *)0);
 }

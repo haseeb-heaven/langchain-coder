@@ -57,7 +57,7 @@ static void on_alarm(int signo) {
 }
 
 static void test_fs(const char *pidtag) {
-    Error err = Error();
+    error err = error();
     char src[160], dst[160], dir[160], tmpl[160], badparent[160];
     int rc;
 
@@ -196,7 +196,7 @@ static void test_fs(const char *pidtag) {
 }
 
 static void test_time(void) {
-    Error err = Error();
+    error err = error();
     char buf[64];
     int rc;
 

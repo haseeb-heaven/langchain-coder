@@ -86,7 +86,7 @@ static void cv_await_entered(struct cv_slot *s) {
 }
 
 int main(void) {
-    Error cv_err = Error();
+    error cv_err = error();
     void *cv_result = NULL;
 
     (void)!signal(SIGALRM, cv_watchdog);

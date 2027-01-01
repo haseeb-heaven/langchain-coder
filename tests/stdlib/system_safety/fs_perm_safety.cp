@@ -65,7 +65,7 @@ static int fsp_count_tmp(const char *prefix) {
 }
 
 int main(void) {
-    Error fsp_err = Error();
+    error fsp_err = error();
     char fsp_pid[32];
     char fsp_prefix[64];
     char fsp_dir[160];

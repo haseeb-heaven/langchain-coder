@@ -21,13 +21,13 @@
 
 ## ✨ What is C+?
 
-C+ is a new programming language designed by Heaven — a C extension language in the family of C3, Odin, and Zig, built around stronger compile-time and runtime safety.
+C+ is a new programming language designed and handcrafted by me — a C extension language in the family of C3, Odin, and Zig, built around stronger compile-time and runtime safety.
 
 ## 🌐 Try it Online
 
-- **Playground:** [C+ Playground](https://haseeb-heaven.github.io/c-plus/playground/)
-- **Website:** [C+ Website](https://haseeb-heaven.github.io/c-plus/)
-- **Showcase** [C+ Apps/Games](https://github.com/haseeb-heaven/awesome-c-plus) </br></br>
+- **Playground:** [Try it Online](https://haseeb-heaven.github.io/c-plus/playground/)
+- **Website:** [haseeb-heaven.github.io/c-plus](https://haseeb-heaven.github.io/c-plus/)
+
 In plain terms: if you know C, you already know how most C+ code reads. You write `.cp` source files with familiar C syntax, pointers, structs, and direct control over memory layout, and the `c+` compiler builds native executables that keep the C ABI and link existing C libraries unchanged. On top of C, C+ adds compiler-assisted bounds/lifetime checks, runtime guards, deterministic RAII cleanup (`class` + `drop()`), checked Safe-C (`*_s`) APIs, and an optional zero-heap CTL/STL standard library backed by arenas, pools, and datastacks.
 
 ## 🧱 The four pillars — what C+ delivers today, and where each stops
@@ -41,9 +41,9 @@ In plain terms: if you know C, you already know how most C+ code reads. You writ
 
 Runnable examples for every item in the table are further down in [C+ & Safe-C Examples](#-c--safe-c-examples).
 
-## 🆕 New alpha release (`v0.5.0-alpha`) - try it out
+## 🆕 New alpha release (`v0.4.0-alpha`) - try it out
 
-**C+ 0.5.0-alpha** bundles the `c+` compiler toolchain and the full C+ SDK in every release archive on the [GitHub Release page](https://github.com/haseeb-heaven/c-plus/releases/tag/v0.5.0-alpha) · [CHANGELOG.md](CHANGELOG.md).
+**C+ 0.4.0-alpha** bundles the `c+` compiler toolchain and the full C+ SDK in every release archive on the [GitHub Release page](https://github.com/haseeb-heaven/c-plus/releases/tag/v0.4.0-alpha) · [CHANGELOG.md](CHANGELOG.md).
 
 - C source and C ABI preserved (`--strict` / `--legacy-c`).
 - Standard C stdlibs work unmodified; C++-syntax Modern C+ is supported.
@@ -52,13 +52,13 @@ Runnable examples for every item in the table are further down in [C+ & Safe-C E
 - Linux `.deb` and `.pkg.tar.zst` + `PKGBUILD`, built from the same installed stage.
 
 ```sh
-tar -xzf cplus-v0.5.0-alpha-macos-arm64.tar.gz
+tar -xzf cplus-v0.4.0-alpha-macos-arm64.tar.gz
 export PATH="$PWD/bin:$PATH"
-c+ --version   # C+ 0.5.0-alpha
+c+ --version   # C+ 0.4.0-alpha
 
 # Debian / Arch users can install the packaged tree instead:
-#   sudo dpkg -i cplus_0.5.0-alpha_amd64.deb
-#   sudo pacman -U cplus-0.5.0_alpha-x86_64.pkg.tar.zst
+#   sudo dpkg -i cplus_0.4.0-alpha_amd64.deb
+#   sudo pacman -U cplus-0.4.0_alpha-x86_64.pkg.tar.zst
 ```
 
 Using C+ from a project of your own — install, `find_package(cplus CONFIG)` or
@@ -90,8 +90,6 @@ order.
 | `c+ file.cp` | Compile and link to `a.out` |
 | `c+ -c file.cp -o file.o` | Compile to an object file |
 | `c+ -fsyntax-only file.cp` | Check source without writing output |
-| `c+ fmt [-i\|--check] file.cp` | Format C+ source to stdout (`-i` rewrites in place, `--check` exits 1 if it is not formatted) |
-| `c+ -c file.cp -o file.o -MMD` | Also write make-style header dependencies to `file.d` (`-MF <file>` / `-MT <target>` override) |
 | `c+ --help` | Show every driver option |
 
 ## 🚀 C+ & Safe-C Examples
@@ -224,7 +222,7 @@ int main(void) {
     map<int, vector<int, stack>, arena> by_id;
     by_id.set(7, row);
 
-    unordered_map<string<arena>, vector<int>, data_stack> by_name;
+    unordered_map<const char *, vector<int>, data_stack> by_name;
     vector<int> pair;
     pair.push(101);
     by_name.set("pair", pair);
@@ -602,8 +600,7 @@ C+ is a new language designed and handcrafted by me. It was **influenced by the 
 
 ## 🤖 AI-assisted development
 
-Heaven created the language design and vision, directed all technical decisions, and personally reviewed and tested the work. </br>
-AI assisted with the implementation only and automated testing only.
+Heaven created the language design and vision, directed all technical decisions, and personally reviewed and tested the work. AI-assisted with the implementation only and automated testing.
 
 ## 🤝 Contributing
 

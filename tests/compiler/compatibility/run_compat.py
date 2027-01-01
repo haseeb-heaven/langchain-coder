@@ -5,8 +5,8 @@ Every fixture is compiled and run with:
 
     CPLUS_BIN run --legacy-c <fixture>.c
 
-The LEGACY backend uses ``-std=gnu17`` (see ``Driver.cpp::backendArgs``);
-the fixtures stay plain-C compatible so C89 behaviour is still covered.  Each case asserts an *exact* stdout string
+The LEGACY backend uses ``-std=gnu89`` (see ``Driver.cpp::backendArgs``), so
+only that C standard is exercised.  Each case asserts an *exact* stdout string
 and an *exact* process exit code.  Compiler stderr is captured and recorded
 for diagnostics but is not part of the pass/fail assertion.
 
@@ -132,7 +132,7 @@ def main() -> int:
             "id": case["id"],
             "feature": case["feature"],
             "file": case["file"],
-            "standard": manifest.get("standard", "gnu17"),
+            "standard": manifest.get("standard", "gnu89"),
             "expected_stdout": expected_out,
             "actual_stdout": actual["stdout"],
             "expected_exit": expected_exit,
@@ -147,7 +147,7 @@ def main() -> int:
 
     summary = {
         "suite": manifest.get("suite", "native C compatibility"),
-        "standard": manifest.get("standard", "gnu17"),
+        "standard": manifest.get("standard", "gnu89"),
         "compiler": str(binary),
         "command_template": manifest.get(
             "invocation", "<CPLUS_BIN> run --legacy-c <fixture>"),

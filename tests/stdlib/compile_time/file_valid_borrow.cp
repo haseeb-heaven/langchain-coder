@@ -8,7 +8,7 @@
 #include "stdlib/file.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     file out = file_borrow(stdout);
     if (!out.is_open())
         return 1;

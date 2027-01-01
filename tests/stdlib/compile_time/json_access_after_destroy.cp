@@ -24,7 +24,7 @@
 #include "stdlib/json.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     json doc = json("{\"n\":1}", &err);
     if (!doc.valid())
         return 1;

@@ -27,9 +27,9 @@ arithmetic suffix.
 ## Proof
 
 `sh examples/modern_c_ports/run.sh` → `PORTS_MODERN_C <cases> <pass> <fail>`;
-the runner rebuilds every binary from source with `c+ --default --no-werror`
-(so the default Safe-mode undefined sanitizer stays enabled), runs it under
-`timeout 20`, and diffs stdout against `expected/`.
+the runner rebuilds every binary from source with `c+ --default --no-werror
+--sanitize=none`, runs it under `timeout 20`, and diffs stdout against
+`expected/`.
 
 Non-claims: outputs are from the independent ports, **not** byte-for-byte
 copies of the inspiration language's expected files; matching names do not imply semantic or

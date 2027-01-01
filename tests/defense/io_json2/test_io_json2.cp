@@ -116,7 +116,7 @@ static void make_text_file(const char *path, const char *s) {
 
 /* json_parse_file budget: kind selects a freshly-created fixture. */
 static int case_parse_file(int id, int fd, unsigned long long *rs) {
-    Error e = Error();
+    error e = error();
     int kind = (int)(rnd(rs) % 8u);
     int expected_accepted;
     int accepted;
@@ -142,7 +142,7 @@ static int case_parse_file(int id, int fd, unsigned long long *rs) {
 
 /* In-memory json_parse_budget with depth sweep / malformed / escapes. */
 static int case_parse_budget(int id, int fd, unsigned long long *rs) {
-    Error e = Error();
+    error e = error();
     int mode = (int)(rnd(rs) % 7u);
     size_t len = 0, i, d;
     int expected_accepted, accepted, ok;
@@ -199,7 +199,7 @@ static int case_parse_budget(int id, int fd, unsigned long long *rs) {
 
 /* json_input_within_budget boundary/overflow cases. */
 static int case_budget_query(int id, int fd, unsigned long long *rs) {
-    Error e = Error();
+    error e = error();
     int mode = (int)(rnd(rs) % 6u);
     int within;
     fill(gj, sizeof(gj));
@@ -233,7 +233,7 @@ static int case_budget_query(int id, int fd, unsigned long long *rs) {
 
 /* file::read_line / file::read / owned+borrowed cleanup with canaries. */
 static int case_file(int id, int fd, unsigned long long *rs) {
-    Error e = Error();
+    error e = error();
     int kind = (int)(rnd(rs) % 8u);
     char full[256];
     char *buf = gl + GUARD;
@@ -295,7 +295,7 @@ static int case_file(int id, int fd, unsigned long long *rs) {
 
 /* io.hp::read_line from a redirected stdin (EOF / exact-fit / truncation). */
 static int case_stdin_line(int id, int fd, unsigned long long *rs) {
-    Error e = Error();
+    error e = error();
     int kind = (int)(rnd(rs) % 4u);
     char full[256];
     char *buf = gl + GUARD;
@@ -326,7 +326,7 @@ static int case_stdin_line(int id, int fd, unsigned long long *rs) {
 
 /* fs queries + json_view/json_builder round-trip and cleanup. */
 static int case_misc(int id, int fd, unsigned long long *rs) {
-    Error e = Error();
+    error e = error();
     int ok = 1;
     char full[256];
     (void)rnd(rs);

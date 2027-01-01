@@ -14,10 +14,8 @@ All examples below were compiled with the `c+` built from `develop` at
 
 A raw pointer in a `.cp` or `.hp` translation unit is **non-nullable by
 declaration**. The compiler's `[CPLUS-NONNULL]` check rejects an *exact null
-constant* – `NULL`, `nullptr`, integer literal `0`, a cast of one such as
-`(Node *)0`, a parenthesized `(0)`, a suffixed literal such as `0U`, or an
-object-like macro defined in the translation unit whose expansion is one of
-these – when it is:
+constant* – `NULL`, integer literal `0`, a cast of one such as `(Node *)0`, or a
+suffixed literal such as `0U` – when it is:
 
 - assigned to a pointer binding (including its initializer),
 - returned from a function whose return type is a pointer, or
@@ -25,11 +23,9 @@ these – when it is:
 
 For pointer members of `struct`/`union` initializers, enforcement is opt-in:
 a member annotated `cplus_nonnull` (also defined as an empty macro in
-`<cplus/cplus.h>`) rejects a null constant, `{0}`/`{}`, or an omitted top-level
-initializer in a brace or designated struct initializer, while unannotated
-members retain plain-C aggregate initialization compatibility (for example
-`struct node a = { 1, 0 };`). Union initializers initialize only the active
-member, so omitted union members are not reported.
+`<cplus/cplus.h>`) rejects a null constant in a brace or designated
+initializer, while unannotated members retain plain-C aggregate initialization
+compatibility (for example `struct node a = { 1, 0 };`).
 
 Mark a pointer nullable with `CPLUS_NULLABLE` (or the lowercase
 `cplus_nullable`) by including `<cplus/cplus.h>`, where the mark is defined as an
@@ -62,13 +58,11 @@ some path; a plain `Node *find(...)` that returns `NULL` is rejected with
 | `if (p == NULL)` / `if (p != 0)` | accepted (comparisons are not assignments) |
 | `node->next = NULL;` on a field declared in a struct | accepted (member writes are outside the check); annotate the field for readability |
 | `CPLUS_NULLABLE` before the type or after the star | accepted |
-| `nullptr` (`int *p = nullptr;`) in a direct declaration, assignment, return, or argument | rejected like `NULL`/`0`; mark the pointer `CPLUS_NULLABLE` to allow it |
-| `nullptr` in a `cplus_nonnull` pointer member of a brace/designated aggregate initializer, e.g. `Node n = { 1, nullptr };` or `{ .ptr = nullptr }` | rejected (same null-constant rule as direct assignments) |
-| brace/designated initializer `Node n = { 1, NULL };`, nested or array-of-aggregate initializers, universal `{0}`/`{}`, and omitted top-level `cplus_nonnull` members | rejected when a `cplus_nonnull` pointer member receives a null or implicit-zero value; unannotated and nullable members, union active-member initializers, and uninitialized whole objects keep plain-C compatibility |
-| `#define NOTHING NULL` then `int *p = NOTHING;` (object-like macros defined in the translation unit) | rejected (null-valued macros are resolved by the check) |
-| function-like macro `#define NIL() (0)` then `int *p = NIL();` | accepted (open false negative: function-like macros are not expanded) |
-| `int *p = (0);` / `(void *)(0)` | rejected (parenthesized and cast-wrapped null constants are recognized) |
-| nested designated initializer `Outer o = { .in.p = &v }` leaving a sibling `cplus_nonnull` member of `Inner` uninitialized | accepted (open false negative: nested designated paths are not tracked for omitted siblings) |
+| `nullptr` (`int *p = nullptr;`) in a direct assignment, return, or argument | accepted – deliberate documented divergence NULL-2: `nullptr` lowers to `((void *)0)` and is not an "exact null constant" for the direct-pointer scan. Prefer `CPLUS_NULLABLE … = NULL` when you want the check to cover the declaration |
+| `nullptr` in a `cplus_nonnull` pointer member of a brace/designated aggregate initializer, e.g. `Node n = { 1, nullptr };` or `{ .ptr = nullptr }` | rejected (aggregate initializers use the declared member type and recognise `nullptr`) |
+| brace/designated initializer `Node n = { 1, NULL };`, nested or array-of-aggregate initializers | rejected when a `cplus_nonnull` pointer member receives a null constant; unannotated members, nullable members, and universal `{0}` zero-initialization are accepted |
+| `#define NOTHING NULL` then `int *p = NOTHING;` | accepted (false negative: the check is token-level, before preprocessing) |
+| `int *p = (0);` | accepted (false negative: parenthesized zero is not recognized) |
 
 The check is a token-level declaration scan, not a type system and not
 flow-sensitive: it does not prove a pointer non-null after a guard, and a value
@@ -206,9 +200,8 @@ error are:
   `CPLUS_NULLABLE`;
 - passing `NULL` to a helper parameter declared without the mark.
 
-Known **false negatives** are listed in the table in §1 (header-defined and
-function-like macros, nested designated initializer siblings, and
-uninitialized whole objects). Known **false positives** in the safe-mode analysis
+Known **false negatives** are listed in the table in §1 (brace initializers,
+macros, parenthesized zero). Known **false positives** in the safe-mode analysis
 outside this check include guarded arithmetic: `b == 0 ? a : gcd(b, a % b)` is
 reported as `[CPLUS-ARITH] remainder by zero cannot be excluded` even though the
 guard precedes the remainder, and strict mode rejects the `memset` macro

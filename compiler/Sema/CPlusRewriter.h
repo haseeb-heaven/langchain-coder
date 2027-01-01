@@ -37,11 +37,6 @@ std::string lowerExceptions(const std::string &source,
 /// Register an owning type declared in a lowered `.hp` header.
 void registerExternalResource(const std::string &name);
 
-/// Register a function declared in a lowered `.hp` header whose return type
-/// is a C+ class, so `auto x = fn()` in a later TU can lower method calls.
-void registerExternalFunctionReturnClass(const std::string &function,
-                                         const std::string &className);
-
 /// Clear the external-class registry (used between unrelated builds).
 void clearExternalClasses();
 

@@ -148,7 +148,7 @@ internal static inline unsigned long long stdlib_mem_token(const void *ptr) {
  * check first so the pointer is known to be tracked. */
 internal static inline int stdlib_mem_check_token(const void *ptr,
                                          unsigned long long token,
-                                         Error *err) {
+                                         error *err) {
     if (token != 0 && !stdlib_alloc_check_generation(ptr, token))
         return error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE,
                               CPLUS_EXIT_USE_AFTER_FREE,
@@ -160,7 +160,7 @@ internal static inline int stdlib_mem_check_token(const void *ptr,
 /* Validate that `ptr` is still tracked AND, when `token` is non-zero, that its
  * generation still matches.  token == 0 opts out of the generation check. */
 internal static inline int stdlib_mem_check(const void *ptr, unsigned long long token,
-                                   Error *err) {
+                                   error *err) {
     if (ptr == NULL || stdlib_alloc_size(ptr) == 0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
                               CPLUS_EXIT_TYPE_CONFUSION,
@@ -287,7 +287,7 @@ internal static inline int stdlib_mem_key_current(const void *ptr,
  * failure the error object is set (NULL err is allowed -- stdlib_note still
  * reports it) and STDLIB_FAIL is returned. */
 internal static inline int stdlib_mem_query(const void *ptr, size_t off, size_t n,
-                                   unsigned long long key, Error *err) {
+                                   unsigned long long key, error *err) {
     const void *base = NULL;
     size_t size = 0;
 
@@ -314,7 +314,7 @@ internal static inline int stdlib_mem_query(const void *ptr, size_t off, size_t 
  * so offset+length can never overflow size_t.  is_dest selects the messages
  * (destination vs source). */
 internal static inline int stdlib_mem_check_range(const void *ptr, size_t off, size_t n,
-                                         int is_dest, Error *err) {
+                                         int is_dest, error *err) {
     size_t cap;
     if (ptr == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -353,7 +353,7 @@ internal static inline int stdlib_mem_check_range(const void *ptr, size_t off, s
  * "UAF detection limits" above). */
 internal static inline int stdlib_mem_copy(void *dst, size_t dst_off, const void *src,
                                   size_t src_off, size_t n,
-                                  unsigned long long dst_token, Error *err) {
+                                  unsigned long long dst_token, error *err) {
     if (stdlib_mem_check_range(dst, dst_off, n, 1, err) != STDLIB_OK)
         return STDLIB_FAIL;
     if (stdlib_mem_check_range(src, src_off, n, 0, err) != STDLIB_OK)
@@ -369,7 +369,7 @@ internal static inline int stdlib_mem_copy(void *dst, size_t dst_off, const void
 /* Like stdlib_mem_copy but uses memmove, so overlapping ranges are defined. */
 internal static inline int stdlib_mem_move(void *dst, size_t dst_off, const void *src,
                                   size_t src_off, size_t n,
-                                  unsigned long long dst_token, Error *err) {
+                                  unsigned long long dst_token, error *err) {
     if (stdlib_mem_check_range(dst, dst_off, n, 1, err) != STDLIB_OK)
         return STDLIB_FAIL;
     if (stdlib_mem_check_range(src, src_off, n, 0, err) != STDLIB_OK)
@@ -384,7 +384,7 @@ internal static inline int stdlib_mem_move(void *dst, size_t dst_off, const void
 
 /* Fill (dst + dst_off .. dst + dst_off + n) with `value`. */
 internal static inline int stdlib_mem_set(void *dst, size_t dst_off, int value, size_t n,
-                                 unsigned long long dst_token, Error *err) {
+                                 unsigned long long dst_token, error *err) {
     if (stdlib_mem_check_range(dst, dst_off, n, 1, err) != STDLIB_OK)
         return STDLIB_FAIL;
     if (stdlib_mem_check_token(dst, dst_token, err) != STDLIB_OK)
@@ -403,7 +403,7 @@ internal static inline int stdlib_mem_set(void *dst, size_t dst_off, int value, 
  * generation; the caller keeps ownership and must not free while the borrow is
  * in use.  Returns STDLIB_OK / STDLIB_FAIL. */
 internal static inline int stdlib_mem_borrow(const void *ptr, size_t off, size_t n,
-                                    unsigned long long token, Error *err) {
+                                    unsigned long long token, error *err) {
     if (stdlib_mem_check_range(ptr, off, n, 1, err) != STDLIB_OK)
         return STDLIB_FAIL;
     if (stdlib_mem_check_token(ptr, token, err) != STDLIB_OK)
@@ -417,7 +417,7 @@ internal static inline int stdlib_mem_borrow(const void *ptr, size_t off, size_t
  * before the transfer becomes stale).  On failure both handles are unchanged
  * and `err` is set with the ownership category.  Requires *dst == NULL and
  * *src to be a live stdlib block. */
-internal static inline int stdlib_mem_transfer(void **dst, void **src, Error *err) {
+internal static inline int stdlib_mem_transfer(void **dst, void **src, error *err) {
     if (dst == NULL || src == NULL || *dst != NULL || *src == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_OWNERSHIP,
                               CPLUS_EXIT_OWNERSHIP,
@@ -463,7 +463,7 @@ internal static inline void stdlib_mem_release(void **ptr) {
  * non-NULL handle is stale/untracked or carries a stale token. */
 static inline int stdlib_mem_release_checked(void **ptr,
                                               unsigned long long token,
-                                              Error *err) {
+                                              error *err) {
     void *p;
     if (ptr == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,

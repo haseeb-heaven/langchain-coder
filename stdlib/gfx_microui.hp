@@ -6,8 +6,7 @@
  * translation unit, so the C+ analyser never parses third-party UI headers.
  *
  * Build once: stdlib/microui/microui.c and microui_sdl3_backend.c, then
- * link with SDL3 (`pkg-config --cflags --libs sdl3`).
- * tests/stdlib/gfx_microui/run.sh is the headless smoke test for this header.
+ * link with SDL3. See examples/microui for a complete working demo.
  */
 #ifndef CPLUS_STD_GFX_MICROUI_HP
 #define CPLUS_STD_GFX_MICROUI_HP
@@ -30,32 +29,18 @@ class microui_gui {
         return this->backend != (void *)0;
     }
 
-    int poll(int *quit) {
-        if (this->backend == (void *)0)
-            return 0;
-        return mi_poll(this->backend, quit);
-    }
+    int poll(int *quit) { return mi_poll(this->backend, quit); }
 
     void frame(int proof) {
-        if (this->backend == (void *)0)
-            return;
         mi_frame(this->backend, proof);
         this->frames++;
     }
 
     int frame_count(void) { return this->frames; }
-    int event_count(void) {
-        if (this->backend == (void *)0)
-            return 0;
-        return mi_events(this->backend);
-    }
+    int event_count(void) { return mi_events(this->backend); }
     const char *calculator(void) { return mi_calc_display(); }
 
-    void capture(const char *path) {
-        if (this->backend == (void *)0 || path == (const char *)0)
-            return;
-        mi_shot(this->backend, path);
-    }
+    void capture(const char *path) { mi_shot(this->backend, path); }
 
     void drop(void) {
         mi_drop(this->backend);

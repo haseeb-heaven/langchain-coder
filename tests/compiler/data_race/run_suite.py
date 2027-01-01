@@ -80,14 +80,6 @@ UNSAFE = [
      "int main(void){ struct scratch local = {0}; pthread_t t; "
      "pthread_create(&t,0,w,&local); pthread_join(t,0); return 0; }\n",
      "stack borrow passed to thread: 'local'"),
-    # stdlib/thread.hp: the class wrapper lowers to thread_start and must be
-    # covered by the same stack-borrow check as raw pthread_create.
-    ("unsafe_thread_start_stack_borrow",
-     "#include \"cplus/cplus.h\"\n#include \"stdlib/thread.hp\"\n"
-     "static void *w(void *p){ int *v = (int *)p; *v = 1; return 0; }\n"
-     "int main(void){ Error e = Error(); int local = 0; thread t = thread(); "
-     "t.start(w, &local, &e); t.join(0, &e); return local; }\n",
-     "stack borrow passed to thread: 'local'"),
 ]
 
 SAFE = [
@@ -151,24 +143,6 @@ SAFE = [
      "pthread_create(&b,0,w,(void*)(uintptr_t)sb); "
      "pthread_join(a,0); pthread_join(b,0); cplus_release(sa); "
      "cplus_release(sb); return 0; }\n"),
-    # _Atomic struct members and array elements are atomic storage: a plain
-    # C11 operator on them compiles to an atomic RMW and must not be reported
-    # as a non-atomic access (regression for locationIsAtomic path walking).
-    ("safe_atomic_struct_member",
-     PTH + "#include <stdatomic.h>\nstruct S { atomic_int x; };\n"
-     "static struct S s;\n"
-     "static void *w(void *p){ (void)p; s.x++; return 0; }\n"
-     "static void *v(void *p){ (void)p; atomic_fetch_add(&s.x,1); return 0; }\n"
-     "int main(void){ pthread_t a,b; pthread_create(&a,0,w,0); "
-     "pthread_create(&b,0,v,0); pthread_join(a,0); pthread_join(b,0); "
-     "return atomic_load(&s.x); }\n"),
-    ("safe_atomic_array_element",
-     PTH + "#include <stdatomic.h>\nstatic atomic_int arr[2];\n"
-     "static void *w(void *p){ (void)p; arr[0]++; return 0; }\n"
-     "static void *v(void *p){ (void)p; atomic_fetch_add(&arr[0],1); return 0; }\n"
-     "int main(void){ pthread_t a,b; pthread_create(&a,0,w,0); "
-     "pthread_create(&b,0,v,0); pthread_join(a,0); pthread_join(b,0); "
-     "return arr[0]; }\n"),
 ]
 
 

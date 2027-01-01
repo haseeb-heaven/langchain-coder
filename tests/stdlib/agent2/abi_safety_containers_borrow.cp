@@ -177,7 +177,7 @@ int main(void) {
     {
         FILE *ascb_raw = tmpfile();
         file ascb_borrowed = file_borrow(ascb_raw);
-        Error ascb_err;
+        error ascb_err;
         int ascb_wrote = 0;
 
         ascb_check("ascb_d_raw_open", ascb_raw != NULL);
@@ -199,7 +199,7 @@ int main(void) {
         }
     }
     {
-        Error ascb_owned_err;
+        error ascb_owned_err;
         file ascb_owned = file_temp(&ascb_owned_err);
         ascb_check("ascb_d_owned_open",
                    ascb_owned.is_open() == 1 && ascb_owned_err.ok() == 1);

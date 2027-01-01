@@ -150,7 +150,7 @@ int main(void) {
     {
         mutex sw_m = mutex();
         condvar sw_cv = condvar();
-        Error sw_e = Error();
+        error sw_e = error();
         sw_ctx sw_shared;
         thread sw_t = thread();
         void *sw_res = NULL;
@@ -189,7 +189,7 @@ int main(void) {
     {
         mutex bc_m = mutex();
         condvar bc_cv = condvar();
-        Error bc_e = Error();
+        error bc_e = error();
         bc_ctx bc_shared;
         thread bc_t0 = thread();
         thread bc_t1 = thread();
