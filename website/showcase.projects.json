@@ -931,6 +931,22 @@
       "run": "cd apps/cstudio && ./build.sh && ./bin/cstudio"
     },
     {
+      "slug": "code-editor",
+      "folder": "apps/code-editor",
+      "summary": "Native GTK4 + GtkSourceView code editor in Modern C+: tabs, file explorer, syntax highlighting for C+ and six more languages, line numbers, undo/redo, find & replace, go-to-line, status bar and light/dark themes. Also compiled to WebAssembly so it runs in the browser.",
+      "tags": [
+        "apps",
+        "Editors, IDEs & desktop apps"
+      ],
+      "screenshot": "code-editor-editor-dark.png",
+      "screenshotAlt": "code-editor: native GTK4 + GtkSourceView code editor in Modern C+ editing welcome.cp in the dark theme",
+      "screenshotWidth": 1280,
+      "screenshotHeight": 800,
+      "browserApp": "code-editor",
+      "releaseAsset": null,
+      "run": "cd apps/code-editor && ./build.sh && ./bin/code-editor"
+    },
+    {
       "slug": "cvi",
       "folder": "apps/cvi",
       "summary": "Vim-inspired modal terminal editor (modes, motions, operators, text objects, registers, marks, undo, search/substitute, ex commands, buffers, splits, syntax highlighting)",
