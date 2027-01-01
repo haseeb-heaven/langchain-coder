@@ -862,6 +862,23 @@ struct JsonDiagRecord {
 
 } // namespace
 
+int emitDiagnosticsFailureRecord(const std::string &command,
+                                 const std::vector<std::string> &inputs,
+                                 const std::string &message, int code,
+                                 bool jsonMode, llvm::raw_ostream &os) {
+  if (!jsonMode)
+    return code;
+  JsonDiagRecord json;
+  json.enabled = true;
+  json.command = command;
+  json.inputs = inputs;
+  Diag d;
+  d.level = DiagLevel::Error;
+  d.message = message;
+  json.diagnostics.push_back(std::move(d));
+  return json.finish(code, os);
+}
+
 /// Issue #906: Clang's recursive-descent expression parser consumes stack
 /// proportional to delimiter nesting and overflows around 1500 nested
 /// parentheses, aborting the compiler with SIGILL/SIGSEGV instead of a
@@ -2962,6 +2979,16 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   // every human line the driver would print there moves to stderr instead. The
   // transcript a person sees is unchanged; only the stream differs.
   llvm::raw_ostream &human = json.enabled ? errs : os;
+  // Issue #1048: the record is part of the contract for every rejection, so a
+  // path that refuses the invocation records its diagnostic and finishes the
+  // record instead of returning bare.
+  auto reject = [&](const std::string &message) {
+    Diag d;
+    d.level = DiagLevel::Error;
+    d.message = message;
+    json.diagnostics.push_back(std::move(d));
+    return json.finish(1, os);
+  };
   if (inputs.empty()) {
     // Issue #881: a link step may consist solely of object files/archives
     // passed through extraArgs. Compile-only modes still need source input.
@@ -2978,7 +3005,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     if (!hasLinkInput || opts.compileOnly || opts.assemblyOnly ||
         opts.preprocessOnly || opts.command == "check") {
       errs << "error: no input files\n";
-      return 1;
+      return reject("no input files");
     }
   }
   // A failed build must not leave a previous output at the target path
@@ -3010,7 +3037,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   const std::string conflict = sanitizerConflict(san);
   if (!conflict.empty()) {
     errs << "error: unsupported sanitizer combination: " << conflict << "\n";
-    return 1;
+    return reject("unsupported sanitizer combination: " + conflict);
   }
   // wasm32-wasi: validate the target contract before any lowering or compile.
   std::string wasmSysroot;
@@ -3021,21 +3048,30 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
               "wasm32-wasi: the pinned WASI sysroot ships no sanitizer "
               "runtime; remove --sanitize/--no-sanitize or use the native "
               "target\n";
-      return 1;
+      return reject("runtime sanitizers are not supported for target "
+                    "wasm32-wasi: the pinned WASI sysroot ships no sanitizer "
+                    "runtime; remove --sanitize/--no-sanitize or use the "
+                    "native target");
     }
     if (opts.command == "run") {
       errs << "error: the `run` command is not supported for target "
               "wasm32-wasi; build the module with `c+ --target=wasm32-wasi` "
               "and run it under a WASI preview1 runtime (see "
               "tests/wasm/run.sh)\n";
-      return 1;
+      return reject("the `run` command is not supported for target "
+                    "wasm32-wasi; build the module with "
+                    "`c+ --target=wasm32-wasi` and run it under a WASI "
+                    "preview1 runtime (see tests/wasm/run.sh)");
     }
     if (opts.autoRuntime) {
       errs << "error: --auto-runtime is not supported for target wasm32-wasi: "
               "the pinned WASM C+ runtime does not provide the "
               "auto-runtime trap handler; runtime safety violations trap the "
               "module instead\n";
-      return 1;
+      return reject("--auto-runtime is not supported for target wasm32-wasi: "
+                    "the pinned WASM C+ runtime does not provide the "
+                    "auto-runtime trap handler; runtime safety violations "
+                    "trap the module instead");
     }
     wasmAssetDir = findWasmAssetDir();
     std::string sysrootErr;
@@ -3043,23 +3079,26 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     if (wasmSysroot.empty()) {
       errs << "error: target wasm32-wasi toolchain unavailable: " << sysrootErr
            << "\n";
-      return 1;
+      return reject("target wasm32-wasi toolchain unavailable: " + sysrootErr);
     }
     if (!clangSupportsWasm(clang)) {
       errs << "error: target wasm32-wasi requires a backend that accepts "
               "--target=wasm32-wasi with -mllvm -wasm-enable-sjlj; '"
            << clang << "' does not\n";
-      return 1;
+      return reject("target wasm32-wasi requires a backend that accepts "
+                    "--target=wasm32-wasi with -mllvm -wasm-enable-sjlj; '" +
+                    clang + "' does not");
     }
     std::string versionErr;
     if (!wasmBackendVersionCompatible(clang, &versionErr)) {
       errs << "error: " << versionErr << "\n";
-      return 1;
+      return reject(versionErr);
     }
     if (findWasmLinker(clang).empty()) {
       errs << "error: target wasm32-wasi requires the wasm-ld linker; install "
               "LLVM's lld package or put wasm-ld on PATH\n";
-      return 1;
+      return reject("target wasm32-wasi requires the wasm-ld linker; install "
+                    "LLVM's lld package or put wasm-ld on PATH");
     }
   }
   // wasm32-emscripten: validate the browser target contract, resolve emcc and
@@ -3070,21 +3109,30 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
               "wasm32-emscripten: the Emscripten sysroot ships no sanitizer "
               "runtime; remove --sanitize/--no-sanitize or use the native "
               "target\n";
-      return 1;
+      return reject("runtime sanitizers are not supported for target "
+                    "wasm32-emscripten: the Emscripten sysroot ships no "
+                    "sanitizer runtime; remove --sanitize/--no-sanitize or "
+                    "use the native target");
     }
     if (opts.command == "run") {
       errs << "error: the `run` command is not supported for target "
               "wasm32-emscripten; build with "
               "`c+ --target=wasm32-emscripten` and open the generated HTML "
               "(or run the emitted .js under node)\n";
-      return 1;
+      return reject("the `run` command is not supported for target "
+                    "wasm32-emscripten; build with "
+                    "`c+ --target=wasm32-emscripten` and open the "
+                    "generated HTML (or run the emitted .js under node)");
     }
     if (opts.autoRuntime) {
       errs << "error: --auto-runtime is not supported for target "
               "wasm32-emscripten: the browser C+ runtime does not provide the "
               "auto-runtime trap handler; runtime safety violations trap the "
               "module instead\n";
-      return 1;
+      return reject("--auto-runtime is not supported for target "
+                    "wasm32-emscripten: the browser C+ runtime does not "
+                    "provide the auto-runtime trap handler; runtime safety "
+                    "violations trap the module instead");
     }
     std::string emcc = findEmscriptenCompiler();
     if (emcc.empty()) {
@@ -3094,38 +3142,51 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
            << kEmscriptenMinPatch
            << ", put emcc/em++ on PATH, or set CPLUS_EMSCRIPTEN to the "
               "emscripten directory\n";
-      return 1;
+      return reject("target wasm32-emscripten toolchain unavailable: emcc "
+                    "was not found; install Emscripten >= " +
+                    std::to_string(kEmscriptenMinMajor) + "." +
+                    std::to_string(kEmscriptenMinMinor) + "." +
+                    std::to_string(kEmscriptenMinPatch) +
+                    ", put emcc/em++ on PATH, or set CPLUS_EMSCRIPTEN to the "
+                    "emscripten directory");
     }
     if (!fileExists(emcc)) {
       errs << "error: target wasm32-emscripten toolchain unavailable: '" << emcc
            << "' does not exist (set CPLUS_EMSCRIPTEN to the emscripten "
               "directory or an emcc executable)\n";
-      return 1;
+      return reject("target wasm32-emscripten toolchain unavailable: '" + emcc +
+                    "' does not exist (set CPLUS_EMSCRIPTEN to the emscripten "
+                    "directory or an emcc executable)");
     }
     std::string versionErr;
     if (!emscriptenVersionCompatible(emcc, nullptr, &versionErr)) {
       errs << "error: " << versionErr << "\n";
-      return 1;
+      return reject(versionErr);
     }
     std::string emxx = emscriptenLinkerFor(emcc);
     if (emxx.empty()) {
       errs << "error: target wasm32-emscripten toolchain unavailable: em++ "
               "was not found next to '"
            << emcc << "'\n";
-      return 1;
+      return reject("target wasm32-emscripten toolchain unavailable: em++ "
+                    "was not found next to '" + emcc + "'");
     }
     const std::string &ports = emscriptenPortList(emcc);
     if (!emscriptenHasPort(ports, "sdl3")) {
       errs << "error: target wasm32-emscripten requires the Emscripten SDL3 "
               "port, which this toolchain ('"
            << emcc << "') does not list in --show-ports\n";
-      return 1;
+      return reject("target wasm32-emscripten requires the Emscripten SDL3 "
+                    "port, which this toolchain ('" + emcc +
+                    "') does not list in --show-ports");
     }
     if (!emscriptenHasPort(ports, "emdawnwebgpu")) {
       errs << "error: target wasm32-emscripten requires the emdawnwebgpu port "
               "for <webgpu/webgpu.h>, which this toolchain ('"
            << emcc << "') does not list in --show-ports\n";
-      return 1;
+      return reject("target wasm32-emscripten requires the emdawnwebgpu port "
+                    "for <webgpu/webgpu.h>, which this toolchain ('" + emcc +
+                    "') does not list in --show-ports");
     }
     clang = emcc;
     targetLinker = emxx;
@@ -3138,7 +3199,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     errs << "error: pass-through flags disable the signed-integer-overflow "
             "sanitizer that C+ relies on to suppress native guards; remove "
             "'-fno-sanitize=undefined' or use --sanitize=none\n";
-    return 1;
+    return reject("pass-through flags disable the signed-integer-overflow "
+                  "sanitizer that C+ relies on to suppress native guards; "
+                  "remove '-fno-sanitize=undefined' or use --sanitize=none");
   }
   // STRICT never trusts an environment-supplied runtime library: a pass-through
   // runtime would strip every trap while `check` still reported a clean result.
@@ -3165,7 +3228,8 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
             std::string(env) != std::string(canonical.str())) {
           errs << "error: CPLUS_CONTRACT_PATH must name a canonical absolute "
                   "regular file in STRICT Safe mode\n";
-          return 1;
+          return reject("CPLUS_CONTRACT_PATH must name a canonical absolute "
+                        "regular file in STRICT Safe mode");
         }
       }
     }
@@ -3175,58 +3239,72 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   // a bounds-check helper to a no-op) from every other check. Reject the @
   // spelling explicitly with a clear diagnostic before the general allow-list.
   if (strictSafe) {
+    const char *responseFileErr =
+        "@response files are not allowed in STRICT Safe mode: clang expands "
+        "them after the C+ safety gates; pass flags directly instead";
     auto rejectResponseFile = [&](llvm::StringRef a) {
       if (a.starts_with("@")) {
-        errs << "error: @response files are not allowed in STRICT Safe mode: "
-                "clang expands them after the C+ safety gates; pass flags "
-                "directly instead\n";
+        errs << "error: " << responseFileErr << "\n";
         return true;
       }
       return false;
     };
-    for (const auto &a : opts.extraArgs)
+    for (const auto &a : opts.extraArgs) {
       if (rejectResponseFile(a))
-        return 1;
+        return reject(responseFileErr);
+    }
     // Clang expands any argv token beginning with '@', not just pass-through
     // flags. -o's value is forwarded verbatim to the backend, so `-o @rsp`
     // could otherwise smuggle -include/-Wl flags past every gate above.
     if (rejectResponseFile(opts.output))
-      return 1;
+      return reject(responseFileErr);
   }
   if (strictSafe && extraArgsChangeParse(opts.extraArgs)) {
     errs << "error: pass-through flags change how the C+ safety AST parses "
             "the program but are not forwarded to it (-include, -imacros, "
             "-isystem, -x/--language, -include-pch); STRICT would analyse a "
             "different program than it compiles\n";
-    return 1;
+    return reject("pass-through flags change how the C+ safety AST parses "
+                  "the program but are not forwarded to it (-include, "
+                  "-imacros, -isystem, -x/--language, -include-pch); STRICT "
+                  "would analyse a different program than it compiles");
   }
   if (strictSafe && extraArgsChangeLinker(opts.extraArgs)) {
     errs << "error: pass-through flags change the linker used by the build "
             "(--ld-path=); STRICT cannot verify a program linked by a "
             "replaced linker\n";
-    return 1;
+    return reject("pass-through flags change the linker used by the build "
+                  "(--ld-path=); STRICT cannot verify a program linked by a "
+                  "replaced linker");
   }
   if (strictSafe && extraArgsWeakenSanitizerAbort(opts.extraArgs)) {
     errs << "error: pass-through flags weaken sanitizer abort behaviour "
             "(-fsanitize-recover / -fno-sanitize-trap) that C+ relies on; "
             "remove them or use --sanitize=none\n";
-    return 1;
+    return reject("pass-through flags weaken sanitizer abort behaviour "
+                  "(-fsanitize-recover / -fno-sanitize-trap) that C+ relies "
+                  "on; remove them or use --sanitize=none");
   }
   if (strictSafe && extraArgsDisablePointerSanitizers(opts.extraArgs)) {
     errs << "error: pass-through flags disable bounds/null/alignment "
             "sanitizers that witness the C+ runtime checks\n";
-    return 1;
+    return reject("pass-through flags disable bounds/null/alignment "
+                  "sanitizers that witness the C+ runtime checks");
   }
   if (strictSafe && extraArgsWeakenSafetyWarnings(opts.extraArgs)) {
     errs << "error: pass-through flags downgrade a STRICT safety warning "
             "promoted to error (-Wno-error=<safety> / -Wno-<safety>)\n";
-    return 1;
+    return reject("pass-through flags downgrade a STRICT safety warning "
+                  "promoted to error (-Wno-error=<safety> / -Wno-<safety>)");
   }
   if (strictSafe && redefinesReservedCPlusMacro(opts.extraArgs)) {
     errs << "error: pass-through -D/-U redefines a reserved C+ gate macro "
             "(CPLUS*) or a compiler/runtime instrumentation helper; STRICT "
             "cannot verify a program whose safety helpers are replaced\n";
-    return 1;
+    return reject("pass-through -D/-U redefines a reserved C+ gate macro "
+                  "(CPLUS*) or a compiler/runtime instrumentation helper; "
+                  "STRICT cannot verify a program whose safety helpers are "
+                  "replaced");
   }
   // Catch-all: anything not on the conservative allow-list fails closed. This
   // is what stops unseen spellings (-Xclang injection, @response files,
@@ -3239,7 +3317,13 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
             "-U, -x, -Ofast, -Wno-* and long-form clang options (--ld-path=, "
             "--language=, --target=) are rejected because they can change "
             "the analysed program, the linker, or downgrade a gate\n";
-    return 1;
+    return reject("pass-through flag outside the STRICT Safe allow-list "
+                  "(-I/-D/-std=/-isysroot/-O[0-3szg]/-W/-L/-l/-g/-pthread/...); "
+                  "flags such as -Xclang, @response, -include/-imacros/"
+                  "-isystem, -U, -x, -Ofast, -Wno-* and long-form clang "
+                  "options (--ld-path=, --language=, --target=) are rejected "
+                  "because they can change the analysed program, the linker, "
+                  "or downgrade a gate");
   }
   // Capability probing compiles and runs a defect program. `check` must stay
   // a pure static-analysis command, so explicitly selected sanitizers are
@@ -3252,7 +3336,9 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
         errs << "error: sanitizer '" << entry.name
              << "' is not supported by the selected backend (" << clang
              << "); detected by a compile-and-run probe\n";
-        return 1;
+        return reject("sanitizer '" + std::string(entry.name) +
+                      "' is not supported by the selected backend (" + clang +
+                      "); detected by a compile-and-run probe");
       }
     }
   }
@@ -3272,7 +3358,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
   if (!opts.output.empty() && inputs.size() > 1 &&
       (opts.compileOnly || opts.assemblyOnly || opts.preprocessOnly)) {
     errs << "error: cannot specify -o with -c, -S or -E with multiple files\n";
-    return 1;
+    return reject("cannot specify -o with -c, -S or -E with multiple files");
   }
   std::vector<std::string> base = backendArgs(opts);
   if (opts.target == TargetKind::Wasm32Wasi)
@@ -3332,7 +3418,8 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
                                              objPath)) {
         errs << "error: cannot create temporary object for runtime "
                 "instrumentation\n";
-        return 1;
+        return reject("cannot create temporary object for runtime "
+                      "instrumentation");
       }
       // Same POSIX-only restriction as writeFd above (clang-cl/MSVC CRT has
       // no S_IRUSR/S_IWUSR).
@@ -3367,7 +3454,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       if (runProgram(clang, rtArgs) != 0) {
         errs << "error: failed to compile instrumented C+ runtime\n";
         llvm::sys::fs::remove(objPath);
-        return 1;
+        return reject("failed to compile instrumented C+ runtime");
       }
       objects.push_back(std::string(objPath.str()));
       TempFile rtGuard;
@@ -3398,7 +3485,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
     std::string source = readFile(input, &err);
     if (!err.empty()) {
       errs << "error: cannot read '" << input << "': " << err << "\n";
-      return 1;
+      return reject("cannot read '" + input + "': " + err);
     }
 
     std::vector<TempFile> headerGuards;
@@ -3789,7 +3876,7 @@ int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
       llvm::SmallString<256> objPath;
       if (llvm::sys::fs::createTemporaryFile("cplus", ".o", objPath)) {
         errs << "error: cannot create a unique temporary object file\n";
-        return 1;
+        return reject("cannot create a unique temporary object file");
       }
       args.push_back("-c");
       args.push_back("-o");
