@@ -1783,6 +1783,22 @@ private:
           !isTypeStarter(ts[n].text)) {
         varClasses_[ts[n].text] = ts[i].text;
         recordBinding(ts[n].text, n, ts[i].text);
+        // Later declarators in `Counter a, b;` share the class type.
+        size_t prev = n;
+        while (prev < ts.size()) {
+          size_t comma = ts.nextSig(prev);
+          if (!ts.isPunct(comma, ","))
+            break;
+          size_t next = ts.nextSig(comma);
+          if (ts.isPunct(next, "*"))
+            next = ts.nextSig(next);
+          if (next >= ts.size() || ts[next].kind != TokKind::Identifier ||
+              isTypeStarter(ts[next].text))
+            break;
+          varClasses_[ts[next].text] = ts[i].text;
+          recordBinding(ts[next].text, next, ts[i].text);
+          prev = next;
+        }
       }
     }
   }
@@ -5633,13 +5649,36 @@ private:
       if (dm != nullptr)
         zeroSymbol = methodDefaultThunkName(c, *dm, 0);
     }
-    size_t name = ts.nextSig(i);
-    if (name == kNPos || ts[name].kind != TokKind::Identifier)
+    // Parse the declarator list.  A pointer, array or initializer keeps its
+    // own lowering, so only plain `T a, b;` declarations are rewritten.
+    size_t before = ts.prevSig(i);
+    if (before != kNPos &&
+        (ts.isIdent(before, "typedef") || ts.isIdent(before, "extern") ||
+         ts.isIdent(before, "struct") || ts.isIdent(before, "union") ||
+         ts.isIdent(before, "enum") || ts.isIdent(before, "class")))
       return false;
-    if (!ts.isPunct(ts.nextSig(name), ";"))
+    std::vector<size_t> names;
+    size_t k = ts.nextSig(i);
+    size_t semi = kNPos;
+    while (true) {
+      if (k >= ts.size() || ts[k].kind != TokKind::Identifier ||
+          isTypeStarter(ts[k].text))
+        return false;
+      names.push_back(k);
+      size_t after = ts.nextSig(k);
+      if (ts.isPunct(after, ",")) {
+        k = ts.nextSig(after);
+        continue;
+      }
+      if (ts.isPunct(after, ";")) {
+        semi = after;
+        break;
+      }
       return false;
+    }
     size_t open = enclosingBrace(i);
-    if (open == kNPos || !braceIsBlock(open))
+    bool fileScope = open == kNPos;
+    if (!fileScope && !braceIsBlock(open))
       return false;
     if (zeroSymbol.empty()) {
       if (!c.fieldInits.empty())
@@ -5648,8 +5687,31 @@ private:
                      filename_, ts[i].line, ts[i].column);
       return false;
     }
-    emit(c.name + " " + ts[name].text + " = " + zeroSymbol + "()");
-    skipTo_ = name;
+    if (fileScope) {
+      // C rejects a function call as a file-scope initializer, so define the
+      // objects zero-initialised and run their constructors before main.
+      std::string decl = c.name + " ";
+      std::string inits;
+      for (size_t idx = 0; idx < names.size(); ++idx) {
+        if (idx != 0)
+          decl += ", ";
+        decl += ts[names[idx]].text;
+        inits += "  " + ts[names[idx]].text + " = " + zeroSymbol + "();\n";
+      }
+      emit(decl + ";");
+      emit("\nstatic void __attribute__((constructor)) __cplus_static_init_" +
+           std::to_string(staticInitCounter_++) + "(void) {\n" + inits + "}\n");
+      skipTo_ = semi;
+      changed_ = true;
+      return true;
+    }
+    std::string decl = c.name;
+    for (size_t idx = 0; idx < names.size(); ++idx) {
+      decl += (idx != 0 ? ", " : " ");
+      decl += ts[names[idx]].text + " = " + zeroSymbol + "()";
+    }
+    emit(decl);
+    skipTo_ = names.back();
     changed_ = true;
     return true;
   }
@@ -6795,6 +6857,7 @@ private:
   std::map<size_t, int> extraBraces_;
   std::map<size_t, std::string> suffixAt_;
   unsigned rangeCounter_ = 0;
+  unsigned staticInitCounter_ = 0;
   std::vector<FuncDefaults> funcsWithDefaults_;
   std::map<std::string, size_t> defaultsByName_;
   std::map<size_t, size_t> defaultDeclAt_;
