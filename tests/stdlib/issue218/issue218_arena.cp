@@ -33,7 +33,7 @@ static void ck(int cond, const char *tag) {
 static unsigned char outside[16];
 
 static void test_destroy_retires(void) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned long long t = 0;
     unsigned long long t2 = 0;
@@ -66,7 +66,7 @@ static void test_destroy_retires(void) {
 }
 
 static void test_reset_retires(void) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned long long t = 0;
     unsigned long long ot;
@@ -97,7 +97,7 @@ static void test_reset_retires(void) {
 }
 
 static void test_realloc_forged(void) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned char *p;
     unsigned char *q;
@@ -136,7 +136,7 @@ static void test_realloc_forged(void) {
 }
 
 static void test_realloc_valid(void) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned char *p;
     unsigned char *q;
@@ -181,7 +181,7 @@ static void test_realloc_valid(void) {
 }
 
 static void test_realloc_spilled(void) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned char *p;
     unsigned char *q;

@@ -9,13 +9,13 @@
 #include "stdlib/error.hp"
 #include "stdlib/file.hp"
 
-static file make_borrowed(Error *err) {
+static file make_borrowed(error *err) {
     file local = file_temp(err);               /* owns the local FILE* */
     return file_borrow(local.native());        /* borrowed wrapper escapes */
 } /* local.drop() fclose()s the stream here */
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     file escaped = make_borrowed(&err);
     char buf[4];
     (void)escaped.read(buf, sizeof(buf), &err); /* use of the closed FILE* */

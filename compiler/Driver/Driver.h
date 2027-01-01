@@ -54,9 +54,8 @@ inline Sanitizer bothAsanUbsan() {
 
 /// Compilation targets the driver knows how to produce.
 enum class TargetKind {
-  Native,           ///< host target (default)
-  Wasm32Wasi,       ///< wasm32-wasi (WASI preview1, pinned sysroot + runtime)
-  Wasm32Emscripten, ///< wasm32-emscripten (browser WebAssembly via Emscripten)
+  Native,     ///< host target (default)
+  Wasm32Wasi, ///< wasm32-wasi (WASI preview1, pinned sysroot + runtime)
 };
 
 struct DriverOptions {
@@ -97,13 +96,6 @@ struct DriverOptions {
   // Empty means the human format, which is unchanged. The exit code is the
   // same in both modes; the record never replaces it.
   std::string diagnosticsFormat;
-  // -MMD/-MD: write a make-style dependency file for the source, naming the
-  // original C+ input (never the lowered temporary C file) and the headers it
-  // includes. -MF selects the path (-c -o <object> defaults to <object>.d),
-  // -MT overrides the target name.
-  bool generateDeps = false;
-  std::string depFile;
-  std::string depTarget;
   std::vector<std::string> extraArgs;
 };
 
@@ -114,14 +106,6 @@ void printDiagnostics(const DiagnosticEngine &diags, llvm::raw_ostream &os,
 /// Run the requested driver command.  Returns a process exit code.
 int runDriver(const DriverOptions &opts, llvm::raw_ostream &os,
               llvm::raw_ostream &errs);
-
-/// Write the single `cplus.diagnostics/1` failure record for an invocation the
-/// CLI rejected while parsing options, before runDriver() runs (#1048). Emits
-/// nothing unless jsonMode is set; always returns `code`.
-int emitDiagnosticsFailureRecord(const std::string &command,
-                                 const std::vector<std::string> &inputs,
-                                 const std::string &message, int code,
-                                 bool jsonMode, llvm::raw_ostream &os);
 
 /// Resolve the host C compiler used as the C+ backend.
 std::string findClangBinary();

@@ -33,7 +33,7 @@ static void ck(int cond, const char *label) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     stdlib_set_error_callback((stdlib_error_callback)0);
 
     /* gsl_adapt: helpers the coverage parser flagged. */

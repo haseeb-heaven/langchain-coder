@@ -11,7 +11,7 @@ int gen_b(void);
 
 int main(void) {
     int fails = 0;
-    Error e = Error();
+    error e = error();
     stdlib_set_error_callback((stdlib_error_callback)0);
     fails += gen_a();
     fails += gen_b();

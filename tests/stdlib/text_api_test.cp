@@ -21,7 +21,7 @@ int main(void) {
         "C:\\Windows\\Fonts\\arial.ttf",
         (const char *)0
     };
-    Error e = Error();
+    error e = error();
     const char *path = font_find(candidates);
     font blank;
     ck(blank.valid() == 0, "font_default_invalid");

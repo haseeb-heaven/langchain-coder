@@ -39,7 +39,7 @@ static void check(const char *label, int cond) {
 
 /* Parse one-object document, read member "n" with get_int, drop, return rc.
  * A separate sentinel (-99) reports a parse failure. */
-static int probe_int(const char *js, int *out, Error *err) {
+static int probe_int(const char *js, int *out, error *err) {
     json doc;
     json_view root;
     json_view v;
@@ -55,7 +55,7 @@ static int probe_int(const char *js, int *out, Error *err) {
 }
 
 /* Same probe for get_double. */
-static int probe_double(const char *js, double *out, Error *err) {
+static int probe_double(const char *js, double *out, error *err) {
     json doc;
     json_view root;
     json_view v;
@@ -71,7 +71,7 @@ static int probe_double(const char *js, double *out, Error *err) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int iv = 0;
     double dv = 0;
     CPLUS_NULLABLE const char *sv = 0; /* out-param: initialise to satisfy strict lifetime analysis */

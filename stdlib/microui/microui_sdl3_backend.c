@@ -225,12 +225,7 @@ void *mi_init(void) {
     if (!SDL_Init(SDL_INIT_VIDEO)) { free(m); return 0; }
     m->win = SDL_CreateWindow("C+ microui", 800, 600, 0);
     m->renderer = m->win ? SDL_CreateRenderer(m->win, 0) : 0;
-    if (!m->renderer) {
-        if (m->win) SDL_DestroyWindow(m->win);
-        free(m);
-        SDL_Quit();
-        return 0;
-    }
+    if (!m->renderer) { free(m); return 0; }
     mi_update_scale(m);
     mu_init(&m->ctx);
     apply_theme(&m->ctx);
@@ -243,11 +238,9 @@ void *mi_init(void) {
 int mi_poll(void *p, int *quit) {
     struct MU *m = (struct MU *)p;
     SDL_Event ev; int n = 0;
-    if (!m)
-        return 0;
     while (SDL_PollEvent(&ev)) {
-        if (ev.type == SDL_EVENT_QUIT && quit) *quit = 1;
-        if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE && quit) *quit = 1;
+        if (ev.type == SDL_EVENT_QUIT) *quit = 1;
+        if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE) *quit = 1;
         if (ev.type == SDL_EVENT_MOUSE_MOTION)
             mu_input_mousemove(&m->ctx, (int)ev.motion.x, (int)ev.motion.y);
         if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
@@ -266,7 +259,7 @@ int mi_poll(void *p, int *quit) {
 }
 
 void *mi_context(void *p) {
-    return p ? &((struct MU *)p)->ctx : 0;
+    return &((struct MU *)p)->ctx;
 }
 
 void mi_window_size(void *p, int w, int h) {
@@ -279,8 +272,6 @@ void mi_window_size(void *p, int w, int h) {
 
 void mi_present(void *p) {
     struct MU *m = (struct MU *)p;
-    if (!m || !m->renderer)
-        return;
     SDL_SetRenderDrawColor(m->renderer, 30, 41, 59, 255);
     SDL_RenderClear(m->renderer);
     render(&m->ctx, m->renderer);
@@ -290,8 +281,6 @@ void mi_present(void *p) {
 
 void mi_frame(void *p, int proof) {
     struct MU *m = (struct MU *)p;
-    if (!m)
-        return;
     mu_begin(&m->ctx);
     if (mu_begin_window(&m->ctx, "microui demo", mu_rect(20, 20, 400, 280))) {
         mu_layout_row(&m->ctx, 1, (int[]){-1}, 0);
@@ -308,19 +297,11 @@ void mi_frame(void *p, int proof) {
 
 void mi_shot(void *p, const char *path) {
     struct MU *m = (struct MU *)p;
-    SDL_Surface *s;
-    if (!m || !m->renderer || !path)
-        return;
-    s = SDL_RenderReadPixels(m->renderer, 0);
-    if (s) {
-        SDL_IOStream *io = SDL_IOFromFile(path, "wb");
-        /* SDL_SaveBMP_IO takes ownership of the stream when closeio is true. */
-        if (io) SDL_SaveBMP_IO(s, io, 1);
-        SDL_DestroySurface(s);
-    }
+    SDL_Surface *s = SDL_RenderReadPixels(m->renderer, 0);
+    if (s) { SDL_IOStream *io = SDL_IOFromFile(path, "wb"); if (io) SDL_SaveBMP_IO(s, io, 1); SDL_DestroySurface(s); }
 }
-int mi_frames(const void *p) { return p ? ((const struct MU *)p)->frames : 0; }
-int mi_events(const void *p) { return p ? ((const struct MU *)p)->events : 0; }
+int mi_frames(const void *p) { return ((const struct MU *)p)->frames; }
+int mi_events(const void *p) { return ((const struct MU *)p)->events; }
 const char *mi_calc_display(void) { return calc.display; }
 
 void mi_drop(void *p) {

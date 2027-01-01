@@ -66,18 +66,18 @@ static int fsl_count_tmp(const char *prefix) {
     return n;
 }
 
-static int fsl_is_io_fail(int rc, Error *e) {
+static int fsl_is_io_fail(int rc, error *e) {
     return rc == STDLIB_FAIL && e->category() == STDLIB_CATEGORY_IO &&
            e->code() == CPLUS_EXIT_IO;
 }
 
-static int fsl_is_invalid_fail(int rc, Error *e) {
+static int fsl_is_invalid_fail(int rc, error *e) {
     return rc == STDLIB_FAIL && e->category() == STDLIB_CATEGORY_INVALID &&
            e->code() == CPLUS_EXIT_UNSUPPORTED;
 }
 
 int main(void) {
-    Error fsl_err = Error();
+    error fsl_err = error();
     char fsl_pid[32];
     char fsl_prefix[64];
     char fsl_long[PATH_MAX + 128];

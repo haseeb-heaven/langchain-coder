@@ -47,7 +47,7 @@ static void aj_skip(const char *tag, const char *reason) {
 
 /* ---- JSON: parse still works with every stdlib allocation failing -------- */
 static void aj_json(void) {
-    Error aj_err = Error();
+    error aj_err = error();
     json aj_doc;
     stdlib_telemetry_stats tm;
 
@@ -86,7 +86,7 @@ static void aj_json(void) {
 
 /* ---- file: initialization performs no checked allocation ----------------- */
 static void aj_file(void) {
-    Error aj_ferr = Error();
+    error aj_ferr = error();
     file aj_f;
     int aj_ch = -1;
     stdlib_telemetry_stats tm;

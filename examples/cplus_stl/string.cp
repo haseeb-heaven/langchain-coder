@@ -22,15 +22,15 @@ int main(void) {
     size_t text_size = greeting.size();
     bool same_text = greeting.compare("Hello, world");
     long word_position = greeting.find("world");
-    println("TEXT {} SIZE {}", greeting, text_size);
-    println("SAME {} FIND {}", same_text, word_position);
+    println("TEXT", greeting.c_str(), "SIZE", text_size);
+    println("SAME", same_text, "FIND", word_position);
 
     string<arena> growing = "A";
-    unsigned long anchor = (unsigned long)growing.c_str();
+    const char *anchor = growing.c_str();
     size_t i = 0u;
     while (i < 64u) {
         growing.push('B');
         ++i;
     }
-    return anchor == (unsigned long)growing.c_str() ? 0 : 1;
+    return anchor == growing.c_str() ? 0 : 1;
 }

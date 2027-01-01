@@ -39,19 +39,19 @@ __thread stdlib_datastack stdlib_tls_datastack;
 #define STL_ASSOC_POLICY(P) STL_ASSOC_TOKEN_##P
 
 static inline stdlib_datastack *stl_assoc_stack(void) {
-    Error e = Error();
+    error e = error();
     return stdlib_thread_datastack(&e);
 }
 
 static inline void *stl_assoc_ds_alloc(size_t bytes) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack *ds = stl_assoc_stack();
     if (ds == (stdlib_datastack *)0) return (void *)0;
     return stdlib_datastack_alloc(ds, bytes, (size_t)STDLIB_ALIGN_DEFAULT, &e);
 }
 
 static inline void stl_assoc_ds_release(void *p, size_t bytes) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack *ds = stl_assoc_stack();
     if (ds != (stdlib_datastack *)0 && p != (void *)0 && bytes > 0u &&
         bytes <= (size_t)-1 - (size_t)STDLIB_ALIGN_DEFAULT)
@@ -68,7 +68,7 @@ typedef struct stl_assoc_arena_holder {
 static __thread stl_assoc_arena_holder stl_assoc_tls_arena;
 
 static inline void *stl_assoc_arena_take(size_t bytes) {
-    Error e = Error();
+    error e = error();
     stl_assoc_arena_holder *h = &stl_assoc_tls_arena;
     if (h->ready == 0) {
         h->buffer = stl_assoc_ds_alloc((size_t)STL_ASSOC_ARENA_BYTES);

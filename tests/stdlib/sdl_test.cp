@@ -8,7 +8,7 @@
 #include "stdlib/input.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
 
     sdl core = sdl(SDL_INIT_VIDEO | SDL_INIT_EVENTS, &err);
     if (!core.valid()) {

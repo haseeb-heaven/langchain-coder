@@ -48,13 +48,6 @@ void free_it(void *p) { free(p); }
 void *make_thing(void) { return malloc(sizeof(int)); }
 void borrow_thing(const int *p) { (void)*p; }
 void *pass_through_owned(void *p) { return p; }
-
-struct Box { int *p; int *q; };
-void release_box(struct Box b) { free(b.p); }
-
-typedef void (*release_cb)(void *);
-void run_callback(release_cb cb, void *p) { cb(p); }
-void run_callback_deref(release_cb cb, void *p) { (*cb)(p); }
 """
 
 
@@ -98,9 +91,6 @@ def main():
         "fn make_thing frees=- borrows=- takes=- returns=1",
         "fn borrow_thing frees=- borrows=0 takes=- returns=0",
         "fn pass_through_owned frees=- borrows=- takes=0 returns=0",
-        "fn release_box frees=0.p borrows=- takes=- returns=0",
-        "fn run_callback frees=1 borrows=0 takes=- returns=0",
-        "fn run_callback_deref frees=1 borrows=0 takes=- returns=0",
     ]
     record(
         "sidecar_emitted_and_versioned",
@@ -112,12 +102,7 @@ def main():
 
     headers = "#include <stdlib.h>\nvoid free_it(void *p);\n" \
               "void *make_thing(void);\nvoid borrow_thing(const int *p);\n" \
-              "void *pass_through_owned(void *p);\n" \
-              "struct Box { int *p; int *q; };\n" \
-              "void release_box(struct Box b);\n" \
-              "typedef void (*release_cb)(void *);\n" \
-              "void run_callback(release_cb cb, void *p);\n" \
-              "void run_callback_deref(release_cb cb, void *p);\n"
+              "void *pass_through_owned(void *p);\n"
 
     check_cases = [
         (
@@ -178,40 +163,6 @@ def main():
             False,
             "",
         ),
-        (
-            "cross_tu_byvalue_struct_field_use_after_free",
-            headers
-            + "int main(void) { struct Box b; b.p = malloc(sizeof(int)); "
-              "b.q = malloc(sizeof(int)); *b.p = 5; *b.q = 6; "
-              "release_box(b); return *b.p; }\n",
-            True,
-            "use-after-free",
-        ),
-        (
-            "cross_tu_byvalue_struct_field_release_ok",
-            headers
-            + "int main(void) { struct Box b; b.p = malloc(sizeof(int)); "
-              "b.q = malloc(sizeof(int)); *b.p = 5; *b.q = 6; "
-              "release_box(b); free(b.q); return 0; }\n",
-            False,
-            "",
-        ),
-        (
-            "cross_tu_deref_callback_use_after_free",
-            headers
-            + "int main(void) { int *p = malloc(sizeof(int)); *p = 7; "
-              "run_callback_deref(free, p); return *p; }\n",
-            True,
-            "use-after-free",
-        ),
-        (
-            "cross_tu_deref_callback_release_ok",
-            headers
-            + "int main(void) { int *p = malloc(sizeof(int)); *p = 8; "
-              "run_callback_deref(free, p); return 0; }\n",
-            False,
-            "",
-        ),
     ]
 
     for name, src, expect_reject, want in check_cases:
@@ -249,107 +200,6 @@ def main():
             rc2 == 0 and expect_out in out2,
             f"exit={rc2} stdout={out2.strip()!r}",
         )
-
-    # Issue #929: a library TU written in C+ syntax (auto, class, defer, ...)
-    # must be summarized from its lowered C, otherwise the sidecar loses every
-    # effect and a dependent TU accepts a cross-TU use-after-free.
-    cplus_lib_src = (
-        "#include <stdlib.h>\n"
-        "void free_it(void *p) {\n"
-        "    auto q = p;\n"
-        "    free(q);\n"
-        "}\n"
-    )
-    cplus_lib = os.path.join(CASE_DIR, "lib_cplus.cp")
-    with open(cplus_lib, "w") as f:
-        f.write(cplus_lib_src)
-    cplus_obj = os.path.join(CASE_DIR, "lib_cplus.o")
-    rc, out, err = run([BIN, "-c", cplus_lib, "-o", cplus_obj])
-    cplus_sidecar = cplus_obj + ".cplus-summary"
-    cplus_sidecar_text = ""
-    if os.path.exists(cplus_sidecar):
-        with open(cplus_sidecar) as f:
-            cplus_sidecar_text = f.read()
-    record(
-        "cplus_syntax_lib_sidecar",
-        rc == 0
-        and "fn free_it frees=0 borrows=- takes=- returns=0"
-        in cplus_sidecar_text,
-        f"rc={rc} sidecar={cplus_sidecar_text.splitlines()[:3]}",
-    )
-    cplus_uaf_main = os.path.join(CASE_DIR, "lib_cplus_uaf_main.c")
-    with open(cplus_uaf_main, "w") as f:
-        f.write(
-            "#include <stdlib.h>\n"
-            "void free_it(void *p);\n"
-            "int main(void) {\n"
-            "    int *p = malloc(sizeof(int));\n"
-            "    *p = 5;\n"
-            "    free_it(p);\n"
-            "    return *p;\n"
-            "}\n"
-        )
-    rc, out, err = run([BIN, "-fsyntax-only", cplus_uaf_main, cplus_obj])
-    combined = (out + err).strip()
-    record(
-        "cplus_syntax_lib_cross_tu_uaf_rejected",
-        rc != 0 and "use-after-free" in combined,
-        f"rc={rc} diag={combined.splitlines()[:2]}",
-    )
-    rc, out, err = run([BIN, "-fsyntax-only", cplus_uaf_main, cplus_lib])
-    combined = (out + err).strip()
-    record(
-        "cplus_syntax_lib_oneshot_uaf_rejected",
-        rc != 0 and "use-after-free" in combined,
-        f"rc={rc} diag={combined.splitlines()[:2]}",
-    )
-
-    # Positive half of #929: a valid C+ library TU still lowers, summarizes
-    # and compiles against a dependent TU.
-    cplus_ok_src = (
-        "#include <stdlib.h>\n"
-        "void *make_thing(void) {\n"
-        "    auto q = malloc(sizeof(int));\n"
-        "    return q;\n"
-        "}\n"
-    )
-    cplus_ok_lib = os.path.join(CASE_DIR, "lib_cplus_ok.cp")
-    with open(cplus_ok_lib, "w") as f:
-        f.write(cplus_ok_src)
-    cplus_ok_obj = os.path.join(CASE_DIR, "lib_cplus_ok.o")
-    rc, out, err = run([BIN, "-c", cplus_ok_lib, "-o", cplus_ok_obj])
-    ok_sidecar_text = ""
-    if os.path.exists(cplus_ok_obj + ".cplus-summary"):
-        with open(cplus_ok_obj + ".cplus-summary") as f:
-            ok_sidecar_text = f.read()
-    record(
-        "cplus_syntax_lib_positive_sidecar",
-        rc == 0 and "fn make_thing" in ok_sidecar_text
-        and "returns=1" in ok_sidecar_text,
-        f"rc={rc} sidecar={ok_sidecar_text.splitlines()[:3]}",
-    )
-    ok_main = os.path.join(CASE_DIR, "lib_cplus_ok_main.c")
-    with open(ok_main, "w") as f:
-        f.write(
-            "#include <stdlib.h>\n"
-            "#include <stdio.h>\n"
-            "void *make_thing(void);\n"
-            "int main(void) {\n"
-            "    int *p = (int *)make_thing();\n"
-            "    *p = 9;\n"
-            "    int v = *p;\n"
-            "    free(p);\n"
-            "    printf(\"%d\\n\", v);\n"
-            "    return 0;\n"
-            "}\n"
-        )
-    rc, out, err = run([BIN, "-fsyntax-only", ok_main, cplus_ok_obj])
-    combined = (out + err).strip()
-    record(
-        "cplus_syntax_lib_positive_compiles",
-        rc == 0,
-        f"rc={rc} output={combined[:200]}",
-    )
 
     # Explicit ownership annotation for an external C function through a
     # hand-written sidecar next to a stub object file.

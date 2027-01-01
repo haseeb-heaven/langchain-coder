@@ -19,7 +19,7 @@ static void ard_drop_loop_cb(uv_timer_t *t) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     stdlib_telemetry_stats before;
     stdlib_telemetry_stats after;
     int rc = 0;

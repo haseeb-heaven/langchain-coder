@@ -69,26 +69,26 @@ static void on_audio(ma_device *device, void *output, const void *input,
 
 /* Each helper records the native pointer while the wrapper still lives on
  * its own stack frame, then returns the wrapper by value. */
-static audio_decoder ahs_make_decoder(Error *err) {
+static audio_decoder ahs_make_decoder(error *err) {
     audio_decoder made = decoder_from_memory(ahs_wav, ahs_wav_len, err);
     ahs_decoder_native = made.decoder;
     return made;
 }
 
-static audio_engine ahs_make_engine(ma_context *ctx, Error *err) {
+static audio_engine ahs_make_engine(ma_context *ctx, error *err) {
     audio_engine made = audio_engine(ctx, err);
     ahs_engine_native = made.native();
     return made;
 }
 
 static audio_sound ahs_make_sound(audio_engine *engine, const char *path,
-                                  Error *err) {
+                                  error *err) {
     audio_sound made = engine->load(path, err);
     ahs_sound_native = made.sound;
     return made;
 }
 
-static audio_device ahs_make_device(ma_context *ctx, Error *err) {
+static audio_device ahs_make_device(ma_context *ctx, error *err) {
     audio_device made = audio_device(ctx, 0, 48000, 2, on_audio, NULL, err);
     ahs_device_native = made.device;
     return made;
@@ -103,7 +103,7 @@ static void ahs_clobber_stack(void) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     stdlib_telemetry_stats before;
     stdlib_telemetry_stats after;
     FILE *tone;

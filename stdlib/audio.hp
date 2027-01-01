@@ -28,7 +28,7 @@ class audio_context {
     ma_context *context;
     int initialized;
 
-    audio_context(int use_null, Error *err) {
+    audio_context(int use_null, error *err) {
         do {
             ma_result rc;
             error_reset(err);
@@ -82,7 +82,7 @@ class audio_sound {
     int initialized;
 
     /* Takes the native engine pointer: a constructor must not use `->`. */
-    audio_sound(ma_engine *owner_engine, const char *path, Error *err) {
+    audio_sound(ma_engine *owner_engine, const char *path, error *err) {
         do {
             error_reset(err);
             this->initialized = 0;
@@ -112,7 +112,7 @@ class audio_sound {
         return this->initialized != 0 && this->sound != NULL;
     }
 
-    int play(Error *err) {
+    int play(error *err) {
         error_reset(err);
         if (!this->valid()) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "audio_sound::play: invalid sound");
@@ -125,7 +125,7 @@ class audio_sound {
         return STDLIB_OK;
     }
 
-    int stop(Error *err) {
+    int stop(error *err) {
         error_reset(err);
         if (!this->valid()) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "audio_sound::stop: invalid sound");
@@ -159,7 +159,7 @@ class audio_engine {
 
     /* Takes the native context so callers can select a backend (the silent
      * null backend in tests); a constructor must not use `->`. */
-    audio_engine(ma_context *owner_context, Error *err) {
+    audio_engine(ma_context *owner_context, error *err) {
         ma_engine_config config;
         do {
             error_reset(err);
@@ -191,7 +191,7 @@ class audio_engine {
         return this->engine;
     }
 
-    int set_volume(float volume, Error *err) {
+    int set_volume(float volume, error *err) {
         error_reset(err);
         if (!this->valid()) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "audio_engine::set_volume: invalid engine");
@@ -207,7 +207,7 @@ class audio_engine {
     }
 
     /* Fire-and-forget playback of a file or resource. */
-    int play(const char *path, Error *err) {
+    int play(const char *path, error *err) {
         error_reset(err);
         if (!this->valid() || path == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "audio_engine::play: invalid argument");
@@ -222,7 +222,7 @@ class audio_engine {
 
     /* Loads an owned sound; check sound.valid() before playing.  The returned
      * sound holds a stable heap pointer into this engine's node graph. */
-    audio_sound load(const char *path, Error *err) {
+    audio_sound load(const char *path, error *err) {
         audio_sound loaded = audio_sound(this->engine, path, err);
         return loaded;
     }
@@ -244,7 +244,7 @@ class audio_device {
 
     audio_device(ma_context *owner_context, int capture, unsigned sample_rate,
                  unsigned channels, ma_device_data_proc callback, void *user,
-                 Error *err) {
+                 error *err) {
         ma_device_config config;
         do {
             error_reset(err);
@@ -291,7 +291,7 @@ class audio_device {
         return this->initialized != 0 && this->device != NULL;
     }
 
-    int start(Error *err) {
+    int start(error *err) {
         error_reset(err);
         if (!this->valid()) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "audio_device::start: invalid device");
@@ -304,7 +304,7 @@ class audio_device {
         return STDLIB_OK;
     }
 
-    int stop(Error *err) {
+    int stop(error *err) {
         error_reset(err);
         if (!this->valid()) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "audio_device::stop: invalid device");
@@ -336,7 +336,7 @@ class audio_decoder {
     ma_decoder *decoder;
     int initialized;
 
-    audio_decoder(const char *path, Error *err) {
+    audio_decoder(const char *path, error *err) {
         do {
             ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
             error_reset(err);
@@ -383,7 +383,7 @@ class audio_decoder {
 
     /* Reads up to frame_count interleaved f32 frames; returns frames read. */
     unsigned long long read(float *frames, unsigned long long frame_count,
-                            Error *err) {
+                            error *err) {
         ma_uint64 read = 0;
         error_reset(err);
         if (!this->valid() || frames == NULL) {
@@ -414,7 +414,7 @@ class audio_decoder {
 /* Returned by value: only the stable heap pointer is copied, never the
  * non-relocatable ma_decoder itself. */
 static inline audio_decoder decoder_from_memory(const void *data, size_t size,
-                                                Error *err) {
+                                                error *err) {
     audio_decoder out = audio_decoder(NULL, err);
     ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
     error_reset(err);

@@ -259,7 +259,7 @@ static void attack_io_line(int id, unsigned int variant, unsigned int k,
     size_t in_len = 0, size = 0, got_rem;
     struct line_model m;
     FILE *fp;
-    Error e = Error();
+    error e = error();
     char *buf = g_buf + GUARD;
     int rc;
     case_path(id, g_path, sizeof(g_path), "io");
@@ -286,7 +286,7 @@ static void attack_file_line(int id, unsigned int variant, unsigned int k,
     char in[64];
     size_t in_len = 0, size = 0, got_rem;
     struct line_model m;
-    Error e = Error();
+    error e = error();
     file f;
     char *buf = g_buf + GUARD;
     int rc;
@@ -309,7 +309,7 @@ static void attack_file_line(int id, unsigned int variant, unsigned int k,
 
 /* 2: file.hp read/write/seek/close/borrow/temp robustness. */
 static void attack_file_ops(int id, unsigned int variant, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     file f;
     int rc, k;
     size_t n;
@@ -438,7 +438,7 @@ static void attack_file_ops(int id, unsigned int variant, struct case_result *r)
 
 /* 3: fs.hp hostile paths and mkdtemp templates. */
 static void attack_fs(int id, unsigned int variant, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     long long sz;
     int rc, ok;
     case_path(id, g_path, sizeof(g_path), "fs");
@@ -528,7 +528,7 @@ static void attack_fs(int id, unsigned int variant, struct case_result *r) {
 
 /* 4: json budget / depth-bypass attempts. */
 static void attack_json_budget(unsigned int variant, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     size_t depth = 0, i, len = 0;
     int within, expect, ok;
     const char *s;
@@ -557,7 +557,7 @@ static void attack_json_budget(unsigned int variant, struct case_result *r) {
 
 /* 4b: hostile explicit lengths for json_input_within_budget (SIZE_MAX family). */
 static void attack_json_lengths(unsigned int variant, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     int ok;
     switch (variant % 6u) {
     case 0: ok = json_input_within_budget("1", SIZE_MAX, 16384u, &e) == 0 &&
@@ -579,7 +579,7 @@ static void attack_json_lengths(unsigned int variant, struct case_result *r) {
 
 /* 5: explicit-length JSON parse: escape trickery, malformed UTF-8, truncation. */
 static void attack_json_parse(unsigned int variant, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     size_t len = 0, i, depth;
     int valid, expect_refuse = 1;
     static const char *malformed[] = {
@@ -654,7 +654,7 @@ static void attack_json_parse(unsigned int variant, struct case_result *r) {
 
 /* 6: json_parse_file: deep / truncated / oversized / embedded-NUL files. */
 static void attack_json_file(int id, unsigned int variant, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     size_t i, len = 0;
     int valid, expect_refuse = 1, fd;
     off_t tr;
@@ -729,7 +729,7 @@ static void attack_json_file(int id, unsigned int variant, struct case_result *r
 
 /* 7: json_view / json_builder misuse -- must stay in defined territory. */
 static void attack_json_view(unsigned int variant, struct case_result *r) {
-    Error e = Error();
+    error e = error();
     const char *doc = "{\"arr\":[1,2,3],\"n\":1.5,\"b\":true,\"s\":\"hi\"}";
     size_t len = strlen(doc), olen = 0;
     int rc, val = 0, ok = 1;

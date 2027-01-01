@@ -25,7 +25,7 @@ static int failures = 0;
 static int cb_calls = 0;
 static int cb_category = 0;
 static int cb_code = 0;
-static Error *cb_target = (Error *)0;
+static error *cb_target = (error *)0;
 
 static unsigned int rnd(void) {
     rng_state = rng_state * 6364136223846793005ULL + 1442695040888963407ULL;
@@ -56,7 +56,7 @@ static void counting_cb(int category, cplus_exit_code code,
     cb_calls++;
     cb_category = category;
     cb_code = (int)code;
-    if (cb_target != (Error *)0)
+    if (cb_target != (error *)0)
         error_fail(cb_target, CPLUS_EXIT_RESOURCE, "nested");
 }
 
@@ -81,7 +81,7 @@ static int expected_category(cplus_exit_code code) {
 /* Exact truncation boundary for a message of n bytes. */
 static void boundary_case(int n) {
     char payload[STDLIB_ERROR_SIZE + 128];
-    Error boundary = Error();
+    error boundary = error();
     int i;
     int expect = n < (int)STDLIB_ERROR_SIZE - 1
                      ? n : (int)STDLIB_ERROR_SIZE - 1;
@@ -111,9 +111,9 @@ int main(void) {
     char hex[32];
     char msg[STDLIB_ERROR_SIZE + 32];
     stdlib_telemetry_stats after;
-    Error slot = Error();
-    Error nested = Error();
-    Error last = Error();
+    error slot = error();
+    error nested = error();
+    error last = error();
     int i;
     int n;
     int code;
@@ -172,9 +172,9 @@ int main(void) {
     stdlib_telemetry_set_enabled(1);
     stdlib_set_error_callback(counting_cb);
     before_calls = cb_calls;
-    error_reset((Error *)0);
-    error_fail((Error *)0, CPLUS_EXIT_IO, "null-target-io");
-    error_fail_cat((Error *)0, 99, CPLUS_EXIT_UNSUPPORTED, "null-target-cat");
+    error_reset((error *)0);
+    error_fail((error *)0, CPLUS_EXIT_IO, "null-target-io");
+    error_fail_cat((error *)0, 99, CPLUS_EXIT_UNSUPPORTED, "null-target-cat");
     if (cb_calls != before_calls + 2)
         invariant("f099_null_callback_count");
     mix((unsigned long long)(cb_calls - before_calls));
@@ -194,7 +194,7 @@ int main(void) {
     slot.clear();
     before_calls = cb_calls;
     slot.set(CPLUS_EXIT_IO, "second");
-    cb_target = (Error *)0;
+    cb_target = (error *)0;
     mix((unsigned long long)(cb_calls - before_calls));
 
     /* ---- seeded reset/fail cycles with telemetry accounting ------------ */

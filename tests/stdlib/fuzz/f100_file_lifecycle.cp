@@ -46,7 +46,7 @@ static int fail_here(const char *label) {
 
 int main(void) {
     unsigned long long digest = 1469598103934665603ULL;
-    Error err = Error();
+    error err = error();
     char path[96];
     char badpath[112];
     char buf[8];

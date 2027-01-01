@@ -112,7 +112,7 @@ static inline long stdlib_widgets_label_len(const char *label) {
     return -1; /* length >= STDLIB_WIDGET_LABEL_MAX */
 }
 
-static inline int stdlib_widgets_usable(const stdlib_window *win, Error *err) {
+static inline int stdlib_widgets_usable(const stdlib_window *win, error *err) {
     error_reset(err);
     if (win == (const stdlib_window *)0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -145,7 +145,7 @@ static inline size_t stdlib_widgets_dec_digits(long long value) {
 static inline int stdlib_window_init(stdlib_window *win,
                                      const stdlib_allocator *alloc,
                                      int x, int y, int w, int h, int columns,
-                                     Error *err) {
+                                     error *err) {
     error_reset(err);
     if (win == (stdlib_window *)0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -172,7 +172,7 @@ static inline int stdlib_window_init(stdlib_window *win,
 }
 
 /* Release the widget vector.  Idempotent; the allocator context is NOT owned. */
-static inline void stdlib_window_drop(stdlib_window *win, Error *err) {
+static inline void stdlib_window_drop(stdlib_window *win, error *err) {
     error_reset(err);
     if (win == (stdlib_window *)0)
         return;
@@ -185,7 +185,7 @@ static inline void stdlib_window_drop(stdlib_window *win, Error *err) {
     win->capacity = 0u;
 }
 
-static inline size_t stdlib_window_count(const stdlib_window *win, Error *err) {
+static inline size_t stdlib_window_count(const stdlib_window *win, error *err) {
     if (stdlib_widgets_usable(win, err) != STDLIB_OK)
         return 0u;
     return win->count;
@@ -196,7 +196,7 @@ static inline size_t stdlib_window_count(const stdlib_window *win, Error *err) {
  * ------------------------------------------------------------------------- */
 
 /* Ensures room for one more widget without changing state on failure. */
-static inline int stdlib_widgets_reserve(stdlib_window *win, Error *err) {
+static inline int stdlib_widgets_reserve(stdlib_window *win, error *err) {
     size_t cap, bytes;
     void *p;
     if (win->count < win->capacity)
@@ -222,7 +222,7 @@ static inline int stdlib_widgets_reserve(stdlib_window *win, Error *err) {
 }
 
 static inline int stdlib_widgets_index(const stdlib_window *win, size_t index,
-                                       Error *err) {
+                                       error *err) {
     if (stdlib_widgets_usable(win, err) != STDLIB_OK)
         return STDLIB_FAIL;
     if (index >= win->count)
@@ -236,7 +236,7 @@ static inline int stdlib_widgets_index(const stdlib_window *win, size_t index,
  * must be one of the STDLIB_WIDGET_* tags. */
 static inline int stdlib_widget_add(stdlib_window *win, int id, int kind,
                                     const char *label, int x, int y, int w,
-                                    int h, Error *err) {
+                                    int h, error *err) {
     long len;
     size_t i;
     stdlib_widget *item;
@@ -281,7 +281,7 @@ static inline int stdlib_widget_add(stdlib_window *win, int id, int kind,
 }
 
 static inline int stdlib_widget_label(stdlib_window *win, size_t index,
-                                      const char *label, Error *err) {
+                                      const char *label, error *err) {
     long len;
     if (stdlib_widgets_index(win, index, err) != STDLIB_OK)
         return STDLIB_FAIL;
@@ -297,7 +297,7 @@ static inline int stdlib_widget_label(stdlib_window *win, size_t index,
 
 static inline int stdlib_widget_set_bounds(stdlib_window *win, size_t index,
                                            int x, int y, int w, int h,
-                                           Error *err) {
+                                           error *err) {
     if (stdlib_widgets_index(win, index, err) != STDLIB_OK)
         return STDLIB_FAIL;
     if (!stdlib_widgets_rect_valid(x, y, w, h))
@@ -313,7 +313,7 @@ static inline int stdlib_widget_set_bounds(stdlib_window *win, size_t index,
 }
 
 static inline int stdlib_widget_enable(stdlib_window *win, size_t index,
-                                       int enabled, Error *err) {
+                                       int enabled, error *err) {
     if (stdlib_widgets_index(win, index, err) != STDLIB_OK)
         return STDLIB_FAIL;
     if (enabled)
@@ -324,7 +324,7 @@ static inline int stdlib_widget_enable(stdlib_window *win, size_t index,
 }
 
 static inline int stdlib_widget_visible(stdlib_window *win, size_t index,
-                                        int visible, Error *err) {
+                                        int visible, error *err) {
     if (stdlib_widgets_index(win, index, err) != STDLIB_OK)
         return STDLIB_FAIL;
     if (visible)
@@ -341,7 +341,7 @@ static inline int stdlib_widget_visible(stdlib_window *win, size_t index,
  * corrupt window. */
 static inline int stdlib_widget_index_by_id(const stdlib_window *win, int id,
                                             size_t *out_index, int *out_found,
-                                            Error *err) {
+                                            error *err) {
     size_t i;
     if (stdlib_widgets_usable(win, err) != STDLIB_OK)
         return STDLIB_FAIL;
@@ -364,7 +364,7 @@ static inline int stdlib_widget_index_by_id(const stdlib_window *win, int id,
 /* Borrowed pointer to the widget with `id`, or NULL when absent.  `err` is
  * populated only when the window itself is invalid. */
 static inline stdlib_widget *stdlib_widget_find_by_id(stdlib_window *win,
-                                                      int id, Error *err) {
+                                                      int id, error *err) {
     size_t index = 0u;
     int found = 0;
     if (stdlib_widget_index_by_id(win, id, &index, &found, err) != STDLIB_OK ||
@@ -380,7 +380,7 @@ static inline stdlib_widget *stdlib_widget_find_by_id(stdlib_window *win,
 /* Place every widget on an integer row-major grid.  Hidden/disabled widgets
  * keep their cell so the mapping is a pure function of count and geometry.
  * Returns STDLIB_OK (even for an empty window) or STDLIB_FAIL. */
-static inline int stdlib_window_layout(stdlib_window *win, Error *err) {
+static inline int stdlib_window_layout(stdlib_window *win, error *err) {
     size_t i, rows;
     int cols, cell_w, cell_h;
     if (stdlib_widgets_usable(win, err) != STDLIB_OK)
@@ -452,7 +452,7 @@ static inline int stdlib_window_layout(stdlib_window *win, Error *err) {
  * the most recently added matching widget wins on overlap. */
 static inline int stdlib_window_hit_test(const stdlib_window *win, int px,
                                          int py, size_t *out_index,
-                                         Error *err) {
+                                         error *err) {
     size_t i;
     if (stdlib_widgets_usable(win, err) != STDLIB_OK)
         return STDLIB_FAIL;
@@ -478,7 +478,7 @@ static inline int stdlib_window_hit_test(const stdlib_window *win, int px,
 
 /* Exact byte length of the serialization (including the terminating NUL). */
 static inline int stdlib_window_serialized_size(const stdlib_window *win,
-                                                size_t *out_size, Error *err) {
+                                                size_t *out_size, error *err) {
     size_t i, need;
     if (stdlib_widgets_usable(win, err) != STDLIB_OK)
         return STDLIB_FAIL;
@@ -518,7 +518,7 @@ static inline int stdlib_window_serialized_size(const stdlib_window *win,
  * On a too-small buffer the destination is left completely untouched.
  */
 static inline int stdlib_window_serialize(const stdlib_window *win, char *out,
-                                          size_t out_size, Error *err) {
+                                          size_t out_size, error *err) {
     size_t need = 0u, used, i;
     int n;
     if (stdlib_widgets_usable(win, err) != STDLIB_OK)

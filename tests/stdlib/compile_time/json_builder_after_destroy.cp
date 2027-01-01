@@ -20,7 +20,7 @@
 #include "stdlib/json.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     json_builder builder = json_builder();
     if (!builder.valid())
         return 1;

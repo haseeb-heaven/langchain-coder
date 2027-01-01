@@ -25,7 +25,7 @@ while [ "$i" -lt 100 ]; do
         printf '#include "stdlib/vector.hp"\n'
         printf '#include <stdio.h>\n'
         printf 'int main(void) {\n'
-        printf '  Error e = Error();\n'
+        printf '  error e = error();\n'
         printf '  stdlib_set_error_callback((stdlib_error_callback)0);\n'
         printf '  volatile int seed = %d;\n' "$i"
         printf '  int failures = 0;\n'

@@ -43,7 +43,7 @@ int main(void) {
     size_t tombstones = 0;
     unsigned long long t;
     unsigned long long old_token;
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     void *p;
     unsigned long long arena_token = 0;

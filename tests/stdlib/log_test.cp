@@ -8,7 +8,7 @@
 #include "stdlib/log.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     const char *keys[2];
     long long values[2];
     char line[256];

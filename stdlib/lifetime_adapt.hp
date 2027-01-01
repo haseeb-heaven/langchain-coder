@@ -93,7 +93,7 @@ typedef struct lifetime_borrow {
  * performs NO memory access on the target: it only consults stdlib's metadata,
  * so a stale pointer is refused rather than dereferenced. */
 static inline int lifetime_check(const void *ptr, lifetime_token_t token,
-                                 Error *err) {
+                                 error *err) {
     if (ptr == NULL || token == LIFETIME_NO_TOKEN)
         return error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE,
                               CPLUS_EXIT_USE_AFTER_FREE,
@@ -116,7 +116,7 @@ static inline int lifetime_check(const void *ptr, lifetime_token_t token,
 
 /* Acquire a tracked block and stamp it with a fresh lifetime token. */
 static inline int lifetime_owner_init(lifetime_owner *o, size_t bytes,
-                                      Error *err) {
+                                      error *err) {
     if (o == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
                               CPLUS_EXIT_NULL_POINTER,
@@ -148,7 +148,7 @@ static inline int lifetime_owner_init(lifetime_owner *o, size_t bytes,
 /* Release an owner exactly once.  A second release, or a release of a moved-
  * from owner, is REFUSED (STDLIB_FAIL + CPLUS_EXIT_DOUBLE_FREE) rather than
  * silently accepted; no allocator call is made on the refused path. */
-static inline int lifetime_owner_release(lifetime_owner *o, Error *err) {
+static inline int lifetime_owner_release(lifetime_owner *o, error *err) {
     if (o == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
                               CPLUS_EXIT_NULL_POINTER,
@@ -175,7 +175,7 @@ static inline int lifetime_owner_release(lifetime_owner *o, Error *err) {
  * borrow from `dst` is valid.  The moved-from `src` can no longer be borrowed
  * or released. */
 static inline int lifetime_transfer(lifetime_owner *dst, lifetime_owner *src,
-                                    Error *err) {
+                                    error *err) {
     if (dst == NULL || src == NULL || dst == src || dst->ptr != NULL ||
         dst->token != LIFETIME_NO_TOKEN)
         return error_fail_cat(err, STDLIB_CATEGORY_OWNERSHIP,
@@ -200,7 +200,7 @@ static inline int lifetime_transfer(lifetime_owner *dst, lifetime_owner *src,
  * (token == 0), just as a scope pointer cannot be obtained from an expired
  * scope owner. */
 static inline int lifetime_borrow_from(lifetime_borrow *b,
-                                       const lifetime_owner *o, Error *err) {
+                                       const lifetime_owner *o, error *err) {
     if (b == NULL || o == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
                               CPLUS_EXIT_NULL_POINTER,
@@ -239,7 +239,7 @@ static inline int lifetime_owner_is_live(const lifetime_owner *o) {
  * metadata BEFORE any byte of the target is read.  On failure nothing is
  * copied and `err` describes the refusal. */
 static inline int lifetime_read(const lifetime_borrow *b, size_t off,
-                                void *dst, size_t n, Error *err) {
+                                void *dst, size_t n, error *err) {
     size_t cap;
     if (dst == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -261,7 +261,7 @@ static inline int lifetime_read(const lifetime_borrow *b, size_t off,
 /* Guarded write.  Same ordering as lifetime_read: validate token and range
  * first, write only on success. */
 static inline int lifetime_write(lifetime_borrow *b, size_t off,
-                                 const void *src, size_t n, Error *err) {
+                                 const void *src, size_t n, error *err) {
     size_t cap;
     if (src == NULL)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,

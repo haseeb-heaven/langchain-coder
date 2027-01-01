@@ -1,6 +1,5 @@
 import { parentPort } from "node:worker_threads";
 import { createCPlusCompiler } from "../../website/playground/cplus-wasm/compiler.js";
-import { resetFrontend } from "../../website/playground/cplus-wasm/pipeline.js";
 import { runWasm } from "../../website/playground/cplus-wasm/run-wasm.js";
 
 /**
@@ -20,32 +19,11 @@ function compiler() {
   return compilerPromise;
 }
 
-/**
- * A WebAssembly trap leaves the lowering frontend instance unusable, so drop
- * both the cached compiler wrapper and its frontend. The next compile starts
- * from a fresh instance instead of failing with memory access errors.
- */
-async function resetCompiler() {
-  const pending = compilerPromise;
-  compilerPromise = null;
-  resetFrontend();
-  if (!pending) return;
-  try {
-    const instance = await pending;
-    if (instance && typeof instance.dispose === "function") instance.dispose();
-  } catch {
-    /* a compiler that failed to start has nothing to dispose */
-  }
-}
-
 async function compile(payload) {
   const result = await (await compiler()).run(payload.source, {
     action: "compile",
     filename: payload.filename,
   });
-  if (result && (result.error === "frontend-trap" || (result.stage === "load" && result.error === "internal"))) {
-    await resetCompiler();
-  }
   const wasm = result.wasm
     ? result.wasm.buffer.slice(result.wasm.byteOffset, result.wasm.byteOffset + result.wasm.byteLength)
     : null;
@@ -68,7 +46,6 @@ async function handle(payload) {
     }
     parentPort.postMessage({ id: payload.id, compile: verdict, execution: null, wasm }, wasm ? [wasm] : []);
   } catch (error) {
-    await resetCompiler();
     parentPort.postMessage({ id: payload.id, error: String(error && error.message ? error.message : error) });
   }
 }

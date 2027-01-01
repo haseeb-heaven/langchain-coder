@@ -98,7 +98,7 @@ int main(void) {
         }
         (void)fclose(f);
 
-        Error e = Error();
+        error e = error();
         loop l = loop(&e);
         memset(buf, 0, sizeof(buf));
         long long n = read_file(&l, rf_file_path, buf, RF_FILE_BYTES, &e);
@@ -123,14 +123,14 @@ int main(void) {
             printf("read_file-short FIFO_FAIL\n");
             return 1;
         }
-        Error th_err = Error();
+        error th_err = error();
         thread writer = thread();
         void * CPLUS_NULLABLE join_res = (void * CPLUS_NULLABLE)0;
         if (writer.start(rf_writer, (void *)0, &th_err) != STDLIB_OK) {
             printf("read_file-short THREAD_FAIL\n");
             return 1;
         }
-        Error e = Error();
+        error e = error();
         loop l = loop(&e);
         memset(buf, 0, sizeof(buf));
         long long n = read_file(&l, rf_fifo_path, buf, RF_FILE_BYTES, &e);

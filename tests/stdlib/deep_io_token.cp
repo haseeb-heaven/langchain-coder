@@ -19,7 +19,7 @@
 #include "stdlib/io.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     char tok[8];
     int i = 0;
     long l = 0;

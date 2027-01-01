@@ -79,7 +79,7 @@ static int fss_count_tmp(const char *prefix) {
 }
 
 int main(void) {
-    Error fss_err = Error();
+    error fss_err = error();
     char fss_pid[32];
     char fss_prefix[64];
     char fss_dir[160];

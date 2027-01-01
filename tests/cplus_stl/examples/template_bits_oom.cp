@@ -7,7 +7,7 @@ int main(void) {
         bits.push(true);
         ++i;
     }
-    Error e = Error();
+    error e = error();
     while (cplus_stl_alloc(stack, 4096u, 16u, &e) != (void*)0) {
     }
     while (cplus_stl_alloc(stack, 16u, 16u, &e) != (void*)0) {

@@ -32,7 +32,7 @@ class surface {
     }
 
     /* Borrowed 32-bit sample; the four bytes follow the surface format. */
-    int pixel(int x, int y, unsigned char *out, Error *err) {
+    int pixel(int x, int y, unsigned char *out, error *err) {
         unsigned char *pixels;
         int bpp = 0;
         int bytes_per_pixel;
@@ -108,7 +108,7 @@ class renderer {
     SDL_Renderer *handle;
 
     /* Takes the native window pointer: a constructor must not use `->`. */
-    renderer(SDL_Window *native_window, const char *driver, Error *err) {
+    renderer(SDL_Window *native_window, const char *driver, error *err) {
         do {
             error_reset(err);
             this->handle = NULL;
@@ -131,7 +131,7 @@ class renderer {
     }
 
     int set_color(unsigned char r, unsigned char g, unsigned char b,
-                  unsigned char a, Error *err) {
+                  unsigned char a, error *err) {
         error_reset(err);
         if (this->handle == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "renderer::set_color: invalid renderer");
@@ -144,7 +144,7 @@ class renderer {
         return STDLIB_OK;
     }
 
-    int clear(Error *err) {
+    int clear(error *err) {
         error_reset(err);
         if (this->handle == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "renderer::clear: invalid renderer");
@@ -157,7 +157,7 @@ class renderer {
         return STDLIB_OK;
     }
 
-    int fill_rect(float x, float y, float w, float h, Error *err) {
+    int fill_rect(float x, float y, float w, float h, error *err) {
         SDL_FRect rect;
         error_reset(err);
         if (this->handle == NULL) {
@@ -175,7 +175,7 @@ class renderer {
         return STDLIB_OK;
     }
 
-    int line(float x1, float y1, float x2, float y2, Error *err) {
+    int line(float x1, float y1, float x2, float y2, error *err) {
         error_reset(err);
         if (this->handle == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "renderer::line: invalid renderer");
@@ -188,7 +188,7 @@ class renderer {
         return STDLIB_OK;
     }
 
-    int present(Error *err) {
+    int present(error *err) {
         error_reset(err);
         if (this->handle == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "renderer::present: invalid renderer");
@@ -201,7 +201,7 @@ class renderer {
         return STDLIB_OK;
     }
 
-    int set_vsync(int enabled, Error *err) {
+    int set_vsync(int enabled, error *err) {
         error_reset(err);
         if (this->handle == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "renderer::set_vsync: invalid renderer");
@@ -215,7 +215,7 @@ class renderer {
     }
 
     /* Snapshots the current target into an owned surface. */
-    surface read(Error *err) {
+    surface read(error *err) {
         surface shot = surface(NULL);
         error_reset(err);
         if (this->handle == NULL) {

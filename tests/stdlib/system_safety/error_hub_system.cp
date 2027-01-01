@@ -71,7 +71,7 @@ struct ehs_sig {
     char text[STDLIB_ERROR_SIZE];
 };
 
-static void ehs_capture(struct ehs_sig *out, Error *slot) {
+static void ehs_capture(struct ehs_sig *out, error *slot) {
     int n;
     out->failed = slot->failed_now();
     out->category = slot->category();
@@ -97,7 +97,7 @@ static int ehs_equal(const struct ehs_sig *a, const struct ehs_sig *b) {
 }
 
 /* Fixed eight-failure sequence used for the on/off parity comparison. */
-static void ehs_failure_sequence(Error *slot, char *buf) {
+static void ehs_failure_sequence(error *slot, char *buf) {
     file ehs_f = file("/definitely-missing-cplus-ehs-path/file.txt", "r");
     connection ehs_c = connection_borrow(-1);
     thread ehs_t = thread();
@@ -133,7 +133,7 @@ int main(void) {
 
     /* ---- P1: category/code mapping produced by each API family ----------- */
     {
-        Error ehs_e = Error();
+        error ehs_e = error();
         char ehs_buf[16];
 
         read_line((char *)0, 0u, &ehs_e);
@@ -253,7 +253,7 @@ int main(void) {
 
     /* ---- P2: chained propagation file-open -> JSON -> network close ------ */
     {
-        Error ehs_chain = Error();
+        error ehs_chain = error();
         char ehs_buf[16];
         int ehs_k;
         char ehs_long[STDLIB_ERROR_SIZE + 16];
@@ -326,7 +326,7 @@ int main(void) {
 
     /* ---- P3: telemetry on/off parity for eight API failures -------------- */
     {
-        Error ehs_p = Error();
+        error ehs_p = error();
         char ehs_pbuf[16];
         int ehs_same = 1;
 
@@ -378,7 +378,7 @@ int main(void) {
 
     /* ---- P4: bounded 32 failure/recovery cycles, no stale state ---------- */
     {
-        Error ehs_cycle = Error();
+        error ehs_cycle = error();
         char ehs_buf[16];
         int ehs_round;
         int ehs_ok = 1;

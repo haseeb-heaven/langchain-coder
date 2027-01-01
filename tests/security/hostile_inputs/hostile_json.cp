@@ -46,7 +46,7 @@ static unsigned char hj_byte(const char *p, size_t idx) {
 
 /* Returns byte count, or -1 when the fixture cannot be opened/read. */
 static long hj_load(const char *name, char *dst, size_t cap) {
-    Error load_err = Error();
+    error load_err = error();
     int path_len;
     long before_pos;
     long after_pos;
@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
 
     /* ---- NULL / empty / truncated / unterminated ----------------------- */
     {
-        Error null_err = Error();
+        error null_err = error();
         json null_doc = json(NULL, &null_err);
         hj_check("json_null_text_invalid", null_doc.valid() == 0);
         /* Documented: a NULL source does not record an error. */
@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
         null_doc.drop();
     }
     {
-        Error bad_err = Error();
+        error bad_err = error();
         json bad_doc = json("", &bad_err);
         hj_check("json_empty_invalid", bad_doc.valid() == 0 &&
                  bad_err.failed_now() == 1 &&
@@ -125,14 +125,14 @@ int main(int argc, char **argv) {
         bad_doc.drop();
     }
     {
-        Error trunc_err = Error();
+        error trunc_err = error();
         json trunc_doc = json("{", &trunc_err);
         hj_check("json_truncated_object", trunc_doc.valid() == 0 &&
                  trunc_err.failed_now() == 1);
         trunc_doc.drop();
     }
     {
-        Error arr_err = Error();
+        error arr_err = error();
         json arr_doc = json("[1,2", &arr_err);
         hj_check("json_truncated_array", arr_doc.valid() == 0 &&
                  arr_err.failed_now() == 1);
@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
     }
     {
         char bad_escape[] = {'{','"','a','"',':','"','\\','q','"','}',0};
-        Error esc_err = Error();
+        error esc_err = error();
         json esc_doc = json(bad_escape, &esc_err);
         hj_check("json_bad_escape", esc_doc.valid() == 0 &&
                  esc_err.failed_now() == 1);
@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
         char bad_doc_buf[128];
         long bad_count = hj_load("json_unterminated.json", bad_doc_buf,
                                  sizeof(bad_doc_buf));
-        Error unterminated_err = Error();
+        error unterminated_err = error();
         json unterminated_doc = json(bad_doc_buf, &unterminated_err);
         hj_check("json_fixture_loaded", bad_count == 19);
         hj_check("json_unterminated_string",
@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
         char nul_buf[64];
         long nul_count = hj_load("json_embedded_nul.json", nul_buf,
                                  sizeof(nul_buf));
-        Error nul_err = Error();
+        error nul_err = error();
         json nul_doc = json(nul_buf, &nul_err);
         int nul_ok = nul_count == 15 && nul_doc.valid() == 1;
         if (nul_ok) {
@@ -181,7 +181,7 @@ int main(int argc, char **argv) {
         char nul_bad_buf[32];
         long nul_bad_count = hj_load("json_embedded_nul_bad.json",
                                      nul_bad_buf, sizeof(nul_bad_buf));
-        Error nul_bad_err = Error();
+        error nul_bad_err = error();
         json nul_bad_doc = json(nul_bad_buf, &nul_bad_err);
         hj_check("json_embedded_nul_incomplete",
                  nul_bad_count == 8 && nul_bad_doc.valid() == 0);
@@ -193,7 +193,7 @@ int main(int argc, char **argv) {
         char utf8_buf[64];
         long utf8_count = hj_load("json_invalid_utf8.json", utf8_buf,
                                   sizeof(utf8_buf));
-        Error utf8_err = Error();
+        error utf8_err = error();
         json utf8_doc = json(utf8_buf, &utf8_err);
         int first_byte;
         int doc_valid = utf8_doc.valid();
@@ -216,7 +216,7 @@ int main(int argc, char **argv) {
         char deep_buf[1024];
         long deep_count = hj_load("json_deep_256.json", deep_buf,
                                   sizeof(deep_buf));
-        Error deep_err = Error();
+        error deep_err = error();
         json deep_doc = json(deep_buf, &deep_err);
         hj_check("json_deep_256", deep_count == 513 && deep_doc.valid() == 1);
         deep_doc.drop();
@@ -225,7 +225,7 @@ int main(int argc, char **argv) {
         char deeper_buf[16384];
         long deeper_count = hj_load("json_deep_4096.json", deeper_buf,
                                     sizeof(deeper_buf));
-        Error deeper_err = Error();
+        error deeper_err = error();
         json deeper_doc = json(deeper_buf, &deeper_err);
         hj_check("json_deep_4096", deeper_count == 8193 &&
                  deeper_doc.valid() == 1);
@@ -236,7 +236,7 @@ int main(int argc, char **argv) {
     {
         long large_count = hj_load("json_large_1mib.json", large_doc,
                                    sizeof(large_doc));
-        Error large_err = Error();
+        error large_err = error();
         json large_doc_parsed = json(large_doc, &large_err);
         int large_ok = large_count == 1048575 && large_doc_parsed.valid() == 1;
         if (large_ok) {
@@ -249,7 +249,7 @@ int main(int argc, char **argv) {
 
     /* ---- numeric overflow via typed getters ---------------------------- */
     {
-        Error oob_err = Error();
+        error oob_err = error();
         json oob_doc = json("{\"n\":2147483648}", &oob_err);
         int oob_value = 0;
         int oob_rc = -2;
@@ -263,7 +263,7 @@ int main(int argc, char **argv) {
         oob_doc.drop();
     }
     {
-        Error neg_err = Error();
+        error neg_err = error();
         json neg_doc = json("{\"n\":-9223372036854775808}", &neg_err);
         int neg_value = 0;
         int neg_rc = -2;
@@ -279,7 +279,7 @@ int main(int argc, char **argv) {
 
     /* ---- NULL arguments and invalid views ------------------------------ */
     {
-        Error view_err = Error();
+        error view_err = error();
         json view_doc = json("[1]", &view_err);
         int view_value = 0;
         if (view_doc.valid()) {
@@ -303,7 +303,7 @@ int main(int argc, char **argv) {
         hj_check("json_free_null_noop", 1);
     }
     {
-        Error pf_err = Error();
+        error pf_err = error();
         json pf_doc = json_parse_file(NULL, &pf_err);
         hj_check("json_parse_file_null", pf_doc.valid() == 0 &&
                  pf_err.category() == STDLIB_CATEGORY_INVALID);
@@ -314,7 +314,7 @@ int main(int argc, char **argv) {
         int path_len = snprintf(missing_path, sizeof(missing_path),
                                 "%s/definitely_missing.json", hj_base_path);
         if (path_len > 0 && (size_t)path_len < sizeof(missing_path)) {
-            Error pf_err = Error();
+            error pf_err = error();
             json pf_doc = json_parse_file(missing_path, &pf_err);
             hj_check("json_parse_file_missing", pf_doc.valid() == 0 &&
                      pf_err.category() == STDLIB_CATEGORY_IO);
@@ -326,7 +326,7 @@ int main(int argc, char **argv) {
 
     /* ---- builder hostile arguments ------------------------------------- */
     {
-        Error build_err = Error();
+        error build_err = error();
         json_builder builder = json_builder();
         hj_check("json_builder_add_int_null_key",
                  builder.add_int(NULL, 1, &build_err) == STDLIB_FAIL);

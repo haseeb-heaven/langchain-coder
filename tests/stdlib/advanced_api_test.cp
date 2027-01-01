@@ -31,7 +31,7 @@ static void ck(int cond, const char *tag) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_set_error_callback((stdlib_error_callback)0);
 
     /* advanced_atomic.hp */
@@ -96,13 +96,13 @@ int main(void) {
         Milliseconds ms = Milliseconds(1000.0);
         Kilometers km = Kilometers(1.0);
         MetersPerSecond mps;
-        Meters m2 = kilometers_to_meters(km);
-        Kilometers km2 = meters_to_kilometers(m);
-        Seconds s2 = milliseconds_to_seconds(ms);
-        Milliseconds ms2 = seconds_to_milliseconds(s);
+        Meters m2 = kilometers_to_meters(&km);
+        Kilometers km2 = meters_to_kilometers(&m);
+        Seconds s2 = milliseconds_to_seconds(&ms);
+        Milliseconds ms2 = seconds_to_milliseconds(&s);
         ck(m2.value() == 1000.0 && km2.value() == 0.001, "units_conversions");
         ck(s2.value() == 1.0 && ms2.value() == 2000.0, "units_time_conversions");
-        ck(meters_divide_checked(m, s, &mps) == 1 && mps.value() == 0.5,
+        ck(meters_divide_checked(&m, &s, &mps) == 1 && mps.value() == 0.5,
            "units_checked_division");
     }
 

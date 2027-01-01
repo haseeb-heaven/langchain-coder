@@ -35,8 +35,8 @@ int main(int argc, char **argv) {
     size_t k;
     int rc = 0;
     for (k = 0; k < sizeof(depths) / sizeof(depths[0]); k++) {
-        Error ef = Error();
-        Error eb = Error();
+        error ef = error();
+        error eb = error();
         char path[256];
         size_t i, len = 0, d = depths[k];
         int fv, bv;

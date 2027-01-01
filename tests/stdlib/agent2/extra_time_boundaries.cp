@@ -42,14 +42,14 @@ static void et_check(const char *tag, int condition) {
 /* Exact ISO-8601 conversion into a roomy stack buffer. */
 static void et_exact(const char *tag, unsigned long long ns, const char *want) {
     char b[64];
-    Error e = Error();
+    error e = error();
     int rc = time_format_iso8601(ns, b, sizeof(b), &e);
     et_check(tag, rc == STDLIB_OK && e.ok() && strlen(b) == 20 &&
                   strcmp(b, want) == 0);
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     char buf[64];
     int rc;
     int i;

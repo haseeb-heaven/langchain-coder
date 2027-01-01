@@ -25,7 +25,7 @@ static void *mnh_worker(void *arg) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     mutex mnh_lock = mutex(); /* the mutex is created ... */
     int mnh_counter = 0;
     mnh_ctx mnh_shared;

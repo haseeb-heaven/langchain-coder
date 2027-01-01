@@ -90,7 +90,7 @@ static const char *cat_name(int cat) {
 
 /* ---------------------------- case 0: ALIGN ----------------------------- */
 static int case_align(Rng *r) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     stdlib_datastack ds;
     stdlib_mem_pool p;
@@ -130,7 +130,7 @@ static int case_align(Rng *r) {
 
 /* ---------------------- case 1: ARENA chained growth -------------------- */
 static int case_arena(Rng *r) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     void *v[24];
     size_t i, j, k, blocks = 0;
@@ -170,7 +170,7 @@ static int case_arena(Rng *r) {
 
 /* ------------------- case 2: from_buffer caller storage ----------------- */
 static int case_buf(Rng *r) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned char *buf = work();
     size_t len = 512u + (rnd(r) % 512u), n;
@@ -202,7 +202,7 @@ static int case_buf(Rng *r) {
 
 /* -------------------- case 3: pool free refusal ------------------------- */
 static int case_pool(Rng *r) {
-    Error e = Error();
+    error e = error();
     stdlib_mem_pool p, other;
     unsigned char *foreign;
     void *a;
@@ -247,7 +247,7 @@ static int case_pool(Rng *r) {
 
 /* --------------------- case 4: slot_pool refusal ------------------------ */
 static int case_slot(Rng *r) {
-    Error e = Error();
+    error e = error();
     stdlib_slot_pool sp;
     stdlib_slot_ref r0, stale, r2;
     void *g;
@@ -281,7 +281,7 @@ static int case_slot(Rng *r) {
 
 /* ------------------- case 5: DataStack nested scopes -------------------- */
 static int case_scope(Rng *r) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     stdlib_scratch_mark m0, m1, stale;
     unsigned char *a;
@@ -316,7 +316,7 @@ static int case_scope(Rng *r) {
 
 /* ------------------- case 6: top-of-stack realloc ----------------------- */
 static int case_realloc(Rng *r) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     stdlib_datastack ds;
     unsigned char *p;
@@ -353,7 +353,7 @@ static int case_realloc(Rng *r) {
 
 /* -------------------- case 7: VM commit-on-demand ----------------------- */
 static int case_vm(Rng *r) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack ds;
     size_t page = stdlib_datastack_page_size();
     size_t reserve = page * 8u;

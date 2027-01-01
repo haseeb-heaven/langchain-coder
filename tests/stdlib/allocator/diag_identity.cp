@@ -46,7 +46,7 @@ static void di_sizes_and_state(void) {
     void *di_c = stdlib_calloc(8, 4);
     unsigned long long di_ga, di_gb, di_gc;
     size_t di_n = 0;
-    Error di_err;
+    error di_err;
 
     di_ga = stdlib_alloc_generation(di_a);
     di_gb = stdlib_alloc_generation(di_b);
@@ -142,7 +142,7 @@ static void di_realloc_history(void) {
     stdlib_telemetry_stats di_tm_start;
     stdlib_telemetry_stats di_tm0;
     stdlib_telemetry_stats di_tm1;
-    Error di_err;
+    error di_err;
 
     stdlib_telemetry_snapshot(&di_tm_start);
     di_r2 = stdlib_realloc(di_r1, 32);

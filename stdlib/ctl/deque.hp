@@ -34,7 +34,7 @@ static inline size_t cplus_ctl_deque_next_cap(size_t cur) {
     int released;                                                              \
   } TAG##_deque;                                                               \
   static inline TAG##_deque *TAG##_create(void) {                              \
-    Error e = Error();                                                         \
+    error e = error();                                                         \
     cplus_stl_mark mark = cplus_stl_enter(POLICY, &e);                         \
     TAG##_deque *d;                                                            \
     if (mark.policy < 0) return (TAG##_deque*)0;                               \
@@ -51,7 +51,7 @@ static inline size_t cplus_ctl_deque_next_cap(size_t cur) {
     return d;                                                                  \
   }                                                                            \
   static inline int TAG##_grow(TAG##_deque *d) {                               \
-    Error e = Error();                                                         \
+    error e = error();                                                         \
     cplus_stl_mark_node *saved_marks;                                          \
     size_t ncap = cplus_ctl_deque_next_cap(d->cap);                            \
     size_t i;                                                                  \
@@ -143,7 +143,7 @@ static inline size_t cplus_ctl_deque_next_cap(size_t cur) {
     if (d && !d->released) { d->head = 0u; d->len = 0u; }                      \
   }                                                                            \
   static inline void TAG##_destroy(TAG##_deque *d) {                           \
-    Error e = Error();                                                         \
+    error e = error();                                                         \
     cplus_stl_owner owner;                                                     \
     if (d == (TAG##_deque*)0 || d->released) return;                           \
     d->released = 1; d->buf = (T*)0; d->len = 0u; d->cap = 0u;                 \

@@ -84,13 +84,13 @@ static void on_audio(ma_device *device, void *output, const void *input,
 
 /* Return by value: pre-fix this copied a ma_decoder whose inner pointers
  * targeted this function's popped stack frame. */
-static audio_decoder make_decoder(Error *err) {
+static audio_decoder make_decoder(error *err) {
     audio_decoder d = decoder_from_memory(wav_buf, wav_len, err);
     return d;
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     float frames[64];
     const char *path = "/tmp/cplus_issue220_tone.wav";
     FILE *f;

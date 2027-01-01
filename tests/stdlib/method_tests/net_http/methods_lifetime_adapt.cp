@@ -22,7 +22,7 @@ static void mt_report(const char *method, int ok) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     lifetime_owner o;
     lifetime_owner o2;
     lifetime_owner a;

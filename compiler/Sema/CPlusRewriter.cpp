@@ -53,13 +53,6 @@ namespace cplus {
 void cplusCakeClearQualifiers();
 void cplusCakeRecordQualifier(const std::string &name, unsigned line, int kind);
 
-static bool evalArrayExtentTokens(const std::vector<Token> &toks,
-                                  const std::vector<size_t> &sig, size_t begin,
-                                  size_t end, size_t *out);
-static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
-                                      const std::vector<size_t> &sig,
-                                      size_t bracePos, size_t closePos);
-
 namespace {
 
 constexpr size_t kNPos = static_cast<size_t>(-1);
@@ -95,12 +88,6 @@ std::set<std::string> &externalResources() {
   return names;
 }
 
-/// Function name -> C+ class returned, registered from lowered `.hp` headers.
-std::map<std::string, std::string> &externalFunctionReturnClasses() {
-  static std::map<std::string, std::string> classes;
-  return classes;
-}
-
 /// File-scope visibility of a free function marked with the contextual
 /// `private` (declaring file only) or `internal` (declaring directory only)
 /// specifier.  Kept out of band so the lowered C and every ABI layout are
@@ -117,51 +104,6 @@ std::map<std::string, std::vector<VisibilityDecl>> &externalVisibility() {
   static std::map<std::string, std::vector<VisibilityDecl>> decls;
   return decls;
 }
-
-/// One spelling in a macro expansion; kind is tracked so parameter
-/// substitution only matches identifier tokens.
-struct MacroToken {
-  std::string text;
-  bool ident = false;
-};
-
-/// A macro defined in a lowered `.hp` header, remembered so later
-/// translation units can follow its expansion and see through wrapper macros.
-struct HeaderMacroDef {
-  bool functionLike = false;
-  bool variadic = false;
-  std::vector<std::string> params;
-  std::vector<MacroToken> body;
-};
-
-/// True when pasting two macro tokens yields an identifier spelling.
-bool isMacroIdentifierSpelling(const std::string &text) {
-  if (text.empty())
-    return false;
-  if (!(std::isalpha(static_cast<unsigned char>(text[0])) || text[0] == '_'))
-    return false;
-  for (char c : text)
-    if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_'))
-      return false;
-  return true;
-}
-
-std::map<std::string, HeaderMacroDef> &externalMacros() {
-  static std::map<std::string, HeaderMacroDef> macros;
-  return macros;
-}
-
-/// A `#define` or `#undef` directive in the current token stream.
-struct MacroDef {
-  std::string name;
-  size_t pos = static_cast<size_t>(-1); ///< index of the '#' token
-  bool functionLike = false;
-  bool variadic = false;
-  bool undef = false;
-  size_t bodyBegin = static_cast<size_t>(-1);
-  size_t bodyEnd = static_cast<size_t>(-1);
-  std::vector<std::string> params;
-};
 
 std::string normalizedPath(const std::string &path) {
   std::string unified;
@@ -211,15 +153,6 @@ std::string directoryOf(const std::string &path) {
   return p.substr(0, slash);
 }
 
-struct ParamDefaults {
-  size_t count = 0;
-  bool hasAny = false;
-  std::vector<std::pair<size_t, size_t>> ranges; ///< declaration w/o default
-  std::vector<std::string> defaults;             ///< empty when none
-  std::vector<std::pair<size_t, size_t>> defaultRanges; ///< default tokens
-  std::vector<std::string> names;                ///< declarator name, or empty
-};
-
 struct MethodInfo {
   std::string name;
   size_t itemStart = 0;
@@ -232,21 +165,6 @@ struct MethodInfo {
   bool declaredOnly = false; ///< in-class declaration, body defined later
   bool defaulted = false;    ///< `T() = default;`
   bool deleted = false;      ///< `T() = delete;`
-  ParamDefaults params;
-};
-
-
-/// A `static` data member declared inside a class.  C struct members cannot
-/// carry storage class, so the storage is emitted at file scope as
-/// `Class_member` and the out-of-line definition is rewritten to it.
-struct StaticField {
-  std::string name;
-  size_t typeStart = 0;
-  size_t typeEnd = 0; ///< inclusive end of the type tokens
-  size_t nameIdx = 0;
-  size_t semi = 0;
-  bool hasInitializer = false;
-  std::string init;
 };
 
 struct ClassInfo {
@@ -258,26 +176,11 @@ struct ClassInfo {
   std::vector<std::pair<size_t, size_t>> fields; // inclusive ranges
   std::vector<MethodInfo> methods;
   std::set<std::string> methodNames;
-  /// External-class method name -> declared parameter count.
-  std::map<std::string, size_t> methodArity;
   std::set<std::string> deletedMethods;
-  /// Arity of each `T(...) = delete;` constructor that is not a copy
-  /// constructor.  Deletion is keyed by signature rather than the class name
-  /// so a deleted copy constructor does not reject every constructor call.
-  std::set<size_t> deletedCtorArities;
-  bool deletedCopyCtor = false;
   /// STL-policy fields: field name -> lowered container type.
   std::map<std::string, std::string> fieldClasses;
   /// Field default initializers: field name -> initializer expression.
   std::vector<std::pair<std::string, std::string>> fieldInits;
-  /// Class-typed fields: (field type, field name).
-  std::vector<std::pair<std::string, std::string>> classMembers;
-  /// `static` data members, kept out of the lowered struct layout.
-  std::vector<StaticField> staticFields;
-  std::set<std::string> staticFieldNames;
-  /// In-class `static_assert` / `_Static_assert` declarations, emitted inside
-  /// the lowered struct body instead of being mistaken for a method.
-  std::vector<std::pair<size_t, size_t>> staticAsserts;
   bool hasCtor = false;
   bool hasDrop = false;
   bool syntheticCtor = false;
@@ -302,12 +205,8 @@ struct FuncDefaults {
   size_t nameIdx = 0;
   size_t lparen = 0;
   size_t rparen = 0;
-  size_t bodyClose = 0;
-  size_t declStart = 0;
   size_t paramCount = 0;
   std::vector<std::string> defaults; // per parameter, empty when none
-  std::vector<std::pair<size_t, size_t>> paramRanges; // declaration without default
-  std::vector<std::string> paramNames; // declarator name, empty when unnamed
 };
 
 struct ResourceInfo {
@@ -316,21 +215,6 @@ struct ResourceInfo {
   size_t nameIdx = 0;
   size_t bodyOpen = 0;
   size_t bodyClose = 0;
-};
-
-/// A C++-style scoped enumeration: `enum class E { A = 1, B };`.  The
-/// enumerators are emitted with an `E_` prefix so they stay out of the
-/// enclosing namespace, and qualified uses `E::A` are lowered to `E_A`.
-struct EnumClassInfo {
-  std::string name;
-  size_t keyword = 0;
-  size_t nameIdx = 0;
-  size_t bodyOpen = 0;
-  size_t bodyClose = 0;
-  /// Declared underlying type (`enum class E : unsigned char`), empty when
-  /// the declaration has no `: <type>` clause.
-  std::string underlyingType;
-  std::set<std::string> enumerators;
 };
 
 /// A variable binding with its lexical lifetime expressed in token indices.
@@ -362,7 +246,6 @@ struct DeclScope {
 struct ScopedArrayExtent {
   std::string name;
   size_t extent = 0;
-  std::string elementClass; ///< C+ class of the array element, if any
   size_t from = 0; ///< first byte offset where the declaration is visible
   size_t to = 0;   ///< last byte offset of the enclosing scope
 };
@@ -381,7 +264,6 @@ public:
 
   const Token &operator[](size_t i) const { return toks_[i]; }
   size_t size() const { return toks_.size(); }
-  const std::vector<Token> &tokens() const { return toks_; }
 
   bool isTrivia(size_t i) const {
     return i < toks_.size() && (toks_[i].kind == TokKind::Whitespace ||
@@ -560,27 +442,17 @@ public:
   RewrittenSource run() {
     collectDeclarations();
     collectDefaultArgs();
-    collectDefaultCallArities();
     collectTypedefNames();
-    collectMethodDefaults();
-    collectDefaultParamNames();
     collectVariableTypes();
     collectByRefParameters();
     collectFieldTypes();
-    collectBitFieldNames();
-    collectArrayFieldNames();
-    collectFunctionReturnClasses();
     collectAutoClasses();
     collectNonClassBindings();
     collectArrays();
     collectFunctionNames();
-    collectFunctionReturnTypes();
     collectDynamicPointers();
-    collectManagedPointerNames();
     collectMacroNames();
     collectVisibilityDeclarations();
-    collectMacroDefinitions();
-    collectHeaderMacros();
     checkVisibilityCalls();
     emitTranslationUnit();
 
@@ -593,11 +465,8 @@ public:
       ExternalClassSummary summary;
       summary.name = c.name;
       summary.hasCtor = c.hasCtor;
-      summary.hasDrop = c.hasDrop;
-      for (const MethodInfo &m : c.methods) {
+      for (const MethodInfo &m : c.methods)
         summary.methods.push_back(m.name);
-        summary.methodArities.emplace_back(m.name, m.params.count);
-      }
       auto ctor = ctorSymbols_.find(c.name);
       if (ctor != ctorSymbols_.end())
         for (const auto &entry : ctor->second)
@@ -605,11 +474,6 @@ public:
       result.classSummaries.push_back(std::move(summary));
     }
     result.arrayLengths = arrays_;
-    result.functionReturnClasses = functionReturnClasses_;
-    // The source instrumenter runs after this pass on the lowered text; hand
-    // it the managed-pointer names for the CPLUS_LIVE dereference guard.
-    setManagedPointerNames(managedDerefNames_);
-    setCallDerivedPointerNames(callDerivedDerefNames_);
     return result;
   }
 
@@ -618,15 +482,6 @@ private:
 
   void collectDeclarations() {
     for (size_t i = 0; i < ts.size(); ++i) {
-      if (ts.isIdent(i, "enum")) {
-        EnumClassInfo e;
-        if (parseEnumClass(i, &e)) {
-          enumClassNames_.insert(e.name);
-          enumClasses_.push_back(std::move(e));
-          i = enumClasses_.back().bodyClose;
-          continue;
-        }
-      }
       if (ts.isIdent(i, kw::kResource)) {
         ResourceInfo r;
         if (parseResource(i, &r)) {
@@ -668,11 +523,8 @@ private:
       ClassInfo info;
       info.name = summary.name;
       info.hasCtor = summary.hasCtor;
-      info.hasDrop = summary.hasDrop;
       for (const std::string &method : summary.methods)
         info.methodNames.insert(method);
-      for (const auto &arity : summary.methodArities)
-        info.methodArity[arity.first] = arity.second;
       for (const auto &ctor : summary.ctorSymbols) {
         ctorSymbols_[summary.name][ctor.first] = ctor.second;
         classNamesWithCtor_.insert(summary.name);
@@ -680,222 +532,10 @@ private:
       externalClassInfos_[summary.name] = std::move(info);
     }
     collectOutOfLineMethods();
-    resolveClassMembers();
-    for (const auto &c : classes_) {
-      if (!c.hasDrop)
-        continue;
-      bool known = false;
-      for (const auto &t : resourceTypes_)
-        if (t == c.name)
-          known = true;
-      if (!known)
-        resourceTypes_.push_back(c.name);
-    }
     resolveCtorSymbols();
-    resolveClassMemberInits();
     for (const auto &c : classes_)
       if (c.hasCtor)
         classNamesWithCtor_.insert(c.name);
-    for (const ResourceInfo &r : resources_)
-      if (!hasDeclaredDropFunction(r.name))
-        diags_.error("resource type '" + r.name +
-                         "' has no destructor; declare 'void " + r.name +
-                         "_drop(" + r.name + " *self)'",
-                     filename_, ts[r.nameIdx].line, ts[r.nameIdx].column);
-  }
-
-  /// True when a `T_drop` function is declared or defined in this
-  /// translation unit.
-  bool hasDeclaredDropFunction(const std::string &type) const {
-    const std::string drop = type + "_drop";
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (ts.isTrivia(i) || ts[i].kind != TokKind::Identifier ||
-          ts[i].text != drop)
-        continue;
-      if (ts.isPunct(ts.nextSig(i), "("))
-        return true;
-    }
-    return false;
-  }
-
-  /// Parse a field declaration range as `ClassType name` when its type is a
-  /// value of another C+ class.  Pointers, arrays, commas, bit-fields and
-  /// function declarators are left alone.
-  bool classFieldType(size_t first, size_t last, std::string *typeName,
-                      std::string *fieldName) const {
-    std::vector<std::string> idents;
-    for (size_t i = first; i <= last; ++i) {
-      if (ts.isTrivia(i))
-        continue;
-      if (ts[i].kind == TokKind::Identifier) {
-        if (ts[i].text == "const" || ts[i].text == "volatile" ||
-            ts[i].text == "mutable" || ts[i].text == "static" ||
-            ts[i].text == "struct" || ts[i].text == "union" ||
-            ts[i].text == "class")
-          continue;
-        idents.push_back(ts[i].text);
-        continue;
-      }
-      if (ts.isPunct(i, ";") && i == last)
-        continue;
-      return false;
-    }
-    if (idents.size() != 2)
-      return false;
-    *typeName = idents[0];
-    *fieldName = idents[1];
-    return true;
-  }
-
-  bool classTypeHasCtor(const std::string &name) const {
-    size_t ci = classNamed(name);
-    if (ci != kNPos)
-      return classes_[ci].hasCtor;
-    auto ext = externalClassInfos_.find(name);
-    return ext != externalClassInfos_.end() && ext->second.hasCtor;
-  }
-
-  bool classTypeHasDrop(const std::string &name) const {
-    size_t ci = classNamed(name);
-    if (ci != kNPos)
-      return classes_[ci].hasDrop;
-    auto ext = externalClassInfos_.find(name);
-    return ext != externalClassInfos_.end() && ext->second.hasDrop;
-  }
-
-  static bool hasFieldInit(const ClassInfo &c, const std::string &name) {
-    for (const auto &fi : c.fieldInits)
-      if (fi.first == name)
-        return true;
-    return false;
-  }
-
-  /// Record fields whose type is another C+ class so constructors and drop()
-  /// can construct and destroy the member subobject.
-  void resolveClassMembers() {
-    for (ClassInfo &c : classes_) {
-      for (const auto &f : c.fields) {
-        std::string typeName, fieldName;
-        if (!classFieldType(f.first, f.second, &typeName, &fieldName))
-          continue;
-        if (classNamed(typeName) == kNPos &&
-            !externalClassInfos_.count(typeName))
-          continue;
-        if (!classTypeHasCtor(typeName) && !classTypeHasDrop(typeName))
-          continue;
-        c.classMembers.emplace_back(typeName, fieldName);
-        if (!hasFieldInit(c, fieldName) && classTypeHasCtor(typeName) &&
-            !c.hasCtor) {
-          c.hasCtor = true;
-          c.syntheticCtor = true;
-        }
-        if (classTypeHasDrop(typeName))
-          c.hasDrop = true;
-      }
-    }
-  }
-
-  std::string classCtorSymbol(const std::string &name, size_t arity) const {
-    auto c = ctorSymbols_.find(name);
-    if (c != ctorSymbols_.end()) {
-      auto a = c->second.find(arity);
-      if (a != c->second.end())
-        return a->second;
-    }
-    size_t ci = classNamed(name);
-    if (ci != kNPos) {
-      const MethodInfo *dm = findMethodDefaults(classes_[ci], name, arity);
-      if (dm != nullptr)
-        return methodDefaultThunkName(classes_[ci], *dm, arity);
-    }
-    return std::string();
-  }
-
-  std::string classZeroArgCtor(const std::string &name) const {
-    return classCtorSymbol(name, 0);
-  }
-
-  /// Rewrite `Type(args)` for a class-typed member initializer to its lowered
-  /// constructor symbol.  Returns false for any other initializer form.
-  bool rewriteMemberInit(const std::string &typeName, const std::string &expr,
-                         std::string *out) const {
-    size_t b = expr.find_first_not_of(" \t\r\n");
-    if (b == std::string::npos)
-      return false;
-    size_t e = expr.find_last_not_of(" \t\r\n");
-    std::string s = expr.substr(b, e - b + 1);
-    if (s.compare(0, typeName.size() + 5, typeName + "_ctor") == 0) {
-      *out = s;
-      return true;
-    }
-    if (s.size() <= typeName.size() ||
-        s.compare(0, typeName.size(), typeName) != 0)
-      return false;
-    size_t pos = typeName.size();
-    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t'))
-      ++pos;
-    if (pos >= s.size() || s[pos] != '(' || s.back() != ')')
-      return false;
-    std::string args = s.substr(pos + 1, s.size() - pos - 2);
-    bool onlySpace = args.find_first_not_of(" \t\r\n") == std::string::npos;
-    size_t arity = 0;
-    if (!onlySpace) {
-      arity = 1;
-      int depth = 0;
-      char quote = 0;
-      for (size_t k = 0; k < args.size(); ++k) {
-        char ch = args[k];
-        if (quote != 0) {
-          if (ch == '\\')
-            ++k;
-          else if (ch == quote)
-            quote = 0;
-          continue;
-        }
-        if (ch == '"' || ch == '\'')
-          quote = ch;
-        else if (ch == '(' || ch == '[' || ch == '{')
-          ++depth;
-        else if (ch == ')' || ch == ']' || ch == '}')
-          --depth;
-        else if (ch == ',' && depth == 0)
-          ++arity;
-      }
-    }
-    std::string symbol = classCtorSymbol(typeName, arity);
-    if (symbol.empty())
-      return false;
-    *out = symbol + "(" + args + ")";
-    return true;
-  }
-
-  /// Turn class-typed member default initializers (`Inner inner = Inner(7);`)
-  /// into constructor calls, and reject initializers that are not a
-  /// constructor call of the member's type.
-  void resolveClassMemberInits() {
-    for (ClassInfo &c : classes_) {
-      for (auto &fi : c.fieldInits) {
-        std::string typeName;
-        bool isClassMember = false;
-        for (const auto &m : c.classMembers)
-          if (m.second == fi.first) {
-            typeName = m.first;
-            isClassMember = true;
-            break;
-          }
-        if (!isClassMember)
-          continue;
-        std::string rewritten;
-        if (!rewriteMemberInit(typeName, fi.second, &rewritten))
-          diags_.error("class-typed member '" + fi.first + "' of class '" +
-                           c.name + "' must be initialised with a '" +
-                           typeName + "(...)' constructor call",
-                       filename_, ts[c.nameIdx].line,
-                       ts[c.nameIdx].column);
-        else
-          fi.second = rewritten;
-      }
-    }
   }
 
   bool parseResource(size_t i, ResourceInfo *r) {
@@ -915,63 +555,6 @@ private:
     r->nameIdx = s;
     r->bodyOpen = open;
     r->bodyClose = close;
-    return true;
-  }
-
-  /// Parse `enum class E [: int] { A, B = 2 };` (also accepts `enum struct`).
-  bool parseEnumClass(size_t i, EnumClassInfo *out) {
-    size_t cls = ts.nextSig(i);
-    if (!ts.isIdent(cls, "class") && !ts.isIdent(cls, "struct"))
-      return false;
-    size_t name = ts.nextSig(cls);
-    if (name >= ts.size() || ts[name].kind != TokKind::Identifier)
-      return false;
-    size_t open = ts.nextSig(name);
-    if (ts.isPunct(open, ":")) {
-      size_t typeBegin = ts.nextSig(open);
-      size_t k = typeBegin;
-      while (k < ts.size() && !ts.isPunct(k, "{") && !ts.isPunct(k, ";"))
-        k = ts.nextSig(k);
-      open = k;
-      if (typeBegin < open)
-        out->underlyingType = joinTokens(ts, typeBegin, open);
-    }
-    if (!ts.isPunct(open, "{"))
-      return false;
-    size_t close = ts.matchBrace(open);
-    if (close == kNPos)
-      return false;
-    out->keyword = i;
-    out->nameIdx = name;
-    out->name = ts[name].text;
-    out->bodyOpen = open;
-    out->bodyClose = close;
-    int depth = 0;
-    bool expectName = true;
-    for (size_t k = open + 1; k < close; ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{")) {
-        ++depth;
-        continue;
-      }
-      if (ts.isPunct(k, ")") || ts.isPunct(k, "]") || ts.isPunct(k, "}")) {
-        --depth;
-        continue;
-      }
-      if (depth != 0)
-        continue;
-      if (ts.isPunct(k, ",")) {
-        expectName = true;
-        continue;
-      }
-      if (expectName && ts[k].kind == TokKind::Identifier) {
-        out->enumerators.insert(ts[k].text);
-        expectName = false;
-      } else if (ts.isPunct(k, "=")) {
-        expectName = false;
-      }
-    }
     return true;
   }
 
@@ -1018,7 +601,7 @@ private:
           ++paren;
         } else if (ts.isPunct(q, ")")) {
           --paren;
-          if (paren == 0 && rparen == kNPos)
+          if (paren == 0)
             rparen = q;
         } else if (ts.isPunct(q, ";") && paren == 0) {
           semi = q;
@@ -1028,10 +611,6 @@ private:
           break;
         }
       }
-      const bool memberStatic = ts.isIdent(p, "static");
-      const bool memberExplicit = ts.isIdent(p, "explicit");
-      const size_t memberDeclStart =
-          memberExplicit ? ts.nextSig(p) : p;
 
       if (brace == kNPos && semi == kNPos) {
         diags_.error("malformed class member in class '" + c->name + "'",
@@ -1040,14 +619,6 @@ private:
       }
 
       if (semi != kNPos && (brace == kNPos || semi < brace)) {
-        // In-class static assertion: keep it in the struct body.
-        if ((ts.isIdent(p, "static_assert") ||
-             ts.isIdent(p, "_Static_assert")) &&
-            ts.isPunct(ts.nextSig(p), "(")) {
-          c->staticAsserts.emplace_back(p, semi);
-          p = semi + 1;
-          continue;
-        }
         // A member declaration without a body.  It is either a field or an
         // in-class method declaration that may be defined out-of-line later.
         size_t nameIdx = lparen == kNPos ? kNPos : ts.prevSig(lparen);
@@ -1060,14 +631,8 @@ private:
             !hasTokenBetween(p, lparen, "[") &&
             !hasTokenBetween(p, lparen, "{");
         if (methodDecl) {
-          if (ts.isPunct(ts.prevSig(nameIdx), "~")) {
-            diags_.error("C+ has no '~T()' destructor; declare "
-                         "'void drop(void)' or 'void T_drop(T *self)'",
-                         filename_, ts[p].line, ts[p].column);
-            return true;
-          }
           MethodInfo m;
-          m.itemStart = memberDeclStart;
+          m.itemStart = p;
           m.nameIdx = nameIdx;
           m.lparen = lparen;
           m.rparen = rparen;
@@ -1102,82 +667,10 @@ private:
                          "constructor in C+",
                          filename_, ts[nameIdx].line, ts[nameIdx].column);
           }
-          std::string dropParams = trimmedParamList(ts, lparen, rparen);
-          std::string dropRet = joinTokens(ts, m.itemStart, m.nameIdx);
-          if (m.name == "drop" && !m.deleted &&
-              (dropParams.empty() || dropParams == "void") &&
-              (dropRet.empty() || dropRet == "void"))
-            c->hasDrop = true;
-          if (m.deleted) {
-            if (m.name == c->name) {
-              const size_t arity = paramArity(m.lparen, m.rparen);
-              bool copyCtor = arity == 1;
-              if (copyCtor) {
-                bool namesClass = false;
-                for (size_t k = m.lparen + 1; k < m.rparen; ++k)
-                  if (ts.isIdent(k, c->name.c_str()))
-                    namesClass = true;
-                copyCtor = namesClass;
-              }
-              if (copyCtor)
-                c->deletedCopyCtor = true;
-              else
-                c->deletedCtorArities.insert(arity);
-            } else {
-              c->deletedMethods.insert(m.name);
-            }
-          }
+          if (m.deleted)
+            c->deletedMethods.insert(m.name);
           c->methodNames.insert(m.name);
           c->methods.push_back(m);
-          p = semi + 1;
-          continue;
-        }
-
-        // Static data member: carries no per-object storage and would be an
-        // invalid storage class inside the lowered C struct.  Remember it so
-        // the storage can be emitted at file scope as Class_member.
-        if (memberStatic) {
-          size_t fieldEq = kNPos;
-          int fpar = 0, fbrk = 0, fbrc = 0;
-          for (size_t k = p; k < semi; ++k) {
-            if (ts.isPunct(k, "(")) ++fpar;
-            else if (ts.isPunct(k, ")")) --fpar;
-            else if (ts.isPunct(k, "[")) ++fbrk;
-            else if (ts.isPunct(k, "]")) --fbrk;
-            else if (ts.isPunct(k, "{")) ++fbrc;
-            else if (ts.isPunct(k, "}")) --fbrc;
-            else if (ts.isPunct(k, "=") && fpar == 0 && fbrk == 0 &&
-                     fbrc == 0) {
-              fieldEq = k;
-              break;
-            }
-          }
-          if (fpar != 0 || fbrk != 0) {
-            diags_.error("unsupported static member in class '" + c->name +
-                             "'",
-                         filename_, ts[p].line, ts[p].column);
-            return true;
-          }
-          size_t nameIdx = fieldEq == kNPos ? ts.prevSig(semi)
-                                            : ts.prevSig(fieldEq);
-          if (nameIdx == kNPos || nameIdx <= p ||
-              ts[nameIdx].kind != TokKind::Identifier) {
-            diags_.error("unsupported static member in class '" + c->name +
-                             "'",
-                         filename_, ts[p].line, ts[p].column);
-            return true;
-          }
-          StaticField sf;
-          sf.name = ts[nameIdx].text;
-          sf.typeStart = ts.nextSig(p);
-          sf.typeEnd = ts.prevSig(nameIdx);
-          sf.nameIdx = nameIdx;
-          sf.semi = semi;
-          sf.hasInitializer = fieldEq != kNPos;
-          if (sf.hasInitializer)
-            sf.init = joinTokens(ts, fieldEq + 1, semi);
-          c->staticFieldNames.insert(sf.name);
-          c->staticFields.push_back(sf);
           p = semi + 1;
           continue;
         }
@@ -1241,14 +734,8 @@ private:
                      filename_, ts[p].line, ts[p].column);
         return true;
       }
-      if (ts.isPunct(ts.prevSig(nameIdx), "~")) {
-        diags_.error("C+ has no '~T()' destructor; declare "
-                     "'void drop(void)' or 'void T_drop(T *self)'",
-                     filename_, ts[p].line, ts[p].column);
-        return true;
-      }
       MethodInfo m;
-      m.itemStart = memberDeclStart;
+      m.itemStart = p;
       m.nameIdx = nameIdx;
       m.lparen = lparen;
       m.rparen = rparen;
@@ -1352,7 +839,7 @@ private:
     for (const auto &c : classes_) {
       std::set<size_t> arities;
       for (const auto &m : c.methods)
-        if (m.name == c.name && !m.deleted)
+        if (m.name == c.name)
           arities.insert(paramArity(m.lparen, m.rparen));
       if (arities.empty() && c.syntheticCtor)
         arities.insert(0);
@@ -1411,15 +898,8 @@ private:
       if (rparen == kNPos)
         continue;
       size_t bodyOpen = ts.nextSig(rparen);
-      if (!ts.isPunct(bodyOpen, "{")) {
-        if (ts.isPunct(bodyOpen, ":") &&
-            ts[nameIdx].text ==
-                (externalClass ? ts[i].text : classes_[ci].name))
-          diags_.error("constructor initializer lists are not supported; "
-                       "assign fields in the constructor body",
-                       filename_, ts[rparen].line, ts[rparen].column);
+      if (!ts.isPunct(bodyOpen, "{"))
         continue;
-      }
       size_t bodyClose = ts.matchBrace(bodyOpen);
       if (bodyClose == kNPos)
         continue;
@@ -1465,24 +945,17 @@ private:
       decl.bodyOpen = bodyOpen;
       decl.bodyClose = bodyClose;
       decl.declaredOnly = true;
-      const bool isDrop = decl.name == "drop" &&
-                          paramArity(m.lparen, m.rparen) == 0 &&
-                          joinTokens(ts, start, i) == "void";
       if (externalClass) {
         ClassInfo &info = externalClassInfos_[m.className];
         info.methodNames.insert(decl.name);
         if (m.isCtor)
           info.hasCtor = true;
-        if (isDrop)
-          info.hasDrop = true;
       } else {
         if (!classes_[ci].methodNames.count(decl.name))
           classes_[ci].methods.push_back(decl);
         classes_[ci].methodNames.insert(decl.name);
         if (m.isCtor)
           classes_[ci].hasCtor = true;
-        if (isDrop)
-          classes_[ci].hasDrop = true;
       }
       outOfLine_.push_back(m);
       i = bodyClose;
@@ -1783,31 +1256,12 @@ private:
           !isTypeStarter(ts[n].text)) {
         varClasses_[ts[n].text] = ts[i].text;
         recordBinding(ts[n].text, n, ts[i].text);
-        // Later declarators in `Counter a, b;` share the class type.
-        size_t prev = n;
-        while (prev < ts.size()) {
-          size_t comma = ts.nextSig(prev);
-          if (!ts.isPunct(comma, ","))
-            break;
-          size_t next = ts.nextSig(comma);
-          if (ts.isPunct(next, "*"))
-            next = ts.nextSig(next);
-          if (next >= ts.size() || ts[next].kind != TokKind::Identifier ||
-              isTypeStarter(ts[next].text))
-            break;
-          varClasses_[ts[next].text] = ts[i].text;
-          recordBinding(ts[next].text, next, ts[i].text);
-          prev = next;
-        }
       }
     }
   }
 
-  /// A plain class parameter written without '*' keeps C+ value semantics:
-  /// the emitted C passes the object by value, so the callee mutates its own
-  /// copy.  A class that owns a resource through `drop()` cannot be copied
-  /// without duplicating ownership, and an explicit `T &x` asks for a
-  /// reference; both are lowered to a borrowed pointer parameter, and each
+  /// A class parameter written without '*' is a borrowed reference in C+.
+  /// Record the signature so the emitted C uses a pointer parameter and each
   /// caller passes the object's address.  Primitive types keep plain C
   /// by-value semantics; callers must write '&' explicitly for those.
   void collectByRefParameters() {
@@ -1878,20 +1332,12 @@ private:
           flags.push_back(false);
           continue;
         }
-        const std::string &typeName = ts[type].text;
-        // Ownership-bearing classes (a declared or member-propagated drop)
-        // and explicit `T &x` parameters stay borrowed: a by-value copy of
-        // an owning handle would double-free it on return.
-        bool borrow = amp != kNPos || resourceNames_.count(typeName) ||
-                      classTypeHasDrop(typeName);
-        flags.push_back(borrow);
-        if (!borrow)
-          continue;
+        flags.push_back(true);
         byRefStarAt_.insert(name);
         // The pointer this parameter lowers to already carries the reference
         // the author wrote, so `T &x` must not keep its `&`.
         if (amp != kNPos) byRefAmpAt_.insert(amp);
-        recordBinding(ts[name].text, name, typeName, true);
+        recordBinding(ts[name].text, name, ts[type].text, true);
         any = true;
       }
       if (!any)
@@ -1976,69 +1422,6 @@ private:
         continue;
       scanBody(open, close);
       i = close;
-    }
-  }
-
-  /// Record member names declared as array fields (`int a[4];`) in struct and
-  /// union bodies so `auto p = s.a;` can decay the member to a pointer
-  /// (issue #1024).
-  void collectArrayFieldNames() {
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (!ts.isIdent(i, "struct") && !ts.isIdent(i, "union"))
-        continue;
-      size_t open = ts.nextSig(i);
-      if (open < ts.size() && ts[open].kind == TokKind::Identifier)
-        open = ts.nextSig(open);
-      if (open >= ts.size() || !ts.isPunct(open, "{"))
-        continue;
-      size_t close = ts.matchBrace(open);
-      if (close == kNPos)
-        continue;
-      int brace = 0, paren = 0;
-      for (size_t k = open + 1; k < close; ++k) {
-        if (ts.isPunct(k, "{")) ++brace;
-        else if (ts.isPunct(k, "}")) --brace;
-        else if (ts.isPunct(k, "(")) ++paren;
-        else if (ts.isPunct(k, ")")) --paren;
-        else if (brace == 0 && paren == 0 &&
-                 ts[k].kind == TokKind::Identifier &&
-                 ts.isPunct(ts.nextSig(k), "["))
-          arrayFieldNames_.insert(ts[k].text);
-      }
-    }
-  }
-
-  /// Record member names declared as bit-fields (`unsigned b : 5;`) in
-  /// struct/union bodies so `auto x = s.b;` can decay the initialiser before
-  /// applying __typeof__ (clang rejects `typeof` on a bit-field, issue #880).
-  void collectBitFieldNames() {
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (!ts.isIdent(i, "struct") && !ts.isIdent(i, "union"))
-        continue;
-      size_t open = ts.nextSig(i);
-      if (open < ts.size() && ts[open].kind == TokKind::Identifier)
-        open = ts.nextSig(open);
-      if (open >= ts.size() || !ts.isPunct(open, "{"))
-        continue;
-      size_t close = ts.matchBrace(open);
-      if (close == kNPos)
-        continue;
-      int paren = 0, bracket = 0, brace = 0;
-      for (size_t k = open + 1; k < close; ++k) {
-        if (ts.isPunct(k, "(")) ++paren;
-        else if (ts.isPunct(k, ")")) --paren;
-        else if (ts.isPunct(k, "[")) ++bracket;
-        else if (ts.isPunct(k, "]")) --bracket;
-        else if (ts.isPunct(k, "{")) ++brace;
-        else if (ts.isPunct(k, "}")) --brace;
-        else if (brace == 0 && paren == 0 && bracket == 0 &&
-                 ts.isPunct(k, ":")) {
-          size_t name = ts.prevSig(k);
-          if (name != kNPos && name > open &&
-              ts[name].kind == TokKind::Identifier)
-            bitFieldNames_.insert(ts[name].text);
-        }
-      }
     }
   }
 
@@ -2166,146 +1549,59 @@ private:
   }
 
   /// True when `nameIdx` looks like the declared name of an array rather than
-  /// an array subscript in an expression.  Walks back over pointer stars and
-  /// declaration qualifiers so `int *ptrs[2]` is recognised as a declaration.
+  /// an array subscript in an expression.
   bool isDeclarationName(size_t nameIdx) const {
-    size_t base = declaratorBase(nameIdx);
-    if (base == kNPos || ts[base].kind != TokKind::Identifier)
+    size_t prev = ts.prevSig(nameIdx);
+    if (prev == kNPos)
       return false;
-    static const std::set<std::string> kPrimitives = {
-        "int",     "char",   "short",  "long",   "float", "double",
-        "_Bool",   "void",   "size_t", "struct", "union", "enum",
-        "unsigned", "signed", "const", "volatile", "static", "extern",
-        "register", "_Atomic"};
-    const std::string &word = ts[base].text;
-    if (kPrimitives.count(word) || classNames_.count(word) ||
-        resourceNames_.count(word) || typedefNames_.count(word))
-      return true;
-    size_t kind = ts.prevSig(base);
-    return kind != kNPos && (ts.isIdent(kind, "struct") ||
-                             ts.isIdent(kind, "union") ||
-                             ts.isIdent(kind, "enum"));
-  }
-
-  /// C+ class (or resource) named by the declaration specifier before `idx`,
-  /// skipping pointer stars and qualifiers. Empty when the type is not one.
-  std::string declaredClassBefore(size_t idx) const {
-    size_t p = ts.prevSig(idx);
-    while (p != kNPos &&
-           (ts.isPunct(p, "*") || isDeclQualifier(ts[p].text)))
-      p = ts.prevSig(p);
-    if (p == kNPos || ts[p].kind != TokKind::Identifier)
-      return std::string();
-    if (classNames_.count(ts[p].text) || resourceNames_.count(ts[p].text))
-      return ts[p].text;
-    return std::string();
-  }
-
-  /// Number of decoded characters in a single string literal token.  The
-  /// enclosing quotes are not counted and escape sequences count as the one
-  /// character they encode.
-  static size_t stringLiteralChars(const std::string &lit) {
-    if (lit.size() < 2)
-      return 0;
-    size_t i = 1;
-    const size_t end = lit.size() - 1;
-    size_t count = 0;
-    auto isHex = [](char c) {
-      return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-             (c >= 'A' && c <= 'F');
+    auto isPrimitive = [](const std::string &s) {
+      static const std::set<std::string> kPrimitives = {
+          "int",     "char",   "short",  "long",   "float", "double",
+          "_Bool",   "void",   "size_t", "struct", "union", "enum",
+          "unsigned", "signed", "const", "volatile", "static", "extern",
+          "register", "_Atomic"};
+      return kPrimitives.count(s) != 0;
     };
-    while (i < end) {
-      if (lit[i] != '\\') {
-        ++count;
-        ++i;
-        continue;
-      }
-      ++i;
-      if (i >= end)
-        break;
-      if (lit[i] == '\n' || lit[i] == '\r') {
-        // Splice a backslash-newline.  A CRLF line ending splices the whole
-        // pair, so the '\r' must not be counted as an unknown escape.
-        if (lit[i] == '\r' && i + 1 < end && lit[i + 1] == '\n')
-          i += 2;
-        else
-          ++i;
-        continue;
-      }
-      if (lit[i] >= '0' && lit[i] <= '7') {
-        int digits = 0;
-        while (i < end && digits < 3 && lit[i] >= '0' && lit[i] <= '7') {
-          ++i;
-          ++digits;
-        }
-      } else if (lit[i] == 'x') {
-        ++i;
-        while (i < end && isHex(lit[i]))
-          ++i;
-      } else if (lit[i] == 'u' || lit[i] == 'U') {
-        ++i;
-        while (i < end && isHex(lit[i]))
-          ++i;
-      } else {
-        ++i;
-      }
-      ++count;
-    }
-    return count;
-  }
-
-  /// True when the token at `idx` may precede a file-scope declaration's
-  /// return type.  Preprocessor-line tokens and stray EndOfFile tokens are
-  /// skipped so a directive (or a lowering pass's token-stream shape) before
-  /// the declaration never hides it; the last real code token must be a
-  /// statement boundary or a declaration qualifier.
-  bool precedesFileScopeDecl(size_t idx) const {
-    while (idx != kNPos &&
-           (ts[idx].kind == TokKind::EndOfFile || isPreprocessorLine(idx) ||
-            ts.isPunct(idx, "#")))
-      idx = ts.prevSig(idx);
-    if (idx == kNPos)
+    if (isPrimitive(ts[prev].text) || classNames_.count(ts[prev].text) ||
+        resourceNames_.count(ts[prev].text))
       return true;
-    if (ts[idx].kind == TokKind::Identifier)
-      return isDeclQualifier(ts[idx].text) || ts.isIdent(idx, "struct") ||
-             ts.isIdent(idx, "union");
-    return ts[idx].kind == TokKind::Punct &&
-           (ts[idx].text == ";" || ts[idx].text == "{" ||
-            ts[idx].text == "}" || ts[idx].text == ":");
+    if (ts[prev].kind != TokKind::Identifier)
+      return false;
+    static const std::set<std::string> kControl = {
+        "return", "if", "else", "for", "while", "do", "switch",
+        "case", "break", "continue", "goto", "sizeof"};
+    if (kControl.count(ts[prev].text))
+      return false;
+    size_t prev2 = ts.prevSig(prev);
+    if (prev2 == kNPos)
+      return false;
+    return isPrimitive(ts[prev2].text) || ts.isPunct(prev2, ";") ||
+           ts.isPunct(prev2, "{") || ts.isPunct(prev2, "}") ||
+           ts.isPunct(prev2, "(") || ts.isPunct(prev2, ",");
   }
 
-  /// Record file-scope function names that return a C+ class so
-  /// `auto x = make(...)` recovers the class type for method-call lowering.
-  void collectFunctionReturnClasses() {
-    functionReturnClasses_ = externalFunctionReturnClasses();
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (ts[i].kind != TokKind::Identifier)
-        continue;
-      size_t lp = ts.nextSig(i);
-      if (!ts.isPunct(lp, "("))
-        continue;
-      size_t rp = ts.matchParen(lp);
-      if (rp == kNPos)
-        continue;
-      size_t after = ts.nextSig(rp);
-      if (after == kNPos ||
-          (!ts.isPunct(after, "{") && !ts.isPunct(after, ";")))
-        continue;
-      size_t p = ts.prevSig(i);
-      while (p != kNPos && ts.isPunct(p, "*"))
-        p = ts.prevSig(p);
-      if (p == kNPos || ts[p].kind != TokKind::Identifier ||
-          !classNames_.count(ts[p].text))
-        continue;
-      if (!precedesFileScopeDecl(ts.prevSig(p)))
-        continue;
-      functionReturnClasses_[ts[i].text] = ts[p].text;
+  /// Number of top-level elements in an aggregate initialiser.
+  size_t initializerCount(size_t open, size_t close) const {
+    int paren = 0, bracket = 0, brace = 0;
+    size_t commas = 0;
+    bool any = false;
+    for (size_t k = open + 1; k < close; ++k) {
+      if (ts.isPunct(k, "(")) ++paren;
+      else if (ts.isPunct(k, ")")) --paren;
+      else if (ts.isPunct(k, "[")) ++bracket;
+      else if (ts.isPunct(k, "]")) --bracket;
+      else if (ts.isPunct(k, "{")) ++brace;
+      else if (ts.isPunct(k, "}")) --brace;
+      else if (ts.isPunct(k, ",") && paren == 0 && bracket == 0 && brace == 0)
+        ++commas;
+      else if (!ts.isTrivia(k))
+        any = true;
     }
+    return any ? commas + 1 : 0;
   }
 
   /// `auto state = (Class){...}` is a class-typed variable too, so method
-  /// call sugar must know its class.  The same holds for an `auto`
-  /// initialised from a function whose return type is a class.
+  /// call sugar must know its class.
   void collectAutoClasses() {
     for (size_t i = 0; i < ts.size(); ++i) {
       if (!ts.isIdent(i, "auto"))
@@ -2316,43 +1612,24 @@ private:
       if (name >= ts.size() || ts[name].kind != TokKind::Identifier ||
           !ts.isPunct(eq, "=") || tok >= ts.size())
         continue;
-      std::string clsName;
+      size_t cls = kNPos;
       if (ts.isPunct(tok, "(")) {
-        size_t cls = ts.nextSig(tok);   // auto x = (Class){...}
-        if (cls < ts.size() && ts[cls].kind == TokKind::Identifier &&
-            classNames_.count(ts[cls].text))
-          clsName = ts[cls].text;
+        cls = ts.nextSig(tok);          // auto x = (Class){...}
       } else if (ts[tok].kind == TokKind::Identifier &&
                  ts.isPunct(ts.nextSig(tok), "(")) {
-        if (classNames_.count(ts[tok].text)) {
-          clsName = ts[tok].text;       // auto x = Class(...)
-        } else {
-          auto fit = functionReturnClasses_.find(ts[tok].text);
-          if (fit != functionReturnClasses_.end())
-            clsName = fit->second;      // auto x = make(...)
-        }
+        cls = tok;                      // auto x = Class(...)
       }
-      if (clsName.empty())
+      if (cls == kNPos || cls >= ts.size() ||
+          ts[cls].kind != TokKind::Identifier ||
+          !classNames_.count(ts[cls].text))
         continue;
-      varClasses_[ts[name].text] = clsName;
-      recordBinding(ts[name].text, name, clsName);
+      varClasses_[ts[name].text] = ts[cls].text;
+      recordBinding(ts[name].text, name, ts[cls].text);
     }
   }
 
   /// Record fixed-size arrays so `arr.len` can be replaced by a constant.
   void collectArrays() {
-    const std::vector<Token> &toks = ts.tokens();
-    std::vector<size_t> sig;
-    sig.reserve(ts.size());
-    for (size_t k = 0; k < ts.size(); ++k)
-      if (!ts.isTrivia(k) && toks[k].kind != TokKind::EndOfFile)
-        sig.push_back(k);
-    auto sigPos = [&](size_t tok) -> size_t {
-      auto it = std::lower_bound(sig.begin(), sig.end(), tok);
-      return it != sig.end() && *it == tok
-                 ? static_cast<size_t>(it - sig.begin())
-                 : kNPos;
-    };
     for (size_t i = 0; i < ts.size(); ++i) {
       if (ts[i].kind != TokKind::Identifier)
         continue;
@@ -2369,44 +1646,14 @@ private:
         if (!ts.isPunct(eq, "="))
           continue;
         size_t brace = ts.nextSig(eq);
-        if (ts.isPunct(brace, "{")) {
-          size_t end = ts.matchBrace(brace);
-          if (end == kNPos)
-            continue;
-          // Element count follows the C11 rules: commas outside nested
-          // braces, trailing comma not an element, designated index wins
-          // (issues #1034, #1035).
-          len = inferBraceInitExtentSig(toks, sig, sigPos(brace),
-                                        sigPos(end));
-        } else if (ts[brace].kind == TokKind::StringLit) {
-          // `char word[] = "hi"` infers its extent from the literal plus the
-          // terminating NUL. Adjacent literals concatenate.
-          size_t base = declaratorBase(i);
-          if (base == kNPos || !ts.isIdent(base, "char"))
-            continue;
-          size_t chars = 0;
-          size_t k = brace;
-          while (k < ts.size() && ts[k].kind == TokKind::StringLit) {
-            chars += stringLiteralChars(ts[k].text);
-            k = ts.nextSig(k);
-          }
-          if (k >= ts.size() ||
-              !(ts.isPunct(k, ";") || ts.isPunct(k, ",") ||
-                ts.isPunct(k, "}")))
-            continue;
-          len = chars + 1;
-        } else {
+        if (!ts.isPunct(brace, "{"))
           continue;
-        }
-      } else {
-        // Fold the whole bound expression (`2 * 2`, `1 << 8`, ...) instead of
-        // trusting its first numeric token; an unfolded bound stays unknown
-        // (issue #1033).
-        size_t from = sigPos(inner), to = sigPos(close);
-        size_t folded = 0;
-        if (from != kNPos && to != kNPos &&
-            evalArrayExtentTokens(toks, sig, from, to, &folded))
-          len = folded;
+        size_t end = ts.matchBrace(brace);
+        if (end == kNPos)
+          continue;
+        len = initializerCount(brace, end);
+      } else if (ts[inner].kind == TokKind::Number) {
+        len = static_cast<size_t>(strtoull(ts[inner].text.c_str(), nullptr, 0));
       }
       if (len != kNPos && len > 0) {
         arrays_[ts[i].text] = len;
@@ -2416,7 +1663,6 @@ private:
         ScopedArrayExtent e;
         e.name = ts[i].text;
         e.extent = len;
-        e.elementClass = declaredClassBefore(i);
         std::tie(e.from, e.to) = visibleByteRange(i);
         scopedArrays_.push_back(std::move(e));
       }
@@ -2491,142 +1737,6 @@ private:
     }
   }
 
-  /// Record the return type name of each top-level function so `auto h =
-  /// make_handle();` can identify an owning result (issue #899).
-  void collectFunctionReturnTypes() {
-    static const std::set<std::string> kControl = {
-        "if", "for", "while", "switch", "return", "sizeof", "do", "case",
-        "typeof", "__typeof__"};
-    int brace = 0;
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (ts.isPunct(i, "{")) {
-        ++brace;
-        continue;
-      }
-      if (ts.isPunct(i, "}")) {
-        if (brace > 0)
-          --brace;
-        continue;
-      }
-      if (brace != 0 || ts[i].kind != TokKind::Identifier ||
-          kControl.count(ts[i].text))
-        continue;
-      bool inClass = false;
-      for (const auto &c : classes_)
-        if (i >= c.keyword && i <= c.bodyClose)
-          inClass = true;
-      if (inClass || isPreprocessorLine(i))
-        continue;
-      size_t lp = ts.nextSig(i);
-      if (!ts.isPunct(lp, "("))
-        continue;
-      size_t rp = ts.matchParen(lp);
-      if (rp == kNPos)
-        continue;
-      size_t after = ts.nextSig(rp);
-      if (after == kNPos ||
-          (!ts.isPunct(after, "{") && !ts.isPunct(after, ";")))
-        continue;
-      size_t prev = ts.prevSig(i);
-      if (prev == kNPos || ts[prev].kind != TokKind::Identifier ||
-          isDeclTypeWord(ts[prev].text))
-        continue;
-      funcReturnTypes_[ts[i].text] = ts[prev].text;
-    }
-  }
-
-  /// True when a type has a `_drop` destructor generated for it: a resource
-  /// struct or a class that declares/defines `drop()`.
-  bool typeHasDrop(const std::string &name) const {
-    for (const auto &t : resourceTypes_)
-      if (t == name)
-        return true;
-    return false;
-  }
-
-  /// Infer the owning type of an `auto` initializer when the initializer is
-  /// a class construction, a compound literal, or a call returning an owning
-  /// type.  Empty when the initializer does not produce an owned value.
-  std::string autoDropType(size_t initBegin, size_t initEnd) const {
-    if (initBegin >= initEnd)
-      return std::string();
-    size_t t = initBegin;
-    if (ts.isPunct(t, "(")) {
-      size_t close = ts.matchParen(t);
-      if (close == kNPos || close >= initEnd)
-        return std::string();
-      size_t typeTok = ts.nextSig(t);
-      if (typeTok < close && ts[typeTok].kind == TokKind::Identifier &&
-          ts.nextSig(typeTok) == close && typeHasDrop(ts[typeTok].text))
-        return ts[typeTok].text;
-      return std::string();
-    }
-    if (ts[t].kind != TokKind::Identifier)
-      return std::string();
-    size_t lp = ts.nextSig(t);
-    if (lp >= initEnd || !ts.isPunct(lp, "("))
-      return std::string();
-    const std::string &first = ts[t].text;
-    if (typeHasDrop(first))
-      return first;
-    auto it = funcReturnTypes_.find(first);
-    if (it != funcReturnTypes_.end() && typeHasDrop(it->second))
-      return it->second;
-    return std::string();
-  }
-
-  /// True when `idx` lies in the parenthesised header of a control statement
-  /// (`for (auto d = ...; ...)`).  RaiiLowering places a marker's drop in the
-  /// enclosing block, which is out of scope after the loop, so an owning
-  /// declaration there must not be armed (issue #899 review).
-  bool inControlHeader(size_t idx) const {
-    int par = 0;
-    for (size_t k = idx; k > 0; --k) {
-      size_t j = k - 1;
-      if (ts.isPunct(j, ")"))
-        ++par;
-      else if (ts.isPunct(j, "(")) {
-        if (par > 0) {
-          --par;
-          continue;
-        }
-        size_t before = ts.prevSig(j);
-        return before != kNPos && (ts.isIdent(before, "for") ||
-                                   ts.isIdent(before, "while") ||
-                                   ts.isIdent(before, "if") ||
-                                   ts.isIdent(before, "switch"));
-      } else if (par == 0 &&
-                 (ts.isPunct(j, "{") || ts.isPunct(j, "}") ||
-                  ts.isPunct(j, ";")))
-        return false;
-    }
-    return false;
-  }
-
-  /// Names of the additional declarators in `auto a = initA, b = initB;`,
-  /// starting at the first top-level comma, so each one gets a marker.
-  void collectAutoCommaNames(size_t from,
-                             std::vector<std::string> &names) const {
-    int paren = 0, bracket = 0, brace = 0;
-    for (size_t k = from; k < ts.size(); ++k) {
-      if (ts.isPunct(k, "(")) ++paren;
-      else if (ts.isPunct(k, ")")) --paren;
-      else if (ts.isPunct(k, "[")) ++bracket;
-      else if (ts.isPunct(k, "]")) --bracket;
-      else if (ts.isPunct(k, "{")) ++brace;
-      else if (ts.isPunct(k, "}")) --brace;
-      else if (paren == 0 && bracket == 0 && brace == 0) {
-        if (ts.isPunct(k, ";"))
-          break;
-        if (ts.isPunct(k, ",")) {
-          size_t n = ts.nextSig(k);
-          if (n < ts.size() && ts[n].kind == TokKind::Identifier)
-            names.push_back(ts[n].text);
-        }
-      }
-    }
-  }
-
   /// Collect function definitions whose parameters use C+ default arguments.
   void collectDefaultArgs() {
     static const std::set<std::string> kControl = {
@@ -2644,13 +1754,7 @@ private:
       if (!ts.isPunct(lp, "("))
         continue;
       size_t rp = ts.matchParen(lp);
-      if (rp == kNPos)
-        continue;
-      size_t bodyOpen = ts.nextSig(rp);
-      if (!ts.isPunct(bodyOpen, "{"))
-        continue;
-      size_t bodyClose = ts.matchBrace(bodyOpen);
-      if (bodyClose == kNPos)
+      if (rp == kNPos || !ts.isPunct(ts.nextSig(rp), "{"))
         continue;
 
       auto parts = splitTopLevel(lp + 1, rp);
@@ -2663,8 +1767,6 @@ private:
       f.nameIdx = i;
       f.lparen = lp;
       f.rparen = rp;
-      f.bodyClose = bodyClose;
-      f.declStart = declarationStart(i);
       f.paramCount = parts.size();
       bool any = false;
       for (const auto &part : parts) {
@@ -2680,9 +1782,6 @@ private:
             break;
           }
         }
-        size_t pEnd = (eq == kNPos) ? part.second : eq;
-        f.paramRanges.push_back({part.first, pEnd});
-        f.paramNames.push_back(std::string());
         if (eq == kNPos) {
           f.defaults.push_back(std::string());
         } else {
@@ -2692,283 +1791,8 @@ private:
       }
       if (!any)
         continue;
-      size_t idx = funcsWithDefaults_.size();
-      defaultsByName_[ts[i].text] = idx;
-      defaultDeclAt_[f.declStart] = idx;
-      defaultBodyCloseAt_[f.bodyClose] = idx;
+      defaultsByName_[ts[i].text] = funcsWithDefaults_.size();
       funcsWithDefaults_.push_back(f);
-    }
-  }
-
-  /// First token of the declaration that owns the function name at `nameIdx`.
-  size_t declarationStart(size_t nameIdx) const {
-    size_t start = nameIdx;
-    while (start > 0) {
-      size_t prev = start - 1;
-      if (ts.isPunct(prev, ";") || ts.isPunct(prev, "}"))
-        break;
-      if (ts.isPunct(prev, "#")) {
-        size_t e = prev;
-        while (e + 1 < ts.size() && ts[e + 1].line == ts[prev].line)
-          ++e;
-        start = ts.nextSig(e);
-        break;
-      }
-      start = prev;
-    }
-    while (start < nameIdx && ts.isTrivia(start))
-      ++start;
-    return start;
-  }
-
-  /// Record every arity a call site supplies for a defaulted function so the
-  /// declaration-scope thunks are declared and defined once per arity.
-  void collectDefaultCallArities() {
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (ts[i].kind != TokKind::Identifier)
-        continue;
-      auto it = defaultsByName_.find(ts[i].text);
-      if (it == defaultsByName_.end())
-        continue;
-      const FuncDefaults &f = funcsWithDefaults_[it->second];
-      if (f.nameIdx == i)
-        continue;
-      size_t lp = ts.nextSig(i);
-      if (!ts.isPunct(lp, "("))
-        continue;
-      size_t rp = ts.matchParen(lp);
-      if (rp == kNPos)
-        continue;
-      auto args = splitTopLevel(lp + 1, rp);
-      size_t argc = (args.size() == 1 &&
-                     joinTokens(ts, args[0].first, args[0].second).empty())
-                        ? 0
-                        : args.size();
-      if (argc < f.paramCount)
-        defaultThunkArities_[it->second].insert(argc);
-    }
-  }
-
-  /// Declarator name of one parameter, or kNPos when it is unnamed.
-  size_t parameterNameIndex(size_t from, size_t to) const {
-    int paren = 0, bracket = 0;
-    size_t last = kNPos;
-    for (size_t k = from; k < to; ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (ts.isPunct(k, "(")) { ++paren; continue; }
-      if (ts.isPunct(k, ")")) { --paren; continue; }
-      if (ts.isPunct(k, "[")) { ++bracket; continue; }
-      if (ts.isPunct(k, "]")) { --bracket; continue; }
-      if (paren != 0 || bracket != 0)
-        continue;
-      if (ts[k].kind != TokKind::Identifier)
-        continue;
-      const std::string &txt = ts[k].text;
-      if (isBuiltinTypeWord(txt) || isTypeStarter(txt) || txt == "restrict" ||
-          txt == "inline" || classNames_.count(txt) ||
-          typedefNames_.count(txt) || resourceNames_.count(txt) ||
-          externalClassNames_.count(txt))
-        continue;
-      last = k;
-    }
-    return last;
-  }
-
-  void collectDefaultParamNames() {
-    for (auto &f : funcsWithDefaults_) {
-      for (size_t k = 0; k < f.paramCount && k < f.paramRanges.size(); ++k) {
-        auto r = f.paramRanges[k];
-        size_t nameIdx = parameterNameIndex(r.first, r.second);
-        if (nameIdx != kNPos)
-          f.paramNames[k] = ts[nameIdx].text;
-      }
-    }
-  }
-
-  /// Split a method/constructor parameter list into the declarations without
-  /// their default initializers, plus the default expressions themselves.
-  ParamDefaults analyzeParamList(size_t lparen, size_t rparen) const {
-    ParamDefaults info;
-    if (lparen == kNPos || rparen == kNPos || rparen <= lparen)
-      return info;
-    auto parts = splitTopLevel(lparen + 1, rparen);
-    if (parts.size() == 1) {
-      std::string only = joinTokens(ts, parts[0].first, parts[0].second);
-      if (only.empty() || only == "void")
-        return info;
-    }
-    info.count = parts.size();
-    for (const auto &part : parts) {
-      size_t eq = kNPos;
-      int paren = 0, bracket = 0, brace = 0;
-      for (size_t k = part.first; k < part.second; ++k) {
-        if (ts.isPunct(k, "(")) ++paren;
-        else if (ts.isPunct(k, ")")) --paren;
-        else if (ts.isPunct(k, "[")) ++bracket;
-        else if (ts.isPunct(k, "]")) --bracket;
-        else if (ts.isPunct(k, "{")) ++brace;
-        else if (ts.isPunct(k, "}")) --brace;
-        else if (ts.isPunct(k, "=") && paren == 0 && bracket == 0 &&
-                 brace == 0) {
-          eq = k;
-          break;
-        }
-      }
-      size_t pEnd = eq == kNPos ? part.second : eq;
-      info.ranges.push_back({part.first, pEnd});
-      if (eq == kNPos) {
-        info.defaults.emplace_back();
-        info.defaultRanges.push_back({kNPos, kNPos});
-      } else {
-        info.hasAny = true;
-        info.defaults.push_back(joinTokens(ts, eq + 1, part.second));
-        info.defaultRanges.push_back({eq + 1, part.second});
-      }
-      size_t nameIdx = parameterNameIndex(part.first, pEnd);
-      info.names.push_back(nameIdx == kNPos ? std::string() : ts[nameIdx].text);
-    }
-    return info;
-  }
-
-  std::string paramDeclText(const ParamDefaults &p, size_t k) const {
-    if (k >= p.ranges.size())
-      return std::string();
-    return joinTokens(ts, p.ranges[k].first, p.ranges[k].second);
-  }
-
-  /// Render a default expression for a wrapper body.  A method wrapper binds
-  /// `this` as `self`, so `this->field` in the default must resolve to the
-  /// wrapper's parameter the way it does inside a method body.
-  std::string defaultExprText(const ParamDefaults &p, size_t k,
-                              bool isCtor) const {
-    if (k >= p.defaults.size())
-      return std::string();
-    if (isCtor || k >= p.defaultRanges.size() ||
-        p.defaultRanges[k].first == kNPos)
-      return p.defaults[k];
-    std::string out;
-    for (size_t i = p.defaultRanges[k].first; i < p.defaultRanges[k].second;
-         ++i) {
-      if (ts.isTrivia(i))
-        continue;
-      if (!out.empty())
-        out += " ";
-      if (ts.isIdent(i, "this"))
-        out += "self";
-      else
-        out += tokenCText(ts[i]);
-    }
-    return out;
-  }
-
-  std::string paramListWithoutDefaults(const ParamDefaults &p) const {
-    std::string out;
-    for (size_t k = 0; k < p.count; ++k) {
-      if (k)
-        out += ", ";
-      out += paramDeclText(p, k);
-    }
-    return out;
-  }
-
-  bool methodDefaultsCover(const ParamDefaults &p, size_t argc) const {
-    if (!p.hasAny || argc >= p.count)
-      return false;
-    for (size_t k = 0; k < p.count; ++k) {
-      if (p.names[k].empty())
-        return false;
-      if (k >= argc && p.defaults[k].empty())
-        return false;
-    }
-    return true;
-  }
-
-  const MethodInfo *findMethodDefaults(const ClassInfo &c,
-                                       const std::string &name,
-                                       size_t argc) const {
-    const MethodInfo *best = nullptr;
-    for (const MethodInfo &m : c.methods) {
-      if (m.name != name || !methodDefaultsCover(m.params, argc))
-        continue;
-      if (best == nullptr || m.params.count < best->params.count)
-        best = &m;
-    }
-    return best;
-  }
-
-  std::string methodDefaultThunkName(const ClassInfo &c, const MethodInfo &m,
-                                     size_t argc) const {
-    if (m.name == c.name)
-      return "__cplus_deflt_" + c.name + "_ctor_" +
-             std::to_string(m.params.count) + "_" + std::to_string(argc);
-    return "__cplus_deflt_" + c.name + "_" + m.name + "_" +
-           std::to_string(argc);
-  }
-
-  void collectMethodDefaults() {
-    for (auto &c : classes_)
-      for (auto &m : c.methods)
-        m.params = analyzeParamList(m.lparen, m.rparen);
-  }
-
-  /// Emit the per-arity wrappers that apply a method's or constructor's
-  /// default arguments in the declaration scope.  A call with fewer arguments
-  /// routes through the wrapper, so defaults referencing fields (`self`) or
-  /// earlier parameters resolve the way the declaration wrote them.
-  void emitMethodDefaultThunks(const ClassInfo &c) {
-    for (const MethodInfo &m : c.methods) {
-      if (!m.params.hasAny || m.deleted)
-        continue;
-      bool isCtor = m.name == c.name;
-      std::string ret = isCtor ? c.name : methodReturnType(m);
-      if (ret.empty())
-        continue;
-      bool isVoid = !isCtor && ret == "void";
-      for (size_t argc = 0; argc < m.params.count; ++argc) {
-        if (!methodDefaultsCover(m.params, argc))
-          continue;
-        std::string thunk = methodDefaultThunkName(c, m, argc);
-        emit("static inline " + ret + " " + thunk + "(");
-        if (isCtor) {
-          if (argc == 0)
-            emit("void");
-          for (size_t k = 0; k < argc; ++k) {
-            if (k)
-              emit(", ");
-            emit(paramDeclText(m.params, k));
-          }
-        } else {
-          emit(c.name + " *self");
-          for (size_t k = 0; k < argc; ++k) {
-            emit(", ");
-            emit(paramDeclText(m.params, k));
-          }
-        }
-        emit(") {\n");
-        for (size_t k = argc; k < m.params.count; ++k) {
-          emit("  " + paramDeclText(m.params, k) + " = " +
-               defaultExprText(m.params, k, isCtor) + ";\n");
-        }
-        std::string callee = isCtor
-                                 ? ctorSymbolFor(c.name, m.params.count)
-                                 : c.name + "_" + m.name;
-        emit(isVoid ? "  " : "  return ");
-        emit(callee + "(");
-        bool first = true;
-        if (!isCtor) {
-          emit("self");
-          first = false;
-        }
-        for (size_t k = 0; k < m.params.count; ++k) {
-          if (!first)
-            emit(", ");
-          emit(m.params.names[k]);
-          first = false;
-        }
-        emit(");\n}\n");
-        changed_ = true;
-      }
     }
   }
 
@@ -3097,32 +1921,11 @@ private:
     return true;
   }
 
-  /// `return p;` where `p` is a class parameter lowered to a borrowed pointer
-  /// must copy the pointee, not return the pointer.
-  bool tryEmitByRefReturn(size_t i) {
-    if (!ts.isIdent(i, "return"))
-      return false;
-    size_t name = ts.nextSig(i);
-    if (name >= ts.size() || ts[name].kind != TokKind::Identifier ||
-        !isByRefVar(ts[name].text, name))
-      return false;
-    size_t semi = ts.nextSig(name);
-    if (!ts.isPunct(semi, ";"))
-      return false;
-    emit("return *");
-    emitToken(name);
-    emit(";");
-    skipTo_ = semi;
-    changed_ = true;
-    return true;
-  }
-
   bool tryEmitDefaultCall(size_t i) {
     auto it = defaultsByName_.find(ts[i].text);
     if (it == defaultsByName_.end())
       return false;
-    size_t fi = it->second;
-    const FuncDefaults &f = funcsWithDefaults_[fi];
+    const FuncDefaults &f = funcsWithDefaults_[it->second];
     if (f.nameIdx == i)
       return false;
     size_t lp = ts.nextSig(i);
@@ -3136,22 +1939,7 @@ private:
                                                   args[0].second).empty())
                       ? 0
                       : args.size();
-    bool missing = false;
-    for (size_t k = argc; k < f.paramCount; ++k) {
-      if (f.defaults[k].empty()) {
-        diags_.error("no default argument for parameter " + std::to_string(k + 1) +
-                         " in call to '" + ts[i].text + "'",
-                     filename_, ts[i].line, ts[i].column);
-        missing = true;
-      }
-    }
-    std::string thunk = missing ? std::string()
-                                : defaultThunkFor(fi, argc);
-    if (!thunk.empty()) {
-      emit(thunk);
-    } else {
-      emitToken(i);
-    }
+    emitToken(i);
     emit("(");
     auto bit = byRefFunctions_.find(ts[i].text);
     if (bit != byRefFunctions_.end()) {
@@ -3162,138 +1950,21 @@ private:
     } else if (argc > 0) {
       emitRange(lp + 1, rp);
     }
-    if (thunk.empty()) {
-      for (size_t k = argc; k < f.paramCount; ++k) {
-        if (f.defaults[k].empty())
-          continue;
-        if (argc > 0 || k > argc)
-          emit(", ");
-        emit(f.defaults[k]);
+    for (size_t k = argc; k < f.paramCount; ++k) {
+      if (f.defaults[k].empty()) {
+        diags_.error("no default argument for parameter " + std::to_string(k + 1) +
+                         " in call to '" + ts[i].text + "'",
+                     filename_, ts[i].line, ts[i].column);
+        continue;
       }
+      if (argc > 0 || k > argc)
+        emit(", ");
+      emit(f.defaults[k]);
     }
     emit(")");
     skipTo_ = rp;
     changed_ = true;
     return true;
-  }
-
-  /// Name of the declaration-scope thunk that fills in the remaining
-  /// defaults when `argc` arguments are supplied, or an empty string when
-  /// the call must use the inline fallback.
-  std::string defaultThunkFor(size_t fi, size_t argc) const {
-    auto arity = defaultThunkArities_.find(fi);
-    if (arity == defaultThunkArities_.end() ||
-        !arity->second.count(argc))
-      return std::string();
-    const FuncDefaults &f = funcsWithDefaults_[fi];
-    for (size_t k = 0; k < f.paramNames.size(); ++k)
-      if (f.paramNames[k].empty())
-        return std::string();
-    return "__cplus_deflt_" + ts[f.nameIdx].text + "_" +
-           std::to_string(argc);
-  }
-
-  /// Render a token range as generated C, spelling borrowed class parameters
-  /// as the pointer the lowered signature actually uses.
-  std::string renderCTokens(size_t from, size_t to) const {
-    std::string out;
-    for (size_t k = from; k < to; ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (byRefAmpAt_.count(k))
-        continue;
-      if (byRefStarAt_.count(k)) {
-        if (!out.empty())
-          out += " ";
-        out += "*";
-      }
-      if (!out.empty())
-        out += " ";
-      out += tokenCText(ts[k]);
-    }
-    return out;
-  }
-
-  std::string defaultReturnType(const FuncDefaults &f) const {
-    std::string out;
-    for (size_t k = f.declStart; k < f.nameIdx; ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (ts.isIdent(k, "static") || ts.isIdent(k, "extern") ||
-          ts.isIdent(k, "inline"))
-        continue;
-      if (!out.empty())
-        out += " ";
-      out += tokenCText(ts[k]);
-    }
-    return out;
-  }
-
-  bool defaultReturnsVoid(const FuncDefaults &f) const {
-    bool sawVoid = false;
-    for (size_t k = f.declStart; k < f.nameIdx; ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (ts.isIdent(k, "static") || ts.isIdent(k, "extern") ||
-          ts.isIdent(k, "inline"))
-        continue;
-      if (ts.isPunct(k, "*"))
-        return false;
-      if (!ts.isIdent(k, "void"))
-        return false;
-      sawVoid = true;
-    }
-    return sawVoid;
-  }
-
-  /// Emit the declaration-scope thunks for one defaulted function.  Each
-  /// thunk is defined next to the function itself, so every default
-  /// expression resolves names in the declaration's scope.  Emitting a
-  /// call site as a thunk call keeps a shadowing local in the caller from
-  /// capturing the default.
-  void emitDefaultThunks(size_t fi, bool definitions) {
-    auto arity = defaultThunkArities_.find(fi);
-    if (arity == defaultThunkArities_.end())
-      return;
-    const FuncDefaults &f = funcsWithDefaults_[fi];
-    std::string fnName = ts[f.nameIdx].text;
-    std::string ret = defaultReturnType(f);
-    if (ret.empty())
-      return;
-    bool isVoid = defaultReturnsVoid(f);
-    for (size_t argc : arity->second) {
-      std::string thunk = defaultThunkFor(fi, argc);
-      if (thunk.empty())
-        continue;
-      emit("static " + ret + " " + thunk + "(");
-      if (argc == 0)
-        emit("void");
-      for (size_t k = 0; k < argc; ++k) {
-        if (k)
-          emit(", ");
-        emit(renderCTokens(f.paramRanges[k].first, f.paramRanges[k].second));
-      }
-      emit(")");
-      if (!definitions) {
-        emit(";\n");
-        continue;
-      }
-      emit(" {\n");
-      for (size_t k = argc; k < f.paramCount; ++k) {
-        emit("  " +
-             renderCTokens(f.paramRanges[k].first, f.paramRanges[k].second) +
-             " = " + f.defaults[k] + ";\n");
-      }
-      emit(isVoid ? "  " : "  return ");
-      emit(fnName + "(");
-      for (size_t k = 0; k < f.paramCount; ++k) {
-        if (k)
-          emit(", ");
-        emit(f.paramNames[k]);
-      }
-      emit(");\n}\n");
-    }
-    changed_ = true;
   }
 
   // --- C++ template spelling -------------------------------------------------
@@ -3477,11 +2148,6 @@ private:
 
   void emitTranslationUnit() {
     for (size_t i = 0; i < ts.size(); ++i) {
-      auto declThunks = defaultDeclAt_.find(i);
-      if (declThunks != defaultDeclAt_.end()) {
-        emitDefaultThunks(declThunks->second, false);
-        emit(lineDirective(filename_, ts[i].line));
-      }
       auto pending = suffixAt_.find(i);
       if (pending != suffixAt_.end()) {
         emit(pending->second);
@@ -3489,8 +2155,7 @@ private:
       }
       if (tryEmitRangeFor(i) || tryEmitContainerPrint(i) ||
           tryEmitContainerIndex(i) || tryEmitDefaultDefinition(i) ||
-          tryEmitDefaultCall(i) || tryEmitByRefCall(i) ||
-          tryEmitByRefReturn(i)) {
+          tryEmitDefaultCall(i) || tryEmitByRefCall(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3498,17 +2163,6 @@ private:
       if (size_t oi = outOfLineAt(i); oi != kNPos) {
         emitOutOfLine(outOfLine_[oi]);
         i = outOfLine_[oi].bodyClose;
-        size_t semi = ts.nextSig(i);
-        if (ts.isPunct(semi, ";"))
-          i = semi;
-        size_t next = ts.nextSig(i);
-        if (next < ts.size())
-          emit(lineDirective(filename_, ts[next].line));
-        continue;
-      }
-      if (size_t ei = enumClassAt(i); ei != kNPos) {
-        emitEnumClass(enumClasses_[ei]);
-        i = enumClasses_[ei].bodyClose;
         size_t semi = ts.nextSig(i);
         if (ts.isPunct(semi, ";"))
           i = semi;
@@ -3554,9 +2208,7 @@ private:
       if (tryEmitTemplateSpec(i) || tryEmitCountof(i) || tryEmitIfDecl(i) ||
           tryEmitOctal(i) || tryEmitCtorCall(i) ||
           tryEmitClassDeclInit(i) || tryEmitArrayLen(i) ||
-          tryEmitMethodCall(i) || tryEmitByRefField(i) ||
-          tryEmitStaticAssert(i) || tryEmitUsingAlias(i) ||
-          tryEmitEnumAccess(i) || tryEmitQualifiedStatic(i)) {
+          tryEmitMethodCall(i) || tryEmitByRefField(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3568,14 +2220,6 @@ private:
         for (int n = 0; n < extra->second; ++n)
           emit("}");
         extraBraces_.erase(extra);
-      }
-      auto bodyThunks = defaultBodyCloseAt_.find(i);
-      if (bodyThunks != defaultBodyCloseAt_.end()) {
-        emit("\n");
-        emitDefaultThunks(bodyThunks->second, true);
-        size_t next = ts.nextSig(i);
-        if (next < ts.size())
-          emit(lineDirective(filename_, ts[next].line));
       }
     }
   }
@@ -3625,59 +2269,16 @@ private:
     return joinTokens(ts, m.itemStart, m.retEnd == kNPos ? m.nameIdx : m.retEnd);
   }
 
-  /// Class named by a method's return type when it returns a class value
-  /// (`struct Inner`, `Inner`), else empty.  Pointer returns are excluded:
-  /// `p.m()` is only the receiver shape for a value.
-  std::string methodReturnedClass(const MethodInfo &m) const {
-    std::string ret = methodReturnType(m);
-    std::vector<std::string> words;
-    std::string word;
-    for (char ch : ret) {
-      if (ch == ' ' || ch == '\t' || ch == '\n') {
-        if (!word.empty()) {
-          words.push_back(word);
-          word.clear();
-        }
-      } else {
-        word += ch;
-      }
-    }
-    if (!word.empty())
-      words.push_back(word);
-    std::string name;
-    for (const std::string &w : words) {
-      if (w == "const" || w == "volatile" || w == "struct" || w == "union")
-        continue;
-      if (w == "*" || w == "&" || !name.empty())
-        return std::string();
-      name = w;
-    }
-    if (name.empty() || classNamed(name) == kNPos)
-      return std::string();
-    return name;
-  }
-
-  const MethodInfo *classMethodNamed(const ClassInfo &c,
-                                     const std::string &name) const {
-    for (const MethodInfo &m : c.methods)
-      if (m.name == name)
-        return &m;
-    return nullptr;
-  }
-
   void emitMethodSignature(const ClassInfo &c, const MethodInfo &m,
                            const std::string &ret,
                            bool externalDecl = false) {
     if (!externalDecl)
       emitMemberLinkage(c.name);
-    ParamDefaults pd = m.params;
-    if (pd.ranges.empty() && paramArity(m.lparen, m.rparen) > 0)
-      pd = analyzeParamList(m.lparen, m.rparen);
-    std::string params = paramListWithoutDefaults(pd);
     if (m.name == c.name) {
       emit(c.name + " " +
            ctorSymbolFor(c.name, paramArity(m.lparen, m.rparen)) + "(");
-      if (!params.empty())
+      std::string params = trimmedParamList(ts, m.lparen, m.rparen);
+      if (!params.empty() && params != "void")
         emit(params);
       else
         emit("void");
@@ -3685,7 +2286,8 @@ private:
       return;
     }
     emit(ret + " " + c.name + "_" + m.name + "(" + c.name + " *self");
-    if (!params.empty()) {
+    std::string params = trimmedParamList(ts, m.lparen, m.rparen);
+    if (!params.empty() && params != "void") {
       emit(", ");
       emit(params);
     }
@@ -3695,55 +2297,6 @@ private:
   void emitFieldInits(const ClassInfo &c) {
     for (const auto &fi : c.fieldInits)
       emit("_cplus_self." + fi.first + " = " + fi.second + ";\n");
-  }
-
-  void emitMemberCtors(const ClassInfo &c) {
-    for (const auto &m : c.classMembers) {
-      if (hasFieldInit(c, m.second))
-        continue;
-      std::string ctor = classZeroArgCtor(m.first);
-      if (!ctor.empty())
-        emit("_cplus_self." + m.second + " = " + ctor + "();\n");
-    }
-  }
-
-  bool dropBodyDropsMember(const ClassInfo &c,
-                           const std::string &member) const {
-    auto scan = [&](size_t open, size_t close) {
-      if (open == kNPos || close == kNPos || close >= ts.size())
-        return false;
-      for (size_t i = open; i <= close; ++i) {
-        if (ts.isTrivia(i) || ts[i].kind != TokKind::Identifier ||
-            ts[i].text != member)
-          continue;
-        size_t dot = ts.nextSig(i);
-        if (!ts.isPunct(dot, ".") && !ts.isPunct(dot, "->"))
-          continue;
-        if (ts.isIdent(ts.nextSig(dot), "drop"))
-          return true;
-      }
-      return false;
-    };
-    for (const auto &m : c.methods)
-      if (m.name == "drop" && m.bodyOpen != kNPos &&
-          scan(m.bodyOpen, m.bodyClose))
-        return true;
-    for (const auto &o : outOfLine_)
-      if (!o.isCtor && o.className == c.name &&
-          ts[o.nameIdx].text == "drop" && scan(o.bodyOpen, o.bodyClose))
-        return true;
-    return false;
-  }
-
-  void emitMemberDrops(const ClassInfo &c) {
-    for (auto it = c.classMembers.rbegin(); it != c.classMembers.rend();
-         ++it) {
-      if (!classTypeHasDrop(it->first))
-        continue;
-      if (dropBodyDropsMember(c, it->second))
-        continue;
-      emit(it->first + "_drop(&self->" + it->second + ");\n");
-    }
   }
 
   void emitClass(const ClassInfo &c) {
@@ -3760,47 +2313,8 @@ private:
         emit(";");
       emit("\n");
     }
-    for (const auto &sa : c.staticAsserts) {
-      if (ts.isIdent(sa.first, "static_assert")) {
-        size_t lp = ts.nextSig(sa.first);
-        size_t rp = ts.matchParen(lp);
-        int depth = 0;
-        bool comma = false;
-        for (size_t k = lp + 1; k < rp; ++k) {
-          if (ts.isTrivia(k))
-            continue;
-          if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{"))
-            ++depth;
-          else if (ts.isPunct(k, ")") || ts.isPunct(k, "]") ||
-                   ts.isPunct(k, "}"))
-            --depth;
-          else if (depth == 0 && ts.isPunct(k, ","))
-            comma = true;
-        }
-        emit("_Static_assert");
-        for (size_t k = lp; k < rp; ++k)
-          emitToken(k);
-        if (!comma)
-          emit(", \"\"");
-        emit(");\n");
-      } else {
-        for (size_t i = sa.first; i <= sa.second; ++i)
-          emitToken(i);
-        emit("\n");
-      }
-    }
     emit("};\n");
     emit("typedef struct " + c.name + " " + c.name + ";\n");
-    for (const auto &sf : c.staticFields) {
-      const std::string type = joinTokens(ts, sf.typeStart, sf.typeEnd + 1);
-      if (sf.hasInitializer) {
-        if (headerMode_)
-          emit("static ");
-        emit(type + " " + c.name + "_" + sf.name + " = " + sf.init + ";\n");
-      } else {
-        emit("extern " + type + " " + c.name + "_" + sf.name + ";\n");
-      }
-    }
     if (c.hasDrop) {
       emitMemberLinkage(c.name);
       emit("void " + c.name + "_drop(" + c.name + " *self);\n");
@@ -3808,8 +2322,6 @@ private:
     // Forward-declare methods so constructors and methods can call members
     // declared later in the class body without implicit-declaration errors.
     for (const auto &m : c.methods) {
-      if (m.deleted)
-        continue;
       if (c.hasDrop && m.name == "drop")
         continue;
       if (m.name != c.name && methodReturnType(m).empty())
@@ -3818,12 +2330,10 @@ private:
       emitMethodSignature(c, m, ret, headerMode_ && m.declaredOnly);
       emit(";\n");
     }
-    emitMethodDefaultThunks(c);
     if (c.syntheticCtor) {
       emit(lineDirective(filename_, ts[c.bodyOpen].line));
       emit(c.name + " " + ctorSymbolFor(c.name, 0) + "(void) {\n" + c.name +
            " _cplus_self = {0};\n");
-      emitMemberCtors(c);
       emitFieldInits(c);
       emit("return _cplus_self;\n}\n");
     }
@@ -3836,7 +2346,6 @@ private:
           emit(lineDirective(filename_, ts[m.nameIdx].line));
           emitMethodSignature(c, m, "");
           emit(" {\n" + c.name + " _cplus_self = {0};\n");
-          emitMemberCtors(c);
           emitFieldInits(c);
           emit("return _cplus_self;\n}\n");
         }
@@ -3846,7 +2355,6 @@ private:
       if (m.name == c.name) {
         emitMethodSignature(c, m, "");
         emit(" {\n" + c.name + " _cplus_self = {0};\n");
-        emitMemberCtors(c);
         emitFieldInits(c);
         emit(lineDirective(filename_, ts[m.bodyOpen].line));
         bool previousCtor = ctorBody_;
@@ -3867,14 +2375,8 @@ private:
       // Restore diagnostics to the method's own source lines before emitting
       // the body, because the synthesised signature may have added lines.
       emit(lineDirective(filename_, ts[m.bodyOpen].line));
-      emitMethodBody(m.bodyOpen, m.bodyClose, &c, m.name == "drop");
+      emitMethodBody(m.bodyOpen, m.bodyClose, &c);
       emit("\n");
-    }
-    if (c.hasDrop && classMethodNamed(c, "drop") == nullptr) {
-      emitMemberLinkage(c.name);
-      emit("void " + c.name + "_drop(" + c.name + " *self) {\n");
-      emitMemberDrops(c);
-      emit("}\n");
     }
   }
 
@@ -3909,7 +2411,6 @@ private:
       }
       emitMethodSignature(c, m, "");
       emit(" {\n" + c.name + " _cplus_self = {0};\n");
-      emitMemberCtors(c);
       emitFieldInits(c);
       emit(lineDirective(filename_, ts[o.bodyOpen].line));
       bool previousCtor = ctorBody_;
@@ -3929,12 +2430,11 @@ private:
     emitMethodSignature(c, m, ret);
     emit("\n");
     emit(lineDirective(filename_, ts[o.bodyOpen].line));
-    emitMethodBody(o.bodyOpen, o.bodyClose, &c, m.name == "drop");
+    emitMethodBody(o.bodyOpen, o.bodyClose, &c);
     emit("\n");
   }
 
-  void emitMethodBody(size_t open, size_t close, const ClassInfo *selfClass,
-                      bool isDropBody = false) {
+  void emitMethodBody(size_t open, size_t close, const ClassInfo *selfClass) {
     bool previousMethod = inMethod_;
     const ClassInfo *previousClass = currentClass_;
     inMethod_ = true;
@@ -3942,7 +2442,7 @@ private:
     for (size_t i = open; i <= close; ++i) {
       if (tryEmitRangeFor(i) || tryEmitContainerPrint(i) ||
           tryEmitContainerIndex(i) || tryEmitDefaultCall(i) ||
-          tryEmitByRefCall(i) || tryEmitByRefReturn(i)) {
+          tryEmitByRefCall(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -3955,15 +2455,11 @@ private:
       if (tryEmitCountof(i) || tryEmitIfDecl(i) || tryEmitOctal(i) ||
           tryEmitCtorCall(i) || tryEmitClassDeclInit(i) ||
           tryEmitArrayLen(i) || tryEmitMethodCall(i, selfClass) ||
-          tryEmitByRefField(i) || tryEmitStaticAssert(i) ||
-          tryEmitUsingAlias(i) || tryEmitEnumAccess(i) ||
-          tryEmitQualifiedStatic(i)) {
+          tryEmitByRefField(i)) {
         i = skipTo_;
         skipTo_ = kNPos;
         continue;
       }
-      if (isDropBody && selfClass != nullptr && i == close)
-        emitMemberDrops(*selfClass);
       emitToken(i);
     }
     currentClass_ = previousClass;
@@ -4208,199 +2704,12 @@ private:
     }
   }
 
-  /// Names of pointer variables C+ knows are backed by a managed allocation;
-  /// a dereference of one of them gets the CPLUS_LIVE guard, so reading a
-  /// released object traps instead of returning stale data.  Besides the
-  /// direct producers (`cplus_alloc` family, `stdlib_alloc`, the stl pool) the
-  /// tracking follows the two indirections that used to lose provenance: a
-  /// pointer stored into a global table and read back through a small getter
-  /// (`g_table[0] = p; q = lookup(0); *q`), and the `raw_data()` slice escape
-  /// hatch.  Missing a name only loses the guard: the runtime guard ignores
-  /// every address it did not poison, so a false positive is impossible.
-  void collectManagedPointerNames() {
-    static const std::set<std::string> kProducers = {
-        "cplus_alloc",    "cplus_zalloc",   "cplus_realloc",
-        "cplus_new",      "cplus_new_array", "cplus_alloc_array",
-        "stdlib_alloc",   "stdlib_calloc",  "stdlib_realloc",
-        "cplus_stl_alloc"};
-    std::set<std::string> managed;     // pointer variables
-    std::set<std::string> tables;      // arrays holding managed pointers
-    std::set<std::string> getters;     // functions returning one
-    std::set<std::string> callDerived; // liveness crossed a call boundary
-
-    auto statementStart = [&](size_t i) -> size_t {
-      size_t start = i;
-      while (start > 0) {
-        --start;
-        if (ts.isPunct(start, ";") || ts.isPunct(start, "{") ||
-            ts.isPunct(start, "}")) {
-          ++start;
-          break;
-        }
-      }
-      return start;
-    };
-    // Identifier just before the first top-level '=' of the statement that
-    // contains token `i`; kNPos when the token is not in an assignment.
-    auto assignTargetOf = [&](size_t i) -> size_t {
-      size_t start = statementStart(i);
-      int paren = 0, bracket = 0;
-      for (size_t k = start; k < i; ++k) {
-        if (ts.isPunct(k, "(")) ++paren;
-        else if (ts.isPunct(k, ")")) --paren;
-        else if (ts.isPunct(k, "[")) ++bracket;
-        else if (ts.isPunct(k, "]")) --bracket;
-        else if (ts.isPunct(k, "=") && paren == 0 && bracket == 0) {
-          size_t name = ts.prevSig(k);
-          if (name == kNPos || ts[name].kind != TokKind::Identifier)
-            return kNPos;
-          return name;
-        }
-      }
-      return kNPos;
-    };
-    auto rhsManaged = [&](size_t eq) -> bool {
-      size_t v = ts.nextSig(eq);
-      for (int guard = 0; guard < 4 && v < ts.size() && ts.isPunct(v, "(");
-           ++guard) {
-        size_t close = ts.matchParen(v);
-        if (close == kNPos)
-          return false;
-        v = ts.nextSig(close);
-      }
-      return v < ts.size() && ts[v].kind == TokKind::Identifier &&
-             managed.count(ts[v].text) != 0;
-    };
-    auto enclosingFunctionName = [&](size_t i) -> std::string {
-      int depth = 0;
-      for (size_t k = i; k > 0; --k) {
-        size_t p = k - 1;
-        if (ts.isPunct(p, "}")) {
-          ++depth;
-        } else if (ts.isPunct(p, "{")) {
-          if (depth > 0) {
-            --depth;
-            continue;
-          }
-          size_t rp = ts.prevSig(p);
-          if (rp == kNPos || !ts.isPunct(rp, ")"))
-            return std::string();
-          int pdepth = 0;
-          for (size_t m = rp + 1; m > 0; --m) {
-            size_t q = m - 1;
-            if (ts.isPunct(q, ")")) {
-              ++pdepth;
-            } else if (ts.isPunct(q, "(")) {
-              if (--pdepth == 0) {
-                size_t name = ts.prevSig(q);
-                if (name != kNPos && ts[name].kind == TokKind::Identifier)
-                  return ts[name].text;
-                return std::string();
-              }
-            }
-          }
-          return std::string();
-        }
-      }
-      return std::string();
-    };
-
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (ts[i].kind != TokKind::Identifier)
-        continue;
-      if (kProducers.count(ts[i].text) && ts.isPunct(ts.nextSig(i), "(")) {
-        size_t target = assignTargetOf(i);
-        if (target != kNPos)
-          managed.insert(ts[target].text);
-        continue;
-      }
-      // `int *raw = s.raw_data();` — the documented unchecked escape hatch
-      // still yields a pointer into the vector's managed buffer.
-      if (ts[i].text == "raw_data") {
-        size_t prev = ts.prevSig(i);
-        if (prev != kNPos && (ts.isPunct(prev, ".") || ts.isPunct(prev, "->")) &&
-            ts.isPunct(ts.nextSig(i), "(")) {
-          size_t target = assignTargetOf(i);
-          if (target != kNPos) {
-            managed.insert(ts[target].text);
-            callDerived.insert(ts[target].text);
-          }
-        }
-      }
-    }
-
-    for (int round = 0; round < 6; ++round) {
-      bool grew = false;
-      for (size_t i = 0; i < ts.size(); ++i) {
-        if (ts[i].kind != TokKind::Identifier)
-          continue;
-        size_t next = ts.nextSig(i);
-        // `name = managed` (initializer or alias): keep the managed status.
-        if (ts.isPunct(next, "=")) {
-          size_t v = ts.nextSig(next);
-          for (int guard = 0; guard < 4 && ts.isPunct(v, "("); ++guard) {
-            size_t close = ts.matchParen(v);
-            if (close == kNPos)
-              break;
-            v = ts.nextSig(close);
-          }
-          if (v < ts.size() && ts[v].kind == TokKind::Identifier &&
-              managed.count(ts[v].text)) {
-            grew |= managed.insert(ts[i].text).second;
-            if (callDerived.count(ts[v].text))
-              grew |= callDerived.insert(ts[i].text).second;
-          }
-          continue;
-        }
-        // `table[idx] = managed` — the table now holds a managed pointer.
-        if (ts.isPunct(next, "[")) {
-          size_t close = ts.matchBracket(next);
-          if (close == kNPos)
-            continue;
-          size_t eq = ts.nextSig(close);
-          if (ts.isPunct(eq, "=") && rhsManaged(eq))
-            grew |= tables.insert(ts[i].text).second;
-        }
-      }
-      for (size_t i = 0; i < ts.size(); ++i) {
-        if (!ts.isIdent(i, "return"))
-          continue;
-        size_t v = ts.nextSig(i);
-        if (v >= ts.size() || ts[v].kind != TokKind::Identifier)
-          continue;
-        bool retManaged = managed.count(ts[v].text) != 0 ||
-                          (tables.count(ts[v].text) != 0 &&
-                           ts.isPunct(ts.nextSig(v), "["));
-        if (!retManaged)
-          continue;
-        std::string fn = enclosingFunctionName(i);
-        if (!fn.empty())
-          grew |= getters.insert(fn).second;
-      }
-      for (size_t i = 0; i < ts.size(); ++i) {
-        if (ts[i].kind != TokKind::Identifier || !getters.count(ts[i].text))
-          continue;
-        if (!ts.isPunct(ts.nextSig(i), "("))
-          continue;
-        size_t target = assignTargetOf(i);
-        if (target != kNPos) {
-          grew |= managed.insert(ts[target].text).second;
-          grew |= callDerived.insert(ts[target].text).second;
-        }
-      }
-      if (!grew)
-        break;
-    }
-    managedDerefNames_ = managed;
-    callDerivedDerefNames_ = callDerived;
-  }
-
   /// Emit a range of tokens, applying the same C+ rewrites as the top level.
   void emitRange(size_t from, size_t to, const ClassInfo *selfClass = nullptr) {
     for (size_t k = from; k < to; ++k) {
       if (tryEmitRangeFor(k) || tryEmitContainerPrint(k) ||
           tryEmitContainerIndex(k) || tryEmitDefaultCall(k) ||
-          tryEmitByRefCall(k) || tryEmitByRefReturn(k)) {
+          tryEmitByRefCall(k)) {
         k = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -4412,9 +2721,7 @@ private:
       }
       if (tryEmitCountof(k) || tryEmitIfDecl(k) || tryEmitOctal(k) ||
           tryEmitCtorCall(k) || tryEmitArrayLen(k) ||
-          tryEmitMethodCall(k, selfClass) || tryEmitByRefField(k) ||
-          tryEmitStaticAssert(k) || tryEmitUsingAlias(k) ||
-          tryEmitEnumAccess(k) || tryEmitQualifiedStatic(k)) {
+          tryEmitMethodCall(k, selfClass) || tryEmitByRefField(k)) {
         k = skipTo_;
         skipTo_ = kNPos;
         continue;
@@ -4547,11 +2854,6 @@ private:
     std::string idx = "__cplus_range_i" + std::to_string(rangeCounter_++);
     std::string elemExpr = range + "[" + idx + "]";
     bool isContainer = false;
-    std::string elementClass;
-    for (const ScopedArrayExtent &e : scopedArrays_)
-      if (e.name == range && e.from <= ts[i].offset &&
-          ts[i].offset <= e.to && !e.elementClass.empty())
-        elementClass = e.elementClass;
     if (len.empty()) {
       std::string cls = classOfVar(range, i);
       const ClassInfo *ci = nullptr;
@@ -4561,29 +2863,14 @@ private:
           break;
         }
       }
-      if (ci == nullptr) {
-        auto ext = externalClassInfos_.find(cls);
-        if (ext != externalClassInfos_.end())
-          ci = &ext->second;
-      }
       if (ci != nullptr) {
         bool hasLen = false;
         bool hasSize = false;
         bool hasAt = false;
-        if (!ci->methodArity.empty()) {
-          auto arityOf = [&](const std::string &name) -> long {
-            auto it = ci->methodArity.find(name);
-            return it == ci->methodArity.end() ? -1L : (long)it->second;
-          };
-          hasLen = arityOf("len") == 0;
-          hasSize = arityOf("size") == 0;
-          hasAt = arityOf("at") == 1;
-        } else {
-          for (const MethodInfo &m : ci->methods) {
-            if (m.name == "len") hasLen = true;
-            else if (m.name == "size") hasSize = true;
-            else if (m.name == "at") hasAt = true;
-          }
+        for (const MethodInfo &m : ci->methods) {
+          if (m.name == "len") hasLen = true;
+          else if (m.name == "size") hasSize = true;
+          else if (m.name == "at") hasAt = true;
         }
         if ((hasLen || hasSize) && hasAt) {
           std::string recv = isByRefVar(range, i) ? range : ("&" + range);
@@ -4602,10 +2889,6 @@ private:
     // Preserve the user-specified element type and qualifiers.  `auto` is
     // the only spelling that is inferred, and even there qualifiers such as
     // `const auto` are retained instead of being discarded.
-    bool elementIsAuto = false;
-    for (size_t k = first; k < name; ++k)
-      if (ts.isIdent(k, "auto"))
-        elementIsAuto = true;
     std::string elementType;
     for (size_t k = first; k < name; ++k) {
       if (ts.isTrivia(k))
@@ -4617,10 +2900,6 @@ private:
                   (ts[k].text == "*" || ts[k].text == "&"))) {
         if (isContainer && ts[k].kind == TokKind::Punct && ts[k].text == "&")
           continue;
-        // `auto *p` over a `T *` array deduces `p` as `T *`, the type the
-        // element expression already has; appending `*` would make `T **`.
-        if (elementIsAuto && ts.isPunct(k, "*"))
-          continue;
         elementType += ts[k].text + " ";
       } else {
         return false; // not a declarator we can lower faithfully
@@ -4628,15 +2907,6 @@ private:
     }
     if (elementType.empty())
       return false;
-    if (elementIsAuto && !elementClass.empty()) {
-      VarBinding b;
-      b.name = var;
-      b.className = elementClass;
-      b.declIdx = name;
-      b.from = body;
-      b.to = bodyClose;
-      varBindings_.push_back(std::move(b));
-    }
     emit("for (size_t " + idx + " = 0; " + idx + " < " + len + "; " +
          idx + "++) { " + elementType + var + " = " + elemExpr + ";");
     extraBraces_[bodyClose]++;
@@ -4672,7 +2942,6 @@ private:
       bool hasCStr = false;
       bool hasSeq = false;
       bool hasLen = false;
-      bool hasSize = false;
       bool byRef = false;
     };
     auto classifyPrintable = [this, i](const std::string &ident,
@@ -4702,21 +2971,8 @@ private:
       out.hasCStr = hasCStr;
       out.hasSeq = !hasCStr && (hasLen || hasSize) && hasAt;
       out.hasLen = hasLen;
-      out.hasSize = hasSize;
       out.byRef = isByRefVar(ident, i);
       return true;
-    };
-    /* A class with c_str() and a stored length prints through a length-
-     * delimited slice, so embedded NUL bytes survive and the formatter never
-     * scans for a terminator. */
-    auto printableExpr = [](const PrintableInfo &info,
-                            const std::string &recv) -> std::string {
-      if (info.hasCStr && (info.hasLen || info.hasSize)) {
-        return "cplus_print_slice_make(" + info.cls + "_c_str(" + recv + "), " +
-               info.cls + "_" + (info.hasLen ? "len" : "size") + "(" + recv +
-               "))";
-      }
-      return info.cls + "_c_str(" + recv + ")";
     };
     auto emitSeqLoop = [this](const PrintableInfo &info,
                               const std::string &varName,
@@ -4794,32 +3050,34 @@ private:
                 }
               }
               if (hasAnySeq) {
-                emit("do { ");
+                std::string out = "do { ";
                 for (size_t sIdx = 1; sIdx < spans.size(); ++sIdx) {
                   if (!chunks[sIdx - 1].empty())
-                    emit("print_fmt(\"" + chunks[sIdx - 1] + "\"); ");
+                    out += "print_fmt(\"" + chunks[sIdx - 1] + "\"); ";
                   size_t firstSig = ts.nextSig(spans[sIdx].first - 1);
                   if (isPrintable[sIdx] && infos[sIdx].hasSeq) {
-                    emit(emitSeqLoop(infos[sIdx], ts[firstSig].text, false) +
-                         " ");
+                    out += emitSeqLoop(infos[sIdx], ts[firstSig].text, false) +
+                           " ";
                   } else if (isPrintable[sIdx] && infos[sIdx].hasCStr) {
                     std::string recv = infos[sIdx].byRef
                                            ? ts[firstSig].text
                                            : ("&" + ts[firstSig].text);
-                    emit("print_fmt(\"{}\", " +
-                         printableExpr(infos[sIdx], recv) + "); ");
+                    out += "print_fmt(\"{}\", " + infos[sIdx].cls + "_c_str(" +
+                           recv + ")); ";
                   } else {
-                    emit("print_fmt(\"{}\", ");
-                    emitRange(spans[sIdx].first, spans[sIdx].second);
-                    emit("); ");
+                    out += "print_fmt(\"{}\", " +
+                           joinTokens(ts, spans[sIdx].first,
+                                      spans[sIdx].second) +
+                           "); ";
                   }
                 }
                 const std::string &tail = chunks.back();
                 if (withNewline)
-                  emit("println_fmt(\"" + tail + "\"); ");
+                  out += "println_fmt(\"" + tail + "\"); ";
                 else if (!tail.empty())
-                  emit("print_fmt(\"" + tail + "\"); ");
-                emit("} while (0)");
+                  out += "print_fmt(\"" + tail + "\"); ";
+                out += "} while (0)";
+                emit(out);
                 skipTo_ = rp;
                 changed_ = true;
                 return true;
@@ -4830,22 +3088,9 @@ private:
       }
 
       bool rewroteAny = false;
+      std::string joinedArgs;
       for (size_t sIdx = 0; sIdx < spans.size(); ++sIdx) {
-        size_t s0 = spans[sIdx].first;
-        size_t s1 = spans[sIdx].second;
-        size_t firstSig = ts.nextSig(s0 - 1);
-        PrintableInfo info;
-        if (firstSig < s1 && ts[firstSig].kind == TokKind::Identifier &&
-            ts.nextSig(firstSig) >= s1 &&
-            classifyPrintable(ts[firstSig].text, info) && info.hasCStr) {
-          rewroteAny = true;
-        }
-      }
-      if (!rewroteAny)
-        return false;
-      emit(ts[i].text + "(");
-      for (size_t sIdx = 0; sIdx < spans.size(); ++sIdx) {
-        if (sIdx > 0) emit(", ");
+        if (sIdx > 0) joinedArgs += ", ";
         size_t s0 = spans[sIdx].first;
         size_t s1 = spans[sIdx].second;
         size_t firstSig = ts.nextSig(s0 - 1);
@@ -4855,12 +3100,15 @@ private:
             classifyPrintable(ts[firstSig].text, info) && info.hasCStr) {
           std::string recv =
               info.byRef ? ts[firstSig].text : ("&" + ts[firstSig].text);
-          emit(printableExpr(info, recv));
+          joinedArgs += info.cls + "_c_str(" + recv + ")";
+          rewroteAny = true;
         } else {
-          emitRange(s0, s1);
+          joinedArgs += joinTokens(ts, s0, s1);
         }
       }
-      emit(")");
+      if (!rewroteAny)
+        return false;
+      emit(ts[i].text + "(" + joinedArgs + ")");
       skipTo_ = rp;
       changed_ = true;
       return true;
@@ -4878,8 +3126,8 @@ private:
         ts[i].text == "println" || ts[i].text == "println_fmt";
 
     if (info.hasCStr) {
-      emit(std::string(withNewline ? "println(" : "print(") +
-           printableExpr(info, recv) + ")");
+      emit(std::string(withNewline ? "println(" : "print(") + info.cls +
+           "_c_str(" + recv + "))");
       skipTo_ = rp;
       changed_ = true;
       return true;
@@ -5131,62 +3379,7 @@ private:
     // would otherwise try to declare an array variable from an array value,
     // so emit a pointer type for known fixed arrays.
     size_t firstInit = ts.nextSig(eq);
-    // `__typeof__` rejects a bit-field operand.  A member access that names a
-    // bit-field is decayed with a comma expression first, so the lvalue
-    // conversion yields the field's promoted scalar type (issue #880).
-    bool bitFieldInit = false;
-    size_t initBegin = firstInit;
-    size_t initEnd = end;
-    while (initBegin < initEnd && ts.isPunct(initBegin, "(")) {
-      size_t rp = ts.matchParen(initBegin);
-      if (rp == kNPos || rp >= initEnd || ts.prevSig(initEnd) != rp)
-        break;
-      initBegin = ts.nextSig(initBegin);
-      initEnd = rp;
-    }
-    if (initBegin < initEnd) {
-      size_t last = ts.prevSig(initEnd);
-      size_t dot = last != kNPos ? ts.prevSig(last) : kNPos;
-      if (last != kNPos && last >= initBegin &&
-          ts[last].kind == TokKind::Identifier && dot != kNPos &&
-          dot >= initBegin &&
-          (ts.isPunct(dot, ".") || ts.isPunct(dot, "->")) &&
-          bitFieldNames_.count(ts[last].text) != 0)
-        bitFieldInit = true;
-    }
-    // An array-valued initializer other than a bare array name still has an
-    // array type under `__typeof__`: a string literal or an array member must
-    // decay to its element pointer, like C's array-to-pointer conversion
-    // (issue #1024).
-    bool arrayInit = false;
-    if (firstInit < end && ts[firstInit].kind == TokKind::StringLit &&
-        ts.nextSig(firstInit) == end)
-      arrayInit = true;
-    if (!arrayInit && end > firstInit) {
-      size_t last = ts.prevSig(end);
-      size_t dot = last != kNPos ? ts.prevSig(last) : kNPos;
-      if (last != kNPos && last >= initBegin &&
-          ts[last].kind == TokKind::Identifier && dot != kNPos &&
-          dot >= initBegin && (ts.isPunct(dot, ".") || ts.isPunct(dot, "->")) &&
-          arrayFieldNames_.count(ts[last].text) != 0)
-        arrayInit = true;
-    }
-    const std::string dropType = autoDropType(initBegin, initEnd);
-    if (!dropType.empty() && scopeForDecl(i).open != kNPos &&
-        !inControlHeader(i)) {
-      emit("/*cplus$own:" + ts[name].text + ":" + dropType + "_drop*/ ");
-      if (end < ts.size() && ts.isPunct(end, ",")) {
-        std::vector<std::string> extraNames;
-        collectAutoCommaNames(end, extraNames);
-        for (const auto &extra : extraNames)
-          emit("/*cplus$own:" + extra + ":" + dropType + "_drop*/ ");
-      }
-    }
-    if (bitFieldInit) {
-      emit("__typeof__((0, ");
-      emitRange(eq + 1, end);
-      emit("))");
-    } else if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
+    if (firstInit < end && ts[firstInit].kind == TokKind::Identifier &&
         arrays_.count(ts[firstInit].text) &&
         ts.nextSig(firstInit) == end) {
       emit("__typeof__(&" + ts[firstInit].text + "[0])");
@@ -5195,10 +3388,6 @@ private:
                ts.nextSig(firstInit) == end &&
                !hasLocalBinding(ts[firstInit].text, i)) {
       emit("__typeof__(&" + ts[firstInit].text + ")");
-    } else if (arrayInit) {
-      emit("__typeof__(&(");
-      emitRange(eq + 1, end);
-      emit(")[0])");
     } else {
       emit("__typeof__(");
       emitRange(eq + 1, end);
@@ -5295,234 +3484,6 @@ private:
   }
 
   /// C2y `_Countof(expr)` is an alias for the C+ countof() helper.
-  /// Lower `static_assert(cond[, "message"]);` to C11 `_Static_assert`.  C11
-  /// requires the message argument, so a one-argument assertion gets an empty
-  /// one.
-  bool tryEmitStaticAssert(size_t i) {
-    if (!ts.isIdent(i, "static_assert"))
-      return false;
-    size_t lp = ts.nextSig(i);
-    if (!ts.isPunct(lp, "("))
-      return false;
-    size_t rp = ts.matchParen(lp);
-    if (rp == kNPos)
-      return false;
-    int depth = 0;
-    bool comma = false;
-    for (size_t k = lp + 1; k < rp; ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{"))
-        ++depth;
-      else if (ts.isPunct(k, ")") || ts.isPunct(k, "]") || ts.isPunct(k, "}"))
-        --depth;
-      else if (depth == 0 && ts.isPunct(k, ","))
-        comma = true;
-    }
-    emit("_Static_assert");
-    emitRange(lp, rp);
-    if (!comma)
-      emit(", \"\"");
-    emit(")");
-    skipTo_ = rp;
-    changed_ = true;
-    return true;
-  }
-
-  /// Token before which the new name belongs in the abstract declarator
-  /// spanning [from, to): `int *` appends after the star, `int (*)(int)`
-  /// places it after the inner star, `char[8]` before the bracket.  Returns
-  /// `to` when the name goes at the end of the type.
-  size_t abstractDeclaratorNamePos(size_t from, size_t to) const {
-    if (from >= to)
-      return to;
-    // Every identifier before a declarator suffix is a declaration
-    // specifier: `unsigned long`, `struct S`, `const char`, a typedef name.
-    size_t k = from;
-    while (k < to && ts[k].kind == TokKind::Identifier)
-      k = ts.nextSig(k);
-    if (k >= to)
-      return to;
-    // Pointer stars and their qualifiers precede the declared name.
-    while (k < to && ts.isPunct(k, "*"))
-      k = ts.nextSig(k);
-    while (k < to && ts[k].kind == TokKind::Identifier &&
-           (ts.isIdent(k, "const") || ts.isIdent(k, "volatile") ||
-            ts.isIdent(k, "restrict")))
-      k = ts.nextSig(k);
-    if (k >= to)
-      return to;
-    if (ts.isPunct(k, "(")) {
-      // `(*)(int)` groups a declarator: recurse inside it.  A parameter list
-      // `(int)` or `()` is a function suffix, so the name stays outside.
-      size_t inner = ts.nextSig(k);
-      if (inner < to && (ts.isPunct(inner, "*") || ts.isPunct(inner, "("))) {
-        size_t close = ts.matchParen(k);
-        if (close != kNPos && close <= to)
-          return abstractDeclaratorNamePos(inner, close);
-      }
-    }
-    return k;
-  }
-
-  /// Lower a type alias `using Name = Type;` to `typedef Type Name;`.  A
-  /// declarator-shaped RHS (function pointer, array) puts the name inside the
-  /// declarator instead of appending it after the whole type.
-  bool tryEmitUsingAlias(size_t i) {
-    if (!ts.isIdent(i, "using"))
-      return false;
-    size_t name = ts.nextSig(i);
-    if (name >= ts.size() || ts[name].kind != TokKind::Identifier)
-      return false;
-    size_t eq = ts.nextSig(name);
-    if (!ts.isPunct(eq, "="))
-      return false;
-    int paren = 0, bracket = 0, brace = 0;
-    size_t semi = kNPos;
-    for (size_t k = eq + 1; k < ts.size(); ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (ts.isPunct(k, "("))
-        ++paren;
-      else if (ts.isPunct(k, ")"))
-        --paren;
-      else if (ts.isPunct(k, "["))
-        ++bracket;
-      else if (ts.isPunct(k, "]"))
-        --bracket;
-      else if (ts.isPunct(k, "{"))
-        ++brace;
-      else if (ts.isPunct(k, "}"))
-        --brace;
-      else if (ts.isPunct(k, ";") && paren == 0 && bracket == 0 &&
-               brace == 0) {
-        semi = k;
-        break;
-      }
-    }
-    if (semi == kNPos)
-      return false;
-    size_t typeStart = ts.nextSig(eq);
-    if (typeStart >= semi)
-      return false;
-    size_t pos = abstractDeclaratorNamePos(typeStart, semi);
-    emit("typedef ");
-    emitRange(eq + 1, pos);
-    emit(" " + ts[name].text);
-    emitRange(pos, semi);
-    emit(";");
-    skipTo_ = semi;
-    changed_ = true;
-    return true;
-  }
-
-  size_t enumClassAt(size_t i) const {
-    for (size_t k = 0; k < enumClasses_.size(); ++k)
-      if (enumClasses_[k].keyword == i)
-        return k;
-    return kNPos;
-  }
-
-  /// Emit a scoped enumeration as a plain C enum with prefixed enumerators and
-  /// a typedef for the enumerator type, so the name is usable without `enum`.
-  void emitEnumClass(const EnumClassInfo &e) {
-    changed_ = true;
-    emit("enum ");
-    emit(e.name);
-    emit(" {\n");
-    int depth = 0;
-    bool expectName = true;
-    for (size_t k = e.bodyOpen + 1; k < e.bodyClose; ++k) {
-      if (ts.isTrivia(k)) {
-        emitToken(k);
-        continue;
-      }
-      if (ts.isPunct(k, "(") || ts.isPunct(k, "[") || ts.isPunct(k, "{")) {
-        ++depth;
-        emitToken(k);
-        continue;
-      }
-      if (ts.isPunct(k, ")") || ts.isPunct(k, "]") || ts.isPunct(k, "}")) {
-        --depth;
-        emitToken(k);
-        continue;
-      }
-      if (depth == 0 && expectName && ts[k].kind == TokKind::Identifier) {
-        emit(e.name + "_");
-        emitToken(k);
-        expectName = false;
-        continue;
-      }
-      if (depth == 0 && ts.isPunct(k, ","))
-        expectName = true;
-      else if (depth == 0 && expectName && ts.isPunct(k, "="))
-        expectName = false;
-      emitToken(k);
-    }
-    emit("};\n");
-    // A declared underlying type fixes the object representation.  The tag
-    // stays a plain C enum (the enumerators are int constants), while the
-    // typedef uses the declared type so `sizeof(E)` matches the declaration
-    // instead of the enum's default int size (issue #1025).
-    if (!e.underlyingType.empty())
-      emit("typedef " + e.underlyingType + " " + e.name + ";\n");
-    else
-      emit("typedef enum " + e.name + " " + e.name + ";\n");
-  }
-
-  /// Lower a qualified enumerator reference `E::A` for a known enum class.
-  bool tryEmitEnumAccess(size_t i) {
-    if (i >= ts.size() || ts[i].kind != TokKind::Identifier ||
-        !enumClassNames_.count(ts[i].text))
-      return false;
-    size_t colons = ts.nextSig(i);
-    if (!ts.isPunct(colons, "::"))
-      return false;
-    size_t member = ts.nextSig(colons);
-    if (member >= ts.size() || ts[member].kind != TokKind::Identifier)
-      return false;
-    const std::string enumName = ts[i].text;
-    const std::string memberName = ts[member].text;
-    for (const EnumClassInfo &e : enumClasses_) {
-      if (e.name != enumName)
-        continue;
-      if (!e.enumerators.count(memberName)) {
-        diags_.error("enumerator '" + memberName +
-                         "' is not a member of enum class '" + enumName + "'",
-                     filename_, ts[member].line, ts[member].column);
-        break;
-      }
-      break;
-    }
-    emit(enumName + "_" + memberName);
-    skipTo_ = member;
-    changed_ = true;
-    return true;
-  }
-
-  /// Lower `Class::staticField` (including the out-of-line definition
-  /// `int Class::staticField = 0;`) to the file-scope storage symbol.
-  bool tryEmitQualifiedStatic(size_t i) {
-    if (i >= ts.size() || ts[i].kind != TokKind::Identifier)
-      return false;
-    size_t ci = classNamed(ts[i].text);
-    if (ci == kNPos)
-      return false;
-    size_t colons = ts.nextSig(i);
-    if (!ts.isPunct(colons, "::"))
-      return false;
-    size_t member = ts.nextSig(colons);
-    if (member >= ts.size() || ts[member].kind != TokKind::Identifier)
-      return false;
-    const ClassInfo &c = classes_[ci];
-    if (!c.staticFieldNames.count(ts[member].text))
-      return false;
-    emit(c.name + "_" + ts[member].text);
-    skipTo_ = member;
-    changed_ = true;
-    return true;
-  }
-
   bool tryEmitCountof(size_t i) {
     if (!ts.isIdent(i, "_Countof"))
       return false;
@@ -5570,52 +3531,18 @@ private:
     if (rp == kNPos)
       return false;
     size_t ci = classNamed(ts[i].text);
-    if (ci != kNPos) {
-      const size_t arity = callArity(lp, rp);
-      if (classes_[ci].deletedCtorArities.count(arity)) {
-        diags_.error("constructor '" + ts[i].text + "()' is deleted",
-                     filename_, ts[i].line, ts[i].column);
-        emit("(" + ts[i].text + "){0}");
-        skipTo_ = rp;
-        changed_ = true;
-        return true;
-      }
-      if (classes_[ci].deletedCopyCtor && arity == 1) {
-        size_t argStart = ts.nextSig(lp);
-        if (argStart < rp && ts[argStart].kind == TokKind::Identifier) {
-          bool isClassValue =
-              classOfVar(ts[argStart].text, i) == ts[i].text;
-          size_t after = ts.nextSig(argStart);
-          if (!isClassValue && after < rp && ts.isPunct(after, "(") &&
-              ts[argStart].text == ts[i].text)
-            isClassValue = true;
-          if (isClassValue) {
-            diags_.error("copy constructor of '" + ts[i].text +
-                             "' is deleted",
-                         filename_, ts[i].line, ts[i].column);
-            emit("(" + ts[i].text + "){0}");
-            skipTo_ = rp;
-            changed_ = true;
-            return true;
-          }
-        }
-      }
+    if (ci != kNPos && classes_[ci].deletedMethods.count(ts[i].text)) {
+      diags_.error("constructor '" + ts[i].text + "()' is deleted",
+                   filename_, ts[i].line, ts[i].column);
+      emit("(" + ts[i].text + "){0}");
+      skipTo_ = rp;
+      changed_ = true;
+      return true;
     }
     if (classNamesWithCtor_.count(ts[i].text)) {
       size_t arity = callArity(lp, rp);
       auto ci = ctorSymbols_.find(ts[i].text);
       if (ci != ctorSymbols_.end() && !ci->second.count(arity)) {
-        size_t classIdx = classNamed(ts[i].text);
-        const MethodInfo *dm =
-            classIdx == kNPos
-                ? nullptr
-                : findMethodDefaults(classes_[classIdx], ts[i].text, arity);
-        if (dm != nullptr) {
-          emit(methodDefaultThunkName(classes_[classIdx], *dm, arity));
-          skipTo_ = i;
-          changed_ = true;
-          return true;
-        }
         diags_.error("no constructor for '" + ts[i].text + "' takes " +
                          std::to_string(arity) + " argument(s)",
                      filename_, ts[i].line, ts[i].column);
@@ -5678,82 +3605,25 @@ private:
     if (ci == kNPos)
       return false;
     const ClassInfo &c = classes_[ci];
-    if (c.deletedCtorArities.count(0))
-      diags_.error("constructor '" + c.name + "()' is deleted", filename_,
-                   ts[i].line, ts[i].column);
     auto ctor = ctorSymbols_.find(c.name);
     bool zeroArity = ctor != ctorSymbols_.end() && ctor->second.count(0);
-    std::string zeroSymbol;
-    if (zeroArity) {
-      zeroSymbol = ctor->second.at(0);
-    } else {
-      const MethodInfo *dm = findMethodDefaults(c, c.name, 0);
-      if (dm != nullptr)
-        zeroSymbol = methodDefaultThunkName(c, *dm, 0);
-    }
-    // Parse the declarator list.  A pointer, array or initializer keeps its
-    // own lowering, so only plain `T a, b;` declarations are rewritten.
-    size_t before = ts.prevSig(i);
-    if (before != kNPos &&
-        (ts.isIdent(before, "typedef") || ts.isIdent(before, "extern") ||
-         ts.isIdent(before, "struct") || ts.isIdent(before, "union") ||
-         ts.isIdent(before, "enum") || ts.isIdent(before, "class")))
+    size_t name = ts.nextSig(i);
+    if (name == kNPos || ts[name].kind != TokKind::Identifier)
       return false;
-    std::vector<size_t> names;
-    size_t k = ts.nextSig(i);
-    size_t semi = kNPos;
-    while (true) {
-      if (k >= ts.size() || ts[k].kind != TokKind::Identifier ||
-          isTypeStarter(ts[k].text))
-        return false;
-      names.push_back(k);
-      size_t after = ts.nextSig(k);
-      if (ts.isPunct(after, ",")) {
-        k = ts.nextSig(after);
-        continue;
-      }
-      if (ts.isPunct(after, ";")) {
-        semi = after;
-        break;
-      }
+    if (!ts.isPunct(ts.nextSig(name), ";"))
       return false;
-    }
     size_t open = enclosingBrace(i);
-    bool fileScope = open == kNPos;
-    if (!fileScope && !braceIsBlock(open))
+    if (open == kNPos || !braceIsBlock(open))
       return false;
-    if (zeroSymbol.empty()) {
+    if (!zeroArity) {
       if (!c.fieldInits.empty())
         diags_.error("class '" + c.name + "' declares field initializers but "
                      "has no zero-argument constructor",
                      filename_, ts[i].line, ts[i].column);
       return false;
     }
-    if (fileScope) {
-      // C rejects a function call as a file-scope initializer, so define the
-      // objects zero-initialised and run their constructors before main.
-      std::string decl = c.name + " ";
-      std::string inits;
-      for (size_t idx = 0; idx < names.size(); ++idx) {
-        if (idx != 0)
-          decl += ", ";
-        decl += ts[names[idx]].text;
-        inits += "  " + ts[names[idx]].text + " = " + zeroSymbol + "();\n";
-      }
-      emit(decl + ";");
-      emit("\nstatic void __attribute__((constructor)) __cplus_static_init_" +
-           std::to_string(staticInitCounter_++) + "(void) {\n" + inits + "}\n");
-      skipTo_ = semi;
-      changed_ = true;
-      return true;
-    }
-    std::string decl = c.name;
-    for (size_t idx = 0; idx < names.size(); ++idx) {
-      decl += (idx != 0 ? ", " : " ");
-      decl += ts[names[idx]].text + " = " + zeroSymbol + "()";
-    }
-    emit(decl);
-    skipTo_ = names.back();
+    emit(c.name + " " + ts[name].text + " = " + ctor->second.at(0) + "()");
+    skipTo_ = name;
     changed_ = true;
     return true;
   }
@@ -5965,143 +3835,14 @@ private:
       }
     }
 
-    size_t methodRp = ts.matchParen(lparen);
-    std::string callSymbol = className + "_" + ts[methodIdx].text;
-    if (cls != nullptr && methodRp != kNPos) {
-      size_t argc = callArity(lparen, methodRp);
-      const MethodInfo *dm = findMethodDefaults(*cls, methodName, argc);
-      if (dm != nullptr)
-        callSymbol = methodDefaultThunkName(*cls, *dm, argc);
-    }
+    emit(className + "_" + ts[methodIdx].text + "(");
     // Inside a constructor body, `this` / `self` names the value `_cplus_self`
     // rather than a `Class *self` parameter, so `this->method()` needs `&`.
     // Otherwise arrow and borrowed-reference receivers are already pointers.
     bool ctorSelfReceiver =
         ctorBody_ && i == receiverEnd &&
         (ts[i].text == kw::kSelf || ts[i].text == "this");
-    bool ampFirstReceiver =
-        ctorSelfReceiver || (!arrow && !isByRefVar(receiverName, i));
-
-    // `obj.a().b()`: the receiver of `b` is the class value returned by `a`.
-    // A returned struct has no address for the lowered method function, so
-    // stage each intermediate value in a statement-expression temporary.
-    if (cls != nullptr && methodRp != kNPos) {
-      const MethodInfo *curMethod = classMethodNamed(*cls, methodName);
-      std::string firstRet =
-          curMethod != nullptr ? methodReturnedClass(*curMethod)
-                               : std::string();
-      size_t nextOp = ts.nextSig(methodRp);
-      if (!firstRet.empty() &&
-          (ts.isPunct(nextOp, ".") || ts.isPunct(nextOp, "->"))) {
-        struct ChainLink {
-          std::string symbol;
-          size_t lparen = kNPos;
-          size_t rparen = kNPos;
-          std::string retClass;
-        };
-        std::vector<ChainLink> links;
-        links.push_back({callSymbol, lparen, methodRp, firstRet});
-        std::string linkRet = firstRet;
-        size_t opPos = nextOp;
-        bool chainOk = true;
-        while (ts.isPunct(opPos, ".") || ts.isPunct(opPos, "->")) {
-          size_t member = ts.nextSig(opPos);
-          if (member >= ts.size() || ts[member].kind != TokKind::Identifier) {
-            chainOk = false;
-            break;
-          }
-          size_t lp2 = ts.nextSig(member);
-          if (!ts.isPunct(lp2, "(")) {
-            chainOk = false;
-            break;
-          }
-          size_t rp2 = ts.matchParen(lp2);
-          if (rp2 == kNPos) {
-            chainOk = false;
-            break;
-          }
-          size_t nextClsIdx = classNamed(linkRet);
-          const ClassInfo *nextCls =
-              nextClsIdx == kNPos ? nullptr : &classes_[nextClsIdx];
-          if (nextCls == nullptr ||
-              !nextCls->methodNames.count(ts[member].text)) {
-            chainOk = false;
-            break;
-          }
-          size_t argc2 = callArity(lp2, rp2);
-          std::string sym2 = linkRet + "_" + ts[member].text;
-          const MethodInfo *dm2 =
-              findMethodDefaults(*nextCls, ts[member].text, argc2);
-          if (dm2 != nullptr)
-            sym2 = methodDefaultThunkName(*nextCls, *dm2, argc2);
-          const MethodInfo *mi2 =
-              classMethodNamed(*nextCls, ts[member].text);
-          size_t afterRp = ts.nextSig(rp2);
-          bool more =
-              ts.isPunct(afterRp, ".") || ts.isPunct(afterRp, "->");
-          std::string nextRet;
-          if (more) {
-            nextRet =
-                mi2 != nullptr ? methodReturnedClass(*mi2) : std::string();
-            if (nextRet.empty()) {
-              chainOk = false;
-              break;
-            }
-          }
-          links.push_back({sym2, lp2, rp2, nextRet});
-          if (more) {
-            linkRet = nextRet;
-            opPos = afterRp;
-          } else {
-            break;
-          }
-        }
-        bool allTemps = true;
-        for (size_t li = 0; li + 1 < links.size(); ++li)
-          if (links[li].retClass.empty())
-            allTemps = false;
-        if (chainOk && links.size() > 1 && allTemps) {
-          emit("({ ");
-          std::string prevTemp;
-          for (size_t li = 0; li < links.size(); ++li) {
-            const ChainLink &link = links[li];
-            bool last = li + 1 == links.size();
-            std::string temp;
-            if (!last) {
-              temp = "__cplus_chain" + std::to_string(rangeCounter_++);
-              emit(link.retClass + " " + temp + " = ");
-            }
-            emit(link.symbol + "(");
-            if (li == 0) {
-              if (ampFirstReceiver)
-                emit("&");
-              for (size_t k = i; k <= receiverEnd; ++k)
-                emitToken(k);
-            } else {
-              emit("&" + prevTemp);
-            }
-            size_t firstArg = ts.nextSig(link.lparen);
-            if (firstArg < link.rparen) {
-              emit(", ");
-              emitRange(link.lparen + 1, link.rparen, selfClass);
-            }
-            emit(")");
-            if (!last) {
-              emit("; ");
-              prevTemp = temp;
-            } else {
-              emit("; })");
-            }
-          }
-          skipTo_ = links.back().rparen;
-          changed_ = true;
-          return true;
-        }
-      }
-    }
-
-    emit(callSymbol + "(");
-    if (ampFirstReceiver)
+    if (ctorSelfReceiver || (!arrow && !isByRefVar(receiverName, i)))
       emit("&");
     for (size_t k = i; k <= receiverEnd; ++k)
       emitToken(k);
@@ -6138,8 +3879,6 @@ private:
   }
 
   bool isPreprocessorLine(size_t i) const {
-    if (i < ts.size() && ts.isPunct(i, "#"))
-      return true;
     size_t k = ts.prevSig(i);
     while (k != kNPos && ts[k].line == ts[i].line) {
       if (ts.isPunct(k, "#"))
@@ -6299,510 +4038,6 @@ private:
     return false;
   }
 
-  /// Record every `#define`/`#undef` so a macro use can be resolved against
-  /// the definition in effect at that point in the source.
-  void collectMacroDefinitions() {
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (!ts.isPunct(i, "#"))
-        continue;
-      size_t directive = ts.nextSig(i);
-      if (directive >= ts.size())
-        continue;
-      if (ts.isIdent(directive, "undef")) {
-        size_t name = ts.nextSig(directive);
-        if (name < ts.size() && ts[name].kind == TokKind::Identifier) {
-          MacroDef d;
-          d.name = ts[name].text;
-          d.pos = i;
-          d.undef = true;
-          macroDefs_.push_back(std::move(d));
-        }
-        continue;
-      }
-      if (!ts.isIdent(directive, "define"))
-        continue;
-      size_t name = ts.nextSig(directive);
-      if (name >= ts.size() || ts[name].kind != TokKind::Identifier)
-        continue;
-      MacroDef d;
-      d.name = ts[name].text;
-      d.pos = i;
-      size_t bodyBegin = ts.nextSig(name);
-      if (bodyBegin < ts.size() && ts.isPunct(bodyBegin, "(") &&
-          ts[bodyBegin].offset == ts[name].offset + ts[name].text.size()) {
-        d.functionLike = true;
-        size_t rp = ts.matchParen(bodyBegin);
-        if (rp == kNPos) {
-          bodyBegin = kNPos;
-        } else {
-          for (size_t a = ts.nextSig(bodyBegin); a < rp; a = ts.nextSig(a)) {
-            if (ts[a].kind == TokKind::Identifier)
-              d.params.push_back(ts[a].text);
-            else if (ts.isPunct(a, "..."))
-              d.variadic = true;
-          }
-          bodyBegin = ts.nextSig(rp);
-        }
-      }
-      d.bodyBegin = bodyBegin;
-      d.bodyEnd = bodyBegin;
-      if (bodyBegin < ts.size()) {
-        const unsigned startLine = ts[i].line;
-        size_t k = bodyBegin;
-        while (k < ts.size()) {
-          if (ts.isTrivia(k)) {
-            ++k;
-            continue;
-          }
-          const bool continued =
-              d.bodyEnd > bodyBegin && ts.isPunct(d.bodyEnd - 1, "\\");
-          if (ts[k].line != startLine && !continued)
-            break;
-          d.bodyEnd = k + 1;
-          ++k;
-        }
-      }
-      macroDefs_.push_back(std::move(d));
-    }
-  }
-
-  enum class LocalMacroState { None, Defined, Undef };
-
-  /// State of the last local `#define`/`#undef` for `name` at `usePos`.
-  /// `Undef` is distinct from `None`: an `#undef` suppresses a header macro
-  /// of the same name, so it must not fall through to the header registry.
-  LocalMacroState localMacroState(const std::string &name, size_t usePos,
-                                  const MacroDef **def) const {
-    const MacroDef *found = nullptr;
-    for (const MacroDef &d : macroDefs_) {
-      if (d.pos >= usePos)
-        break;
-      if (d.name == name)
-        found = &d;
-    }
-    *def = nullptr;
-    if (found == nullptr)
-      return LocalMacroState::None;
-    if (found->undef)
-      return LocalMacroState::Undef;
-    *def = found;
-    return LocalMacroState::Defined;
-  }
-
-  /// Convert a token range into macro-expansion tokens (no trivia).
-  std::vector<MacroToken> macroTokenSeq(size_t from, size_t to) const {
-    std::vector<MacroToken> out;
-    if (from == kNPos || from >= ts.size())
-      return out;
-    for (size_t k = from; k < to && k < ts.size(); ++k) {
-      if (ts.isTrivia(k) || ts[k].kind == TokKind::EndOfFile)
-        continue;
-      MacroToken t;
-      t.text = ts[k].text;
-      t.ident = ts[k].kind == TokKind::Identifier;
-      out.push_back(std::move(t));
-    }
-    return out;
-  }
-
-  struct MacroBody {
-    bool functionLike = false;
-    bool variadic = false;
-    std::vector<std::string> params;
-    std::vector<MacroToken> body;
-  };
-
-  /// Definition in effect for `name` at `usePos`: a local `#define` wins over
-  /// a header macro with the same name, and a local `#undef` hides it.
-  bool lookupMacro(const std::string &name, size_t usePos,
-                   MacroBody *out) const {
-    const MacroDef *local = nullptr;
-    LocalMacroState state = localMacroState(name, usePos, &local);
-    if (state == LocalMacroState::Undef)
-      return false;
-    if (state == LocalMacroState::Defined) {
-      out->functionLike = local->functionLike;
-      out->variadic = local->variadic;
-      out->params = local->params;
-      out->body = local->bodyBegin == kNPos
-                      ? std::vector<MacroToken>()
-                      : macroTokenSeq(local->bodyBegin, local->bodyEnd);
-      return true;
-    }
-    auto ext = externalMacros().find(name);
-    if (ext == externalMacros().end())
-      return false;
-    out->functionLike = ext->second.functionLike;
-    out->variadic = ext->second.variadic;
-    out->params = ext->second.params;
-    out->body = ext->second.body;
-    return true;
-  }
-
-  /// Split a function-like macro invocation starting at the '(' at `openIdx`.
-  static bool parseMacroArgs(const std::vector<MacroToken> &seq,
-                             size_t openIdx,
-                             std::vector<std::vector<MacroToken>> &args,
-                             size_t *afterIdx) {
-    if (openIdx >= seq.size() || seq[openIdx].ident ||
-        seq[openIdx].text != "(")
-      return false;
-    std::vector<MacroToken> cur;
-    int paren = 0, bracket = 0, brace = 0;
-    bool sawComma = false;
-    for (size_t k = openIdx + 1; k < seq.size(); ++k) {
-      const MacroToken &t = seq[k];
-      if (!t.ident) {
-        if (t.text == "(") ++paren;
-        else if (t.text == ")") {
-          if (paren == 0 && bracket == 0 && brace == 0) {
-            if (sawComma || !cur.empty())
-              args.push_back(cur);
-            *afterIdx = k + 1;
-            return true;
-          }
-          if (paren > 0) --paren;
-        } else if (t.text == "[") ++bracket;
-        else if (t.text == "]") --bracket;
-        else if (t.text == "{") ++brace;
-        else if (t.text == "}") --brace;
-        else if (t.text == "," && paren == 0 && bracket == 0 &&
-                 brace == 0) {
-          args.push_back(cur);
-          cur.clear();
-          sawComma = true;
-          continue;
-        }
-      }
-      cur.push_back(t);
-    }
-    return false;
-  }
-
-  /// Expand macro invocations in `seq` using definitions in effect at
-  /// `usePos`.  Parameters are substituted positionally, and expansion is
-  /// recursive with an active-name guard so self-referential macros stop.
-  std::vector<MacroToken>
-  expandMacroTokens(const std::vector<MacroToken> &seq, size_t usePos,
-                    int depth, std::set<std::string> &active) const {
-    std::vector<MacroToken> out;
-    if (depth > 16)
-      return seq;
-    for (size_t i = 0; i < seq.size(); ++i) {
-      const MacroToken &t = seq[i];
-      if (!t.ident || active.count(t.text)) {
-        out.push_back(t);
-        continue;
-      }
-      MacroBody def;
-      if (!lookupMacro(t.text, usePos, &def)) {
-        out.push_back(t);
-        continue;
-      }
-      std::vector<MacroToken> expanded;
-      std::vector<MacroToken> bodyTokens;
-      size_t nextIdx = i + 1;
-      if (def.functionLike) {
-        if (i + 1 >= seq.size() || seq[i + 1].ident ||
-            seq[i + 1].text != "(") {
-          out.push_back(t);
-          continue;
-        }
-        std::vector<std::vector<MacroToken>> args;
-        size_t after = 0;
-        if (!parseMacroArgs(seq, i + 1, args, &after)) {
-          out.push_back(t);
-          continue;
-        }
-        if (def.variadic) {
-          if (args.size() < def.params.size()) {
-            out.push_back(t);
-            continue;
-          }
-        } else {
-          if (args.empty() && def.params.size() == 1)
-            args.push_back({});
-          if (args.size() != def.params.size()) {
-            out.push_back(t);
-            continue;
-          }
-        }
-        std::set<std::string> subActive = active;
-        subActive.insert(t.text);
-        std::map<std::string, std::vector<MacroToken>> substituted;
-        std::map<std::string, std::vector<MacroToken>> rawSubstituted;
-        for (size_t p = 0; p < def.params.size(); ++p) {
-          rawSubstituted[def.params[p]] = args[p];
-          substituted[def.params[p]] =
-              expandMacroTokens(args[p], usePos, depth + 1, subActive);
-        }
-        if (def.variadic) {
-          std::vector<MacroToken> raw;
-          for (size_t p = def.params.size(); p < args.size(); ++p) {
-            if (p > def.params.size()) {
-              MacroToken comma;
-              comma.text = ",";
-              raw.push_back(std::move(comma));
-            }
-            raw.insert(raw.end(), args[p].begin(), args[p].end());
-          }
-          rawSubstituted["__VA_ARGS__"] = raw;
-          substituted["__VA_ARGS__"] =
-              expandMacroTokens(raw, usePos, depth + 1, subActive);
-        }
-        auto findSubst = [&](const std::string &nm,
-                             bool raw) -> const std::vector<MacroToken> * {
-          const auto &first = raw ? rawSubstituted : substituted;
-          auto it = first.find(nm);
-          if (it != first.end())
-            return &it->second;
-          const auto &second = raw ? substituted : rawSubstituted;
-          auto it2 = second.find(nm);
-          if (it2 != second.end())
-            return &it2->second;
-          return nullptr;
-        };
-        for (size_t b = 0; b < def.body.size(); ++b) {
-          const MacroToken &bt = def.body[b];
-          if (!bt.ident && bt.text == "#" && b + 1 < def.body.size() &&
-              def.body[b + 1].ident) {
-            if (const std::vector<MacroToken> *rit =
-                    findSubst(def.body[b + 1].text, true)) {
-              std::string text = "\"";
-              for (const MacroToken &rt : *rit)
-                text += rt.text;
-              text += "\"";
-              MacroToken str;
-              str.text = std::move(text);
-              bodyTokens.push_back(std::move(str));
-              ++b;
-              continue;
-            }
-          }
-          if (bt.ident) {
-            const bool adjacentPaste =
-                (b > 0 && !def.body[b - 1].ident &&
-                 def.body[b - 1].text == "##") ||
-                (b + 1 < def.body.size() && !def.body[b + 1].ident &&
-                 def.body[b + 1].text == "##");
-            if (const std::vector<MacroToken> *sub =
-                    findSubst(bt.text, adjacentPaste)) {
-              bodyTokens.insert(bodyTokens.end(), sub->begin(), sub->end());
-              continue;
-            }
-          }
-          bodyTokens.push_back(bt);
-        }
-        nextIdx = after;
-      } else {
-        bodyTokens = def.body;
-      }
-      for (size_t b = 0; b < bodyTokens.size(); ++b) {
-        if (!bodyTokens[b].ident && bodyTokens[b].text == "##") {
-          if (!expanded.empty() && b + 1 < bodyTokens.size()) {
-            expanded.back().text += bodyTokens[b + 1].text;
-            expanded.back().ident =
-                isMacroIdentifierSpelling(expanded.back().text);
-            ++b;
-          }
-          continue;
-        }
-        expanded.push_back(bodyTokens[b]);
-      }
-      std::set<std::string> subActive = active;
-      subActive.insert(t.text);
-      expanded = expandMacroTokens(expanded, usePos, depth + 1, subActive);
-      out.insert(out.end(), expanded.begin(), expanded.end());
-      i = nextIdx - 1;
-    }
-    return out;
-  }
-
-  /// Remember header macros so a later translation unit can expand them and
-  /// find calls to restricted functions hidden behind wrapper macros.
-  void collectHeaderMacros() {
-    if (!headerMode_)
-      return;
-    for (const MacroDef &d : macroDefs_) {
-      if (d.undef) {
-        externalMacros().erase(d.name);
-        continue;
-      }
-      HeaderMacroDef def;
-      def.functionLike = d.functionLike;
-      def.variadic = d.variadic;
-      def.params = d.params;
-      if (d.bodyBegin != kNPos)
-        def.body = macroTokenSeq(d.bodyBegin, d.bodyEnd);
-      externalMacros()[d.name] = std::move(def);
-    }
-  }
-
-  /// True when the token at `idx` in `seq` is the callee of a call, either
-  /// directly `fn(...)` or through a parenthesized designator `(fn)(...)`.
-  /// `tail` supplies tokens that follow a macro expansion at its use site.
-  static bool calledAt(const std::vector<MacroToken> &seq, size_t idx,
-                       const std::vector<MacroToken> &tail) {
-    auto tokAt = [&](size_t k) -> const MacroToken * {
-      if (k < seq.size())
-        return &seq[k];
-      size_t t = k - seq.size();
-      if (t < tail.size())
-        return &tail[t];
-      return nullptr;
-    };
-    const MacroToken *nxt = tokAt(idx + 1);
-    if (nxt != nullptr && !nxt->ident && nxt->text == "(")
-      return true;
-    size_t l = idx, r = idx;
-    bool wrapped = false;
-    while (l > 0) {
-      const MacroToken *lp = tokAt(l - 1);
-      const MacroToken *rp = tokAt(r + 1);
-      if (lp != nullptr && !lp->ident && lp->text == "(" &&
-          rp != nullptr && !rp->ident && rp->text == ")") {
-        --l;
-        ++r;
-        wrapped = true;
-      } else {
-        break;
-      }
-    }
-    if (!wrapped)
-      return false;
-    const MacroToken *after = tokAt(r + 1);
-    return after != nullptr && !after->ident && after->text == "(";
-  }
-
-  /// True when the identifier token at `i` in the TU stream is called,
-  /// allowing a parenthesized designator like `(fn)(...)`.
-  bool calledInStream(size_t i) const {
-    size_t next = ts.nextSig(i);
-    if (next < ts.size() && ts.isPunct(next, "("))
-      return true;
-    size_t l = i, r = i;
-    bool wrapped = false;
-    while (l > 0) {
-      size_t lp = ts.prevSig(l);
-      size_t rp = ts.nextSig(r);
-      if (lp != kNPos && ts.isPunct(lp, "(") && rp < ts.size() &&
-          ts.isPunct(rp, ")")) {
-        l = lp;
-        r = rp;
-        wrapped = true;
-      } else {
-        break;
-      }
-    }
-    if (!wrapped)
-      return false;
-    size_t after = ts.nextSig(r);
-    return after < ts.size() && ts.isPunct(after, "(");
-  }
-
-  /// VIS-1/VIS-2: a macro that expands to a call to a private/internal
-  /// function is the same call, so a use site is rejected for the macro's
-  /// expanded function unless the caller is allowed to call it.
-  void checkMacroVisibilityCalls() {
-    std::set<std::pair<size_t, std::string>> reported;
-    for (size_t i = 0; i < ts.size(); ++i) {
-      if (ts[i].kind != TokKind::Identifier || isPreprocessorLine(i))
-        continue;
-      const std::string &name = ts[i].text;
-      MacroBody def;
-      if (!lookupMacro(name, i, &def))
-        continue;
-      std::vector<MacroToken> callSeq;
-      MacroToken nameTok;
-      nameTok.text = name;
-      nameTok.ident = true;
-      callSeq.push_back(nameTok);
-      size_t invokeEnd = i + 1;
-      if (def.functionLike) {
-        size_t lp = ts.nextSig(i);
-        if (lp >= ts.size() || !ts.isPunct(lp, "("))
-          continue;
-        size_t rp = ts.matchParen(lp);
-        if (rp == kNPos)
-          continue;
-        for (size_t k = lp; k <= rp; ++k) {
-          if (ts.isTrivia(k) || ts[k].kind == TokKind::EndOfFile)
-            continue;
-          MacroToken t;
-          t.text = ts[k].text;
-          t.ident = ts[k].kind == TokKind::Identifier;
-          callSeq.push_back(std::move(t));
-        }
-        invokeEnd = rp + 1;
-      }
-      std::vector<MacroToken> tail;
-      size_t tailFrom = ts.nextSig(invokeEnd - 1);
-      for (size_t k = tailFrom; k < ts.size() && tail.size() < 16; ++k) {
-        if (ts.isTrivia(k) || ts[k].kind == TokKind::EndOfFile)
-          continue;
-        MacroToken t;
-        t.text = ts[k].text;
-        t.ident = ts[k].kind == TokKind::Identifier;
-        tail.push_back(std::move(t));
-        if (!t.ident && (t.text == ";" || t.text == "{" || t.text == "}"))
-          break;
-      }
-      std::set<std::string> active;
-      std::vector<MacroToken> expanded =
-          expandMacroTokens(callSeq, i, 0, active);
-      std::set<std::string> functions;
-      for (size_t k = 0; k < expanded.size(); ++k) {
-        if (!expanded[k].ident ||
-            !externalVisibility().count(expanded[k].text))
-          continue;
-        if (k > 0 && !expanded[k - 1].ident &&
-            (expanded[k - 1].text == "." || expanded[k - 1].text == "->" ||
-             expanded[k - 1].text == "::"))
-          continue;
-        if (calledAt(expanded, k, tail))
-          functions.insert(expanded[k].text);
-      }
-      for (const std::string &fn : functions) {
-        auto entry = externalVisibility().find(fn);
-        if (entry == externalVisibility().end())
-          continue;
-        bool allowed = false;
-        const VisibilityDecl *denied = nullptr;
-        for (const VisibilityDecl &decl : entry->second) {
-          if (visibilityAllowed(decl, filename_)) {
-            allowed = true;
-            break;
-          }
-          if (!denied)
-            denied = &decl;
-        }
-        if (allowed || !denied)
-          continue;
-        if (!reported.insert({i, fn}).second)
-          continue;
-        const char *scope = denied->fileOnly ? "private" : "internal";
-        Diag diag;
-        diag.level = DiagLevel::Error;
-        diag.message = std::string("[CPLUS-VISIBILITY] function '") + fn +
-                       "' is " + scope + " and cannot be called from '" +
-                       normalizedPath(filename_) + "' (expanded from macro '" +
-                       name + "')";
-        diag.file = filename_;
-        diag.line = ts[i].line;
-        diag.column = ts[i].column;
-        diag.help =
-            std::string("declared '") + scope + "' at " + denied->file + ":" +
-            std::to_string(denied->line) + ":" +
-            std::to_string(denied->column) + "; " +
-            (denied->fileOnly
-                 ? "a private function may only be called from that file"
-                 : "an internal function may only be called from files in '" +
-                       directoryOf(denied->file) + "'");
-        diags_.report(std::move(diag));
-      }
-    }
-  }
-
   void checkVisibilityCalls() {
     if (externalVisibility().empty())
       return;
@@ -6823,8 +4058,7 @@ private:
       if (entry == externalVisibility().end())
         continue;
       size_t next = ts.nextSig(i);
-      bool directCall = next < ts.size() && ts.isPunct(next, "(");
-      if (!directCall && !calledInStream(i))
+      if (next >= ts.size() || !ts.isPunct(next, "("))
         continue;
       size_t prev = ts.prevSig(i);
       if (prev != kNPos &&
@@ -6837,7 +4071,7 @@ private:
         continue;
       // A file-scope function declarator (prototype or definition) is not a
       // call: `int foo(int);` / `private int foo(int) { ... }`.
-      if (brace == 0 && directCall) {
+      if (brace == 0) {
         size_t rp = ts.matchParen(next);
         size_t after = rp == kNPos ? kNPos : ts.nextSig(rp);
         bool declaratorTail =
@@ -6881,7 +4115,6 @@ private:
                      directoryOf(denied->file) + "'");
       diags_.report(std::move(diag));
     }
-    checkMacroVisibilityCalls();
   }
 
   TokenStream ts;
@@ -6899,12 +4132,8 @@ private:
   std::map<size_t, int> extraBraces_;
   std::map<size_t, std::string> suffixAt_;
   unsigned rangeCounter_ = 0;
-  unsigned staticInitCounter_ = 0;
   std::vector<FuncDefaults> funcsWithDefaults_;
   std::map<std::string, size_t> defaultsByName_;
-  std::map<size_t, size_t> defaultDeclAt_;
-  std::map<size_t, size_t> defaultBodyCloseAt_;
-  std::map<size_t, std::set<size_t>> defaultThunkArities_;
   std::vector<ResourceInfo> resources_;
   std::vector<ClassInfo> classes_;
   std::map<std::string, ClassInfo> externalClassInfos_;
@@ -6913,17 +4142,13 @@ private:
   std::vector<std::string> classTypes_;
   std::set<std::string> resourceNames_;
   std::set<std::string> classNames_;
-  std::vector<EnumClassInfo> enumClasses_;
-  std::set<std::string> enumClassNames_;
   std::set<std::string> classNamesWithCtor_;
   std::map<std::string, std::map<size_t, std::string>> ctorSymbols_;
   std::set<std::string> externalClassNames_;
   std::set<size_t> visibilityTokens_;
-  std::vector<MacroDef> macroDefs_;
   std::set<std::string> macroNames_;
   std::set<std::string> typedefNames_;
   std::map<std::string, std::string> varClasses_;
-  std::map<std::string, std::string> functionReturnClasses_;
   std::vector<VarBinding> varBindings_;
   // Class parameters written by value are lowered to borrowed pointers.
   std::map<std::string, std::vector<bool>> byRefFunctions_;
@@ -6931,17 +4156,10 @@ private:
   std::set<size_t> byRefStarAt_;
   std::set<size_t> byRefAmpAt_;
   std::map<std::string, FieldType> fieldTypes_;
-  std::set<std::string> bitFieldNames_;
-  std::set<std::string> arrayFieldNames_;
   std::map<std::string, size_t> arrays_;
   std::set<std::string> functionNames_;
-  std::map<std::string, std::string> funcReturnTypes_;
   std::vector<ScopedArrayExtent> scopedArrays_;
   std::set<std::string> dynamicPointers_;
-  /// Pointer names whose dereference gets the CPLUS_LIVE guard.
-  std::set<std::string> managedDerefNames_;
-  /// Subset whose liveness crossed a call/table boundary (always guarded).
-  std::set<std::string> callDerivedDerefNames_;
   std::vector<DynamicLength> dynamicLengths_;
   struct ReleaseInfo {
     size_t pos;
@@ -7083,13 +4301,6 @@ static void rewritePrintFormatCalls(std::vector<Token> &toks) {
         ++pos;
         continue;
       }
-      if ((c == '{' || c == '}') && pos + 1 < body.size() &&
-          body[pos + 1] == c) {
-        newFmt.push_back(c);
-        newFmt.push_back(c);
-        ++pos;
-        continue;
-      }
       if (c != '{') {
         newFmt.push_back(c);
         continue;
@@ -7204,164 +4415,6 @@ static void rewritePrintFormatCalls(std::vector<Token> &toks) {
   }
 }
 
-namespace {
-
-bool isTriviaToken(const Token &t) {
-  return t.kind == TokKind::Whitespace || t.kind == TokKind::Comment;
-}
-
-enum class DirectiveCond { False, True, Unknown };
-
-/// Constant-fold a literal preprocessor condition such as `#if 0`, `#if (1)`
-/// or `#if 0u`.  Anything else (macros, expressions) is Unknown and never
-/// treated as taken or disabled.
-DirectiveCond directiveConditionValue(const std::vector<Token> &toks,
-                                      const std::vector<size_t> &sig,
-                                      size_t start) {
-  size_t b = start, e = sig.size();
-  while (e - b >= 2 && toks[sig[b]].kind == TokKind::Punct &&
-         toks[sig[b]].text == "(" && toks[sig[e - 1]].kind == TokKind::Punct &&
-         toks[sig[e - 1]].text == ")") {
-    int depth = 0;
-    bool wraps = true;
-    for (size_t k = b; k < e; ++k) {
-      const Token &tk = toks[sig[k]];
-      if (tk.kind == TokKind::Punct && tk.text == "(")
-        ++depth;
-      else if (tk.kind == TokKind::Punct && tk.text == ")") {
-        --depth;
-        if (depth == 0 && k + 1 < e) {
-          wraps = false;
-          break;
-        }
-      }
-    }
-    if (!wraps)
-      break;
-    ++b;
-    --e;
-  }
-  if (e - b != 1 || toks[sig[b]].kind != TokKind::Number)
-    return DirectiveCond::Unknown;
-  std::string text = toks[sig[b]].text;
-  while (!text.empty() && (text.back() == 'u' || text.back() == 'U' ||
-                           text.back() == 'l' || text.back() == 'L'))
-    text.pop_back();
-  if (text.empty())
-    return DirectiveCond::Unknown;
-  char *end = nullptr;
-  unsigned long long value = std::strtoull(text.c_str(), &end, 0);
-  if (end == nullptr || *end != '\0')
-    return DirectiveCond::Unknown;
-  return value == 0 ? DirectiveCond::False : DirectiveCond::True;
-}
-
-/// Blank out tokens inside definitely-disabled preprocessor branches
-/// (`#if 0`, `#elif 0`, and branches after a definitely-taken branch) while
-/// leaving every directive and newline in place.  The C+ lowering passes then
-/// only see tokens a preprocessor would keep, while Clang still runs the
-/// original conditional structure (issue #875).
-void maskDisabledConditionals(std::vector<Token> &toks) {
-  struct Frame {
-    bool disabled = false;
-    bool taken = false;
-  };
-  std::vector<Frame> stack;
-  auto anyDisabled = [&]() {
-    for (const Frame &f : stack)
-      if (f.disabled)
-        return true;
-    return false;
-  };
-  size_t i = 0;
-  while (i < toks.size()) {
-    if (isTriviaToken(toks[i])) {
-      ++i;
-      continue;
-    }
-    const unsigned line = toks[i].line;
-    std::vector<size_t> sig;
-    size_t j = i;
-    while (j < toks.size()) {
-      if (isTriviaToken(toks[j])) {
-        ++j;
-        continue;
-      }
-      if (toks[j].line != line)
-        break;
-      sig.push_back(j);
-      ++j;
-    }
-    std::string directive;
-    size_t restStart = 0;
-    if (sig.size() >= 2 && toks[sig[0]].kind == TokKind::Punct &&
-        toks[sig[0]].text == "#" &&
-        toks[sig[1]].kind == TokKind::Identifier) {
-      directive = toks[sig[1]].text;
-      restStart = 2;
-    }
-    if (!directive.empty()) {
-      if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
-        DirectiveCond cond =
-            directive == "if"
-                ? directiveConditionValue(toks, sig, restStart)
-                : DirectiveCond::Unknown;
-        stack.push_back(Frame{cond == DirectiveCond::False,
-                              cond == DirectiveCond::True});
-      } else if (directive == "elif") {
-        if (!stack.empty()) {
-          Frame &top = stack.back();
-          if (top.taken) {
-            top.disabled = true;
-          } else {
-            DirectiveCond cond = directiveConditionValue(toks, sig, restStart);
-            top.disabled = cond == DirectiveCond::False;
-            if (cond == DirectiveCond::True)
-              top.taken = true;
-          }
-        }
-      } else if (directive == "else") {
-        if (!stack.empty())
-          stack.back().disabled = stack.back().taken;
-      } else if (directive == "endif") {
-        if (!stack.empty())
-          stack.pop_back();
-      }
-    } else if (anyDisabled()) {
-      for (size_t k : sig) {
-        Token &t = toks[k];
-        std::string preserved;
-        for (char c : t.text)
-          if (c == '\n')
-            preserved += '\n';
-        t.kind = TokKind::Whitespace;
-        t.text = std::move(preserved);
-      }
-    }
-    i = j;
-  }
-}
-
-/// Lower `decltype(expr)` to the GNU `__typeof__(expr)` the rewriter already
-/// uses for `auto`.  The lowered type has the same shape for the C scalars,
-/// pointers, arrays and structs C+ supports, so it is accepted in every type
-/// position the C backend understands.
-void rewriteDecltype(std::vector<Token> &toks) {
-  for (size_t i = 0; i < toks.size(); ++i) {
-    if (toks[i].kind != TokKind::Identifier || toks[i].text != "decltype")
-      continue;
-    size_t j = i + 1;
-    while (j < toks.size() && isTriviaToken(toks[j]))
-      ++j;
-    if (j >= toks.size() || toks[j].kind != TokKind::Punct ||
-        toks[j].text != "(")
-      continue;
-    toks[i].text = "__typeof__";
-  }
-}
-
-} // namespace
-
 RewrittenSource rewriteCPlusSource(const std::string &source,
                                    DiagnosticEngine &diags,
                                    const std::string &filename,
@@ -7370,8 +4423,6 @@ RewrittenSource rewriteCPlusSource(const std::string &source,
   // into this one's safety check.
   cplusCakeClearQualifiers();
   std::vector<Token> toks = lexCPlus(source);
-  maskDisabledConditionals(toks);
-  rewriteDecltype(toks);
   lowerStlTemplates(toks, diags, filename,
                     externalClasses().count("string") == 0);
   rewritePrintFormatCalls(toks);
@@ -7409,19 +4460,12 @@ void registerExternalResource(const std::string &name) {
   externalResources().insert(name);
 }
 
-void registerExternalFunctionReturnClass(const std::string &function,
-                                         const std::string &className) {
-  externalFunctionReturnClasses()[function] = className;
-}
-
 void clearExternalClasses() {
   externalClasses().clear();
   externalCtors().clear();
   externalResources().clear();
   externalVisibility().clear();
-  externalMacros().clear();
   externalClassSummaries().clear();
-  externalFunctionReturnClasses().clear();
 }
 
 namespace {
@@ -7486,32 +4530,6 @@ const std::vector<CheckedAllocSite> &checkedFreeSites() {
   return checkedAllocSiteRegistry(true);
 }
 
-std::set<std::string> &managedPointerNameRegistry() {
-  static std::set<std::string> names;
-  return names;
-}
-
-void setManagedPointerNames(std::set<std::string> names) {
-  managedPointerNameRegistry() = std::move(names);
-}
-
-const std::set<std::string> &managedPointerNames() {
-  return managedPointerNameRegistry();
-}
-
-std::set<std::string> &callDerivedPointerNameRegistry() {
-  static std::set<std::string> names;
-  return names;
-}
-
-void setCallDerivedPointerNames(std::set<std::string> names) {
-  callDerivedPointerNameRegistry() = std::move(names);
-}
-
-const std::set<std::string> &callDerivedPointerNames() {
-  return callDerivedPointerNameRegistry();
-}
-
 namespace {
 
 /// One text edit applied to the lowered C. `priority` orders nested edits at
@@ -7525,101 +4543,6 @@ struct SafetyInsertion {
   std::string text;
   size_t replace = 0; // source bytes consumed at `offset`
 };
-
-/// Decomposition of a non-addressable checked-arithmetic lvalue target.
-/// Bit-fields (`obj.field`, `ptr->field`) and vector elements (`base[idx]`)
-/// cannot have their address taken, so the macro must bind their base and
-/// index/member separately to evaluate each subexpression exactly once.
-struct ParsedNonAddressableLvalue {
-  bool ok = false;
-  bool bitfield = false;
-  bool arrow = false;
-  size_t sepOffset = 0;  ///< '.'/'->' for bit-field; '[' for vector element
-  size_t sepLength = 0;
-  size_t closeOffset = 0;///< field identifier offset; ']' offset for vector
-  size_t closeLength = 0;
-};
-
-static ParsedNonAddressableLvalue
-parseNonAddressableLvalue(const std::string &source, size_t begin, size_t end) {
-  ParsedNonAddressableLvalue result;
-  if (begin >= end || end > source.size())
-    return result;
-  const std::vector<Token> toks =
-      lexCPlus(source.substr(begin, end - begin));
-  std::vector<const Token *> sig;
-  for (const Token &t : toks)
-    if (t.kind != TokKind::Whitespace && t.kind != TokKind::Comment &&
-        t.kind != TokKind::EndOfFile)
-      sig.push_back(&t);
-  if (sig.empty())
-    return result;
-  auto isPunct = [](const Token *t, const char *s) {
-    return t->kind == TokKind::Punct && t->text == s;
-  };
-  // Strip balanced parentheses around the whole lvalue.
-  while (sig.size() >= 2 && isPunct(sig.front(), "(") &&
-         isPunct(sig.back(), ")")) {
-    int depth = 0;
-    bool wraps = true;
-    for (size_t i = 0; i < sig.size(); ++i) {
-      if (isPunct(sig[i], "(")) ++depth;
-      else if (isPunct(sig[i], ")")) --depth;
-      if (depth == 0 && i + 1 < sig.size()) {
-        wraps = false;
-        break;
-      }
-    }
-    if (!wraps || depth != 0)
-      break;
-    sig.erase(sig.begin());
-    sig.pop_back();
-  }
-  if (sig.empty())
-    return result;
-  auto absOffset = [&](const Token *t) {
-    return begin + t->offset;
-  };
-  // Bit-field access: <object-expr> . field or <pointer-expr> -> field.
-  if (sig.size() >= 3 && sig.back()->kind == TokKind::Identifier &&
-      (isPunct(sig[sig.size() - 2], ".") ||
-       isPunct(sig[sig.size() - 2], "->"))) {
-    const Token *sep = sig[sig.size() - 2];
-    result.ok = true;
-    result.bitfield = true;
-    result.arrow = sep->text == "->";
-    result.sepOffset = absOffset(sep);
-    result.sepLength = sep->text.size();
-    result.closeOffset = absOffset(sig.back());
-    result.closeLength = sig.back()->text.size();
-    return result;
-  }
-  // Vector element: <vector-lvalue> [ index ].
-  if (isPunct(sig.back(), "]")) {
-    int depth = 0;
-    size_t openIdx = sig.size();
-    for (size_t i = sig.size(); i-- > 0;) {
-      if (isPunct(sig[i], "]")) ++depth;
-      else if (isPunct(sig[i], "[")) {
-        --depth;
-        if (depth == 0) {
-          openIdx = i;
-          break;
-        }
-      }
-    }
-    if (openIdx > 0 && openIdx + 1 < sig.size()) {
-      result.ok = true;
-      result.bitfield = false;
-      result.sepOffset = absOffset(sig[openIdx]);
-      result.sepLength = 1;
-      result.closeOffset = absOffset(sig.back());
-      result.closeLength = 1;
-      return result;
-    }
-  }
-  return result;
-}
 
 const char *checkedOpName(CheckedArithmeticSite::Op kind) {
   switch (kind) {
@@ -8294,23 +5217,11 @@ collectTokenArithmeticSites(const std::string &source) {
           // Right boundary: last significant token before the next
           // multiplicative or low-precedence operator at this level.
           size_t endIdx = kNPos;
-          for (size_t q = d + 1; q < d0.size(); ++q) {
+          for (size_t q = d + 1; q < d0.size(); ++q)
             if (isMulOp(toks[d0[q]]) || isLowPrec(toks[d0[q]])) {
-              // `*` is a binary operator only between two complete factors;
-              // the `*` in `sizeof *p` is a unary dereference and belongs to
-              // the right operand, not the end of the product.
-              if (toks[d0[q]].text == "*") {
-                const bool binaryStar =
-                    q > 0 && q + 1 < d0.size() &&
-                    canEndFactor(toks[d0[q - 1]]) &&
-                    canStartFactor(toks[d0[q + 1]]);
-                if (!binaryStar)
-                  continue;
-              }
               endIdx = prevSigTok(toks, d0[q]);
               break;
             }
-          }
           if (endIdx == kNPos) {
             endIdx = argEnd;
             while (endIdx > argStart && isTriviaTok(toks[endIdx - 1])) --endIdx;
@@ -8537,8 +5448,6 @@ struct NonnullSite {
   size_t baseBegin = 0; ///< first byte of the pointer expression's spelling
   size_t baseEnd = 0;   ///< one past its last byte
   std::string expr;     ///< spelling used in the runtime diagnostic
-  bool nonnull = true;  ///< wrap in CPLUS_NONNULL (NULL dereference check)
-  bool managed = false; ///< wrap in CPLUS_LIVE (managed allocation check)
 };
 
 static bool isDeclTypeTok(const std::string &s) {
@@ -8926,14 +5835,14 @@ collectNonnullDerefSites(const std::string &source,
   // with __typeof__ is still invalid C.
   const std::set<std::string> typeNames = collectDeclTypeNames(toks, sig);
   std::vector<ScopedArrayDecl> declaredArrays;
-  auto recordNonPointerDeclAt = [&](size_t nameSi) {
-    const std::string name = toks[sig[nameSi]].text;
-    NonnullScope scope = scopeForArrayDecl(toks, sig, nameSi);
+  auto recordDeclaredArray = [&](size_t si) {
+    const std::string name = toks[sig[si - 1]].text;
+    NonnullScope scope = scopeForArrayDecl(toks, sig, si - 1);
     if (scope.inParens && scope.open == kNPos)
       return; // prototype parameter: no body in which it could be derefed
     if (scope.open != kNPos && isAggregateBody(toks, sig, scope.open))
       return; // struct/union/enum member, not a local pointer binding
-    const size_t declOffset = toks[sig[nameSi]].offset;
+    const size_t declOffset = toks[sig[si - 1]].offset;
     ScopedArrayDecl decl;
     decl.name = name;
     if (scope.open == kNPos) {
@@ -8947,9 +5856,6 @@ collectNonnullDerefSites(const std::string &source,
                     : endOfToken(toks[sig[scope.close]]);
     }
     declaredArrays.push_back(std::move(decl));
-  };
-  auto recordDeclaredArray = [&](size_t si) {
-    recordNonPointerDeclAt(si - 1);
   };
   for (size_t si = 1; si < sig.size(); ++si) {
     if (!(toks[sig[si]].kind == TokKind::Punct &&
@@ -8988,144 +5894,6 @@ collectNonnullDerefSites(const std::string &source,
       }
       if (declBound)
         recordDeclaredArray(si);
-    }
-  }
-
-  // GCC/Clang vector-extension variables are not pointers: `v[i]` accesses a
-  // vector element and must not be wrapped in CPLUS_NONNULL (the macro's
-  // `const void *` cast is invalid for a vector type; issue #879).  Collect
-  // vector typedef names and non-pointer declarations of those types (plus
-  // inline `__attribute__((vector_size(N)))` variables), scoped lexically.
-  {
-    std::set<std::string> vectorTypes;
-    auto skipAttrGroups = [&](size_t k) -> size_t {
-      while (k < sig.size() && toks[sig[k]].kind == TokKind::Identifier &&
-             (toks[sig[k]].text == "__attribute__" ||
-              toks[sig[k]].text == "__attribute")) {
-        size_t lp = k + 1;
-        if (lp >= sig.size() || !(toks[sig[lp]].kind == TokKind::Punct &&
-                                  toks[sig[lp]].text == "("))
-          break;
-        size_t rp = matchParenSig(toks, sig, lp);
-        if (rp == kNPos)
-          return sig.size();
-        k = rp + 1;
-      }
-      return k;
-    };
-    for (size_t si = 0; si < sig.size(); ++si) {
-      const Token &t = toks[sig[si]];
-      if (t.kind != TokKind::Identifier || t.text != "typedef")
-        continue;
-      size_t end = si + 1;
-      bool hasVectorAttr = false;
-      while (end < sig.size()) {
-        const Token &u = toks[sig[end]];
-        if (u.kind == TokKind::Punct && u.text == ";")
-          break;
-        if (u.kind == TokKind::Identifier &&
-            (u.text == "vector_size" || u.text == "ext_vector_type"))
-          hasVectorAttr = true;
-        ++end;
-      }
-      if (end >= sig.size() || !hasVectorAttr)
-        continue;
-      std::string declName;
-      size_t k = si + 1;
-      while (k < end) {
-        const Token &u = toks[sig[k]];
-        if (u.kind == TokKind::Identifier &&
-            (u.text == "__attribute__" || u.text == "__attribute")) {
-          k = skipAttrGroups(k);
-          continue;
-        }
-        if (u.kind == TokKind::Identifier && !isDeclTypeTok(u.text) &&
-            u.text != "typedef" && u.text != "vector_size" &&
-            u.text != "ext_vector_type")
-          declName = u.text;
-        ++k;
-      }
-      if (!declName.empty())
-        vectorTypes.insert(declName);
-    }
-
-    auto inTypedefStmt = [&](size_t si) {
-      for (size_t k = si; k > 0; --k) {
-        const Token &u = toks[sig[k - 1]];
-        if (u.kind == TokKind::Punct &&
-            (u.text == ";" || u.text == "{" || u.text == "}"))
-          break;
-        if (u.kind == TokKind::Identifier && u.text == "typedef")
-          return true;
-      }
-      return false;
-    };
-
-    for (size_t si = 0; si < sig.size(); ++si) {
-      const Token &t = toks[sig[si]];
-      if (t.kind != TokKind::Identifier || !vectorTypes.count(t.text))
-        continue;
-      if (inTypedefStmt(si))
-        continue;
-      bool declCtx = si == 0;
-      if (!declCtx) {
-        const Token &p = toks[sig[si - 1]];
-        if (p.kind == TokKind::Punct &&
-            (p.text == ";" || p.text == "{" || p.text == "}" ||
-             p.text == "(" || p.text == ","))
-          declCtx = true;
-        else if (p.kind == TokKind::Identifier &&
-                 (p.text == "const" || p.text == "volatile" ||
-                  p.text == "static" || p.text == "register" ||
-                  p.text == "_Atomic"))
-          declCtx = true;
-      }
-      if (!declCtx || si + 1 >= sig.size())
-        continue;
-      if (toks[sig[si + 1]].kind != TokKind::Identifier ||
-          isDeclTypeTok(toks[sig[si + 1]].text))
-        continue;
-      recordNonPointerDeclAt(si + 1);
-      size_t k = si + 2;
-      while (k < sig.size()) {
-        const Token &u = toks[sig[k]];
-        if (u.kind == TokKind::Punct &&
-            (u.text == "=" || u.text == ";" || u.text == "(" ||
-             u.text == "{" || u.text == "[" || u.text == ")"))
-          break;
-        if (u.kind == TokKind::Punct && u.text == "," &&
-            k + 1 < sig.size() &&
-            toks[sig[k + 1]].kind == TokKind::Identifier &&
-            !isDeclTypeTok(toks[sig[k + 1]].text))
-          recordNonPointerDeclAt(k + 1);
-        ++k;
-      }
-    }
-
-    for (size_t si = 0; si < sig.size(); ++si) {
-      const Token &t = toks[sig[si]];
-      if (t.kind != TokKind::Identifier ||
-          (t.text != "__attribute__" && t.text != "__attribute"))
-        continue;
-      size_t lp = si + 1;
-      if (lp >= sig.size() || !(toks[sig[lp]].kind == TokKind::Punct &&
-                                toks[sig[lp]].text == "("))
-        continue;
-      size_t rp = matchParenSig(toks, sig, lp);
-      if (rp == kNPos)
-        continue;
-      bool hasVectorAttr = false;
-      for (size_t k = lp; k <= rp; ++k)
-        if (toks[sig[k]].kind == TokKind::Identifier &&
-            (toks[sig[k]].text == "vector_size" ||
-             toks[sig[k]].text == "ext_vector_type"))
-          hasVectorAttr = true;
-      if (!hasVectorAttr || si == 0)
-        continue;
-      if (toks[sig[si - 1]].kind != TokKind::Identifier ||
-          inTypedefStmt(si))
-        continue;
-      recordNonPointerDeclAt(si - 1);
     }
   }
 
@@ -9251,134 +6019,6 @@ collectNonnullDerefSites(const std::string &source,
         }
       }
       tryAdd(si - 1);
-      continue;
-    }
-  }
-  return sites;
-}
-
-/// Dereference sites of the managed pointers the C+ rewriter proved are
-/// backed by an allocation (`managedPointerNames()`).  Kept separate from the
-/// NULL-dereference site list on purpose: the NULL guard skips bases followed
-/// by `)` (to stay clear of `(*p)` forms and call arguments), which is exactly
-/// where a freed read hides in `printf("%d", *q)`.  The liveness guard has no
-/// such restriction — the base is a bare identifier and the macro returns the
-/// pointer value unchanged, so `*p`, `p->f` and `p[i]` keep their semantics.
-static std::vector<NonnullSite>
-collectManagedDerefSites(const std::string &source) {
-  std::vector<NonnullSite> sites;
-  const std::set<std::string> &names = managedPointerNames();
-  if (names.empty())
-    return sites;
-  const std::set<std::string> &always = callDerivedPointerNames();
-  const std::vector<Token> toks = lexCPlus(source);
-  std::vector<size_t> sig;
-  for (size_t i = 0; i < toks.size(); ++i)
-    if (!isTriviaTok(toks[i]) && toks[i].kind != TokKind::EndOfFile)
-      sig.push_back(i);
-  // A locally allocated pointer is provably live until a release-family call
-  // it names; only a dereference after that call is guarded, so an ordinary
-  // allocate-use-free loop pays nothing.  A value whose liveness crossed a
-  // call/table boundary is guarded unconditionally.
-  std::map<std::string, size_t> releasedAt;
-  static const std::set<std::string> kReleases = {
-      "cplus_release", "stdlib_release", "cplus_stl_release",
-      "cplus_free_registered", "cplus_realloc", "stdlib_realloc", "free",
-      "realloc"};
-  for (size_t si = 0; si < sig.size(); ++si) {
-    const Token &t = toks[sig[si]];
-    if (t.kind != TokKind::Identifier || !kReleases.count(t.text))
-      continue;
-    if (si + 1 >= sig.size() || !(toks[sig[si + 1]].kind == TokKind::Punct &&
-                                  toks[sig[si + 1]].text == "("))
-      continue;
-    int depth = 0;
-    size_t close = kNPos;
-    for (size_t k = si + 1; k < sig.size(); ++k) {
-      if (toks[sig[k]].kind != TokKind::Punct)
-        continue;
-      if (toks[sig[k]].text == "(")
-        ++depth;
-      else if (toks[sig[k]].text == ")" && --depth == 0) {
-        close = k;
-        break;
-      }
-    }
-    if (close == kNPos)
-      continue;
-    for (size_t k = si + 2; k < close; ++k) {
-      const Token &a = toks[sig[k]];
-      if (a.kind != TokKind::Identifier || !names.count(a.text))
-        continue;
-      auto it = releasedAt.find(a.text);
-      if (it == releasedAt.end() || t.offset < it->second)
-        releasedAt[a.text] = t.offset;
-    }
-  }
-  std::set<size_t> seen;
-  auto add = [&](size_t baseSi) {
-    const Token &b = toks[sig[baseSi]];
-    if (b.kind != TokKind::Identifier || !names.count(b.text))
-      return;
-    if (!always.count(b.text)) {
-      auto it = releasedAt.find(b.text);
-      if (it == releasedAt.end() || b.offset <= it->second)
-        return;
-    }
-    if (!seen.insert(b.offset).second)
-      return;
-    sites.push_back(NonnullSite{b.offset, endOfToken(b), b.text, false, true});
-  };
-  for (size_t si = 0; si < sig.size(); ++si) {
-    const Token &t = toks[sig[si]];
-    if (t.kind != TokKind::Punct)
-      continue;
-    if (t.text == "->") {
-      if (si == 0)
-        continue;
-      const Token &base = toks[sig[si - 1]];
-      if (base.kind != TokKind::Identifier)
-        continue;
-      if (si >= 2) {
-        const std::string &bt = toks[sig[si - 2]].text;
-        if (bt == "." || bt == "->" || isDeclTypeTok(bt))
-          continue; // struct field / declarator, not a standalone pointer
-      }
-      add(si - 1);
-      continue;
-    }
-    if (t.text == "*") {
-      if (si == 0 || si + 1 >= sig.size())
-        continue;
-      const Token &prev = toks[sig[si - 1]];
-      // `int *p;` is a declaration; `a * b` is multiplication.  `canEndFactor`
-      // also treats unary operators (return, sizeof, ...) as non-factors.
-      if (canEndFactor(prev) || isDeclTypeTok(prev.text) ||
-          prev.text == "sizeof" || prev.text == "&")
-        continue;
-      const Token &base = toks[sig[si + 1]];
-      if (base.kind != TokKind::Identifier)
-        continue; // parenthesised / nested derefs stay untouched
-      add(si + 1);
-      continue;
-    }
-    if (t.text == "[") {
-      if (si == 0 || si + 1 >= sig.size())
-        continue;
-      if (toks[sig[si + 1]].kind == TokKind::Punct &&
-          toks[sig[si + 1]].text == "]")
-        continue; // empty subscript: declaration / incomplete type
-      const Token &base = toks[sig[si - 1]];
-      if (base.kind != TokKind::Identifier)
-        continue;
-      if (si >= 2) {
-        const Token &before = toks[sig[si - 2]];
-        const std::string &bt = before.text;
-        if (isDeclTypeTok(bt) || bt == "typedef" || bt == "*" || bt == "." ||
-            bt == "->")
-          continue; // declarator or struct field, not a pointer variable
-      }
-      add(si - 1);
       continue;
     }
   }
@@ -9620,25 +6260,6 @@ static bool lowerVariableLengthArrays(
     size_t lb = ts.nextSig(i);
     if (!ts.isPunct(lb, "["))
       continue;
-    // Issue #937: a function-scope C11 variably-modified typedef
-    // (`typedef int Vec[n];`) declares a type alias, not storage. Lowering it
-    // as an initialized pointer variable keeps the `typedef` specifier and
-    // emits invalid C (`typedef int *Vec = cplus_alloc_array(...)`). Leave the
-    // declaration to the backend, which handles C11 VLA typedefs natively.
-    bool isTypedefDecl = false;
-    for (size_t k = i; k > 0;) {
-      size_t p = ts.prevSig(k);
-      if (p == kNPos || ts.isPunct(p, ";") || ts.isPunct(p, "{") ||
-          ts.isPunct(p, "}"))
-        break;
-      if (ts.isIdent(p, "typedef")) {
-        isTypedefDecl = true;
-        break;
-      }
-      k = p;
-    }
-    if (isTypedefDecl)
-      continue;
     size_t rb = ts.matchBracket(lb);
     if (rb == kNPos || rb == ts.nextSig(lb))
       continue;
@@ -9828,60 +6449,6 @@ static void scopeExtent(const TokenStream &ts, size_t pos, AliasExtent &extent) 
   enclosingBlock(ts, pos, &extent.scopeBegin, &extent.scopeEnd);
 }
 
-using AliasFactMap = std::map<std::string, std::vector<AliasExtent>>;
-
-/// Latest extent for `name` visible at token `pos`.  An assignment rebinding
-/// a pointer (`p = realloc_result;`) is stored with its scope starting at the
-/// statement end, so it never drives a bounds check on an earlier subscript
-/// whose extent comes from the earlier declaration (issue #970).
-static const AliasExtent *latestAliasExtent(const AliasFactMap &facts,
-                                            const std::string &name,
-                                            size_t pos) {
-  auto it = facts.find(name);
-  if (it == facts.end())
-    return nullptr;
-  auto rank = [](const AliasExtent &e) -> size_t {
-    return e.scopeBegin == kNPos ? 0 : e.scopeBegin + 1;
-  };
-  const AliasExtent *best = nullptr;
-  for (const AliasExtent &e : it->second) {
-    if (!extentInScope(e, pos))
-      continue;
-    if (best == nullptr || rank(e) >= rank(*best))
-      best = &e;
-  }
-  return best;
-}
-
-/// Full array shape of one declaration: element counts from the outermost
-/// dimension inward (`int m[2][3][4]` -> {"2", "3", "4"}).  Subscripts past
-/// the second dimension and interior-element pointers need every dimension,
-/// not just the first two extents.
-struct AliasShape {
-  std::vector<std::string> dims;
-  size_t scopeBegin = kNPos;
-  size_t scopeEnd = kNPos;
-};
-
-/// Innermost declaration shape for `name` visible at `pos`.
-static const AliasShape *findAliasShape(
-    const std::map<std::string, std::vector<AliasShape>> &shapes,
-    const std::string &name, size_t pos) {
-  auto it = shapes.find(name);
-  if (it == shapes.end())
-    return nullptr;
-  const AliasShape *found = nullptr;
-  for (const AliasShape &shape : it->second)
-    if (shape.scopeBegin == kNPos ||
-        (pos >= shape.scopeBegin && pos <= shape.scopeEnd))
-      found = &shape;
-  return found;
-}
-
-static void scopeShape(const TokenStream &ts, size_t pos, AliasShape &shape) {
-  enclosingBlock(ts, pos, &shape.scopeBegin, &shape.scopeEnd);
-}
-
 /// Innermost row extent for `name` visible at `pos`.  Rows are keyed by name
 /// but a name can be declared many times, so every declaration is kept with
 /// its scope and the lookup picks the latest one that contains `pos`
@@ -10000,225 +6567,12 @@ static std::string allocCount(const std::string &countText,
   return c;
 }
 
-/// Extent of a C11 compound-literal array at `lp`:
-/// `(int[]){ 10, 20, 30 }` or `(int[4]){ 1 }`.  `closeBrace` receives the
-/// matching `}` so callers can recognise trailing pointer arithmetic.
-static bool compoundLiteralArrayExtent(const std::vector<Token> &toks,
-                                       const TokenStream &ts, size_t lp,
-                                       size_t limit, size_t *extent,
-                                       size_t *closeBrace) {
-  if (lp >= toks.size() || !ts.isPunct(lp, "("))
-    return false;
-  size_t rp = ts.matchParen(lp);
-  if (rp == kNPos || rp >= limit)
-    return false;
-  size_t lb = kNPos, rb = kNPos;
-  for (size_t k = lp + 1; k < rp; ++k) {
-    if (ts.isPunct(k, "[")) {
-      size_t r = ts.matchBracket(k);
-      if (r != kNPos && r < rp) {
-        lb = k;
-        rb = r;
-      }
-      break;
-    }
-  }
-  if (lb == kNPos || rb == kNPos)
-    return false;
-  size_t brace = ts.nextSig(rp);
-  if (brace >= limit || !ts.isPunct(brace, "{"))
-    return false;
-  size_t cb = ts.matchBrace(brace);
-  if (cb == kNPos || cb <= brace)
-    return false;
-  *closeBrace = cb;
-  std::vector<size_t> sig;
-  sig.reserve(toks.size());
-  for (size_t k = 0; k < toks.size(); ++k)
-    if (!ts.isTrivia(k) && toks[k].kind != TokKind::EndOfFile)
-      sig.push_back(k);
-  auto sigPos = [&](size_t tok) -> size_t {
-    auto it = std::lower_bound(sig.begin(), sig.end(), tok);
-    return it != sig.end() && *it == tok
-               ? static_cast<size_t>(it - sig.begin())
-               : kNPos;
-  };
-  if (ts.nextSig(lb) != rb) {
-    size_t folded = 0;
-    if (!evalArrayExtentTokens(toks, sig, sigPos(ts.nextSig(lb)), sigPos(rb),
-                               &folded) ||
-        folded == 0)
-      return false;
-    *extent = folded;
-    return true;
-  }
-  size_t count = inferBraceInitExtentSig(toks, sig, sigPos(brace), sigPos(cb));
-  if (count == 0)
-    return false;
-  *extent = count;
-  return true;
-}
-
-static void trimSigRange(const TokenStream &ts, size_t &from, size_t &end) {
-  while (from < end && ts.isTrivia(from))
-    ++from;
-  while (end > from && ts.isTrivia(end - 1))
-    --end;
-}
-
-/// Strip parentheses that wrap the whole token range so `((int[]){...})`
-/// resolves to the compound literal inside.
-static void stripOuterParens(const TokenStream &ts, size_t &from, size_t &end) {
-  for (;;) {
-    trimSigRange(ts, from, end);
-    if (from + 1 >= end || !ts.isPunct(from, "("))
-      return;
-    size_t rp = ts.matchParen(from);
-    if (rp == kNPos)
-      return;
-    size_t last = ts.prevSig(end);
-    if (last == kNPos || rp != last)
-      return;
-    from = ts.nextSig(from);
-    end = rp;
-  }
-}
-
-/// One additive term of a pointer expression derived from a compound literal:
-/// the literal itself (possibly parenthesized) or `&literal[K]`.
-static bool compoundLiteralTermExtent(const std::vector<Token> &toks,
-                                      const TokenStream &ts, size_t from,
-                                      size_t end, size_t *extent,
-                                      long long *extraOffset) {
-  stripOuterParens(ts, from, end);
-  if (from >= end)
-    return false;
-  *extraOffset = 0;
-  size_t close = kNPos;
-  if (ts.isPunct(from, "&")) {
-    size_t litFrom = ts.nextSig(from);
-    if (litFrom >= end ||
-        !compoundLiteralArrayExtent(toks, ts, litFrom, end, extent, &close))
-      return false;
-    size_t after = ts.nextSig(close);
-    if (after < end) {
-      if (!ts.isPunct(after, "["))
-        return false;
-      size_t rb = ts.matchBracket(after);
-      if (rb == kNPos || rb >= end)
-        return false;
-      size_t v = ts.nextSig(after);
-      if (v >= rb || toks[v].kind != TokKind::Number)
-        return false;
-      char *ep = nullptr;
-      long long idx = strtoll(toks[v].text.c_str(), &ep, 0);
-      if (!ep || *ep != '\0')
-        return false;
-      *extraOffset = idx;
-    }
-    return true;
-  }
-  if (!compoundLiteralArrayExtent(toks, ts, from, end, extent, &close))
-    return false;
-  if (ts.nextSig(close) < end)
-    return false;
-  return true;
-}
-
-/// Extent remaining from a pointer expression initialised from a compound
-/// literal array (issue #939): sums additive constant offsets on either side
-/// (`lit + 1 + 1`, `1 + lit`, `lit - 2`) and handles `&lit[K]` plus
-/// parenthesized literals.
-static bool compoundLiteralPointerExtent(const std::vector<Token> &toks,
-                                         const TokenStream &ts, size_t from,
-                                         size_t end, long long *remaining) {
-  size_t f = from, e = end;
-  trimSigRange(ts, f, e);
-  if (f >= e)
-    return false;
-  stripOuterParens(ts, f, e);
-  if (f >= e)
-    return false;
-  std::vector<std::pair<int, std::pair<size_t, size_t>>> terms;
-  int paren = 0, bracket = 0, brace = 0;
-  int sign = 1;
-  size_t termStart = kNPos;
-  auto flush = [&](size_t stop) {
-    if (termStart != kNPos && termStart < stop)
-      terms.push_back({sign, {termStart, stop}});
-    termStart = kNPos;
-    sign = 1;
-  };
-  for (size_t k = f; k < e; ++k) {
-    if (ts.isTrivia(k))
-      continue;
-    if (ts.isPunct(k, "(")) ++paren;
-    else if (ts.isPunct(k, ")")) { if (paren > 0) --paren; }
-    else if (ts.isPunct(k, "[")) ++bracket;
-    else if (ts.isPunct(k, "]")) { if (bracket > 0) --bracket; }
-    else if (ts.isPunct(k, "{")) ++brace;
-    else if (ts.isPunct(k, "}")) { if (brace > 0) --brace; }
-    if (paren == 0 && bracket == 0 && brace == 0 &&
-        (ts.isPunct(k, "+") || ts.isPunct(k, "-"))) {
-      if (termStart == kNPos) {
-        sign *= ts.isPunct(k, "-") ? -1 : 1;
-        continue;
-      }
-      flush(k);
-      sign = ts.isPunct(k, "-") ? -1 : 1;
-      continue;
-    }
-    if (termStart == kNPos)
-      termStart = k;
-  }
-  flush(e);
-  if (terms.empty())
-    return false;
-  long long totalOffset = 0;
-  size_t extent = 0;
-  bool found = false;
-  for (const auto &term : terms) {
-    size_t tf = term.second.first, te = term.second.second;
-    trimSigRange(ts, tf, te);
-    if (tf >= te)
-      continue;
-    size_t sf = tf, se = te;
-    stripOuterParens(ts, sf, se);
-    if (sf < se && toks[sf].kind == TokKind::Number &&
-        ts.nextSig(sf) >= se) {
-      char *ep = nullptr;
-      long long v = strtoll(toks[sf].text.c_str(), &ep, 0);
-      if (!ep || *ep != '\0')
-        return false;
-      totalOffset += term.first * v;
-      continue;
-    }
-    size_t ext = 0;
-    long long extra = 0;
-    if (!compoundLiteralTermExtent(toks, ts, tf, te, &ext, &extra))
-      return false;
-    if (found)
-      return false;
-    extent = ext;
-    found = true;
-    totalOffset += term.first * extra;
-  }
-  if (!found)
-    return false;
-  long long rem = static_cast<long long>(extent) - totalOffset;
-  if (rem < 0)
-    rem = 0;
-  *remaining = rem;
-  return true;
-}
-
 static bool resolveAliasExtent(
     const std::string &src, const std::vector<Token> &toks,
     const TokenStream &ts, size_t from, size_t end, size_t sitePos,
-    const AliasFactMap &facts,
+    const std::map<std::string, AliasExtent> &facts,
     const std::map<std::string, AliasExtent> &members,
     const std::map<std::string, std::vector<AliasExtent>> &rows,
-    const std::map<std::string, std::vector<AliasShape>> &shapes,
     const std::map<std::string, std::string> &ptrAlias, AliasExtent &out) {
   if (from >= end || from >= toks.size())
     return false;
@@ -10241,70 +6595,24 @@ static bool resolveAliasExtent(
 
   bool found = false;
   if (ts.isPunct(from, "&")) {
-    size_t nm = ts.nextSig(from);
-    // `int *p = &m[0][0]`: pointer to an interior element of a fixed array.
-    // The remaining extent is total elements minus the constant element
-    // offset, so a dynamic subscript past the end of the object is caught.
-    if (nm < end && toks[nm].kind == TokKind::Identifier) {
-      const AliasShape *shape = findAliasShape(shapes, toks[nm].text, sitePos);
-      size_t lb = ts.nextSig(nm);
-      if (shape && lb < end && ts.isPunct(lb, "[")) {
-        std::vector<long long> dims;
-        bool numeric = true;
-        for (const std::string &d : shape->dims) {
-          char *ep = nullptr;
-          long long dv = strtoll(d.c_str(), &ep, 0);
-          if (!ep || *ep != '\0' || dv <= 0) { numeric = false; break; }
-          dims.push_back(dv);
-        }
-        std::vector<long long> idx;
-        size_t cur = lb;
-        bool ok = numeric;
-        while (ok && cur < end && ts.isPunct(cur, "[")) {
-          size_t rb = ts.matchBracket(cur);
-          size_t v = ts.nextSig(cur);
-          if (rb == kNPos || rb > end || v >= rb ||
-              toks[v].kind != TokKind::Number || ts.nextSig(v) != rb) {
-            ok = false;
-            break;
-          }
-          char *ep = nullptr;
-          long long n = strtoll(toks[v].text.c_str(), &ep, 0);
-          if (!ep || *ep != '\0') { ok = false; break; }
-          idx.push_back(n);
-          cur = ts.nextSig(rb);
-        }
-        if (ok && cur >= end && idx.size() == dims.size()) {
-          long long total = 1, offset = 0;
-          for (size_t k = 0; k < dims.size(); ++k) {
-            total *= dims[k];
-            offset = offset * dims[k] + idx[k];
-          }
-          long long remaining = total - offset;
-          if (remaining > 0) {
-            out = AliasExtent{std::to_string(remaining),
-                              toks[nm].text + "[]"};
-            found = true;
-          }
-        }
-      }
-    }
     // `int **q = &p` : dereferencing q yields p's extent.
-    if (!found && nm < end && toks[nm].kind == TokKind::Identifier &&
+    size_t nm = ts.nextSig(from);
+    if (nm < end && toks[nm].kind == TokKind::Identifier &&
         ts.nextSig(nm) >= end) {
       auto a = ptrAlias.find(toks[nm].text);
       if (a != ptrAlias.end()) {
-        if (const AliasExtent *f =
-                latestAliasExtent(facts, a->second, sitePos)) {
-          out = *f; found = true;
+        auto f = facts.find(a->second);
+        if (f != facts.end() && extentInScope(f->second, sitePos)) {
+          out = f->second; found = true;
         }
       }
     }
   } else if (toks[from].kind == TokKind::Identifier) {
     const std::string name = toks[from].text;
     if (ts.prevSig(end) == from) { // exactly one significant token
-      if (const AliasExtent *f = latestAliasExtent(facts, name, sitePos)) {
-        out = *f; found = true;
+      auto f = facts.find(name);
+      if (f != facts.end() && extentInScope(f->second, sitePos)) {
+        out = f->second; found = true;
       }
     }
     if (!found) {
@@ -10319,7 +6627,7 @@ static bool resolveAliasExtent(
     }
     if (!found) {
       // Member access `s.a` / `s->a` / `o.in.x`.
-      size_t id = ts.prevSig(end);
+      size_t id = ts.prevSig(end - 1);
       if (id != kNPos && toks[id].kind == TokKind::Identifier) {
         size_t dot = ts.prevSig(id);
         if (dot != kNPos && (ts.isPunct(dot, ".") || ts.isPunct(dot, "->"))) {
@@ -10355,16 +6663,47 @@ static void collectAliasBoundsSites(
     if (!isTriviaTok(toks[i]) && toks[i].kind != TokKind::EndOfFile)
       sig.push_back(i);
 
-  AliasFactMap facts;
-  std::map<std::string, AliasExtent> members;
+  std::map<std::string, AliasExtent> facts, members;
   std::map<std::string, std::vector<AliasExtent>> rows;
-  std::map<std::string, std::vector<AliasShape>> shapes;
   std::map<std::string, std::string> ptrAlias;
-  std::map<std::string, std::vector<std::string>> typedefDims;
+  std::map<std::string, std::string> typedefCounts;
   std::set<std::string> countParams = {"n", "N", "count", "cnt", "len",
                                        "length", "size", "num"};
 
-  // Typedef arrays: `typedef int I4[4]; typedef int Mat[2][3];`
+  // Fixed-size and member array declarations.
+  for (size_t si = 1; si < sig.size(); ++si) {
+    if (!ts.isPunct(sig[si], "["))
+      continue;
+    size_t prev = ts.prevSig(sig[si]);
+    if (prev == kNPos || toks[prev].kind != TokKind::Identifier)
+      continue;
+    if (!inDeclarationContext(ts, prev))
+      continue;
+    size_t rb = ts.matchBracket(sig[si]);
+    if (rb == kNPos || rb == ts.nextSig(sig[si]))
+      continue;
+    const std::string count = sliceAlias(src, toks, ts.nextSig(sig[si]), rb);
+    if (count.empty())
+      continue;
+    const std::string name = toks[prev].text;
+    AliasExtent e{count, name};
+    scopeExtent(ts, sig[si], e);
+    facts[name] = e;
+    members[name] = e;
+    // `int m[2][3]` : m[i] is a row of 3 elements.
+    size_t rb2 = ts.nextSig(rb);
+    if (rb2 < toks.size() && ts.isPunct(rb2, "[")) {
+      size_t close2 = ts.matchBracket(rb2);
+      if (close2 != kNPos && close2 > rb2) {
+        AliasExtent rowExtent{sliceAlias(src, toks, ts.nextSig(rb2), close2),
+                              name + "[]"};
+        scopeExtent(ts, sig[si], rowExtent);
+        rows[name].push_back(std::move(rowExtent));
+      }
+    }
+  }
+
+  // Typedef arrays: `typedef int I4[4]; I4 a;`
   for (size_t si = 0; si + 1 < sig.size(); ++si) {
     if (!ts.isIdent(sig[si], "typedef"))
       continue;
@@ -10374,124 +6713,18 @@ static void collectAliasBoundsSites(
       size_t lb = ts.nextSig(sig[k]);
       if (lb >= toks.size() || !ts.isPunct(lb, "["))
         continue;
-      std::vector<std::string> dims;
-      size_t cur = lb;
-      while (cur < toks.size() && ts.isPunct(cur, "[")) {
-        size_t rb = ts.matchBracket(cur);
-        if (rb == kNPos || rb == ts.nextSig(cur))
-          break;
-        const std::string count =
-            sliceAlias(src, toks, ts.nextSig(cur), rb);
-        if (count.empty())
-          break;
-        dims.push_back(count);
-        cur = ts.nextSig(rb);
-      }
-      if (!dims.empty())
-        typedefDims[toks[sig[k]].text] = std::move(dims);
+      size_t rb = ts.matchBracket(lb);
+      if (rb == kNPos || rb == ts.nextSig(lb))
+        continue;
+      typedefCounts[toks[sig[k]].text] =
+          sliceAlias(src, toks, ts.nextSig(lb), rb);
       break;
     }
   }
 
-  // Fixed-size, multidimensional and member array declarations.  Every
-  // dimension is recorded so subscripts past the second (`m[0][0][j]`) and
-  // interior element pointers (`&m[0][0]`) can be guarded (issue #1020).
-  for (size_t si = 1; si < sig.size(); ++si) {
-    const size_t nameIdx = sig[si];
-    if (toks[nameIdx].kind != TokKind::Identifier)
-      continue;
-    size_t beforeName = ts.prevSig(nameIdx);
-    bool typedefPrefix =
-        beforeName != kNPos && toks[beforeName].kind == TokKind::Identifier &&
-        typedefDims.count(toks[beforeName].text) != 0;
-    size_t lb = ts.nextSig(nameIdx);
-    bool ownBrackets = lb < toks.size() && ts.isPunct(lb, "[");
-    if (!ownBrackets) {
-      if (!typedefPrefix)
-        continue;
-      // `Row m;` / `Row m = ...`: a function definition (`Row f(`) or other
-      // expression is not an array object declaration.
-      if (!ts.isPunct(lb, ";") && !ts.isPunct(lb, "=") &&
-          !ts.isPunct(lb, ","))
-        continue;
-    } else if (!typedefPrefix && !inDeclarationContext(ts, nameIdx)) {
-      continue;
-    }
-    std::vector<std::string> dims;
-    size_t cur = ownBrackets ? lb : kNPos;
-    while (cur != kNPos && cur < toks.size() && ts.isPunct(cur, "[")) {
-      size_t rb = ts.matchBracket(cur);
-      if (rb == kNPos || rb == ts.nextSig(cur))
-        break;
-      const std::string count = sliceAlias(src, toks, ts.nextSig(cur), rb);
-      if (count.empty())
-        break;
-      dims.push_back(count);
-      size_t next = ts.nextSig(rb);
-      cur = next < toks.size() && ts.isPunct(next, "[") ? next : kNPos;
-    }
-    if (typedefPrefix) {
-      const std::vector<std::string> &inner =
-          typedefDims[toks[beforeName].text];
-      dims.insert(dims.end(), inner.begin(), inner.end());
-    }
-    if (dims.empty())
-      continue;
-    const std::string name = toks[nameIdx].text;
-    AliasExtent e{dims.front(), name};
-    scopeExtent(ts, nameIdx, e);
-    facts[name].push_back(e);
-    members[name] = e;
-    AliasShape shape{dims, kNPos, kNPos};
-    scopeShape(ts, nameIdx, shape);
-    shapes[name].push_back(shape);
-    // `int m[2][3]` : m[i] is a row of 3 elements.
-    if (dims.size() >= 2) {
-      AliasExtent rowExtent{dims[1], name + "[]"};
-      scopeExtent(ts, nameIdx, rowExtent);
-      rows[name].push_back(std::move(rowExtent));
-    }
-  }
-
-  // Pointer-to-row declarators `int (*r)[3]` / `int (*r)[2][3]`.  The inner
-  // dimensions bound `r[i][j]`; the outer count is filled from the
-  // initialising array in the assignment pass below.
-  for (size_t si = 1; si + 1 < sig.size(); ++si) {
-    if (toks[sig[si]].kind != TokKind::Identifier)
-      continue;
-    if (!ts.isPunct(sig[si - 1], "*") || !ts.isPunct(sig[si + 1], ")"))
-      continue;
-    size_t lp = ts.prevSig(sig[si - 1]);
-    if (lp == kNPos || !ts.isPunct(lp, "("))
-      continue;
-    if (!inDeclarationContext(ts, lp))
-      continue;
-    size_t after = ts.nextSig(sig[si + 1]);
-    if (after >= toks.size() || !ts.isPunct(after, "["))
-      continue;
-    std::vector<std::string> dims{std::string()};
-    size_t cur = after;
-    while (cur < toks.size() && ts.isPunct(cur, "[")) {
-      size_t rb = ts.matchBracket(cur);
-      if (rb == kNPos || rb == ts.nextSig(cur))
-        break;
-      const std::string count = sliceAlias(src, toks, ts.nextSig(cur), rb);
-      if (count.empty())
-        break;
-      dims.push_back(count);
-      size_t next = ts.nextSig(rb);
-      cur = next < toks.size() && ts.isPunct(next, "[") ? next : kNPos;
-    }
-    if (dims.size() < 2)
-      continue;
-    AliasShape shape{dims, kNPos, kNPos};
-    scopeShape(ts, sig[si], shape);
-    shapes[toks[sig[si]].text].push_back(shape);
-  }
-
   // VLAs are lowered to cplus_alloc_array with a bound count temporary.
   for (const auto &v : vlaCounts)
-    facts[v.first].push_back(AliasExtent{v.second, v.first});
+    facts[v.first] = AliasExtent{v.second, v.first};
 
   // Assignments and allocation calls.
   for (size_t si = 0; si < sig.size(); ++si) {
@@ -10499,45 +6732,17 @@ static void collectAliasBoundsSites(
     if (!ts.isPunct(eq, "="))
       continue;
     size_t lhs = ts.prevSig(eq);
-    if (lhs == kNPos)
+    if (lhs == kNPos || toks[lhs].kind != TokKind::Identifier)
       continue;
     // Pointer-to-array declarator `int (*row)[3] = m`.
     if (ts.isPunct(lhs, "]")) {
-      size_t d = 0, open = kNPos;
-      for (size_t k = lhs + 1; k > 0; --k) {
-        if (ts.isPunct(k - 1, "]")) ++d;
-        else if (ts.isPunct(k - 1, "[")) {
-          if (--d == 0) { open = k - 1; break; }
-        }
+      size_t k = lhs, star = ts.prevSig(k);
+      while (star != kNPos && !ts.isPunct(star, "*")) {
+        k = star;
+        star = ts.prevSig(k);
       }
-      if (open != kNPos) {
-        size_t before = ts.prevSig(open);
-        if (before != kNPos && ts.isPunct(before, ")")) {
-          size_t pd = 0, popen = kNPos;
-          for (size_t k = before + 1; k > 0; --k) {
-            if (ts.isPunct(k - 1, ")")) ++pd;
-            else if (ts.isPunct(k - 1, "(")) {
-              if (--pd == 0) { popen = k - 1; break; }
-            }
-          }
-          if (popen != kNPos) {
-            size_t id = ts.nextSig(popen);
-            if (ts.isPunct(id, "*"))
-              id = ts.nextSig(id);
-            if (id < before && toks[id].kind == TokKind::Identifier &&
-                ts.nextSig(id) == before)
-              lhs = id;
-          }
-        } else {
-          size_t k = open, star = ts.prevSig(k);
-          while (star != kNPos && !ts.isPunct(star, "*")) {
-            k = star;
-            star = ts.prevSig(k);
-          }
-          if (star != kNPos && toks[k].kind == TokKind::Identifier)
-            lhs = k;
-        }
-      }
+      if (star != kNPos && toks[k].kind == TokKind::Identifier)
+        lhs = k;
     }
     if (toks[lhs].kind != TokKind::Identifier)
       continue;
@@ -10550,41 +6755,11 @@ static void collectAliasBoundsSites(
     if (rhs >= rend)
       continue;
 
-    // A rebind (`p = r;`) takes effect only after its statement.  Recording
-    // it with block-start scope let it drive subscripts on `p` that appear
-    // earlier in the block, emitting a check that names `r` before `r` is
-    // declared (issue #970).
-    auto recordFact = [&](AliasExtent e) {
-      if (inDeclarationContext(ts, lhs)) {
-        scopeExtent(ts, lhs, e);
-      } else {
-        enclosingBlock(ts, lhs, &e.scopeBegin, &e.scopeEnd);
-        e.scopeBegin = semi;
-      }
-      facts[name].push_back(std::move(e));
-    };
-
     AliasExtent ext;
-    // Pointer initialised from a compound literal array (issue #939):
-    // `int *p = (int[]){ 10, 20, 30 };`, parenthesized/already-offset forms,
-    // `&(int[]){...}[K]` and leading `1 + (int[]){...}`.
-    long long clRemaining = 0;
-    if (compoundLiteralPointerExtent(toks, ts, rhs, rend, &clRemaining)) {
-      recordFact(AliasExtent{std::to_string(clRemaining), name});
-      continue;
-    }
     if (resolveAliasExtent(src, toks, ts, rhs, rend, rhs, facts, members, rows,
-                           shapes, ptrAlias, ext)) {
-      // `int (*r)[3] = m`: the outer count is the source array's first
-      // dimension, so `r[i]` is bounded like `m[i]`.
-      auto sh = shapes.find(name);
-      if (sh != shapes.end())
-        for (AliasShape &shape : sh->second)
-          if (!shape.dims.empty() && shape.dims[0].empty() &&
-              (shape.scopeBegin == kNPos ||
-               (rhs >= shape.scopeBegin && rhs <= shape.scopeEnd)))
-            shape.dims[0] = ext.count;
-      recordFact(ext);
+                           ptrAlias, ext)) {
+      scopeExtent(ts, lhs, ext);
+      facts[name] = ext;
       continue;
     }
     // `&p` pointer alias.
@@ -10597,9 +6772,11 @@ static void collectAliasBoundsSites(
     // Typedef array declarator `I4 a = ...`.
     size_t before = ts.prevSig(lhs);
     if (before != kNPos && toks[before].kind == TokKind::Identifier) {
-      auto td = typedefDims.find(toks[before].text);
-      if (td != typedefDims.end() && !td->second.empty()) {
-        recordFact(AliasExtent{td->second.front(), name});
+      auto td = typedefCounts.find(toks[before].text);
+      if (td != typedefCounts.end()) {
+        AliasExtent e{td->second, name};
+        scopeExtent(ts, lhs, e);
+        facts[name] = e;
       }
     }
     // Allocation helpers.
@@ -10631,7 +6808,9 @@ static void collectAliasBoundsSites(
             a1.empty() ? a0 : ("((size_t)(" + a0 + ") * (size_t)(" + a1 + "))");
         const std::string c = allocCount(bytesExpr, name, false);
         if (!c.empty()) {
-          recordFact(AliasExtent{c, name});
+          AliasExtent e{c, name};
+          scopeExtent(ts, lhs, e);
+          facts[name] = e;
         }
         break;
       }
@@ -10653,7 +6832,9 @@ static void collectAliasBoundsSites(
       const std::string c = allocCount(sliceAlias(src, toks, ar.first, ar.second),
                                        name, hasSizeof);
       if (!c.empty()) {
-        recordFact(AliasExtent{c, name});
+        AliasExtent e{c, name};
+        scopeExtent(ts, lhs, e);
+        facts[name] = e;
       }
       break;
     }
@@ -10684,14 +6865,10 @@ static void collectAliasBoundsSites(
     if (name.empty())
       continue;
     auto f = facts.find(name);
-    if (f != facts.end()) {
-      const AliasExtent *cur = latestAliasExtent(facts, name, i);
-      if (cur != nullptr) {
-        AliasExtent &e = f->second[static_cast<size_t>(cur - f->second.data())];
-        e.count = "((" + e.count + ")" + (k >= 0 ? " - " : " + ") +
-                  std::to_string(k >= 0 ? k : -k) + ")";
-      }
-    }
+    if (f != facts.end())
+      f->second.count = "((" + f->second.count + ")" +
+                        (k >= 0 ? " - " : " + ") +
+                        std::to_string(k >= 0 ? k : -k) + ")";
   }
 
   // Call-site argument propagation: `sum(a, n)` gives parameter `p` the
@@ -10744,7 +6921,7 @@ static void collectAliasBoundsSites(
           // same-named pointers elsewhere in the TU.
           e.scopeBegin = after;
           e.scopeEnd = ts.matchBrace(after);
-          facts[pn].push_back(e);
+          facts[pn] = e;
           break;
         }
     }
@@ -10771,9 +6948,9 @@ static void collectAliasBoundsSites(
           continue;
         AliasExtent ext;
         if (resolveAliasExtent(src, toks, ts, ar.first, ar.second, ar.first,
-                               facts, members, rows, shapes, ptrAlias, ext)) {
+                               facts, members, rows, ptrAlias, ext)) {
           scopeExtent(ts, ar.first, ext);
-          facts[p.second[a]].push_back(ext);
+          facts[p.second[a]] = ext;
         } else if (guessed.count(p.second[a]) != 0) {
           facts.erase(p.second[a]);
           guessed.erase(p.second[a]);
@@ -10814,44 +6991,27 @@ static void collectAliasBoundsSites(
       // Declaration bracket: skip.
       if (inDeclarationContext(ts, prev))
         continue;
-      // `m[0][j]`, `m[0][0][j]`, `r[1][j]`: walk back over the enclosing
-      // subscript groups to the array or pointer-to-row base and use the
-      // extent of the matching dimension (issue #1020).
-      if (ts.isPunct(prev, "]") || toks[prev].kind == TokKind::Identifier) {
-        size_t depth = 0;
-        size_t base = prev;
-        bool ok = true;
-        while (ts.isPunct(base, "]")) {
-          size_t d = 0, open = kNPos;
-          for (size_t k = base + 1; k > 0; --k) {
-            if (ts.isPunct(k - 1, "]")) ++d;
-            else if (ts.isPunct(k - 1, "[")) {
-              if (--d == 0) { open = k - 1; break; }
-            }
+      // `row[1][i]`: second subscript uses the row extent.
+      if (ts.isPunct(prev, "]")) {
+        size_t depth = 0, k = prev + 1;
+        size_t open = kNPos;
+        for (; k > 0; --k) {
+          if (ts.isPunct(k - 1, "]")) ++depth;
+          else if (ts.isPunct(k - 1, "[")) {
+            if (--depth == 0) { open = k - 1; break; }
           }
-          if (open == kNPos) { ok = false; break; }
-          ++depth;
-          base = ts.prevSig(open);
-          if (base == kNPos) { ok = false; break; }
         }
-        if (ok && toks[base].kind == TokKind::Identifier) {
+        if (open != kNPos) {
+          size_t base = ts.prevSig(open);
           // A multi-dimensional DECLARATOR (`static int grid[H][W]`,
           // `int board[N][M]`) is not a subscript access. Guarding W here
           // turns a fixed file-scope array into a VLA and breaks compilation.
-          if (depth > 0 && hasDeclarationPrefix(ts, base))
+          if (base != kNPos && hasDeclarationPrefix(ts, base))
             continue;
-          const std::string &bname = toks[base].text;
-          if (const AliasShape *shape = findAliasShape(shapes, bname, i)) {
-            if (depth < shape->dims.size() && !shape->dims[depth].empty()) {
-              ext.count = shape->dims[depth];
-              ext.name = bname;
-              for (size_t d = 0; d < depth; ++d)
-                ext.name += "[]";
-            }
-          }
-          if (ext.count.empty() && depth == 0) {
-            if (const AliasExtent *f = latestAliasExtent(facts, bname, i))
-              ext = *f;
+          if (base != kNPos && toks[base].kind == TokKind::Identifier) {
+            if (const AliasExtent *row =
+                    findRowExtent(rows, toks[base].text, i))
+              ext = *row;
           }
         }
       } else if (ts.isPunct(prev, ")")) {
@@ -10870,14 +7030,16 @@ static void collectAliasBoundsSites(
               toks[id].kind == TokKind::Identifier && ts.nextSig(id) >= prev) {
             auto a = ptrAlias.find(toks[id].text);
             if (a != ptrAlias.end()) {
-              if (const AliasExtent *f = latestAliasExtent(facts, a->second, i))
-                ext = *f;
+              auto f = facts.find(a->second);
+              if (f != facts.end() && extentInScope(f->second, i))
+                ext = f->second;
             }
           }
         }
       } else if (toks[prev].kind == TokKind::Identifier) {
-        if (const AliasExtent *f = latestAliasExtent(facts, toks[prev].text, i))
-          ext = *f;
+        auto f = facts.find(toks[prev].text);
+        if (f != facts.end() && extentInScope(f->second, i))
+          ext = f->second;
       }
       if (!ext.count.empty())
         addSite(toks[first].offset, toks[close].offset, ext);
@@ -10892,8 +7054,8 @@ static void collectAliasBoundsSites(
     size_t id = ts.nextSig(lp);
     if (id >= toks.size() || toks[id].kind != TokKind::Identifier)
       continue;
-    const AliasExtent *fact = latestAliasExtent(facts, toks[id].text, i);
-    if (fact == nullptr)
+    auto f = facts.find(toks[id].text);
+    if (f == facts.end() || !extentInScope(f->second, i))
       continue;
     size_t op = ts.nextSig(id);
     if (op >= toks.size() || (!ts.isPunct(op, "+") && !ts.isPunct(op, "-")))
@@ -10901,68 +7063,10 @@ static void collectAliasBoundsSites(
     size_t idx = ts.nextSig(op), rp = ts.nextSig(idx);
     if (rp >= toks.size() || !ts.isPunct(rp, ")"))
       continue;
-    AliasExtent ext = *fact;
+    AliasExtent ext = f->second;
     if (ts.isPunct(op, "-"))
       ext.name += " (negative)";
     addSite(toks[idx].offset, toks[rp].offset, ext);
-  }
-  // C11 compound literal array: `(int[]){ 10, 20, 30 }[i]` (issue #939).
-  // The literal's extent is known here, so a dynamic index gets the same
-  // runtime bounds check as a named array with the same length.
-  for (size_t si = 0; si < sig.size(); ++si) {
-    if (!ts.isPunct(sig[si], "("))
-      continue;
-    size_t rp = ts.matchParen(sig[si]);
-    if (rp == kNPos)
-      continue;
-    size_t brace = ts.nextSig(rp);
-    if (brace >= toks.size() || !ts.isPunct(brace, "{"))
-      continue;
-    size_t lb = kNPos, rb = kNPos;
-    for (size_t k = sig[si] + 1; k < rp; ++k) {
-      if (ts.isPunct(k, "[")) {
-        size_t r = ts.matchBracket(k);
-        if (r != kNPos && r <= rp) { lb = k; rb = r; }
-        break;
-      }
-    }
-    if (lb == kNPos || rb == kNPos)
-      continue;
-    size_t closeBrace = ts.matchBrace(brace);
-    if (closeBrace == kNPos)
-      continue;
-    size_t sub = ts.nextSig(closeBrace);
-    if (sub >= toks.size() || !ts.isPunct(sub, "["))
-      continue;
-    size_t subClose = ts.matchBracket(sub);
-    if (subClose == kNPos || subClose == ts.nextSig(sub))
-      continue;
-    size_t first = ts.nextSig(sub);
-    if (first >= subClose)
-      continue;
-    if (toks[first].kind == TokKind::Number && ts.nextSig(first) >= subClose)
-      continue; // constant index: static checker diagnoses it
-    size_t extent = 0;
-    if (ts.nextSig(lb) != rb) {
-      size_t lbPos =
-          std::lower_bound(sig.begin(), sig.end(), lb) - sig.begin();
-      size_t rbPos =
-          std::lower_bound(sig.begin(), sig.end(), rb) - sig.begin();
-      size_t folded = 0;
-      if (!evalArrayExtentTokens(toks, sig, lbPos + 1, rbPos, &folded))
-        continue;
-      extent = folded;
-    } else {
-      size_t bracePos =
-          std::lower_bound(sig.begin(), sig.end(), brace) - sig.begin();
-      size_t closePos =
-          std::lower_bound(sig.begin(), sig.end(), closeBrace) - sig.begin();
-      extent = inferBraceInitExtentSig(toks, sig, bracePos, closePos);
-    }
-    if (extent == 0)
-      continue;
-    AliasExtent ext{std::to_string(extent), "compound literal"};
-    addSite(toks[first].offset, toks[subClose].offset, ext);
   }
 }
 
@@ -11418,308 +7522,6 @@ static size_t enclosingFunctionEnd(const TokenStream &ts, size_t at) {
   return ts.size();
 }
 
-/// Start token index of the function body enclosing token `at`.
-static size_t enclosingFunctionBegin(const TokenStream &ts, size_t at) {
-  int depth = 0;
-  for (size_t j = at; j > 0; --j) {
-    size_t k = j - 1;
-    if (ts.isPunct(k, "{")) {
-      if (depth == 0)
-        return k;
-      --depth;
-    } else if (ts.isPunct(k, "}")) {
-      ++depth;
-    }
-  }
-  return 0;
-}
-
-static size_t firstSigInRange(const TokenStream &ts, size_t from, size_t to) {
-  for (size_t k = from; k < to; ++k) if (!ts.isTrivia(k)) return k;
-  return to;
-}
-
-static size_t lastSigInRange(const TokenStream &ts, size_t from, size_t to) {
-  for (size_t k = to; k > from; --k) if (!ts.isTrivia(k - 1)) return k - 1;
-  return kNPos;
-}
-
-/// Parse a decimal/hex element count token such as `4` or `0x4`.
-static bool parseElementCountToken(const TokenStream &ts, size_t at, long *out) {
-  if (at >= ts.size() || ts[at].kind != TokKind::Number) return false;
-  const std::string &t = ts[at].text;
-  try {
-    size_t used = 0;
-    unsigned long long v = std::stoull(t, &used, 0);
-    for (size_t k = used; k < t.size(); ++k)
-      if (t[k] != 'u' && t[k] != 'U' && t[k] != 'l' && t[k] != 'L')
-        return false;
-    if (v > static_cast<unsigned long long>(LONG_MAX)) return false;
-    *out = static_cast<long>(v);
-    return true;
-  } catch (...) { return false; }
-}
-
-/// Parse `arr`, `arr + N` or `&arr[N]` into the array name and element offset.
-static bool parseFixedArrayOffsetExpr(const TokenStream &ts, size_t from,
-                                      size_t to, std::string &base,
-                                      long &offset) {
-  size_t a = firstSigInRange(ts, from, to);
-  size_t b = lastSigInRange(ts, from, to);
-  if (a >= to || b == kNPos || a > b) return false;
-  while (a < b && ts.isPunct(a, "(")) {
-    size_t close = ts.matchParen(a);
-    if (close != b) break;
-    a = firstSigInRange(ts, ts.nextSig(a), close);
-    b = lastSigInRange(ts, a, close);
-    if (b == kNPos || a > b) return false;
-  }
-  if (ts.isPunct(a, "&")) {
-    size_t id = ts.nextSig(a), lb = ts.nextSig(id);
-    if (id > b || ts[id].kind != TokKind::Identifier) return false;
-    if (lb > b || !ts.isPunct(lb, "[")) return false;
-    size_t rb = ts.matchBracket(lb);
-    size_t num = ts.nextSig(lb);
-    if (rb != b || num > rb || num != ts.prevSig(rb)) return false;
-    long n = 0;
-    if (!parseElementCountToken(ts, num, &n)) return false;
-    base = ts[id].text;
-    offset = n;
-    return true;
-  }
-  if (ts[a].kind != TokKind::Identifier) return false;
-  base = ts[a].text;
-  offset = 0;
-  if (a == b) return true;
-  size_t op = ts.nextSig(a), num = ts.nextSig(op);
-  if (op > b || !ts.isPunct(op, "+") || num != b) return false;
-  long n = 0;
-  if (!parseElementCountToken(ts, num, &n)) return false;
-  offset = n;
-  return true;
-}
-
-/// Element byte size of a fixed array declaration `T arr[N]`.
-static size_t fixedArrayElementBytes(
-    const TokenStream &ts, const std::string &name,
-    const std::map<std::string, size_t> &structSizes) {
-  for (size_t i = 0; i + 1 < ts.size(); ++i) {
-    if (!ts.isIdent(i, name.c_str()) || !ts.isPunct(ts.nextSig(i), "["))
-      continue;
-    if (ts.matchBracket(ts.nextSig(i)) == kNPos) continue;
-    size_t start = i;
-    for (int steps = 0; steps < 8 && start > 0; ++steps) {
-      size_t p = ts.prevSig(start);
-      if (p == kNPos || ts.isPunct(p, ";") || ts.isPunct(p, "{") ||
-          ts.isPunct(p, "}") || ts.isPunct(p, ",") || ts.isPunct(p, "(") ||
-          ts.isPunct(p, ")"))
-        break;
-      start = p;
-    }
-    size_t sz = typeBytes(ts, start, i, structSizes);
-    if (sz) return sz;
-  }
-  return 0;
-}
-
-/// Every assignment to `name` in [from, to) must resolve to an array offset
-/// expression; otherwise the walk base is not provable.
-static bool collectArrayPointerAssignments(
-    const TokenStream &ts, const std::string &name, size_t from, size_t to,
-    std::vector<std::pair<std::string, long>> &facts) {
-  for (size_t i = from; i < to; ++i) {
-    if (!ts.isPunct(i, "=")) continue;
-    size_t lhs = ts.prevSig(i), before = ts.prevSig(lhs);
-    if (lhs == kNPos || lhs < from || ts[lhs].kind != TokKind::Identifier ||
-        ts[lhs].text != name)
-      continue;
-    if (before != kNPos && (ts.isPunct(before, ".") || ts.isPunct(before, "->")))
-      continue;
-    size_t end = ts.statementEnd(i);
-    if (end == kNPos || end > to) end = to;
-    std::string base;
-    long off = 0;
-    if (!parseFixedArrayOffsetExpr(ts, ts.nextSig(i), end, base, off))
-      return false;
-    facts.push_back({base, off});
-  }
-  return true;
-}
-
-/// True when `name` is the target of an assignment or increment in [from, to].
-static bool identifierWrittenInRange(const TokenStream &ts,
-                                     const std::string &name, size_t from,
-                                     size_t to) {
-  for (size_t k = from; k <= to && k < ts.size(); ++k) {
-    if (ts[k].kind != TokKind::Identifier || ts[k].text != name) continue;
-    size_t next = ts.nextSig(k);
-    size_t prev = ts.prevSig(k);
-    bool throughDeref = prev != kNPos && ts.isPunct(prev, "*");
-    if (next < ts.size() && (ts.isPunct(next, "++") || ts.isPunct(next, "--")))
-      return true;
-    if (!throughDeref && next < ts.size() &&
-        (ts.isPunct(next, "=") || ts.isPunct(next, "+=") ||
-         ts.isPunct(next, "-=") || ts.isPunct(next, "*=") ||
-         ts.isPunct(next, "/=") || ts.isPunct(next, "%=") ||
-         ts.isPunct(next, "&=") || ts.isPunct(next, "|=") ||
-         ts.isPunct(next, "^=") || ts.isPunct(next, "<<=") ||
-         ts.isPunct(next, ">>=")))
-      return true;
-    if (prev != kNPos && (ts.isPunct(prev, "++") || ts.isPunct(prev, "--")))
-      return true;
-    if (prev != kNPos && ts.isPunct(prev, "&") && !ts.isPunct(next, "["))
-      return true;
-  }
-  return false;
-}
-
-/// True when `++p` at `incTok` is the increment clause of a `for` loop whose
-/// condition proves `p` stays at or before a provable one-past pointer for the
-/// fixed array it starts in, e.g. `for (int *p = a; p != end; ++p)` with
-/// `end = a + N` and `N <= element count of a`.
-static bool isBoundedPointerWalkIncrement(
-    const TokenStream &ts, size_t incTok, const std::string &var,
-    const std::map<std::string, size_t> &bytes,
-    const std::map<std::string, size_t> &structSizes) {
-  if (!ts.isPunct(incTok, "++")) return false;
-  size_t forTok = kNPos, lp = kNPos, rp = kNPos;
-  for (size_t k = incTok; k > 0;) {
-    size_t cand = ts.prevSig(k - 1);
-    if (cand == kNPos) break;
-    k = cand;
-    if (!ts.isIdent(cand, "for")) continue;
-    size_t open = ts.nextSig(cand);
-    if (!ts.isPunct(open, "(")) continue;
-    size_t close = ts.matchParen(open);
-    if (close == kNPos || incTok <= open || incTok >= close) continue;
-    forTok = cand; lp = open; rp = close;
-    break;
-  }
-  if (forTok == kNPos) return false;
-  size_t semi1 = kNPos, semi2 = kNPos;
-  int par = 0, brk = 0;
-  for (size_t k = ts.nextSig(lp); k < rp; ++k) {
-    if (ts.isPunct(k, "(")) ++par;
-    else if (ts.isPunct(k, ")")) --par;
-    else if (ts.isPunct(k, "[")) ++brk;
-    else if (ts.isPunct(k, "]")) --brk;
-    else if (par == 0 && brk == 0 && ts.isPunct(k, ";")) {
-      if (semi1 == kNPos) semi1 = k;
-      else if (semi2 == kNPos) { semi2 = k; break; }
-    }
-  }
-  if (semi1 == kNPos || semi2 == kNPos || incTok <= semi2 || incTok >= rp)
-    return false;
-  // The increment clause must only increment `var`; a compound step would
-  // bypass the one-step bound proof.
-  size_t incFrom = firstSigInRange(ts, ts.nextSig(semi2), rp);
-  size_t incTo = lastSigInRange(ts, ts.nextSig(semi2), rp);
-  if (incFrom >= rp || incTo == kNPos || incFrom > incTo) return false;
-  while (incFrom < incTo && ts.isPunct(incFrom, "(")) {
-    size_t close = ts.matchParen(incFrom);
-    if (close != incTo) break;
-    incFrom = firstSigInRange(ts, ts.nextSig(incFrom), close);
-    incTo = lastSigInRange(ts, incFrom, close);
-    if (incTo == kNPos) return false;
-  }
-  bool incShape =
-      (ts.isPunct(incFrom, "++") && ts.nextSig(incFrom) == incTo &&
-       ts[incTo].kind == TokKind::Identifier && ts[incTo].text == var) ||
-      (ts[incFrom].kind == TokKind::Identifier && ts[incFrom].text == var &&
-       ts.isPunct(incTo, "++") && ts.prevSig(incTo) == incFrom);
-  if (!incShape) return false;
-
-  // Condition clause: one `!=` or `<`/`>` comparison of `var` with a one-past
-  // pointer bound.  `<=` stays rejected so the one-past pointer is never read.
-  size_t cf = firstSigInRange(ts, ts.nextSig(semi1), semi2);
-  size_t ct = lastSigInRange(ts, ts.nextSig(semi1), semi2);
-  if (cf >= semi2 || ct == kNPos || cf > ct) return false;
-  while (cf < ct && ts.isPunct(cf, "(")) {
-    size_t close = ts.matchParen(cf);
-    if (close != ct) break;
-    cf = firstSigInRange(ts, ts.nextSig(cf), close);
-    ct = lastSigInRange(ts, cf, close);
-    if (ct == kNPos) return false;
-  }
-  size_t cmp = kNPos;
-  par = 0; brk = 0;
-  for (size_t k = cf; k <= ct; ++k) {
-    if (ts.isPunct(k, "(")) ++par;
-    else if (ts.isPunct(k, ")")) --par;
-    else if (ts.isPunct(k, "[")) ++brk;
-    else if (ts.isPunct(k, "]")) --brk;
-    else if (par == 0 && brk == 0 &&
-             (ts.isPunct(k, "!=") || ts.isPunct(k, "<") ||
-              ts.isPunct(k, ">"))) {
-      if (cmp != kNPos) return false;
-      cmp = k;
-    }
-  }
-  if (cmp == kNPos) return false;
-  size_t lf = firstSigInRange(ts, cf, cmp);
-  size_t lt = lastSigInRange(ts, cf, cmp);
-  size_t rf = firstSigInRange(ts, ts.nextSig(cmp), ct + 1);
-  size_t rt = lastSigInRange(ts, ts.nextSig(cmp), ct + 1);
-  auto isVar = [&](size_t a, size_t b) {
-    return b != kNPos && a == b && ts[a].kind == TokKind::Identifier &&
-           ts[a].text == var;
-  };
-  size_t bf = kNPos, bt = kNPos;
-  if (isVar(lf, lt) && (ts.isPunct(cmp, "!=") || ts.isPunct(cmp, "<"))) {
-    bf = rf; bt = rt;
-  } else if (isVar(rf, rt) && (ts.isPunct(cmp, "!=") || ts.isPunct(cmp, ">"))) {
-    bf = lf; bt = lt;
-  } else {
-    return false;
-  }
-  if (bf == kNPos || bt == kNPos || bf > bt) return false;
-
-  std::string boundBase, boundName;
-  long boundOffset = 0;
-  bool namedBound = false;
-  size_t fStart = enclosingFunctionBegin(ts, forTok);
-  if (bf == bt && ts[bf].kind == TokKind::Identifier) {
-    namedBound = true;
-    boundName = ts[bf].text;
-    std::vector<std::pair<std::string, long>> bfacts;
-    if (!collectArrayPointerAssignments(ts, boundName, fStart, forTok, bfacts) ||
-        bfacts.size() != 1)
-      return false;
-    boundBase = bfacts[0].first;
-    boundOffset = bfacts[0].second;
-  } else if (!parseFixedArrayOffsetExpr(ts, bf, bt + 1, boundBase, boundOffset)) {
-    return false;
-  }
-  std::vector<std::pair<std::string, long>> pfacts;
-  if (!collectArrayPointerAssignments(ts, var, fStart, forTok, pfacts) ||
-      !collectArrayPointerAssignments(ts, var, ts.nextSig(lp), semi1, pfacts) ||
-      pfacts.empty())
-    return false;
-  auto bit = bytes.find(boundBase);
-  if (bit == bytes.end() || bit->second == 0) return false;
-  size_t elem = fixedArrayElementBytes(ts, boundBase, structSizes);
-  if (elem == 0 || bit->second % elem != 0) return false;
-  size_t count = bit->second / elem;
-  if (boundOffset <= 0 || static_cast<size_t>(boundOffset) > count) return false;
-  for (const auto &f : pfacts)
-    if (f.first != boundBase || f.second < 0 || f.second > boundOffset)
-      return false;
-  size_t bs = ts.nextSig(rp);
-  size_t be = bs;
-  if (bs < ts.size()) {
-    be = ts.isPunct(bs, "{") ? ts.matchBrace(bs) : ts.statementEnd(bs);
-    if (be == kNPos) be = bs;
-  }
-  if (identifierWrittenInRange(ts, var, bs, be))
-    return false;
-  if (namedBound) {
-    for (size_t k = bs; k <= be && k < ts.size(); ++k)
-      if (ts[k].kind == TokKind::Identifier && ts[k].text == boundName)
-        return false;
-  }
-  return true;
-}
-
 /// Issue #40: a tracked pointer advanced by an offset that is not a provably
 /// in-range constant is not instrumented (UBSan does not check raw pointer
 /// arithmetic and the native pointer guard is suppressed when a sanitizer is
@@ -11727,8 +7529,7 @@ static bool isBoundedPointerWalkIncrement(
 /// the same function.
 static void checkUnprovenPointerDerefs(
     const TokenStream &ts, DiagnosticEngine &diags, const std::string &filename,
-    const std::map<std::string, size_t> &bytes,
-    const std::map<std::string, size_t> &structSizes) {
+    const std::map<std::string, size_t> &bytes) {
   for (size_t i = 0; i < ts.size(); ++i) {
     size_t name = kNPos, op = kNPos, idx = kNPos, semi = kNPos;
     if (ts.isPunct(i, "=")) {
@@ -11829,9 +7630,6 @@ static void checkUnprovenPointerDerefs(
     }
     if (!dereferenced)
       continue;
-    if (ts.isPunct(op, "++") &&
-        isBoundedPointerWalkIncrement(ts, op, var, bytes, structSizes))
-      continue;
 
     Diag d;
     d.level = DiagLevel::Error;
@@ -11857,7 +7655,7 @@ void checkLexicalPointerSafety(const std::vector<Token> &toks,
   collectStructSizes(ts, structSizes);
   collectPointerExtents(ts, structSizes, pointerBytes);
   checkStructDowncasts(ts, diags, filename, structSizes, pointerBytes);
-  checkUnprovenPointerDerefs(ts, diags, filename, pointerBytes, structSizes);
+  checkUnprovenPointerDerefs(ts, diags, filename, pointerBytes);
 }
 
 /// Evaluate an integer constant expression between an array's brackets
@@ -11883,61 +7681,68 @@ static bool evalArrayExtentTokens(const std::vector<Token> &toks,
     if (op == "|") return lhs | rhs;
     if (op == "^") return lhs ^ rhs;
     if (op == "&") return lhs & rhs;
-    if (op == "<<") {
-      if (rhs < 0 || rhs >= 63) { *valid = false; return 0; }
-      return static_cast<long long>(static_cast<unsigned long long>(lhs) << rhs);
-    }
-    if (op == ">>") {
-      if (rhs < 0 || rhs >= 63) { *valid = false; return 0; }
-      return lhs >> rhs;
-    }
+    if (op == "<<") return lhs << rhs;
+    if (op == ">>") return lhs >> rhs;
     if (op == "+") return lhs + rhs;
     if (op == "-") return lhs - rhs;
     if (op == "*") return lhs * rhs;
-    if (op == "/") {
-      if (rhs == 0 || (lhs == LLONG_MIN && rhs == -1)) { *valid = false; return 0; }
-      return lhs / rhs;
-    }
-    if (op == "%") {
-      if (rhs == 0 || (lhs == LLONG_MIN && rhs == -1)) { *valid = false; return 0; }
-      return lhs % rhs;
-    }
+    if (op == "/") { if (rhs == 0) { *valid = false; return 0; } return lhs / rhs; }
+    if (op == "%") { if (rhs == 0) { *valid = false; return 0; } return lhs % rhs; }
     *valid = false;
     return 0;
   };
-  std::function<long long(int)> parseBinary;
-  std::function<long long()> parseUnary;
-  // A full constant expression at the top level as well as inside
-  // parentheses: `1 + 1`, `2 * 2`, `1 << 8`, `(1 << 8) + 1`, ... (issue #1035).
-  parseUnary = [&]() -> long long {
+  std::function<long long()> primary = [&]() -> long long {
     if (pos >= end) {
       ok = false;
       return 0;
     }
     const Token &t = toks[sig[pos]];
-    if (t.kind == TokKind::Punct) {
-      if (t.text == "-") {
-        ++pos;
-        return -parseUnary();
-      }
-      if (t.text == "+") {
-        ++pos;
-        return parseUnary();
-      }
-      if (t.text == "~") {
-        ++pos;
-        return ~parseUnary();
-      }
-      if (t.text == "(") {
-        ++pos;
-        long long value = parseBinary(1);
-        if (pos < end && toks[sig[pos]].kind == TokKind::Punct &&
-            toks[sig[pos]].text == ")")
+    if (t.kind == TokKind::Punct && t.text == "(") {
+      ++pos;
+      std::function<long long(int)> nested;
+      nested = [&](int minPrec) -> long long {
+        if (pos >= end) { ok = false; return 0; }
+        const Token &first = toks[sig[pos]];
+        long long lhs = 0;
+        if (first.kind == TokKind::Punct && first.text == "-") {
           ++pos;
-        else
+          lhs = -primary();
+        } else if (first.kind == TokKind::Number) {
+          std::string text = first.text;
+          while (!text.empty() && (text.back() == 'u' || text.back() == 'U' ||
+                                   text.back() == 'l' || text.back() == 'L'))
+            text.pop_back();
+          char *endp = nullptr;
+          lhs = static_cast<long long>(strtoull(text.c_str(), &endp, 0));
+          if (endp == text.c_str() || *endp != '\0') ok = false;
+          ++pos;
+        } else if (first.kind == TokKind::Punct && first.text == "(") {
+          ++pos;
+          lhs = nested(1);
+          if (pos < end && toks[sig[pos]].text == ")") ++pos;
+          else ok = false;
+        } else {
           ok = false;
-        return value;
-      }
+        }
+        while (ok && pos < end) {
+          const std::string &op = toks[sig[pos]].text;
+          int p = precedence(op);
+          if (p < minPrec) break;
+          ++pos;
+          long long rhs = nested(p + 1);
+          if (!ok) return 0;
+          lhs = apply(op, lhs, rhs, &ok);
+        }
+        return lhs;
+      };
+      long long value = nested(1);
+      if (pos < end && toks[sig[pos]].text == ")") ++pos;
+      else ok = false;
+      return value;
+    }
+    if (t.kind == TokKind::Punct && t.text == "-") {
+      ++pos;
+      return -primary();
     }
     if (t.kind == TokKind::Number) {
       std::string text = t.text;
@@ -11956,98 +7761,11 @@ static bool evalArrayExtentTokens(const std::vector<Token> &toks,
     ok = false;
     return 0;
   };
-  parseBinary = [&](int minPrec) -> long long {
-    long long lhs = parseUnary();
-    while (ok && pos < end) {
-      const Token &opTok = toks[sig[pos]];
-      if (opTok.kind != TokKind::Punct)
-        break;
-      int prec = precedence(opTok.text);
-      if (prec < minPrec)
-        break;
-      std::string op = opTok.text;
-      ++pos;
-      long long rhs = parseBinary(prec + 1);
-      if (!ok)
-        return 0;
-      lhs = apply(op, lhs, rhs, &ok);
-    }
-    return lhs;
-  };
-  long long value = parseBinary(1);
+  long long value = primary();
   if (!ok || pos != end || value < 0) return false;
   *out = static_cast<size_t>(value);
   return true;
 }
-
-/// C99/C11 array length from a brace initializer: one past the largest
-/// designated index, or one past the last element for positional initializers.
-/// Counting commas gave `{ [1] = 5, [4] = 6 }` a length of 2 instead of 5
-/// (issue #942).  `bracePos`/`closePos` index the significant-token vector.
-static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
-                                      const std::vector<size_t> &sig,
-                                      size_t bracePos, size_t closePos) {
-  size_t cursor = 0, extent = 0;
-  bool any = false;
-  size_t i = bracePos + 1;
-  while (i < closePos) {
-    long elemIndex = static_cast<long>(cursor);
-    bool designated = false;
-    size_t j = i;
-    while (j < closePos) {
-      const Token &t = toks[sig[j]];
-      if (t.kind == TokKind::Punct && t.text == "[") {
-        int d = 0;
-        size_t rb = kNPos;
-        for (size_t k = j; k < closePos; ++k) {
-          const Token &u = toks[sig[k]];
-          if (u.kind != TokKind::Punct) continue;
-          if (u.text == "[") ++d;
-          else if (u.text == "]" && --d == 0) { rb = k; break; }
-        }
-        if (rb == kNPos) break;
-        if (!designated) {
-          size_t folded = 0;
-          if (evalArrayExtentTokens(toks, sig, j + 1, rb, &folded)) {
-            elemIndex = static_cast<long>(folded);
-            designated = true;
-          }
-        }
-        j = rb + 1;
-        continue;
-      }
-      if (t.kind == TokKind::Punct && t.text == ".") {
-        j += 1;
-        if (j < closePos && toks[sig[j]].kind == TokKind::Identifier) j += 1;
-        continue;
-      }
-      break;
-    }
-    int paren = 0, bracket = 0, brace = 0;
-    while (j < closePos) {
-      const Token &u = toks[sig[j]];
-      if (u.kind == TokKind::Punct) {
-        if (u.text == "(") ++paren;
-        else if (u.text == ")") { if (paren > 0) --paren; }
-        else if (u.text == "[") ++bracket;
-        else if (u.text == "]") { if (bracket > 0) --bracket; }
-        else if (u.text == "{") ++brace;
-        else if (u.text == "}") { if (brace > 0) --brace; }
-        else if (u.text == "," && paren == 0 && bracket == 0 && brace == 0)
-          break;
-      }
-      ++j;
-    }
-    if (elemIndex < 0) elemIndex = 0;
-    extent = std::max(extent, static_cast<size_t>(elemIndex) + 1);
-    cursor = static_cast<size_t>(elemIndex) + 1;
-    any = true;
-    if (j < closePos) j += 1;
-    i = j;
-  }
-  return any ? extent : 0;
-}
-
 /// Fixed-size arrays in the lowered C with the byte span where each name is
 /// visible.  The rewriter exports a translation-unit-wide name -> extent map;
 /// a later declaration of the same name in an unrelated function overwrites
@@ -12093,15 +7811,18 @@ collectScopedArrayExtents(const std::string &source) {
       if (brace < sig.size() && toks[sig[brace]].kind == TokKind::Punct &&
           toks[sig[brace]].text == "{") {
         int depth = 0;
-        size_t close = kNPos;
-        for (size_t k = brace; k < sig.size(); ++k) {
+        size_t commas = 0;
+        bool any = false;
+        for (size_t k = brace + 1; k < sig.size(); ++k) {
           const Token &u = toks[sig[k]];
-          if (u.kind != TokKind::Punct) continue;
-          if (u.text == "{") ++depth;
-          else if (u.text == "}" && --depth == 0) { close = k; break; }
+          if (u.kind != TokKind::Punct) { any = true; continue; }
+          if (u.text == "{") { ++depth; any = true; }
+          else if (u.text == "}") {
+            if (depth == 0) break;
+            --depth;
+          } else if (u.text == "," && depth == 0) ++commas;
         }
-        if (close != kNPos)
-          extent = inferBraceInitExtentSig(toks, sig, brace, close);
+        extent = any ? commas + 1 : 0;
       }
     }
     if (extent == 0) continue;
@@ -12126,1484 +7847,6 @@ collectScopedArrayExtents(const std::string &source) {
   }
   return out;
 }
-
-namespace {
-
-/// A function-scope variably-modified typedef (`typedef int Vec[n];`).
-struct VlaTypedefInfo {
-  std::vector<std::string> dims; ///< source text of each dimension expression
-  size_t declTok = kNPos;
-  size_t scopeBegin = kNPos;
-  size_t scopeEnd = kNPos;
-  std::string baseType;   ///< scalar type word (used to match element pointers)
-  size_t prefixDims = 0;  ///< leading array dims added by the typedef itself
-  int pointerLevels = 0;  ///< pointer nesting in the typedef type
-};
-
-/// An object or pointer declared through a VLA typedef.  `dims` mirrors the
-/// subscript chain: an empty entry means that subscript is not bounded here
-/// (the pointer-indexing step of `Vec *`).
-struct VlaTypedefDimChange {
-  size_t pos = kNPos;
-  size_t dimIdx = 0;
-  std::string expr;
-  long shift = 0;
-  std::string shiftExpr;
-  std::string baseName;
-};
-
-struct VlaTypedefVarInfo {
-  std::string name;
-  std::string baseType;
-  std::vector<std::string> dims;
-  std::vector<std::string> tmpNames;
-  std::vector<VlaTypedefDimChange> changes;
-  std::map<std::string, std::string> tempByExpr;
-  size_t declTok = kNPos;
-  size_t declEndTok = kNPos;
-  size_t tempDeclOffset = 0;
-  size_t scopeBegin = kNPos;
-  size_t scopeEnd = kNPos;
-  size_t objectDims = 0;
-  size_t pointerStart = kNPos;
-  int pointerLevels = 0;
-  bool pointer = false;
-  bool scalarPointer = false;
-};
-
-static bool isSimpleIntegerLiteral(const std::string &s) {
-  if (s.empty())
-    return false;
-  for (char c : s)
-    if (c < '0' || c > '9')
-      return false;
-  return true;
-}
-
-/// Issue #961: instrument subscripts through VLA typedef objects
-/// (`typedef int Vec[n]; Vec v; v[i]`) and their aliases (`Vec arr[2]`,
-/// `Vec *pv`) against the typedef's extent.  Plain VLAs are lowered to
-/// tracked allocations; a VLA typedef keeps its native C type, so it needs
-/// its own runtime guard.  The extent expression is bound once at each
-/// object declaration, matching C's single evaluation of the size.
-static void collectVlaTypedefBounds(
-    const std::string &src, std::vector<CheckedBoundsSite> &outSites,
-    std::vector<SafetyInsertion> &outEdits) {
-  std::vector<Token> toks = lexCPlus(src);
-  TokenStream ts(toks);
-  std::vector<size_t> sig;
-  for (size_t i = 0; i < toks.size(); ++i)
-    if (!ts.isTrivia(i) && toks[i].kind != TokKind::EndOfFile)
-      sig.push_back(i);
-  if (sig.empty())
-    return;
-
-  auto stmtHasTypedef = [&](size_t pos) {
-    for (size_t k = pos; k > 0;) {
-      size_t p = ts.prevSig(k);
-      if (p == kNPos)
-        break;
-      if (ts.isPunct(p, ";") || ts.isPunct(p, "{") || ts.isPunct(p, "}"))
-        break;
-      if (ts.isIdent(p, "typedef"))
-        return true;
-      k = p;
-    }
-    return false;
-  };
-  auto isQualifierTok = [&](size_t idx) {
-    return toks[idx].kind == TokKind::Identifier &&
-           (toks[idx].text == "const" || toks[idx].text == "volatile" ||
-            toks[idx].text == "restrict");
-  };
-  auto enclosingScope = [&](size_t pos, size_t *begin, size_t *end) {
-    enclosingBlock(ts, pos, begin, end);
-  };
-
-  std::map<std::string, std::vector<VlaTypedefInfo>> typedefs;
-  // Direct variably-modified array typedefs: `typedef int Vec[n];`.
-  for (size_t i = 0; i < toks.size(); ++i) {
-    if (toks[i].kind != TokKind::Identifier)
-      continue;
-    size_t lb = ts.nextSig(i);
-    if (!ts.isPunct(lb, "["))
-      continue;
-    if (!stmtHasTypedef(i))
-      continue;
-    size_t scopeBegin = kNPos, scopeEnd = kNPos;
-    enclosingScope(i, &scopeBegin, &scopeEnd);
-    if (scopeBegin == kNPos)
-      continue;
-    VlaTypedefInfo info;
-    info.declTok = i;
-    info.scopeBegin = scopeBegin;
-    info.scopeEnd = scopeEnd;
-    size_t prev = ts.prevSig(i);
-    if (prev != kNPos && toks[prev].kind == TokKind::Identifier)
-      info.baseType = toks[prev].text;
-    size_t cursor = lb;
-    while (ts.isPunct(cursor, "[")) {
-      size_t rb = ts.matchBracket(cursor);
-      if (rb == kNPos || rb == ts.nextSig(cursor))
-        break;
-      std::string ex = sliceAlias(src, toks, ts.nextSig(cursor), rb);
-      if (ex.empty()) {
-        info.dims.clear();
-        break;
-      }
-      info.dims.push_back(ex);
-      cursor = ts.nextSig(rb);
-    }
-    if (!info.dims.empty())
-      typedefs[toks[i].text].push_back(std::move(info));
-  }
-  auto lookupTypedef = [&](const std::string &name, size_t pos,
-                           VlaTypedefInfo *out) -> bool {
-    auto it = typedefs.find(name);
-    if (it == typedefs.end())
-      return false;
-    for (size_t k = it->second.size(); k > 0; --k) {
-      const VlaTypedefInfo &td = it->second[k - 1];
-      if (td.declTok >= pos)
-        continue;
-      if (td.scopeBegin != kNPos &&
-          (pos < td.scopeBegin ||
-           (td.scopeEnd != kNPos && pos > td.scopeEnd)))
-        continue;
-      *out = td;
-      return true;
-    }
-    return false;
-  };
-  // typedef-of-typedef chains, array aliases and pointer aliases:
-  // `typedef Vec Vec2;`, `typedef Vec Arr[2];`, `typedef Vec *VP;`.
-  for (int round = 0; round < 8; ++round) {
-    bool added = false;
-    for (size_t i = 0; i < toks.size(); ++i) {
-      if (toks[i].kind != TokKind::Identifier)
-        continue;
-      VlaTypedefInfo base;
-      if (!lookupTypedef(toks[i].text, i, &base))
-        continue;
-      if (!stmtHasTypedef(i))
-        continue;
-      size_t scopeBegin = kNPos, scopeEnd = kNPos;
-      enclosingScope(i, &scopeBegin, &scopeEnd);
-      if (scopeBegin == kNPos)
-        continue;
-      size_t cursor = ts.nextSig(i);
-      while (cursor != kNPos) {
-        int stars = 0;
-        while (cursor != kNPos &&
-               (ts.isPunct(cursor, "*") || isQualifierTok(cursor))) {
-          if (ts.isPunct(cursor, "*"))
-            ++stars;
-          cursor = ts.nextSig(cursor);
-        }
-        if (cursor == kNPos || toks[cursor].kind != TokKind::Identifier)
-          break;
-        size_t nameTok = cursor;
-        cursor = ts.nextSig(nameTok);
-        std::vector<std::string> suffixDims;
-        while (ts.isPunct(cursor, "[")) {
-          size_t rb = ts.matchBracket(cursor);
-          if (rb == kNPos || rb == ts.nextSig(cursor))
-            break;
-          std::string ex = sliceAlias(src, toks, ts.nextSig(cursor), rb);
-          if (ex.empty())
-            break;
-          suffixDims.push_back(ex);
-          cursor = ts.nextSig(rb);
-        }
-        VlaTypedefInfo info;
-        info.declTok = nameTok;
-        info.scopeBegin = scopeBegin;
-        info.scopeEnd = scopeEnd;
-        info.baseType = base.baseType;
-        if (stars > 0) {
-          info.pointerLevels = base.pointerLevels + stars;
-          info.dims = base.dims;
-          info.prefixDims = base.prefixDims;
-        } else if (!suffixDims.empty()) {
-          info.pointerLevels = base.pointerLevels;
-          info.prefixDims = suffixDims.size() + base.prefixDims;
-          info.dims = suffixDims;
-          info.dims.insert(info.dims.end(), base.dims.begin(),
-                           base.dims.end());
-        } else {
-          info.pointerLevels = base.pointerLevels;
-          info.dims = base.dims;
-          info.prefixDims = base.prefixDims;
-        }
-        auto &vec = typedefs[toks[nameTok].text];
-        VlaTypedefInfo *slot = nullptr;
-        for (VlaTypedefInfo &e : vec)
-          if (e.declTok == nameTok)
-            slot = &e;
-        if (!slot) {
-          vec.push_back(std::move(info));
-          added = true;
-        } else if (slot->dims != info.dims ||
-                   slot->prefixDims != info.prefixDims ||
-                   slot->pointerLevels != info.pointerLevels) {
-          *slot = std::move(info);
-          added = true;
-        }
-        if (!ts.isPunct(cursor, ","))
-          break;
-        cursor = ts.nextSig(cursor);
-      }
-    }
-    if (!added)
-      break;
-  }
-  if (typedefs.empty())
-    return;
-
-  std::vector<VlaTypedefVarInfo> vars;
-  std::map<std::string, std::vector<size_t>> varsByName;
-  auto findVar = [&](const std::string &name, size_t pos)
-      -> VlaTypedefVarInfo * {
-    auto it = varsByName.find(name);
-    if (it == varsByName.end())
-      return nullptr;
-    VlaTypedefVarInfo *found = nullptr;
-    for (size_t idx : it->second) {
-      VlaTypedefVarInfo &cand = vars[idx];
-      if (cand.declTok >= pos)
-        continue;
-      if (cand.scopeBegin != kNPos &&
-          (pos < cand.scopeBegin ||
-           (cand.scopeEnd != kNPos && pos > cand.scopeEnd)))
-        continue;
-      found = &cand;
-    }
-    return found;
-  };
-  auto trimRange = [&](size_t &a, size_t &b) {
-    while (a < b && ts.isTrivia(a))
-      ++a;
-    while (b > a && ts.isTrivia(b - 1))
-      --b;
-  };
-  auto stripParensRange = [&](size_t &a, size_t &b) {
-    for (;;) {
-      trimRange(a, b);
-      if (a < b && ts.isPunct(a, "(")) {
-        size_t rp = ts.matchParen(a);
-        size_t last = ts.prevSig(b);
-        if (rp != kNPos && last != kNPos && rp == last) {
-          a = ts.nextSig(a);
-          b = rp;
-          continue;
-        }
-      }
-      break;
-    }
-  };
-  auto subtractOffset = [&](const std::string &base, long off) {
-    if (off == 0)
-      return base;
-    if (isSimpleIntegerLiteral(base)) {
-      long v = std::atol(base.c_str()) - off;
-      if (v < 0)
-        v = 0;
-      return std::to_string(v);
-    }
-    if (off > 0)
-      return "((" + base + ") - " + std::to_string(off) + ")";
-    return "((" + base + ") + " + std::to_string(-off) + ")";
-  };
-  auto effectiveShiftExpr = [&](VlaTypedefVarInfo *var, size_t dimIdx,
-                                size_t pos) -> std::string {
-    std::string val = "0";
-    for (const VlaTypedefDimChange &ch : var->changes)
-      if (ch.pos < pos && ch.dimIdx == dimIdx) {
-        if (!ch.shiftExpr.empty())
-          val = ch.shiftExpr;
-        else if (ch.shift != 0)
-          val = std::to_string(ch.shift);
-        else
-          val = "0";
-      }
-    return val;
-  };
-  auto effectiveBaseName = [&](VlaTypedefVarInfo *var, size_t dimIdx,
-                               size_t pos) -> std::string {
-    std::string val;
-    for (const VlaTypedefDimChange &ch : var->changes)
-      if (ch.pos < pos && ch.dimIdx == dimIdx && !ch.baseName.empty())
-        val = ch.baseName;
-    return val;
-  };
-  auto containsIdentifier = [](const std::string &expr) {
-    for (char c : expr)
-      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')
-        return true;
-    return false;
-  };
-  auto combineShiftExpr = [](const std::string &base, int sign,
-                             const std::string &term) -> std::string {
-    if (term.empty() || term == "0")
-      return base;
-    std::string rhs = sign < 0 ? "-(" + term + ")" : term;
-    if (base.empty() || base == "0")
-      return rhs;
-    return "((" + base + ") + (" + rhs + "))";
-  };
-  auto scaleShiftExpr = [](const std::string &expr, size_t from,
-                           size_t to) -> std::string {
-    if (from == to || expr.empty() || expr == "0")
-      return expr;
-    if (from > to && from % to == 0) {
-      size_t factor = from / to;
-      if (factor == 1)
-        return expr;
-      return "((" + expr + ") * " + std::to_string(factor) + ")";
-    }
-    if (to > from && to % from == 0) {
-      size_t factor = to / from;
-      if (factor == 1)
-        return expr;
-      return "((" + expr + ") / " + std::to_string(factor) + ")";
-    }
-    return std::string();
-  };
-  auto inferRowBound = [&](size_t from, size_t to, size_t declPos,
-                           std::string *shiftOut,
-                           std::string *baseOut) -> std::string {
-    *baseOut = std::string();
-    struct RVal {
-      bool valid = false;
-      bool isPointer = false;
-      std::string bound;
-      std::string shift;
-      std::string baseName;
-      std::string scalarExpr;
-    };
-    auto rawSlice = [&](size_t a, size_t b) -> std::string {
-      std::string out = sliceAlias(src, toks, a, b);
-      if (!out.empty())
-        return out;
-      for (size_t k = a; k < b; ++k) {
-        if (ts.isTrivia(k))
-          continue;
-        if (!out.empty())
-          out += " ";
-        out += toks[k].text;
-      }
-      return out;
-    };
-    auto boundOf = [&](VlaTypedefVarInfo *obj) -> std::string {
-      if (!obj || obj->dims.empty())
-        return std::string();
-      if (obj->pointerLevels == 0) {
-        if (obj->objectDims > 0)
-          return obj->dims[0];
-        return std::string("1");
-      }
-      if (!obj->dims[0].empty())
-        return obj->dims[0];
-      return std::string();
-    };
-    auto evalRow = [&](auto &&self, size_t a, size_t b) -> RVal {
-      RVal bad;
-      stripParensRange(a, b);
-      if (a >= b)
-        return bad;
-      std::vector<std::pair<std::pair<size_t, size_t>, int>> segs;
-      int par = 0, brk = 0, brc = 0;
-      int sign = 1;
-      size_t segStart = a;
-      for (size_t k = a; k < b; ++k) {
-        if (ts.isTrivia(k))
-          continue;
-        if (ts.isPunct(k, "(")) { ++par; continue; }
-        if (ts.isPunct(k, ")")) { if (par > 0) --par; continue; }
-        if (ts.isPunct(k, "[")) { ++brk; continue; }
-        if (ts.isPunct(k, "]")) { if (brk > 0) --brk; continue; }
-        if (ts.isPunct(k, "{")) { ++brc; continue; }
-        if (ts.isPunct(k, "}")) { if (brc > 0) --brc; continue; }
-        if (par || brk || brc)
-          continue;
-        if (ts.isPunct(k, "+") || ts.isPunct(k, "-")) {
-          if (k == segStart) {
-            if (ts.isPunct(k, "-"))
-              sign = -sign;
-            segStart = ts.nextSig(k);
-            continue;
-          }
-          segs.push_back({{segStart, k}, sign});
-          sign = ts.isPunct(k, "+") ? 1 : -1;
-          segStart = ts.nextSig(k);
-        }
-      }
-      segs.push_back({{segStart, b}, sign});
-      if (segs.size() > 1) {
-        RVal ptr;
-        std::vector<std::pair<int, std::string>> scalars;
-        int ptrCount = 0;
-        for (const auto &seg : segs) {
-          if (seg.first.first >= seg.first.second)
-            return bad;
-          RVal t = self(self, seg.first.first, seg.first.second);
-          if (!t.valid)
-            return bad;
-          if (t.isPointer) {
-            ptr = t;
-            ++ptrCount;
-          } else {
-            scalars.push_back({seg.second, t.scalarExpr});
-          }
-        }
-        if (ptrCount > 1)
-          return bad;
-        if (ptrCount == 1) {
-          for (const auto &sc : scalars)
-            ptr.shift =
-                combineShiftExpr(ptr.shift, sc.first, sc.second);
-          return ptr;
-        }
-        RVal scalar;
-        scalar.valid = true;
-        for (const auto &sc : scalars)
-          scalar.scalarExpr =
-              combineShiftExpr(scalar.scalarExpr, sc.first, sc.second);
-        return scalar;
-      }
-      if (ts.isPunct(a, "(")) {
-        size_t rp = ts.matchParen(a);
-        if (rp != kNPos && rp < b) {
-          bool hasStar = false;
-          for (size_t k = ts.nextSig(a); k < rp; k = ts.nextSig(k))
-            if (ts.isPunct(k, "*"))
-              hasStar = true;
-          if (hasStar) {
-            size_t rest = ts.nextSig(rp);
-            if (rest < b)
-              return self(self, rest, b);
-          }
-        }
-      }
-      if (ts.isPunct(a, "&")) {
-        size_t id = ts.nextSig(a);
-        if (id >= b || toks[id].kind != TokKind::Identifier)
-          return bad;
-        VlaTypedefVarInfo *obj = findVar(toks[id].text, declPos);
-        std::string base = boundOf(obj);
-        if (base.empty())
-          return bad;
-        std::string shift = "0";
-        size_t cursor = ts.nextSig(id);
-        if (cursor < b && ts.isPunct(cursor, "[")) {
-          size_t rb = ts.matchBracket(cursor);
-          if (rb == kNPos || rb >= b)
-            return bad;
-          std::string idx = rawSlice(ts.nextSig(cursor), rb);
-          if (idx.empty())
-            return bad;
-          shift = combineShiftExpr("0", 1, idx);
-          cursor = ts.nextSig(rb);
-        }
-        if (cursor != kNPos && cursor < b)
-          return bad;
-        RVal p;
-        p.valid = true;
-        p.isPointer = true;
-        p.bound = base;
-        p.shift = shift;
-        p.baseName =
-            (obj->pointerLevels > 0 && obj->pointerStart != kNPos)
-                ? effectiveBaseName(obj, obj->pointerStart, declPos)
-                : toks[id].text;
-        if (p.baseName.empty())
-          p.baseName = toks[id].text;
-        return p;
-      }
-      if (toks[a].kind == TokKind::Identifier) {
-        size_t cursor = ts.nextSig(a);
-        if (cursor != kNPos && cursor < b)
-          return bad;
-        VlaTypedefVarInfo *obj = findVar(toks[a].text, declPos);
-        std::string base = boundOf(obj);
-        if (!base.empty()) {
-          RVal p;
-          p.valid = true;
-          p.isPointer = true;
-          p.bound = base;
-          p.shift = "0";
-          p.baseName = toks[a].text;
-          if (obj->pointerLevels > 0 && obj->pointerStart != kNPos) {
-            p.shift =
-                effectiveShiftExpr(obj, obj->pointerStart, declPos);
-            std::string inherited =
-                effectiveBaseName(obj, obj->pointerStart, declPos);
-            if (!inherited.empty())
-              p.baseName = inherited;
-          }
-          return p;
-        }
-      }
-      RVal scalar;
-      scalar.valid = true;
-      scalar.scalarExpr = rawSlice(a, b);
-      if (scalar.scalarExpr.empty())
-        return bad;
-      return scalar;
-    };
-    RVal ev = evalRow(evalRow, from, to);
-    if (!ev.valid || !ev.isPointer || ev.bound.empty())
-      return std::string();
-    *shiftOut = ev.shift.empty() ? "0" : ev.shift;
-    *baseOut = ev.baseName;
-    return ev.bound;
-  };
-
-  for (size_t i = 0; i < toks.size(); ++i) {
-    if (toks[i].kind != TokKind::Identifier)
-      continue;
-    VlaTypedefInfo td;
-    if (!lookupTypedef(toks[i].text, i, &td))
-      continue;
-    if (i == td.declTok || stmtHasTypedef(i))
-      continue;
-    size_t scopeBegin = kNPos, scopeEnd = kNPos;
-    enclosingScope(i, &scopeBegin, &scopeEnd);
-    if (scopeBegin == kNPos)
-      continue;
-    size_t pv = ts.prevSig(i);
-    bool declCtx =
-        pv == kNPos || ts.isPunct(pv, ";") || ts.isPunct(pv, "{") ||
-        ts.isPunct(pv, "}") || ts.isPunct(pv, "(") ||
-        (toks[pv].kind == TokKind::Identifier &&
-         (toks[pv].text == "const" || toks[pv].text == "volatile" ||
-          toks[pv].text == "restrict" || toks[pv].text == "static" ||
-          toks[pv].text == "extern"));
-    if (!declCtx && pv != kNPos &&
-        toks[pv].kind == TokKind::Identifier) {
-      VlaTypedefInfo prevTd;
-      declCtx = lookupTypedef(toks[pv].text, pv, &prevTd);
-    }
-    if (!declCtx)
-      continue;
-    size_t prevBoundary = kNPos;
-    for (size_t k = i; k > 0;) {
-      size_t p = ts.prevSig(k);
-      if (p == kNPos)
-        break;
-      if (ts.isPunct(p, ";") || ts.isPunct(p, "{") || ts.isPunct(p, "}")) {
-        prevBoundary = p;
-        break;
-      }
-      k = p;
-    }
-    size_t startTok =
-        prevBoundary == kNPos ? ts.nextSig(0) : ts.nextSig(prevBoundary);
-    if (startTok == kNPos)
-      startTok = i;
-
-    size_t cursor = ts.nextSig(i);
-    while (cursor != kNPos && !ts.isPunct(cursor, ";")) {
-      std::string initRowShift = "0";
-      std::string initRowBase;
-      int stars = 0;
-      while (cursor != kNPos &&
-             (ts.isPunct(cursor, "*") || isQualifierTok(cursor))) {
-        if (ts.isPunct(cursor, "*"))
-          ++stars;
-        cursor = ts.nextSig(cursor);
-      }
-      if (cursor == kNPos || toks[cursor].kind != TokKind::Identifier)
-        break;
-      size_t declarator = cursor;
-      cursor = ts.nextSig(declarator);
-      std::vector<std::string> ownDims;
-      size_t ownDimCount = 0;
-      size_t declEnd = declarator;
-      while (ts.isPunct(cursor, "[")) {
-        size_t rb = ts.matchBracket(cursor);
-        if (rb == kNPos || rb == ts.nextSig(cursor))
-          break;
-        std::string ex = sliceAlias(src, toks, ts.nextSig(cursor), rb);
-        if (ex.empty()) {
-          ownDims.clear();
-          break;
-        }
-        ownDims.push_back(ex);
-        ++ownDimCount;
-        declEnd = rb;
-        cursor = ts.nextSig(rb);
-      }
-      int totalPointerLevels = stars + td.pointerLevels;
-      std::vector<std::string> dims = ownDims;
-      size_t pointerStart = kNPos;
-      if (totalPointerLevels > 0) {
-        pointerStart = dims.size();
-        for (int s = 0; s < totalPointerLevels; ++s)
-          dims.push_back(std::string());
-      }
-      dims.insert(dims.end(), td.dims.begin(), td.dims.end());
-      size_t objectDims =
-          ownDimCount + (totalPointerLevels > 0 ? 0 : td.prefixDims);
-      if (dims.empty())
-        break;
-      if (cursor != kNPos && ts.isPunct(cursor, "=")) {
-        size_t initStart = ts.nextSig(cursor);
-        size_t initEnd = toks.size();
-        int par = 0, brk = 0, brc = 0;
-        for (size_t k = initStart; k < toks.size(); ++k) {
-          if (ts.isTrivia(k))
-            continue;
-          if (ts.isPunct(k, "("))
-            ++par;
-          else if (ts.isPunct(k, ")")) {
-            if (par > 0)
-              --par;
-          } else if (ts.isPunct(k, "["))
-            ++brk;
-          else if (ts.isPunct(k, "]")) {
-            if (brk > 0)
-              --brk;
-          } else if (ts.isPunct(k, "{"))
-            ++brc;
-          else if (ts.isPunct(k, "}")) {
-            if (brc > 0)
-              --brc;
-          } else if (par == 0 && brk == 0 && brc == 0 &&
-                     (ts.isPunct(k, ",") || ts.isPunct(k, ";"))) {
-            initEnd = k;
-            break;
-          }
-        }
-        if (totalPointerLevels == 1 && pointerStart != kNPos &&
-            initStart != kNPos && initEnd > initStart) {
-          std::string initShift = "0";
-          std::string initBase;
-          std::string bound =
-              inferRowBound(initStart, initEnd, i, &initShift, &initBase);
-          if (!bound.empty()) {
-            dims[pointerStart] = bound;
-            initRowShift = initShift;
-            initRowBase = initBase;
-          }
-        }
-        cursor = initEnd == toks.size() ? kNPos : initEnd;
-      }
-      VlaTypedefVarInfo var;
-      var.name = toks[declarator].text;
-      var.baseType = td.baseType;
-      var.dims = std::move(dims);
-      var.tmpNames.assign(var.dims.size(), std::string());
-      var.declTok = declarator;
-      var.declEndTok = declEnd;
-      var.tempDeclOffset = toks[startTok].offset;
-      var.scopeBegin = scopeBegin;
-      var.scopeEnd = scopeEnd;
-      var.pointer = totalPointerLevels > 0;
-      var.pointerLevels = totalPointerLevels;
-      var.objectDims = objectDims;
-      var.pointerStart = pointerStart;
-      if (pointerStart != kNPos && !initRowShift.empty() &&
-          initRowShift != "0")
-        var.changes.push_back({0, pointerStart, var.dims[pointerStart], 0,
-                               initRowShift, initRowBase});
-      size_t vidx = vars.size();
-      vars.push_back(std::move(var));
-      varsByName[vars[vidx].name].push_back(vidx);
-      if (cursor == kNPos || !ts.isPunct(cursor, ","))
-        break;
-      cursor = ts.nextSig(cursor);
-    }
-  }
-  // Collect pointer-to-scalar declarations (`int *p;`, `char *p = ...`)
-  // so later assignments and pointer arithmetic can update their bound.
-  for (size_t i = 0; i < toks.size(); ++i) {
-    if (toks[i].kind != TokKind::Identifier)
-      continue;
-    bool isPrimaryDecl = false;
-    auto vit0 = varsByName.find(toks[i].text);
-    if (vit0 != varsByName.end())
-      for (size_t idx : vit0->second)
-        if (vars[idx].declTok == i)
-          isPrimaryDecl = true;
-    if (isPrimaryDecl)
-      continue;
-    size_t p = ts.prevSig(i);
-    while (p != kNPos && isQualifierTok(p))
-      p = ts.prevSig(p);
-    if (p == kNPos || !ts.isPunct(p, "*"))
-      continue;
-    if (!inDeclarationContext(ts, i)) {
-      size_t beforeStar = ts.prevSig(p);
-      if (beforeStar == kNPos || !ts.isPunct(beforeStar, ","))
-        continue;
-    }
-    size_t t = p;
-    for (;;) {
-      size_t q = ts.prevSig(t);
-      if (q == kNPos)
-        break;
-      if (ts.isPunct(q, "*") || isQualifierTok(q)) {
-        t = q;
-        continue;
-      }
-      if (toks[q].kind == TokKind::Identifier) {
-        t = q;
-        break;
-      }
-      break;
-    }
-    bool haveBaseType = toks[t].kind == TokKind::Identifier;
-    size_t sb = kNPos, se = kNPos;
-    enclosingScope(i, &sb, &se);
-    if (sb == kNPos)
-      continue;
-    size_t prevBoundary = kNPos;
-    for (size_t k = (haveBaseType ? t : p); k > 0;) {
-      size_t q = ts.prevSig(k);
-      if (q == kNPos)
-        break;
-      if (ts.isPunct(q, ";") || ts.isPunct(q, "{") || ts.isPunct(q, "}")) {
-        prevBoundary = q;
-        break;
-      }
-      k = q;
-    }
-    size_t startTok =
-        prevBoundary == kNPos ? ts.nextSig(0) : ts.nextSig(prevBoundary);
-    if (startTok == kNPos)
-      startTok = haveBaseType ? t : p;
-    if (!haveBaseType) {
-      if (startTok == kNPos ||
-          toks[startTok].kind != TokKind::Identifier)
-        continue;
-      t = startTok;
-    }
-    VlaTypedefVarInfo var;
-    var.name = toks[i].text;
-    var.baseType = toks[t].text;
-    var.dims = {std::string()};
-    var.tmpNames.assign(1, std::string());
-    var.declTok = i;
-    var.declEndTok = i;
-    var.tempDeclOffset = toks[startTok].offset;
-    var.scopeBegin = sb;
-    var.scopeEnd = se;
-    var.scalarPointer = true;
-    size_t vidx = vars.size();
-    vars.push_back(std::move(var));
-    varsByName[vars[vidx].name].push_back(vidx);
-  }
-  auto effectiveDim = [&](VlaTypedefVarInfo *var, size_t dimIdx, size_t pos) {
-    std::string val = dimIdx < var->dims.size() ? var->dims[dimIdx] : "";
-    for (const VlaTypedefDimChange &ch : var->changes)
-      if (ch.pos < pos && ch.dimIdx == dimIdx)
-        val = ch.expr;
-    return val;
-  };
-  auto initializerRange = [&](size_t eq, size_t *start, size_t *end) {
-    size_t initStart = ts.nextSig(eq);
-    size_t initEnd = toks.size();
-    int par = 0, brk = 0, brc = 0;
-    for (size_t k = initStart; k < toks.size(); ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (ts.isPunct(k, "("))
-        ++par;
-      else if (ts.isPunct(k, ")")) {
-        if (par > 0)
-          --par;
-      } else if (ts.isPunct(k, "["))
-        ++brk;
-      else if (ts.isPunct(k, "]")) {
-        if (brk > 0)
-          --brk;
-      } else if (ts.isPunct(k, "{"))
-        ++brc;
-      else if (ts.isPunct(k, "}")) {
-        if (brc > 0)
-          --brc;
-      } else if (par == 0 && brk == 0 && brc == 0 &&
-                 (ts.isPunct(k, ",") || ts.isPunct(k, ";"))) {
-        initEnd = k;
-        break;
-      }
-    }
-    *start = initStart;
-    *end = initEnd;
-  };
-  auto resolveElementBound = [&](size_t initStart, size_t initEnd,
-                                 const std::string &ptrType,
-                                 size_t pos,
-                                 std::string *shiftExprOut,
-                                 std::string *baseOut) -> std::string {
-    *baseOut = std::string();
-    struct PtrEval {
-      bool valid = false;
-      bool isPointer = false;
-      std::string byteExtent;
-      std::string shiftExpr = "0";
-      std::string baseName;
-      size_t pointeeSize = 0;
-      std::string scalarExpr;
-    };
-    auto rawSlice = [&](size_t a, size_t b) -> std::string {
-      std::string out = sliceAlias(src, toks, a, b);
-      if (!out.empty())
-        return out;
-      for (size_t k = a; k < b; ++k) {
-        if (ts.isTrivia(k))
-          continue;
-        if (!out.empty())
-          out += " ";
-        out += toks[k].text;
-      }
-      return out;
-    };
-    auto evalExpr = [&](auto &&self, size_t from, size_t to) -> PtrEval {
-      PtrEval bad;
-      size_t a = from, b = to;
-      stripParensRange(a, b);
-      if (a >= b)
-        return bad;
-      std::vector<std::pair<std::pair<size_t, size_t>, int>> segs;
-      int par = 0, brk = 0, brc = 0;
-      int sign = 1;
-      size_t segStart = a;
-      for (size_t k = a; k < b; ++k) {
-        if (ts.isTrivia(k))
-          continue;
-        if (ts.isPunct(k, "(")) { ++par; continue; }
-        if (ts.isPunct(k, ")")) { if (par > 0) --par; continue; }
-        if (ts.isPunct(k, "[")) { ++brk; continue; }
-        if (ts.isPunct(k, "]")) { if (brk > 0) --brk; continue; }
-        if (ts.isPunct(k, "{")) { ++brc; continue; }
-        if (ts.isPunct(k, "}")) { if (brc > 0) --brc; continue; }
-        if (par || brk || brc)
-          continue;
-        if (ts.isPunct(k, "+") || ts.isPunct(k, "-")) {
-          if (k == segStart) {
-            if (ts.isPunct(k, "-"))
-              sign = -sign;
-            segStart = ts.nextSig(k);
-            continue;
-          }
-          segs.push_back({{segStart, k}, sign});
-          sign = ts.isPunct(k, "+") ? 1 : -1;
-          segStart = ts.nextSig(k);
-        }
-      }
-      segs.push_back({{segStart, b}, sign});
-      if (segs.size() > 1) {
-        PtrEval ptr;
-        std::vector<std::pair<int, std::string>> scalars;
-        int ptrCount = 0;
-        for (const auto &seg : segs) {
-          if (seg.first.first >= seg.first.second)
-            return bad;
-          PtrEval t = self(self, seg.first.first, seg.first.second);
-          if (!t.valid)
-            return bad;
-          if (t.isPointer) {
-            ptr = t;
-            ++ptrCount;
-          } else {
-            scalars.push_back({seg.second, t.scalarExpr});
-          }
-        }
-        if (ptrCount > 1)
-          return bad;
-        if (ptrCount == 1) {
-          for (const auto &sc : scalars)
-            ptr.shiftExpr =
-                combineShiftExpr(ptr.shiftExpr, sc.first, sc.second);
-          return ptr;
-        }
-        PtrEval scalar;
-        scalar.valid = true;
-        for (const auto &sc : scalars)
-          scalar.scalarExpr =
-              combineShiftExpr(scalar.scalarExpr, sc.first, sc.second);
-        return scalar;
-      }
-      if (ts.isPunct(a, "(")) {
-        size_t rp = ts.matchParen(a);
-        if (rp != kNPos && rp < b) {
-          bool hasStar = false;
-          bool castLike = true;
-          size_t castSize = 0;
-          for (size_t k = ts.nextSig(a); k < rp; k = ts.nextSig(k)) {
-            if (ts.isPunct(k, "*")) {
-              hasStar = true;
-              continue;
-            }
-            if (toks[k].kind == TokKind::Identifier) {
-              const std::string &w = toks[k].text;
-              size_t sz = scalarSizeBytes(w);
-              if (sz)
-                castSize = sz;
-              else if (w != "unsigned" && w != "signed" &&
-                       w != "const" && w != "volatile" &&
-                       w != "restrict")
-                castLike = false;
-              continue;
-            }
-            castLike = false;
-          }
-          if (hasStar && castSize != 0 && castLike) {
-            size_t rest = ts.nextSig(rp);
-            if (rest >= b)
-              return bad;
-            PtrEval inner = self(self, rest, b);
-            if (!inner.valid || !inner.isPointer)
-              return bad;
-            std::string scaled = scaleShiftExpr(
-                inner.shiftExpr, inner.pointeeSize, castSize);
-            if (scaled.empty())
-              return bad;
-            inner.shiftExpr = scaled;
-            inner.pointeeSize = castSize;
-            return inner;
-          }
-        }
-      }
-      if (toks[a].kind == TokKind::Identifier) {
-        size_t cursor = ts.nextSig(a);
-        size_t subscripts = 0;
-        while (cursor != kNPos && cursor < b && ts.isPunct(cursor, "[")) {
-          size_t rb = ts.matchBracket(cursor);
-          if (rb == kNPos || rb >= b)
-            return bad;
-          ++subscripts;
-          cursor = ts.nextSig(rb);
-        }
-        if (cursor == kNPos || cursor >= b) {
-          VlaTypedefVarInfo *src = findVar(toks[a].text, pos);
-          if (src && !src->dims.empty()) {
-            if (subscripts >= src->dims.size())
-              return bad;
-            std::string product;
-            for (size_t d = subscripts; d < src->dims.size(); ++d) {
-              std::string part = effectiveDim(src, d, pos);
-              if (part.empty())
-                return bad;
-              if (product.empty())
-                product = part;
-              else
-                product = "(" + product + " * " + part + ")";
-            }
-            if (product.empty())
-              return bad;
-            size_t srcSize = scalarSizeBytes(src->baseType);
-            if (srcSize == 0)
-              return bad;
-            PtrEval t;
-            t.valid = true;
-            t.isPointer = true;
-            t.pointeeSize = srcSize;
-            t.byteExtent =
-                srcSize == 1 ? product
-                             : "((" + product + ") * " +
-                                   std::to_string(srcSize) + ")";
-            t.shiftExpr =
-                src->scalarPointer ? effectiveShiftExpr(src, 0, pos) : "0";
-            if (src->scalarPointer) {
-              t.baseName = effectiveBaseName(src, 0, pos);
-              if (t.baseName.empty())
-                t.baseName = toks[a].text;
-            } else {
-              t.baseName = toks[a].text;
-            }
-            return t;
-          }
-        }
-      }
-      PtrEval scalar;
-      scalar.valid = true;
-      scalar.scalarExpr = rawSlice(a, b);
-      if (scalar.scalarExpr.empty())
-        return bad;
-      return scalar;
-    };
-    PtrEval ev = evalExpr(evalExpr, initStart, initEnd);
-    if (!ev.valid || !ev.isPointer || ev.pointeeSize == 0)
-      return std::string();
-    size_t dstSize = scalarSizeBytes(ptrType);
-    if (dstSize == 0)
-      dstSize = 1;
-    std::string finalShift =
-        scaleShiftExpr(ev.shiftExpr, ev.pointeeSize, dstSize);
-    if (finalShift.empty())
-      return std::string();
-    *shiftExprOut = finalShift.empty() ? "0" : finalShift;
-    *baseOut = ev.baseName;
-    if (dstSize == 1)
-      return ev.byteExtent;
-    return "((" + ev.byteExtent + ") / " + std::to_string(dstSize) + ")";
-  };
-  // Assignment and pointer-step events keep dynamic bounds current and
-  // invalidate a VLA typedef extent when a pointer is rebound elsewhere.
-  auto rangeText = [&](size_t a, size_t b) -> std::string {
-    std::string out = sliceAlias(src, toks, a, b);
-    if (!out.empty())
-      return out;
-    for (size_t k = a; k < b; ++k) {
-      if (ts.isTrivia(k))
-        continue;
-      if (!out.empty())
-        out += " ";
-      out += toks[k].text;
-    }
-    return out;
-  };
-  for (size_t k = 0; k < toks.size(); ++k) {
-    bool isAssign = ts.isPunct(k, "=");
-    bool isAdd = ts.isPunct(k, "+=");
-    bool isSub = ts.isPunct(k, "-=");
-    if (!isAssign && !isAdd && !isSub)
-      continue;
-    size_t lhs = ts.prevSig(k);
-    if (lhs == kNPos || toks[lhs].kind != TokKind::Identifier)
-      continue;
-    VlaTypedefVarInfo *var = findVar(toks[lhs].text, lhs + 1);
-    if (!var)
-      continue;
-    if (!var->scalarPointer && var->pointerLevels == 0)
-      continue;
-    if (isAssign) {
-      size_t initStart = kNPos, initEnd = kNPos;
-      initializerRange(k, &initStart, &initEnd);
-      if (var->scalarPointer) {
-        std::string boundShift = "0";
-        std::string boundBase;
-        std::string bound = resolveElementBound(
-            initStart, initEnd, var->baseType, lhs, &boundShift, &boundBase);
-        var->changes.push_back(
-            {k, 0, bound, 0,
-             bound.empty() ? std::string() : boundShift, boundBase});
-      } else if (var->pointerStart != kNPos) {
-        std::string boundShift = "0";
-        std::string boundBase;
-        std::string bound =
-            inferRowBound(initStart, initEnd, lhs, &boundShift, &boundBase);
-        var->changes.push_back(
-            {k, var->pointerStart, bound, 0,
-             bound.empty() ? std::string() : boundShift, boundBase});
-      }
-    } else {
-      size_t rhsStart = kNPos, rhsEnd = kNPos;
-      initializerRange(k, &rhsStart, &rhsEnd);
-      std::string rhs = rangeText(rhsStart, rhsEnd);
-      if (rhs.empty())
-        continue;
-      size_t dimIdx = var->scalarPointer ? 0 : var->pointerStart;
-      if (dimIdx == kNPos || dimIdx >= var->dims.size())
-        continue;
-      std::string cur = effectiveDim(var, dimIdx, lhs);
-      if (!cur.empty()) {
-        std::string curShift = effectiveShiftExpr(var, dimIdx, lhs);
-        std::string nextShift =
-            combineShiftExpr(curShift, isSub ? -1 : 1, rhs);
-        var->changes.push_back(
-            {k, dimIdx, cur, 0, nextShift,
-             effectiveBaseName(var, dimIdx, lhs)});
-      }
-    }
-  }
-  for (size_t k = 0; k < toks.size(); ++k) {
-    bool isInc = ts.isPunct(k, "++");
-    bool isDec = ts.isPunct(k, "--");
-    if (!isInc && !isDec)
-      continue;
-    size_t nameTok = kNPos;
-    size_t prev = ts.prevSig(k);
-    size_t next = ts.nextSig(k);
-    if (prev != kNPos && toks[prev].kind == TokKind::Identifier)
-      nameTok = prev;
-    else if (next != kNPos && toks[next].kind == TokKind::Identifier)
-      nameTok = next;
-    if (nameTok == kNPos)
-      continue;
-    VlaTypedefVarInfo *var = findVar(toks[nameTok].text, nameTok + 1);
-    if (!var || (!var->scalarPointer && var->pointerLevels == 0))
-      continue;
-    size_t dimIdx = var->scalarPointer ? 0 : var->pointerStart;
-    if (dimIdx == kNPos || dimIdx >= var->dims.size())
-      continue;
-    std::string cur = effectiveDim(var, dimIdx, k);
-    if (cur.empty())
-      continue;
-    std::string curShift = effectiveShiftExpr(var, dimIdx, k);
-    std::string nextShift =
-        combineShiftExpr(curShift, isInc ? 1 : -1, "1");
-    var->changes.push_back(
-        {k, dimIdx, cur, 0, nextShift,
-         effectiveBaseName(var, dimIdx, k)});
-  }
-  if (vars.empty())
-    return;
-  // A non-typedef declaration of the same name shadows the VLA typedef
-  // object from its block onward; never wrap the shadowing declaration or
-  // its accesses with the outer alias's extent.
-  struct ShadowDecl {
-    size_t declTok;
-    size_t scopeBegin;
-    size_t scopeEnd;
-  };
-  std::map<std::string, std::vector<ShadowDecl>> shadows;
-  for (size_t i = 0; i < toks.size(); ++i) {
-    if (toks[i].kind != TokKind::Identifier)
-      continue;
-    auto vit = varsByName.find(toks[i].text);
-    if (vit == varsByName.end())
-      continue;
-    bool isVlaDecl = false;
-    for (size_t idx : vit->second)
-      if (vars[idx].declTok == i) {
-        isVlaDecl = true;
-        break;
-      }
-    if (isVlaDecl)
-      continue;
-    if (!hasDeclarationPrefix(ts, i))
-      continue;
-    size_t prefixTok = ts.prevSig(i);
-    if (prefixTok != kNPos && ts.isPunct(prefixTok, "*") &&
-        !inDeclarationContext(ts, i))
-      continue;
-    size_t sb = kNPos, se = kNPos;
-    enclosingScope(i, &sb, &se);
-    if (sb == kNPos)
-      continue;
-    shadows[toks[i].text].push_back({i, sb, se});
-  }
-
-  std::map<size_t, std::string> tempDecls;
-  size_t tempCounter = 0;
-  auto addSite = [&](size_t idxTok, size_t closeTok,
-                     const std::string &count, const std::string &name,
-                     const std::string &displacementExpr = std::string(),
-                     bool subtractIndex = false) {
-    size_t idxBegin = toks[idxTok].offset;
-    size_t closeOff = toks[closeTok].offset;
-    if (idxBegin >= closeOff)
-      return;
-    outSites.push_back(CheckedBoundsSite{
-        idxBegin, closeOff, closeOff, count, name, 0, displacementExpr,
-        subtractIndex});
-  };
-  for (size_t i = 0; i < toks.size(); ++i) {
-    if (toks[i].kind != TokKind::Identifier)
-      continue;
-    auto vit = varsByName.find(toks[i].text);
-    if (vit == varsByName.end())
-      continue;
-    VlaTypedefVarInfo *var = nullptr;
-    for (size_t idx : vit->second) {
-      VlaTypedefVarInfo &cand = vars[idx];
-      if (cand.declTok >= i)
-        continue;
-      if (cand.scopeBegin != kNPos &&
-          (i < cand.scopeBegin ||
-           (cand.scopeEnd != kNPos && i > cand.scopeEnd)))
-        continue;
-      var = &cand;
-    }
-    if (!var)
-      continue;
-    if (i <= var->declEndTok)
-      continue; // the declarator and its own brackets
-    bool shadowed = false;
-    auto sit = shadows.find(toks[i].text);
-    if (sit != shadows.end())
-      for (const ShadowDecl &sh : sit->second) {
-        if (sh.declTok > i || sh.declTok <= var->declTok)
-          continue;
-        if (i >= sh.scopeBegin &&
-            (sh.scopeEnd == kNPos || i <= sh.scopeEnd)) {
-          shadowed = true;
-          break;
-        }
-      }
-    if (shadowed)
-      continue;
-
-    auto wrapParens = [&](size_t &es, size_t &ee) {
-      for (;;) {
-        size_t ps = ts.prevSig(es), ne = ts.nextSig(ee);
-        if (ps == kNPos || ne == kNPos || !ts.isPunct(ps, "(") ||
-            !ts.isPunct(ne, ")") || ts.matchParen(ps) != ne)
-          break;
-        es = ps;
-        ee = ne;
-      }
-    };
-    size_t es = i, ee = i;
-    wrapParens(es, ee);
-    bool derefForm = false;
-    bool addressForm = false;
-    bool addressOfSubscript = false;
-    size_t cursor = kNPos;
-    size_t after = ts.nextSig(ee);
-    if (after != kNPos && ts.isPunct(after, "[")) {
-      cursor = after;
-      size_t amp = ts.prevSig(es);
-      if (amp != kNPos && ts.isPunct(amp, "&"))
-        addressOfSubscript = true;
-    } else {
-      size_t star = ts.prevSig(es);
-      if (star != kNPos && ts.isPunct(star, "*")) {
-        es = star;
-        wrapParens(es, ee);
-        after = ts.nextSig(ee);
-        if (after != kNPos && ts.isPunct(after, "[")) {
-          derefForm = true;
-          cursor = after;
-        }
-      } else if (star != kNPos && ts.isPunct(star, "&")) {
-        es = star;
-        wrapParens(es, ee);
-        after = ts.nextSig(ee);
-        if (after != kNPos && ts.isPunct(after, "[")) {
-          addressForm = true;
-          cursor = after;
-        }
-      }
-    }
-    auto countFor = [&](const std::string &expr) -> std::string {
-      if (isSimpleIntegerLiteral(expr))
-        return expr;
-      auto tit = var->tempByExpr.find(expr);
-      if (tit != var->tempByExpr.end())
-        return tit->second;
-      std::string tname = "__cplus_vla_td_count_" +
-                          std::to_string(tempCounter++) + "_" + var->name;
-      var->tempByExpr[expr] = tname;
-      tempDecls[var->tempDeclOffset] +=
-          "size_t " + tname + " = (size_t)(" + expr + "); ";
-      return tname;
-    };
-    auto totalDims = [&]() -> std::string {
-      std::string total;
-      for (size_t d = 0; d < var->dims.size(); ++d) {
-        std::string part = effectiveDim(var, d, i);
-        if (part.empty())
-          continue;
-        if (total.empty())
-          total = part;
-        else
-          total = "(" + total + " * " + part + ")";
-      }
-      return total;
-    };
-    auto guardDisplacement = [&](size_t activeDim) -> std::string {
-      std::string shift = effectiveShiftExpr(var, activeDim, i);
-      if (!containsIdentifier(shift))
-        return shift;
-      std::string base = effectiveBaseName(var, activeDim, i);
-      if (base.empty())
-        return shift;
-      if (var->scalarPointer) {
-        std::string ptrType = var->baseType.empty() ? "char" : var->baseType;
-        return "((" + var->name + ") - ((" + ptrType + " *)" + base +
-               "))";
-      }
-      std::string rowBytes;
-      size_t firstRowDim =
-          var->pointerStart == kNPos ? 0 : var->pointerStart + 1;
-      for (size_t d = firstRowDim; d < var->dims.size(); ++d) {
-        std::string part = effectiveDim(var, d, i);
-        if (part.empty())
-          continue;
-        if (rowBytes.empty())
-          rowBytes = part;
-        else
-          rowBytes = "(" + rowBytes + " * " + part + ")";
-      }
-      size_t elemSize = scalarSizeBytes(var->baseType);
-      if (rowBytes.empty() || elemSize == 0)
-        return shift;
-      if (elemSize != 1)
-        rowBytes = "(" + rowBytes + " * " + std::to_string(elemSize) + ")";
-      return "(((char *)(" + var->name + ") - (char *)(" + base +
-             ")) / (" + rowBytes + "))";
-    };
-    if (!ts.isPunct(cursor, "[")) {
-      size_t lp = kNPos, star = kNPos;
-      for (size_t k = es; k > 0;) {
-        size_t p = ts.prevSig(k);
-        if (p == kNPos)
-          break;
-        if (ts.isPunct(p, "*")) {
-          size_t cand = ts.nextSig(p);
-          if (ts.isPunct(cand, "(")) {
-            size_t rp = ts.matchParen(cand);
-            if (rp != kNPos && rp >= ee) {
-              star = p;
-              lp = cand;
-              break;
-            }
-          }
-        }
-        k = p;
-      }
-      if (lp != kNPos && star != kNPos &&
-          !ts.isPunct(ts.prevSig(star), "&")) {
-        size_t innerA = ts.nextSig(lp);
-        size_t innerB = ts.matchParen(lp);
-        struct Seg {
-          size_t start;
-          size_t end;
-          int sign;
-        };
-        std::vector<Seg> segs;
-        size_t segStart = innerA;
-        int nextSign = 1;
-        int par = 0, brk = 0, brc = 0;
-        for (size_t k = innerA; k < innerB; ++k) {
-          if (ts.isTrivia(k))
-            continue;
-          if (ts.isPunct(k, "(")) { ++par; continue; }
-          if (ts.isPunct(k, ")")) { if (par > 0) --par; continue; }
-          if (ts.isPunct(k, "[")) { ++brk; continue; }
-          if (ts.isPunct(k, "]")) { if (brk > 0) --brk; continue; }
-          if (ts.isPunct(k, "{")) { ++brc; continue; }
-          if (ts.isPunct(k, "}")) { if (brc > 0) --brc; continue; }
-          if (par || brk || brc)
-            continue;
-          if ((ts.isPunct(k, "+") || ts.isPunct(k, "-")) &&
-              k != segStart) {
-            segs.push_back({segStart, k, nextSign});
-            nextSign = ts.isPunct(k, "-") ? -1 : 1;
-            segStart = ts.nextSig(k);
-          }
-        }
-        segs.push_back({segStart, innerB, nextSign});
-        size_t baseSeg = kNPos;
-        for (size_t si = 0; si < segs.size(); ++si)
-          if (i >= segs[si].start && i < segs[si].end)
-            baseSeg = si;
-        bool rowPtr = !var->scalarPointer && var->pointerStart != kNPos &&
-                      var->pointerLevels > 0;
-        size_t activeDim = rowPtr ? var->pointerStart : 0;
-        std::string total =
-            rowPtr ? effectiveDim(var, activeDim, i) : totalDims();
-        if (baseSeg != kNPos && !total.empty()) {
-          if (baseSeg == 0 && segs.size() > 1) {
-            if (segs[1].sign < 0) {
-              addSite(segs[1].start, segs[1].end, countFor(total), var->name,
-                      guardDisplacement(activeDim), true);
-            } else {
-              addSite(segs[1].start, segs.back().end, countFor(total),
-                      var->name, guardDisplacement(activeDim));
-            }
-          } else if (baseSeg == segs.size() - 1 && segs.size() > 1) {
-            size_t gs = segs.front().start;
-            if (segs.front().sign < 0)
-              gs = ts.prevSig(gs);
-            size_t ge = segs[segs.size() - 2].end;
-            addSite(gs, ge, countFor(total), var->name,
-                    guardDisplacement(activeDim));
-          }
-        }
-        size_t outer = ts.nextSig(innerB);
-        while (outer != kNPos && ts.isPunct(outer, ")"))
-          outer = ts.nextSig(outer);
-        size_t outerDim = rowPtr ? var->pointerStart + 1 : 1;
-        while (ts.isPunct(outer, "[")) {
-          size_t rb = ts.matchBracket(outer);
-          if (rb == kNPos || rb == ts.nextSig(outer))
-            break;
-          if (outerDim < var->dims.size()) {
-            std::string expr = effectiveDim(var, outerDim, i);
-            if (!expr.empty())
-              addSite(ts.nextSig(outer), rb, countFor(expr), var->name,
-                      guardDisplacement(outerDim));
-          }
-          outer = ts.nextSig(rb);
-          ++outerDim;
-        }
-      }
-      continue;
-    }
-    size_t dimIdx = derefForm ? 1 : 0;
-    if (addressForm) {
-      size_t rb = ts.matchBracket(cursor);
-      if (rb != kNPos && rb != ts.nextSig(cursor))
-        addSite(ts.nextSig(cursor), rb, "1", var->name);
-      cursor = rb == kNPos ? kNPos : ts.nextSig(rb);
-      addressForm = false;
-    }
-    size_t lastRb = kNPos;
-    size_t innerSubs = 0;
-    long firstInnerIdx = -1;
-    auto consumeChain = [&](size_t &cur) {
-      while (ts.isPunct(cur, "[")) {
-        size_t rb = ts.matchBracket(cur);
-        if (rb == kNPos || rb == ts.nextSig(cur))
-          break;
-        if (innerSubs == 0) {
-          size_t ib = ts.nextSig(cur);
-          if (ib != kNPos && ib < rb && toks[ib].kind == TokKind::Number) {
-            char *ep = nullptr;
-            long v = std::strtol(toks[ib].text.c_str(), &ep, 0);
-            if (ep && *ep == '\0')
-              firstInnerIdx = v;
-          }
-        }
-        if (dimIdx < var->dims.size()) {
-          std::string expr = effectiveDim(var, dimIdx, i);
-          if (!expr.empty())
-            addSite(ts.nextSig(cur), rb, countFor(expr), var->name,
-                    guardDisplacement(dimIdx));
-        }
-        lastRb = rb;
-        ++innerSubs;
-        cur = ts.nextSig(rb);
-        ++dimIdx;
-      }
-    };
-    consumeChain(cursor);
-    if (addressOfSubscript && lastRb != kNPos) {
-      size_t amp = ts.prevSig(es);
-      if (amp != kNPos && ts.isPunct(amp, "&") &&
-          ts.isPunct(ts.nextSig(lastRb), ")")) {
-        size_t ps = amp, pe = lastRb;
-        for (;;) {
-          size_t p = ts.prevSig(ps), n = ts.nextSig(pe);
-          if (p == kNPos || n == kNPos || !ts.isPunct(p, "(") ||
-              !ts.isPunct(n, ")") || ts.matchParen(p) != n)
-            break;
-          ps = p;
-          pe = n;
-        }
-        size_t outer = ts.nextSig(pe);
-        if (outer != kNPos && ts.isPunct(outer, "[")) {
-          size_t rb2 = ts.matchBracket(outer);
-          if (rb2 != kNPos && rb2 != ts.nextSig(outer)) {
-            std::string base = effectiveDim(var, 0, i);
-            if (!base.empty()) {
-              std::string row =
-                  (innerSubs == 1 && firstInnerIdx >= 0)
-                      ? subtractOffset(base, firstInnerIdx)
-                      : base;
-              if (!row.empty())
-                addSite(ts.nextSig(outer), rb2, countFor(row), var->name);
-            }
-            cursor = ts.nextSig(rb2);
-            dimIdx = innerSubs;
-            innerSubs = 0;
-            firstInnerIdx = -1;
-            consumeChain(cursor);
-          }
-        }
-      }
-    }
-  }
-  for (const auto &kv : tempDecls)
-    outEdits.push_back({kv.first, 0, 0, kv.second, 0});
-}
-} // namespace
 
 std::string instrumentDynamicArrayBounds(
     const std::string &source,
@@ -13632,11 +7875,6 @@ std::string instrumentDynamicArrayBounds(
   // remain untouched.
   const std::vector<NonnullSite> nonnullSites =
       collectNonnullDerefSites(source, arrayLengths);
-  // Dereferences of managed pointers get the CPLUS_LIVE guard (see
-  // collectManagedDerefSites): a freed object traps instead of reading stale
-  // data through a side-table alias.
-  const std::vector<NonnullSite> managedSites =
-      collectManagedDerefSites(source);
   // Safe-mode C99 VLA lowering (see rationale above).  This runs here, and
   // only here, because the driver calls this function exclusively in Safe
   // mode; LEGACY byte preservation therefore remains exact.
@@ -13648,14 +7886,10 @@ std::string instrumentDynamicArrayBounds(
   // interior pointers) from the lowered C; these are emitted by the same
   // CheckedBoundsSite path as AST-recorded sites.
   collectAliasBoundsSites(source, arrayLengths, vlaCounts, bounds);
-  std::vector<CheckedBoundsSite> vlaTdSites;
-  std::vector<SafetyInsertion> vlaTdEdits;
-  collectVlaTypedefBounds(source, vlaTdSites, vlaTdEdits);
-  const bool haveVlaTypedef = !vlaTdSites.empty();
   if (arrayLengths.empty() && arith.empty() && bounds.empty() &&
       checkedPointerSites().empty() && checkedAllocSites().empty() &&
-      checkedFreeSites().empty() && nonnullSites.empty() &&
-      managedSites.empty() && !needZeroDecl && !haveVla && !haveVlaTypedef)
+      checkedFreeSites().empty() && nonnullSites.empty() && !needZeroDecl &&
+      !haveVla)
     return source;
 
   // Enum initializers must be integer constant expressions.  A checked helper
@@ -13697,7 +7931,6 @@ std::string instrumentDynamicArrayBounds(
   bool haveBounds = false;
   bool havePtrFormation = false;
   bool haveNonnull = false;
-  bool haveLive = false;
   bool haveRuntimeRegistry = false;
   bool haveFloatToInt = false;
   bool haveSizeMul = false;
@@ -13821,52 +8054,6 @@ std::string instrumentDynamicArrayBounds(
                             "), (size_t)(" + vi->second + "), \"" +
                                 toks[i].text + "\")",
                             0});
-    }
-  }
-
-  // VLA typedef objects and their aliases (issue #961).  The bound is a
-  // runtime count temp bound at each declaration, so a native variably
-  // modified typedef is guarded exactly like the lowered plain VLA form.
-  if (!vlaTdSites.empty()) {
-    insertions.insert(insertions.end(), vlaTdEdits.begin(), vlaTdEdits.end());
-    for (const CheckedBoundsSite &site : vlaTdSites) {
-      if (site.indexBegin >= site.close ||
-          guardedIndexOffsets.count(site.indexBegin))
-        continue;
-      guardedIndexOffsets.insert(site.indexBegin);
-      std::string disp = !site.displacementExpr.empty()
-                             ? site.displacementExpr
-                             : (site.displacement != 0
-                                    ? std::to_string(site.displacement)
-                                    : std::string());
-      if (disp.empty() || disp == "0") {
-        insertions.push_back({site.indexBegin, kNPos, 0,
-                              "__cplus_bounds_check((size_t)(", 0});
-        insertions.push_back({site.close, kNPos, 2,
-                              "), (size_t)(" + site.count + "), \"" +
-                                  site.name + "\")",
-                              0});
-      } else if (site.subtractIndex) {
-        insertions.push_back(
-            {site.indexBegin, kNPos, 0,
-             "(-((long)__cplus_bounds_check((size_t)((" + disp +
-                 ")-((long)(",
-             0});
-        insertions.push_back({site.close, kNPos, 2,
-                              "))), (size_t)(" + site.count + "), \"" +
-                                  site.name + "\") - (" + disp + ")))",
-                              0});
-      } else {
-        insertions.push_back(
-            {site.indexBegin, kNPos, 0,
-             "((long)__cplus_bounds_check((size_t)((", 0});
-        insertions.push_back({site.close, kNPos, 2,
-                              ")+(" + disp + ")), (size_t)(" + site.count +
-                                  "), \"" + site.name + "\") - (" + disp +
-                                  "))",
-                              0});
-      }
-      haveBounds = true;
     }
   }
 
@@ -14199,58 +8386,17 @@ std::string instrumentDynamicArrayBounds(
       const std::string tail = ", " + dst + ", " + bits + ", " + sgn +
                                ", 1, " + (postfix ? "1" : "0") +
                                (discarded ? "))" : ")");
-      const size_t lhsBegin =
-          postfix ? site.begin : site.op + site.opLength;
-      const size_t lhsEnd = postfix ? site.op : site.end;
-      const ParsedNonAddressableLvalue parsed =
-          site.nonAddressable
-              ? parseNonAddressableLvalue(source, lhsBegin, lhsEnd)
-              : ParsedNonAddressableLvalue{};
-      if (parsed.ok) {
-        const char *macro = parsed.bitfield ? "CPLUS_INC_BF("
-                                            : "CPLUS_INC_VEC(";
-        const std::string argOpen = parsed.bitfield
-                                        ? (parsed.arrow ? "(" : "&(")
-                                        : "&(";
-        insertions.push_back(
-            {lhsBegin, span, 0,
-             std::string(discarded ? "(void)(" : "") + macro + op + ", " +
-                 argOpen,
-             0});
-        insertions.push_back(
-            {parsed.sepOffset, span, 1,
-             parsed.bitfield ? "), " : "), (", parsed.sepLength});
-        const size_t closeEnd = parsed.closeOffset + parsed.closeLength;
-        const size_t tailOffset =
-            parsed.bitfield ? closeEnd : parsed.closeOffset;
-        const size_t opEnd = site.op + site.opLength;
-        size_t closeReplace = parsed.bitfield ? 0 : parsed.closeLength;
-        if (opEnd > tailOffset)
-          closeReplace = std::max(closeReplace, opEnd - tailOffset);
-        insertions.push_back(
-            {tailOffset, span, 2,
-             std::string(parsed.bitfield ? ", " : "), ") + dst + ", " + bits +
-                 ", " + sgn + ", 1, " + (postfix ? "1" : "0") + ")" +
-                 (discarded ? ")" : ""),
-             closeReplace});
-        if (!postfix)
-          insertions.push_back(
-              {site.op, span, 1, "", site.opLength});
-        continue;
-      }
-      const char *incMacro =
-          site.nonAddressable ? "CPLUS_INC_NA(" : "CPLUS_INC(";
       if (postfix) {
         // `a++`: prefix before `a`, convert the operator into macro args.
         insertions.push_back({site.begin, span, 0,
                               std::string(discarded ? "(void)(" : "") +
-                                  incMacro + op + ", ", 0});
+                                  "CPLUS_INC(" + op + ", ", 0});
         insertions.push_back({site.op, span, 1, tail, site.opLength});
       } else {
         // `++a`: swallow the operator, append macro args after the operand.
         insertions.push_back({site.begin, span, 0,
                               std::string(discarded ? "(void)(" : "") +
-                                  incMacro + op + ", ", 0});
+                                  "CPLUS_INC(" + op + ", ", 0});
         insertions.push_back({site.op, span, 1, "", site.opLength});
         insertions.push_back({site.end, span, 2, tail, 0});
       }
@@ -14292,44 +8438,9 @@ std::string instrumentDynamicArrayBounds(
     // --- compound assignment: preserve the lvalue update ---
     if (compound) {
       const bool discarded = inDiscardedCommaTail(site.begin, site.end);
-      const ParsedNonAddressableLvalue parsed =
-          site.nonAddressable
-              ? parseNonAddressableLvalue(source, site.begin, site.op)
-              : ParsedNonAddressableLvalue{};
-      if (parsed.ok) {
-        const char *macro = parsed.bitfield ? "CPLUS_CMPD_BIN_BF("
-                                            : "CPLUS_CMPD_BIN_VEC(";
-        const std::string argOpen = parsed.bitfield
-                                        ? (parsed.arrow ? "(" : "&(")
-                                        : "&(";
-        insertions.push_back(
-            {site.begin, span, 0,
-             std::string(discarded ? "(void)(" : "") + macro +
-                 std::string(checkedOpName(kind)) + ", " + argOpen,
-             0});
-        insertions.push_back(
-            {parsed.sepOffset, span, 1,
-             parsed.bitfield ? "), " : "), (", parsed.sepLength});
-        const size_t closeEnd = parsed.closeOffset + parsed.closeLength;
-        const size_t tailOffset =
-            parsed.bitfield ? closeEnd : parsed.closeOffset;
-        const size_t opEnd = site.op + site.opLength;
-        size_t closeReplace = parsed.bitfield ? 0 : parsed.closeLength;
-        if (opEnd > tailOffset)
-          closeReplace = std::max(closeReplace, opEnd - tailOffset);
-        insertions.push_back(
-            {tailOffset, span, 2,
-             std::string(parsed.bitfield ? ", " : "), ") + dst + ", ",
-             closeReplace});
-        insertions.push_back(
-            {site.end, span, 2,
-             ", " + bits + ", " + sgn + ")" + (discarded ? ")" : ""), 0});
-        continue;
-      }
       insertions.push_back({site.begin, span, 0,
                             std::string(discarded ? "(void)(" : "") +
-                                (site.nonAddressable ? "CPLUS_CMPD_BIN_NA("
-                                                     : "CPLUS_CMPD_BIN(") +
+                                "CPLUS_CMPD_BIN(" +
                                 std::string(checkedOpName(kind)) + ", ", 0});
       insertions.push_back({site.op, span, 1, ", " + dst + ", ",
                             site.opLength});
@@ -14529,30 +8640,9 @@ std::string instrumentDynamicArrayBounds(
       }
     }
     const size_t span = site.baseEnd - site.baseBegin;
-    if (site.managed) {
-      insertions.push_back({site.baseBegin, span, 0, "CPLUS_LIVE(", 0});
-      haveLive = true;
-    }
-    if (site.nonnull) {
-      insertions.push_back({site.baseBegin, span, 0, "CPLUS_NONNULL(", 0});
-      haveNonnull = true;
-    }
-    if (site.nonnull)
-      insertions.push_back({site.baseEnd, span, 2, ")", 0});
-    if (site.managed)
-      insertions.push_back({site.baseEnd, span, 2, ")", 0});
-  }
-
-  // Liveness guard for a dereference of a managed pointer (global-table read,
-  // getter result, slice::raw_data() result, pool slot, direct allocation).
-  // The macro returns the pointer value unchanged, so the access form
-  // (`*p`, `p->f`, `p[i]`) is preserved; the runtime only traps on an address
-  // that was released and not taken over by a fresh allocation.
-  for (const NonnullSite &site : managedSites) {
-    const size_t span = site.baseEnd - site.baseBegin;
-    insertions.push_back({site.baseBegin, span, 0, "CPLUS_LIVE(", 0});
+    insertions.push_back({site.baseBegin, span, 0, "CPLUS_NONNULL(", 0});
     insertions.push_back({site.baseEnd, span, 2, ")", 0});
-    haveLive = true;
+    haveNonnull = true;
   }
 
   // VLA lowering edits are already in final lowered-C coordinates; merge them
@@ -14724,9 +8814,7 @@ std::string instrumentDynamicArrayBounds(
                "  __typeof__(&(B)) __cplus_bp = &(B); \\\n"
                "  __typeof__(I) __cplus_ip = (I); \\\n"
                "  if (D) __cplus_inline_check_bounds((const void *)(*__cplus_bp), \\\n"
-               "      (size_t)(C), \\\n"
-               "      (size_t)((int64_t)(__cplus_ip) * ((N) ? -1 : 1)), \\\n"
-               "      __FILE__, __LINE__, T); \\\n"
+               "      (size_t)(C), (size_t)(__cplus_ip), __FILE__, __LINE__, T); \\\n"
                "  else __cplus_inline_check_ptr_formation((const void *)(*__cplus_bp), \\\n"
                "      (size_t)(C), (int64_t)(__cplus_ip) * ((N) ? -1 : 1), \\\n"
                "      __FILE__, __LINE__, T);\n"
@@ -14744,30 +8832,14 @@ std::string instrumentDynamicArrayBounds(
                "#else\n"
                "#define CPLUS_PTR_CHECK(B, I, C, N, T, D) \\\n"
                "  ((D) ? (__cplus_inline_check_bounds((const void *)(B), (size_t)(C), \\\n"
-               "       (size_t)((int64_t)(I) * ((N) ? -1 : 1)), \\\n"
-               "       __FILE__, __LINE__, T), ((N) ? (B) - (I) : (B) + (I))) \\\n"
+               "       (size_t)(I), __FILE__, __LINE__, T), (B) + (I)) \\\n"
                "       : (__cplus_inline_check_ptr_formation((const void *)(B), \\\n"
                "       (size_t)(C), (int64_t)(I) * ((N) ? -1 : 1), \\\n"
-               "       __FILE__, __LINE__, T), ((N) ? (B) - (I) : (B) + (I))))\n"
+               "       __FILE__, __LINE__, T), (B) + (I)))\n"
                "#define CPLUS_PTR_CHECK_REV(I, B, C, N, T, D) \\\n"
                "  CPLUS_PTR_CHECK(B, I, C, N, T, D)\n"
                "#define CPLUS_PTR_CHECK_ASSIGN(B, I, C, N, T, D) \\\n"
                "  ((B) = CPLUS_PTR_CHECK(B, I, C, N, T, D))\n"
-               "#endif\n";
-  if (haveLive)
-    // Liveness guard for a dereference of a managed pointer: the runtime only
-    // traps when the address was released (and not taken over by a fresh
-    // allocation), so untracked pointers pass through.  The pointer value is
-    // returned unchanged so `*p`, `p->f` and `p[i]` keep their semantics.
-    prelude += "extern void cplus_check_deref(const void *);\n"
-               "#if defined(__GNUC__) || defined(__clang__)\n"
-               "#define CPLUS_LIVE(P) ({ __typeof__(1 ? (P) : (P)) __cplus_lv_p = "
-               "(P); \\\n"
-               "  cplus_check_deref((const void *)__cplus_lv_p); \\\n"
-               "  __cplus_lv_p; })\n"
-               "#else\n"
-               "#define CPLUS_LIVE(P) \\\n"
-               "  (cplus_check_deref((const void *)(P)), (P))\n"
                "#endif\n";
   if (haveNonnull)
     // The signature must match runtime/include/cplus/cplus.h exactly.  Bind
@@ -15043,48 +9115,6 @@ std::string instrumentDynamicArrayBounds(
         "     *__cplus_ap = (T)__cplus_inline_##OP##_i64( \\\n"
         "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
         "     (POST) ? __cplus_ov : *__cplus_ap; })\n"
-        // Non-addressable lvalues (bit-fields, vector elements): take a
-        // temporary copy, check, and write the result back.
-        "#define CPLUS_CMPD_BIN_NA(OP, P, T, B, BT, SG) \\\n"
-        "  ({ T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
-        "         (int64_t)(P), (int64_t)(B), (BT), (SG)); \\\n"
-        "     (P) = __cplus_nv; __cplus_nv; })\n"
-        "#define CPLUS_INC_NA(OP, P, T, BT, SG, D, POST) \\\n"
-        "  ({ T __cplus_ov = (T)(P); \\\n"
-        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
-        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
-        "     (P) = __cplus_nv; \\\n"
-        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
-        // Vector elements and bit-fields bind their base and index/field
-        // separately so side-effectful subscripts evaluate exactly once.
-        "#define CPLUS_CMPD_BIN_VEC(OP, BP, IDX, T, B, BT, SG) \\\n"
-        "  ({ __typeof__(BP) __cplus_vp = (BP); \\\n"
-        "     int64_t __cplus_vi = (int64_t)(IDX); \\\n"
-        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
-        "         (int64_t)((*__cplus_vp)[__cplus_vi]), (int64_t)(B), (BT), (SG)); \\\n"
-        "     (*__cplus_vp)[__cplus_vi] = __cplus_nv; \\\n"
-        "     __cplus_nv; })\n"
-        "#define CPLUS_INC_VEC(OP, BP, IDX, T, BT, SG, D, POST) \\\n"
-        "  ({ __typeof__(BP) __cplus_vp = (BP); \\\n"
-        "     int64_t __cplus_vi = (int64_t)(IDX); \\\n"
-        "     T __cplus_ov = (T)((*__cplus_vp)[__cplus_vi]); \\\n"
-        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
-        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
-        "     (*__cplus_vp)[__cplus_vi] = __cplus_nv; \\\n"
-        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
-        "#define CPLUS_CMPD_BIN_BF(OP, BP, FIELD, T, B, BT, SG) \\\n"
-        "  ({ __typeof__(BP) __cplus_bp = (BP); \\\n"
-        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
-        "         (int64_t)(__cplus_bp->FIELD), (int64_t)(B), (BT), (SG)); \\\n"
-        "     __cplus_bp->FIELD = __cplus_nv; \\\n"
-        "     __cplus_nv; })\n"
-        "#define CPLUS_INC_BF(OP, BP, FIELD, T, BT, SG, D, POST) \\\n"
-        "  ({ __typeof__(BP) __cplus_bp = (BP); \\\n"
-        "     T __cplus_ov = (T)(__cplus_bp->FIELD); \\\n"
-        "     T __cplus_nv = (T)__cplus_inline_##OP##_i64( \\\n"
-        "         (int64_t)__cplus_ov, (int64_t)(D), (BT), (SG)); \\\n"
-        "     __cplus_bp->FIELD = __cplus_nv; \\\n"
-        "     (POST) ? __cplus_ov : __cplus_nv; })\n"
         "#else\n"
         "#define CPLUS_CMPD_BIN(OP, P, T, B, BT, SG) \\\n"
         "  ((P) = (T)__cplus_inline_##OP##_i64( \\\n"
@@ -15092,22 +9122,6 @@ std::string instrumentDynamicArrayBounds(
         "#define CPLUS_INC(OP, P, T, BT, SG, D, POST) \\\n"
         "  ((P) = (T)__cplus_inline_##OP##_i64((int64_t)(P), \\\n"
         "      (int64_t)(D), (BT), (SG)))\n"
-        "#define CPLUS_CMPD_BIN_NA(OP, P, T, B, BT, SG) \\\n"
-        "  CPLUS_CMPD_BIN(OP, P, T, B, BT, SG)\n"
-        "#define CPLUS_INC_NA(OP, P, T, BT, SG, D, POST) \\\n"
-        "  CPLUS_INC(OP, P, T, BT, SG, D, POST)\n"
-        "#define CPLUS_CMPD_BIN_VEC(OP, BP, IDX, T, B, BT, SG) \\\n"
-        "  ((*(BP))[(IDX)] = (T)__cplus_inline_##OP##_i64( \\\n"
-        "      (int64_t)((*(BP))[(IDX)]), (int64_t)(B), (BT), (SG)))\n"
-        "#define CPLUS_INC_VEC(OP, BP, IDX, T, BT, SG, D, POST) \\\n"
-        "  ((*(BP))[(IDX)] = (T)__cplus_inline_##OP##_i64( \\\n"
-        "      (int64_t)((*(BP))[(IDX)]), (int64_t)(D), (BT), (SG)))\n"
-        "#define CPLUS_CMPD_BIN_BF(OP, BP, FIELD, T, B, BT, SG) \\\n"
-        "  ((BP)->FIELD = (T)__cplus_inline_##OP##_i64( \\\n"
-        "      (int64_t)((BP)->FIELD), (int64_t)(B), (BT), (SG)))\n"
-        "#define CPLUS_INC_BF(OP, BP, FIELD, T, BT, SG, D, POST) \\\n"
-        "  ((BP)->FIELD = (T)__cplus_inline_##OP##_i64( \\\n"
-        "      (int64_t)((BP)->FIELD), (int64_t)(D), (BT), (SG)))\n"
         "#endif\n"
         "#define CPLUS_NEG(X, T, BT, SG) \\\n"
         "  ((T)__cplus_inline_sub_i64(0, (int64_t)(X), (BT), (SG)))\n";
@@ -15446,313 +9460,7 @@ static bool hasAdjacentOperandsC(const std::string &expr) {
   return false;
 }
 
-/// True when the word at `pos` starts a statement rather than sitting inside
-/// an expression or declaration.  Only whitespace/comments may precede it, or
-/// a token that closes a preceding statement (`; { } :`) or control header
-/// (`)`, `else`, `do`).  This is what keeps ordinary C identifiers named
-/// `try`/`throw` from being rewritten as C+ exception syntax (issue #874).
-bool isStatementStartC(const std::string &s, size_t pos) {
-  size_t i = pos;
-  while (i > 0) {
-    char c = s[i - 1];
-    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-      --i;
-      continue;
-    }
-    if (i >= 2 && s[i - 2] == '*' && s[i - 1] == '/') {
-      size_t open = s.rfind("/*", i - 2);
-      if (open == std::string::npos)
-        return false;
-      i = open;
-      continue;
-    }
-    break;
-  }
-  if (i == 0)
-    return true;
-  const char prev = s[i - 1];
-  if (prev == ';' || prev == '{' || prev == '}' || prev == ':' || prev == ')')
-    return true;
-  if (isIdentCharC(prev)) {
-    size_t end = i;
-    size_t begin = end;
-    while (begin > 0 && isIdentCharC(s[begin - 1]))
-      --begin;
-    const std::string word = s.substr(begin, end - begin);
-    return word == "else" || word == "do";
-  }
-  return false;
-}
-
-/// True for a `throw` occurrence used as an ordinary C identifier: inside a
-/// declaration/expression, or at statement start followed by an assignment,
-/// member access, or postfix/compound-assignment operator (`throw++`,
-/// `throw += 2`).  Such uses must never be rewritten as exception syntax.
-bool looksLikeThrowIdentifierAt(const std::string &s, size_t t) {
-  if (!isStatementStartC(s, t))
-    return true;
-  const size_t after = skipSpace(s, t + 5);
-  if (after >= s.size())
-    return true;
-  const char c = s[after];
-  if (c == '=' || c == '.' || c == '[' || c == ')' || c == ',' || c == ']')
-    return true;
-  if (c == '-' && after + 1 < s.size() && s[after + 1] == '>')
-    return true;
-  if (c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '&' ||
-      c == '|' || c == '^') {
-    if (after + 1 < s.size() && s[after + 1] == '=')
-      return true;
-    if ((c == '+' || c == '-') && after + 1 < s.size() &&
-        s[after + 1] == c)
-      return true;
-  }
-  if (c == '<' && after + 2 < s.size() && s[after + 1] == '<' &&
-      s[after + 2] == '=')
-    return true;
-  if (c == '>' && after + 2 < s.size() && s[after + 1] == '>' &&
-      s[after + 2] == '=')
-    return true;
-  return false;
-}
-
-/// True when the translation unit declares a function named `throw`, e.g.
-/// `static int throw(int x)`.  A `throw(...)` at statement start is then a
-/// call rather than a C+ throw of a parenthesised expression.  This only
-/// resolves the ambiguous call form; other occurrences are classified
-/// individually so a member such as `struct Pair { int throw; };` cannot
-/// disable lowering of a real `throw expr;` statement (issue #874).
-bool sourceDeclaresThrowFunction(const std::string &s) {
-  for (size_t pos = 0;;) {
-    size_t t = findWordC(s, pos, "throw");
-    if (t == std::string::npos)
-      return false;
-    if (!isStatementStartC(s, t)) {
-      size_t after = skipSpace(s, t + 5);
-      if (after < s.size() && s[after] == '(')
-        return true;
-    }
-    pos = t + 5;
-  }
-}
-
-/// True when the word at `pos` is preceded by a declaration specifier on the
-/// same statement, e.g. `int`, `struct S`, `const char *`.
-static bool hasThrowDeclarationPrefix(const std::string &s, size_t before) {
-  bool typeSeen = false;
-  size_t scan = before;
-  while (scan > 0) {
-    char c = s[scan - 1];
-    if (c == ';' || c == '{' || c == '}' || c == '(')
-      break;
-    if (c == '=')
-      return false;
-    if (isIdentCharC(c)) {
-      size_t end = scan;
-      size_t begin = end;
-      while (begin > 0 && isIdentCharC(s[begin - 1]))
-        --begin;
-      const std::string word = s.substr(begin, end - begin);
-      if (word == "int" || word == "char" || word == "short" ||
-          word == "long" || word == "float" || word == "double" ||
-          word == "void" || word == "unsigned" || word == "signed" ||
-          word == "struct" || word == "union" || word == "enum" ||
-          word == "_Bool" || word == "bool" || word == "const" ||
-          word == "volatile" || word == "static" || word == "register" ||
-          word == "extern")
-        typeSeen = true;
-      scan = begin;
-      continue;
-    }
-    --scan;
-  }
-  return typeSeen;
-}
-
-/// True when the word `throw` at `t` declares a variable, parameter or member
-/// (e.g. `int throw = 1;`), rather than being an expression.
-static bool isThrowVariableDeclarationAt(const std::string &s, size_t t) {
-  if (isStatementStartC(s, t))
-    return false;
-  size_t after = skipSpace(s, t + 5);
-  if (after >= s.size())
-    return false;
-  const char n = s[after];
-  if (n != '=' && n != ';' && n != ',' && n != '[' && n != ')')
-    return false;
-  size_t before = t;
-  while (before > 0 && std::isspace(static_cast<unsigned char>(s[before - 1])))
-    --before;
-  if (before == 0)
-    return false;
-  const char p = s[before - 1];
-  if (!(isIdentCharC(p) || p == '*' || p == '&'))
-    return false;
-  return hasThrowDeclarationPrefix(s, before);
-}
-
-/// True when the word `throw` at `t` is a bare expression statement `throw;`.
-static bool isBareThrowStatementAt(const std::string &s, size_t t) {
-  if (!isStatementStartC(s, t))
-    return false;
-  size_t after = skipSpace(s, t + 5);
-  return after < s.size() && s[after] == ';';
-}
-
-/// Rewrite a bare `throw;` expression statement into `(void)throw;` when the
-/// name `throw` resolves to a variable in lexical scope at that point
-/// (issue #947).  Scope resolution is per occurrence: a declaration in another
-/// function, a sibling block or a struct body does not turn a real rethrow in
-/// a catch handler into an expression.  Emitting `(void)throw;` keeps the
-/// statement warning-free under `-Werror` and prevents later throw lowering
-/// from mistaking it for a rethrow.
-static std::string rewriteThrowVariableStatements(const std::string &s) {
-  const size_t npos = std::string::npos;
-  std::vector<size_t> closeBrace(s.size(), npos), closeParen(s.size(), npos);
-  std::vector<size_t> bstack, pstack;
-  for (size_t i = 0; i < s.size();) {
-    if (isCommentStart(s, i)) {
-      i = skipCommentC(s, i);
-      continue;
-    }
-    const char c = s[i];
-    if (c == '"' || c == '\'') {
-      i = skipLiteralC(s, i);
-      continue;
-    }
-    if (c == '{') {
-      bstack.push_back(i);
-    } else if (c == '}' && !bstack.empty()) {
-      closeBrace[bstack.back()] = i;
-      bstack.pop_back();
-    } else if (c == '(') {
-      pstack.push_back(i);
-    } else if (c == ')' && !pstack.empty()) {
-      closeParen[pstack.back()] = i;
-      pstack.pop_back();
-    }
-    ++i;
-  }
-
-  struct ThrowVarScope {
-    size_t declPos, open, close;
-  };
-  std::vector<ThrowVarScope> scopes;
-  std::vector<size_t> bareThrows;
-  std::vector<std::pair<size_t, size_t>> catchBodies;
-  bstack.clear();
-  pstack.clear();
-  for (size_t i = 0; i < s.size();) {
-    if (isCommentStart(s, i)) {
-      i = skipCommentC(s, i);
-      continue;
-    }
-    const char c = s[i];
-    if (c == '"' || c == '\'') {
-      i = skipLiteralC(s, i);
-      continue;
-    }
-    if (c == '{') {
-      bstack.push_back(i);
-      ++i;
-      continue;
-    }
-    if (c == '}') {
-      if (!bstack.empty())
-        bstack.pop_back();
-      ++i;
-      continue;
-    }
-    if (c == '(') {
-      pstack.push_back(i);
-      ++i;
-      continue;
-    }
-    if (c == ')') {
-      if (!pstack.empty())
-        pstack.pop_back();
-      ++i;
-      continue;
-    }
-    if (isIdentCharC(c) && !isdigit(static_cast<unsigned char>(c))) {
-      size_t end = i;
-      while (end < s.size() && isIdentCharC(s[end]))
-        ++end;
-      if (end - i == 5 && s.compare(i, 5, "throw") == 0) {
-        if (isThrowVariableDeclarationAt(s, i)) {
-          size_t open = npos, close = npos;
-          // A declaration in a parameter list scopes the following function
-          // body; otherwise the innermost enclosing brace block scopes it.
-          if (!pstack.empty() &&
-              (bstack.empty() || pstack.back() > bstack.back())) {
-            size_t rp = closeParen[pstack.back()];
-            if (rp != npos) {
-              size_t j = skipSpace(s, rp + 1);
-              if (j < s.size() && s[j] == '{' && closeBrace[j] != npos) {
-                open = j;
-                close = closeBrace[j];
-              }
-            }
-          } else if (!bstack.empty()) {
-            open = bstack.back();
-            close = closeBrace[open];
-          } else if (pstack.empty()) {
-            // A file-scope declaration is visible to the rest of the TU.
-            open = i;
-            close = s.size() - 1;
-          }
-          if (open != npos && close != npos)
-            scopes.push_back({i, open, close});
-        } else if (isBareThrowStatementAt(s, i)) {
-          bool inCatch = false;
-          for (const auto &cb : catchBodies)
-            if (cb.first <= i && i <= cb.second) {
-              inCatch = true;
-              break;
-            }
-          if (!inCatch)
-            bareThrows.push_back(i);
-        }
-      } else if (end - i == 5 && s.compare(i, 5, "catch") == 0) {
-        size_t lp = skipSpace(s, end);
-        if (lp < s.size() && s[lp] == '(') {
-          size_t rp = closeParen[lp];
-          if (rp != npos) {
-            size_t ho = skipSpace(s, rp + 1);
-            if (ho < s.size() && s[ho] == '{' && closeBrace[ho] != npos)
-              catchBodies.push_back({ho, closeBrace[ho]});
-          }
-        }
-      }
-      i = end;
-      continue;
-    }
-    ++i;
-  }
-
-  std::string out;
-  size_t pos = 0;
-  for (size_t t : bareThrows) {
-    bool variable = false;
-    for (const ThrowVarScope &sc : scopes)
-      if (sc.declPos < t && sc.open <= t && t <= sc.close) {
-        variable = true;
-        break;
-      }
-    if (!variable)
-      continue;
-    out += s.substr(pos, t - pos);
-    out += "(void)(throw)";
-    pos = t + 5;
-  }
-  if (pos == 0)
-    return s;
-  out += s.substr(pos);
-  return out;
-}
-
-std::string lowerThrows(const std::string &s, bool &changed,
-                        bool throwFunctionDeclared = false) {
+std::string lowerThrows(const std::string &s, bool &changed) {
   std::string out;
   size_t pos = 0;
   while (pos < s.size()) {
@@ -15760,17 +9468,6 @@ std::string lowerThrows(const std::string &s, bool &changed,
     if (t == std::string::npos) {
       out += s.substr(pos);
       break;
-    }
-    bool identifier = looksLikeThrowIdentifierAt(s, t);
-    if (!identifier && throwFunctionDeclared) {
-      const size_t after = skipSpace(s, t + 5);
-      if (after < s.size() && s[after] == '(')
-        identifier = true;
-    }
-    if (identifier) {
-      out += s.substr(pos, t - pos + 5);
-      pos = t + 5;
-      continue;
     }
     out += s.substr(pos, t - pos);
     size_t semi = findThrowSemicolon(s, t + 5);
@@ -15812,128 +9509,12 @@ std::string lowerThrows(const std::string &s, bool &changed,
   return out;
 }
 
-/// Lines carrying a preprocessor directive (`#line`, `#include`, ...).
-/// Directive tokens are not adjacent syntactic tokens of the surrounding C;
-/// class method lowering inserts a `#line` between the parameter list and the
-/// method body brace.
-static std::set<unsigned> directiveLinesC(const TokenStream &ts) {
-  std::set<unsigned> lines;
-  for (size_t i = 0; i < ts.size(); ++i) {
-    if (!ts.isPunct(i, "#")) continue;
-    size_t p = ts.prevSig(i);
-    if (p == kNPos || ts[p].line != ts[i].line) lines.insert(ts[i].line);
-  }
-  return lines;
-}
-
-/// Previous significant token that is not part of a preprocessor directive.
-static size_t prevCodeSigC(const TokenStream &ts, size_t i,
-                           const std::set<unsigned> &directives) {
-  size_t p = ts.prevSig(i);
-  while (p != kNPos && directives.count(ts[p].line) != 0)
-    p = ts.prevSig(p);
-  return p;
-}
-
-/// True when `open` begins the body of a function definition, not a control
-/// block or an initialiser.
-static bool isFunctionBodyBraceC(const TokenStream &ts, size_t open,
-                                 const std::set<unsigned> &directives) {
-  size_t p = prevCodeSigC(ts, open, directives);
-  if (p == kNPos || !ts.isPunct(p, ")")) return false;
-  int depth = 0;
-  size_t lp = kNPos;
-  for (size_t j = p + 1; j > 0; --j) {
-    size_t k = j - 1;
-    if (ts.isPunct(k, ")")) ++depth;
-    else if (ts.isPunct(k, "(")) {
-      if (--depth == 0) { lp = k; break; }
-    }
-  }
-  if (lp == kNPos) return false;
-  size_t name = ts.prevSig(lp);
-  if (name == kNPos || ts[name].kind != TokKind::Identifier) return false;
-  static const std::set<std::string> kNonFunctions = {
-      "if", "while", "for", "switch", "catch", "sizeof", "typeof",
-      "__typeof__", "__attribute__", "return"};
-  return kNonFunctions.count(ts[name].text) == 0;
-}
-
-/// True when a `try` at `t` starts a C+ try statement.  The try body is a
-/// block immediately followed by `catch`; validating the catch instead of the
-/// preceding token also covers a control header produced by a macro
-/// (`#define CHECK(c) if (c)` then `CHECK(x) try { ... } catch ...`), where
-/// the token before `(` is the macro name and not the `if` keyword
-/// (issue #979).
-static bool isTryStatementStartC(const TokenStream &ts, size_t t, size_t open) {
-  if (!ts.isPunct(open, "{")) return false;
-  size_t close = ts.matchBrace(open);
-  if (close == kNPos) return false;
-  size_t kw = ts.nextSig(close);
-  return kw < ts.size() && ts.isIdent(kw, "catch");
-}
-
-/// C11 7.13.2.1: a non-volatile automatic object local to a function that
-/// called setjmp has an indeterminate value after longjmp when it changed
-/// between the two calls.  Clang at -O2/-O3 therefore keeps the pre-setjmp
-/// register value for a local updated in a try body and read in the catch
-/// handler (issue #972).  Mark every function that contains a C+ try statement
-/// no-opt so its locals live in memory across the jump; this is equivalent to
-/// the volatile rule for the whole frame, keeps the C ABI and -O0 behaviour
-/// unchanged, and avoids changing the type of user locals (taking `&x` must
-/// still produce a plain `T *`).
-static std::string markTryFunctionsNoOpt(const std::string &s) {
-  if (findWordC(s, 0, "try") == std::string::npos) return s;
-  std::vector<Token> toks = lexCPlus(s);
-  TokenStream ts(toks);
-  std::vector<size_t> braceParent(toks.size(), kNPos);
-  std::vector<size_t> openStack;
-  for (size_t i = 0; i < toks.size(); ++i) {
-    if (ts.isPunct(i, "{")) {
-      braceParent[i] = openStack.empty() ? kNPos : openStack.back();
-      openStack.push_back(i);
-    } else if (ts.isPunct(i, "}")) {
-      if (!openStack.empty()) openStack.pop_back();
-    }
-  }
-  const std::set<unsigned> directives = directiveLinesC(ts);
-  std::set<size_t> braceOffsets;
-  for (size_t t = 0; t < toks.size(); ++t) {
-    if (!ts.isIdent(t, "try")) continue;
-    size_t open = ts.nextSig(t);
-    if (open >= toks.size() || !ts.isPunct(open, "{")) continue;
-    if (!isTryStatementStartC(ts, t, open)) continue;
-    size_t enclosing = kNPos;
-    int depth = 0;
-    for (size_t j = t; j > 0; --j) {
-      size_t k = j - 1;
-      if (ts.isPunct(k, "}")) ++depth;
-      else if (ts.isPunct(k, "{")) {
-        if (depth == 0) { enclosing = k; break; }
-        --depth;
-      }
-    }
-    for (size_t b = enclosing; b != kNPos; b = braceParent[b]) {
-      if (isFunctionBodyBraceC(ts, b, directives)) {
-        braceOffsets.insert(toks[b].offset);
-        break;
-      }
-    }
-  }
-  if (braceOffsets.empty()) return s;
-  std::string out = s;
-  for (auto it = braceOffsets.rbegin(); it != braceOffsets.rend(); ++it)
-    out.insert(*it, " CPLUS_EXC_NOOPT ");
-  return out;
-}
-
 /// Recursive worker.  `counter` is shared across nesting so frame names are
 /// unique even for `try { try {...} ... try {...} }`; previously each recursive
 /// call restarted at 0 and could redeclare the same frame in one scope.
 std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
                                 bool &changed, DiagnosticEngine *diags,
-                                const std::string &filename,
-                                bool throwFunctionDeclared) {
+                                const std::string &filename) {
   std::string out;
   size_t pos = 0;
   while (pos < source.size()) {
@@ -15943,12 +9524,12 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
       break;
     }
     size_t open = skipSpace(source, t + 3);
-    if (!isStatementStartC(source, t) || open >= source.size() ||
-        source[open] != '{') {
-      // An ordinary C identifier named `try` (or a malformed construct that
-      // is not a C+ `try { ... }` statement) is copied through unchanged.
-      out += source.substr(pos, t - pos + 3);
+    if (open >= source.size() || source[open] != '{') {
+      // Malformed `try` (no compound statement).  Drop the keyword rather than
+      // emitting it verbatim into C, where it is not a valid identifier.
+      out += source.substr(pos, t - pos);
       pos = t + 3;
+      changed = true;
       continue;
     }
     size_t close = matchBrace(source, open);
@@ -15960,9 +9541,8 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
     changed = true;
     out += source.substr(pos, t - pos);
     const std::string body = lowerExceptionsImpl(
-        lowerThrows(source.substr(open + 1, close - open - 1), changed,
-                    throwFunctionDeclared),
-        counter, changed, diags, filename, throwFunctionDeclared);
+        lowerThrows(source.substr(open + 1, close - open - 1), changed),
+        counter, changed, diags, filename);
 
     // C+ has a single `Exception` type, so extra catch clauses cannot be
     // type-matched.  Consume them (so no `catch` syntax leaks into the C) but
@@ -15993,9 +9573,8 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
                        filename);
         }
         const std::string handler = lowerExceptionsImpl(
-            lowerThrows(source.substr(ho + 1, hc - ho - 1), changed,
-                        throwFunctionDeclared),
-            counter, changed, diags, filename, throwFunctionDeclared);
+            lowerThrows(source.substr(ho + 1, hc - ho - 1), changed), counter,
+            changed, diags, filename);
         handlerCode = " Exception " + name + " = " + frame + ".base.exc; " +
                       handler;
         firstHandler = false;
@@ -16035,7 +9614,7 @@ std::string lowerExceptionsImpl(const std::string &source, unsigned &counter,
   }
   // Throws outside a try block are lowered too: they become deterministic
   // "unhandled C+ exception" fatals at runtime rather than compile errors.
-  return lowerThrows(out, changed, throwFunctionDeclared);
+  return lowerThrows(out, changed);
 }
 
 } // namespace
@@ -16045,11 +9624,8 @@ std::string lowerExceptions(const std::string &source,
                             const std::string &filename) {
   unsigned counter = 0;
   bool changed = false;
-  const std::string prepared =
-      markTryFunctionsNoOpt(rewriteThrowVariableStatements(source));
-  const bool throwFunctionDeclared = sourceDeclaresThrowFunction(prepared);
-  std::string out = lowerExceptionsImpl(prepared, counter, changed, diags,
-                                        filename, throwFunctionDeclared);
+  std::string out = lowerExceptionsImpl(source, counter, changed, diags,
+                                        filename);
   if (!changed)
     return out;
   // Guard declarations so a source that includes "cplus/cplus.h" (which uses
@@ -16073,16 +9649,6 @@ std::string lowerExceptions(const std::string &source,
          // A bare `throw;` rethrows the most recently caught exception.  The
          // runtime pops the active frame before longjmp, so handlers copy the
          // exception into this slot on entry; a rethrow then raises it again.
-         "#ifndef CPLUS_EXC_NOOPT\n"
-         "#  define CPLUS_EXC_NOOPT\n"
-         "#  if defined(__clang__)\n"
-         "#    undef CPLUS_EXC_NOOPT\n"
-         "#    define CPLUS_EXC_NOOPT __attribute__((optnone))\n"
-         "#  elif defined(__GNUC__)\n"
-         "#    undef CPLUS_EXC_NOOPT\n"
-         "#    define CPLUS_EXC_NOOPT __attribute__((optimize(\"O0\")))\n"
-         "#  endif\n"
-         "#endif\n"
          "#if defined(__GNUC__) || defined(__clang__)\n"
          "#  define CPLUS_EXC_TLS __thread\n"
          "#else\n"

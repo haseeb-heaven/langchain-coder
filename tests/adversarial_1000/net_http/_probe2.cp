@@ -34,7 +34,7 @@ int main(void) {
     int i;
     FILE *fp;
     http_headers hh = http_headers();
-    Error e = Error();
+    error e = error();
     int sp[2];
     char src[128], dst[128];
     connection cr;

@@ -49,7 +49,7 @@ static inline void name##_rebuild_guide(name *s) {                          \
 }                                                                           \
 static inline void name##_init(name *s) {                                   \
     size_t bytes = sizeof(K) * STL_ASSOC_CAP;                              \
-    Error e = Error(); (void)e;                                             \
+    error e = error(); (void)e;                                             \
     if (s == (name *)0) return;                                             \
     s->policy = STL_ASSOC_POLICY(P);                                        \
     s->mode = (MODE); s->multi = (MULTI);                                   \

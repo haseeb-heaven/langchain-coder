@@ -28,7 +28,7 @@ static int serve_once(int fd) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     http global = http(&err);
     if (!global.valid())
         return 1;

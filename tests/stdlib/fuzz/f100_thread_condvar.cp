@@ -94,7 +94,7 @@ static void *f088_worker(void *arg) {
 int main(void) {
     mutex f088_m = mutex();
     condvar f088_cv = condvar();
-    Error f088_err = Error();
+    error f088_err = error();
     thread f088_t0 = thread();
     thread f088_t1 = thread();
     thread f088_t2 = thread();

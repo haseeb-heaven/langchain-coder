@@ -5,7 +5,7 @@
 struct item { int id; int hp; };
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_scoped_stack *ds = stdlib_scoped_stack_current(&e);
     stdlib_dyn_arena arena;
     stdlib_handle_pool pool;

@@ -1,7 +1,7 @@
 /* C+ standard library: HTTP via libcurl (curl licence, linked).
  *
- * C++-flavoured RAII over libcurl's easy interface: `http global = http(&status);
- * http_client c = http_client(&status); c.get(url, buffer, sizeof(buffer), &status);`
+ * C++-flavoured RAII over libcurl's easy interface: `http global = http(&err);
+ * http_client c = http_client(&err); c.get(url, buf, sizeof(buf), &err);`
  * HTTP and TLS are libcurl's job.  Link with pkg-config libcurl.
  */
 #ifndef CPLUS_STD_HTTP_HP
@@ -24,12 +24,12 @@
 class http {
     int initialized;
 
-    http(Error *status) {
+    http(error *err) {
         do {
-            error_reset(status);
+            error_reset(err);
             this->initialized = 0;
             if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
-                error_fail(status, CPLUS_EXIT_RESOURCE, "http: curl_global_init failed");
+                error_fail(err, CPLUS_EXIT_RESOURCE, "http: curl_global_init failed");
                 break;
             }
             this->initialized = 1;
@@ -71,21 +71,21 @@ class http_headers {
     /* Copies the line, so the caller keeps ownership of its string.
      * CR or LF is rejected: a line containing either could inject extra
      * headers (or a fake body) into the outgoing request. */
-    int add(const char *line, Error *status) {
+    int add(const char *line, error *err) {
         struct curl_slist *fresh;
-        error_reset(status);
+        error_reset(err);
         if (line == NULL) {
-            error_fail(status, CPLUS_EXIT_UNSUPPORTED, "http_headers::add: null line");
+            error_fail(err, CPLUS_EXIT_UNSUPPORTED, "http_headers::add: null line");
             return STDLIB_FAIL;
         }
         if (strchr(line, '\r') != NULL || strchr(line, '\n') != NULL) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "http_headers::add: CR/LF in header line");
             return STDLIB_FAIL;
         }
         fresh = curl_slist_append(this->list, line);
         if (fresh == NULL) {
-            error_fail(status, CPLUS_EXIT_RESOURCE, "http_headers::add: allocation failed");
+            error_fail(err, CPLUS_EXIT_RESOURCE, "http_headers::add: allocation failed");
             return STDLIB_FAIL;
         }
         this->list = fresh;
@@ -102,7 +102,7 @@ class http_headers {
 
 /* Bounded, caller-owned response sink used by the write callback. */
 typedef struct http_sink {
-    char *buffer;
+    char *buf;
     size_t size;
     size_t used;
     int overflow;
@@ -112,7 +112,7 @@ static size_t http_sink_write(char *ptr, size_t size, size_t nmemb,
                               void *userdata) {
     http_sink *sink = (http_sink *)userdata;
     size_t bytes;
-    if (sink == NULL || sink->buffer == NULL || sink->size == 0)
+    if (sink == NULL || sink->buf == NULL || sink->size == 0)
         return 0;
     /* Prove the divisor non-zero on the fall-through path before the
      * overflow division below; `sink->size` is not the local `size`. */
@@ -131,27 +131,27 @@ static size_t http_sink_write(char *ptr, size_t size, size_t nmemb,
      * cannot wrap, and an oversized chunk cannot wrap the sum either. */
     /* Defense: refuse before any write when the sink is already full or the
      * bookkeeping is corrupt (used >= size).  The old code computed
-     * `size - used - 1` and wrote `buffer[used]`, which underflows when
+     * `size - used - 1` and wrote `buf[used]`, which underflows when
      * used == SIZE_MAX and writes one byte past the buffer when
      * used == size.  Never touch the buffer on a refusal. */
-    if (sink->buffer == NULL || sink->used >= sink->size) {
+    if (sink->buf == NULL || sink->used >= sink->size) {
         sink->overflow = 1;
         return 0; /* refuse: no write, no NUL, no underflow */
     }
     if (bytes > sink->size - sink->used - 1) {
         /* Clamp to the remaining capacity (at most size - used - 1 >= 1).
          * Copy only what fits, NUL-terminate at the final index, and set
-         * overflow.  `used` stays < size, so buffer[used] is always in range. */
+         * overflow.  `used` stays < size, so buf[used] is always in range. */
         size_t room = sink->size - sink->used - 1;
-        memcpy(sink->buffer + sink->used, ptr, room);
+        memcpy(sink->buf + sink->used, ptr, room);
         sink->used += room;
-        sink->buffer[sink->used] = '\0';
+        sink->buf[sink->used] = '\0';
         sink->overflow = 1;
         return 0; /* abort: the caller's buffer is full */
     }
-    memcpy(sink->buffer + sink->used, ptr, bytes);
+    memcpy(sink->buf + sink->used, ptr, bytes);
     sink->used += bytes;
-    sink->buffer[sink->used] = '\0';
+    sink->buf[sink->used] = '\0';
     return bytes;
 }
 
@@ -162,14 +162,14 @@ class http_client {
     struct curl_slist *header_copy;
     char *post_copy;
 
-    http_client(Error *status) {
-        error_reset(status);
+    http_client(error *err) {
+        error_reset(err);
         do {
             this->handle = curl_easy_init();
             this->header_copy = NULL;
             this->post_copy = NULL;
             if (this->handle == NULL) {
-                error_fail(status, CPLUS_EXIT_RESOURCE, "http_client: curl_easy_init failed");
+                error_fail(err, CPLUS_EXIT_RESOURCE, "http_client: curl_easy_init failed");
                 break;
             }
             /* Fail closed: the initial URL and every redirect are both
@@ -195,7 +195,7 @@ class http_client {
             if (!policy_ok ||
                 curl_easy_setopt(this->handle, CURLOPT_MAXREDIRS,
                                  HTTP_MAX_REDIRECTS) != CURLE_OK) {
-                error_fail(status, CPLUS_EXIT_UNSUPPORTED,
+                error_fail(err, CPLUS_EXIT_UNSUPPORTED,
                            "http_client: protocol policy setopt failed");
                 curl_easy_cleanup(this->handle);
                 this->handle = NULL;
@@ -208,41 +208,41 @@ class http_client {
         return this->handle != NULL;
     }
 
-    int set_timeout(long seconds, Error *status) {
-        error_reset(status);
+    int set_timeout(long seconds, error *err) {
+        error_reset(err);
         if (this->handle == NULL || seconds < 0) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "http_client::set_timeout: invalid argument");
             return STDLIB_FAIL;
         }
         if (curl_easy_setopt(this->handle, CURLOPT_TIMEOUT, seconds) != CURLE_OK) {
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "http_client::set_timeout failed");
             return STDLIB_FAIL;
         }
         return STDLIB_OK;
     }
 
-    int follow_redirects(int enabled, Error *status) {
-        error_reset(status);
+    int follow_redirects(int enabled, error *err) {
+        error_reset(err);
         if (this->handle == NULL) {
-            error_fail(status, CPLUS_EXIT_UNSUPPORTED, "http_client::follow_redirects: invalid client");
+            error_fail(err, CPLUS_EXIT_UNSUPPORTED, "http_client::follow_redirects: invalid client");
             return STDLIB_FAIL;
         }
         if (curl_easy_setopt(this->handle, CURLOPT_FOLLOWLOCATION,
                              enabled ? 1L : 0L) != CURLE_OK) {
-            error_fail(status, CPLUS_EXIT_UNSUPPORTED, "http_client::follow_redirects failed");
+            error_fail(err, CPLUS_EXIT_UNSUPPORTED, "http_client::follow_redirects failed");
             return STDLIB_FAIL;
         }
         return STDLIB_OK;
     }
 
-    int set_headers(http_headers *headers, Error *status) {
+    int set_headers(http_headers *headers, error *err) {
         struct curl_slist *copy = NULL;
         struct curl_slist *line;
-        error_reset(status);
+        error_reset(err);
         if (this->handle == NULL || headers == NULL) {
-            error_fail(status, CPLUS_EXIT_UNSUPPORTED, "http_client::set_headers: invalid argument");
+            error_fail(err, CPLUS_EXIT_UNSUPPORTED, "http_client::set_headers: invalid argument");
             return STDLIB_FAIL;
         }
         for (line = headers->list; line != NULL; line = line->next) {
@@ -250,7 +250,7 @@ class http_client {
             if (fresh == NULL) {
                 if (copy != NULL)
                     curl_slist_free_all(copy);
-                error_fail(status, CPLUS_EXIT_RESOURCE, "http_client::set_headers: copy failed");
+                error_fail(err, CPLUS_EXIT_RESOURCE, "http_client::set_headers: copy failed");
                 return STDLIB_FAIL;
             }
             copy = fresh;
@@ -263,7 +263,7 @@ class http_client {
         if (curl_easy_setopt(this->handle, CURLOPT_HTTPHEADER, copy) != CURLE_OK) {
             if (copy != NULL)
                 curl_slist_free_all(copy);
-            error_fail(status, CPLUS_EXIT_UNSUPPORTED, "http_client::set_headers failed");
+            error_fail(err, CPLUS_EXIT_UNSUPPORTED, "http_client::set_headers failed");
             return STDLIB_FAIL;
         }
         if (this->header_copy != NULL)
@@ -290,22 +290,22 @@ class http_client {
     }
 
     /* Shared body of get/post: writes at most size-1 response bytes. */
-    int request(const char *url, const char *body, char *buffer, size_t size,
-                Error *status) {
+    int request(const char *url, const char *body, char *buf, size_t size,
+                error *err) {
         http_sink sink;
         CURLcode rc;
         char *owned = NULL;
         size_t len = 0;
-        error_reset(status);
-        if (this->handle == NULL || url == NULL || buffer == NULL || size == 0) {
-            error_fail(status, CPLUS_EXIT_UNSUPPORTED, "http_client::request: invalid argument");
+        error_reset(err);
+        if (this->handle == NULL || url == NULL || buf == NULL || size == 0) {
+            error_fail(err, CPLUS_EXIT_UNSUPPORTED, "http_client::request: invalid argument");
             return STDLIB_FAIL;
         }
-        sink.buffer = buffer;
+        sink.buf = buf;
         sink.size = size;
         sink.used = 0;
         sink.overflow = 0;
-        *buffer = '\0';
+        *buf = '\0';
 
         /* CURLOPT_POSTFIELDS does NOT copy: libcurl keeps the caller's pointer
          * past perform().  Own a copy so a stack/heap body can disappear as
@@ -314,13 +314,13 @@ class http_client {
         if (body != NULL) {
             len = strlen(body);
             if (len > (size_t)LONG_MAX || len >= (size_t)STDLIB_ALLOC_LIMIT) {
-                error_fail_cat(status, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_UNSUPPORTED,
+                error_fail_cat(err, STDLIB_CATEGORY_RANGE, CPLUS_EXIT_UNSUPPORTED,
                                "http_client::request: body too large");
                 return STDLIB_FAIL;
             }
             owned = (char *)malloc(len + 1u);
             if (owned == NULL) {
-                error_fail_cat(status, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
+                error_fail_cat(err, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE,
                                "http_client::request: body allocation failed");
                 return STDLIB_FAIL;
             }
@@ -330,7 +330,7 @@ class http_client {
             if (curl_easy_setopt(this->handle, CURLOPT_POSTFIELDSIZE,
                                  (long)len) != CURLE_OK) {
                 free(owned);
-                error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                                "http_client::request: setopt failed");
                 return STDLIB_FAIL;
             }
@@ -346,7 +346,7 @@ class http_client {
             if (owned != NULL)
                 free(owned);
             curl_easy_setopt(this->handle, CURLOPT_WRITEDATA, NULL);
-            error_fail_cat(status, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+            error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                            "http_client::request: setopt failed");
             return STDLIB_FAIL;
         }
@@ -363,25 +363,25 @@ class http_client {
          * makes the STDLIB_CATEGORY_BOUNDS branch below unreachable.  Reordering
          * two checks is ABI-neutral: no signature, layout or symbol change. */
         if (sink.overflow) {
-            error_fail_cat(status, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_IO,
+            error_fail_cat(err, STDLIB_CATEGORY_BOUNDS, CPLUS_EXIT_IO,
                            "response larger than the caller buffer");
             return STDLIB_FAIL;
         }
         if (rc != CURLE_OK) {
-            error_fail_cat(status, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
+            error_fail_cat(err, STDLIB_CATEGORY_IO, CPLUS_EXIT_IO,
                            curl_easy_strerror(rc));
             return STDLIB_FAIL;
         }
         return STDLIB_OK;
     }
 
-    int get(const char *url, char *buffer, size_t size, Error *status) {
-        return http_client_request(this, url, NULL, buffer, size, status);
+    int get(const char *url, char *buf, size_t size, error *err) {
+        return http_client_request(this, url, NULL, buf, size, err);
     }
 
-    int post(const char *url, const char *body, char *buffer, size_t size,
-             Error *status) {
-        return http_client_request(this, url, body, buffer, size, status);
+    int post(const char *url, const char *body, char *buf, size_t size,
+             error *err) {
+        return http_client_request(this, url, body, buf, size, err);
     }
 
     long status(void) {

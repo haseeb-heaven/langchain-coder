@@ -21,7 +21,7 @@ static void ck(int ok, const char *tag) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     stdlib_allocator scratch = stdlib_scratch_allocator();
     string old_owner;

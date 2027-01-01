@@ -20,7 +20,7 @@
 #include "stdlib/file.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int failures = 0;
     int st;
 

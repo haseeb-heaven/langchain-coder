@@ -39,7 +39,7 @@ static void r_dropper_cb(uv_timer_t *t) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int rc = 0;
 
     /* A: a due canary must not be dispatched by another timer's drop(). */

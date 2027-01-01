@@ -160,7 +160,7 @@ int main(void) {
     cf_first_failure = cf_failures;
     {
         vector cf2_errors = vector();
-        Error cf2_record = Error();
+        error cf2_record = error();
         slice cf2_snapshot;
         int cf2_expected[9];
         int cf2_out = -1;
@@ -332,7 +332,7 @@ int main(void) {
     cf_first_check = cf_checks;
     cf_first_failure = cf_failures;
     {
-        Error cf4_err = Error();
+        error cf4_err = error();
         file cf4_stream = file_temp(&cf4_err);
         char cf4_buffer[16];
         int cf4_status = -2;
@@ -461,7 +461,7 @@ int main(void) {
     cf_first_check = cf_checks;
     cf_first_failure = cf_failures;
     {
-        Error cf5_err = Error();
+        error cf5_err = error();
         string cf5_temporary = string("persist-me");
         string_view cf5_borrowed = cf5_temporary.to_view();
         json_builder cf5_builder = json_builder();
@@ -534,7 +534,7 @@ int main(void) {
         vector cf6_vector = vector();
         strmap cf6_map = strmap();
         file cf6_badfile = file(NULL, NULL);
-        Error cf6_err = Error();
+        error cf6_err = error();
         json cf6_document = json("{\"s\":\"v\"}", &cf6_err);
         json_view cf6_root = cf6_document.root();
         json_view cf6_view = cf6_root.member("s");

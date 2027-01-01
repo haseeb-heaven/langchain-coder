@@ -15,7 +15,7 @@ static void check(int cond, const char *tag) {
 int main(void) {
     int *a;
     ctl_span s, sub, empty;
-    Error e = Error();
+    error e = error();
     int *p;
     int i;
 

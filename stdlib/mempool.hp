@@ -87,7 +87,7 @@ static inline size_t stdlib_mem_pool_stride(size_t slot_size) {
 }
 
 static inline int stdlib_mem_pool_init(stdlib_mem_pool *p, size_t slot_size,
-                                       size_t per_slab, Error *err) {
+                                       size_t per_slab, error *err) {
     error_reset(err);
     if (p == 0 || slot_size == 0 || per_slab == 0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -106,7 +106,7 @@ static inline int stdlib_mem_pool_init(stdlib_mem_pool *p, size_t slot_size,
     return STDLIB_OK;
 }
 
-static inline int stdlib_mem_pool_add_slab(stdlib_mem_pool *p, Error *err) {
+static inline int stdlib_mem_pool_add_slab(stdlib_mem_pool *p, error *err) {
     stdlib_pool_slab *s;
     size_t stride;
     error_reset(err);
@@ -199,7 +199,7 @@ static inline int stdlib_mem_pool_add_slab(stdlib_mem_pool *p, Error *err) {
 
 static inline int stdlib_mem_pool_lookup_live(stdlib_mem_pool *p, void *ptr,
                                                stdlib_pool_slot_header **hout,
-                                               size_t *iout, Error *err) {
+                                               size_t *iout, error *err) {
     unsigned char *slot;
     stdlib_pool_slot_header *h;
     size_t i, found = 0;
@@ -247,7 +247,7 @@ static inline int stdlib_mem_pool_lookup_live(stdlib_mem_pool *p, void *ptr,
 
 static inline int stdlib_mem_pool_alloc_handle(stdlib_mem_pool *p,
                                                 stdlib_pool_handle *out,
-                                                Error *err) {
+                                                error *err) {
     unsigned char *slot;
     stdlib_pool_slot_header *h;
     uint64_t gen;
@@ -283,7 +283,7 @@ static inline int stdlib_mem_pool_alloc_handle(stdlib_mem_pool *p,
     return STDLIB_OK;
 }
 
-static inline void *stdlib_mem_pool_alloc(stdlib_mem_pool *p, Error *err) {
+static inline void *stdlib_mem_pool_alloc(stdlib_mem_pool *p, error *err) {
     unsigned char *slot;
     stdlib_pool_slot_header *h;
     uint64_t gen;
@@ -312,7 +312,7 @@ static inline void *stdlib_mem_pool_alloc(stdlib_mem_pool *p, Error *err) {
 }
 
 static inline void stdlib_mem_pool_release_checked(stdlib_mem_pool *p, void *ptr,
-                                                   uint64_t token, Error *err) {
+                                                   uint64_t token, error *err) {
     unsigned char *slot;
     stdlib_pool_slot_header *h;
     size_t i, found = 0;
@@ -361,11 +361,11 @@ static inline void stdlib_mem_pool_release_checked(stdlib_mem_pool *p, void *ptr
 }
 
 static inline void stdlib_mem_pool_release(stdlib_mem_pool *p, void *ptr,
-                                           Error *err) {
+                                           error *err) {
     unsigned char *slot;
     stdlib_pool_slot_header *h;
     size_t stride, i, found = 0;
-    Error e = Error();
+    error e = error();
     if (p == 0 || ptr == 0) {
         error_reset(err);
         return (void)error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -406,7 +406,7 @@ static inline void stdlib_mem_pool_release(stdlib_mem_pool *p, void *ptr,
     }
 }
 
-static inline void stdlib_mem_pool_destroy(stdlib_mem_pool *p, Error *err) {
+static inline void stdlib_mem_pool_destroy(stdlib_mem_pool *p, error *err) {
     stdlib_pool_slab *s, *next;
     error_reset(err);
     if (p == 0) return;
@@ -425,7 +425,7 @@ static inline void stdlib_mem_pool_destroy(stdlib_mem_pool *p, Error *err) {
 /* Vtable adapters. */
 static inline void *stdlib_pool_op_alloc(void *ctx, size_t size, size_t align) {
     stdlib_mem_pool *p = (stdlib_mem_pool *)ctx;
-    Error e = Error();
+    error e = error();
     if (p == 0) {
         error_fail_cat(&e, STDLIB_CATEGORY_INVALID,
                        CPLUS_EXIT_NULL_POINTER, "pool: NULL pool");
@@ -448,8 +448,8 @@ static inline void *stdlib_pool_op_alloc(void *ctx, size_t size, size_t align) {
 static inline void *stdlib_pool_op_realloc(void *ctx, void *ptr, size_t old_size,
                                            size_t new_size, size_t align) {
     stdlib_mem_pool *p = (stdlib_mem_pool *)ctx;
-    Error e = Error();
-    Error rel_e = Error();
+    error e = error();
+    error rel_e = error();
     stdlib_pool_slot_header *h = (stdlib_pool_slot_header *)0;
     size_t idx = 0;
     void *fresh;
@@ -490,7 +490,7 @@ static inline void *stdlib_pool_op_realloc(void *ctx, void *ptr, size_t old_size
         else
             stdlib_mem_pool_release(p, ptr, &rel_e);
         if (rel_e.failed_now()) {
-            Error free_e = Error();
+            error free_e = error();
             stdlib_mem_pool_release(p, fresh, &free_e);
             (void)free_e;
             error_fail_cat(&e, rel_e.category(),
@@ -501,11 +501,11 @@ static inline void *stdlib_pool_op_realloc(void *ctx, void *ptr, size_t old_size
     return fresh;
 }
 static inline void stdlib_pool_op_release(void *ctx, void *ptr, size_t size) {
-    Error e = Error(); (void)size;
+    error e = error(); (void)size;
     stdlib_mem_pool_release((stdlib_mem_pool *)ctx, ptr, &e);
 }
 static inline void stdlib_pool_op_reset(void *ctx) {
-    Error e = Error();
+    error e = error();
     stdlib_mem_pool_destroy((stdlib_mem_pool *)ctx, &e);
 }
 static inline stdlib_allocator stdlib_mem_pool_as_allocator(stdlib_mem_pool *p) {
@@ -546,7 +546,7 @@ typedef struct stdlib_slot_ref {
 } stdlib_slot_ref;
 
 static inline int stdlib_slot_pool_init(stdlib_slot_pool *p, size_t slot_size,
-                                        size_t initial, Error *err) {
+                                        size_t initial, error *err) {
     size_t cap = initial == 0 ? 8u : initial;
     size_t i;
     unsigned char *items;
@@ -585,7 +585,7 @@ static inline int stdlib_slot_pool_init(stdlib_slot_pool *p, size_t slot_size,
     return STDLIB_OK;
 }
 
-static inline int stdlib_slot_pool_grow(stdlib_slot_pool *p, Error *err) {
+static inline int stdlib_slot_pool_grow(stdlib_slot_pool *p, error *err) {
     size_t ncap;
     size_t slot_size;
     unsigned char *items;
@@ -636,7 +636,7 @@ static inline int stdlib_slot_pool_grow(stdlib_slot_pool *p, Error *err) {
 
 /* alloc_ref: reuse a free slot or append a new one; returns a stable handle. */
 static inline int stdlib_slot_pool_alloc_ref(stdlib_slot_pool *p,
-                                             stdlib_slot_ref *out, Error *err) {
+                                             stdlib_slot_ref *out, error *err) {
     size_t idx;
     error_reset(err);
     if (p == 0 || out == 0)
@@ -660,7 +660,7 @@ static inline int stdlib_slot_pool_alloc_ref(stdlib_slot_pool *p,
 
 /* Resolve a handle.  A stale handle is REFUSED (generation mismatch) -- it
  * never returns a pointer to the wrong object and never corrupts memory. */
-static inline void *stdlib_slot_ref_get(const stdlib_slot_ref *r, Error *err) {
+static inline void *stdlib_slot_ref_get(const stdlib_slot_ref *r, error *err) {
     error_reset(err);
     if (r == 0 || r->pool == 0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -669,15 +669,13 @@ static inline void *stdlib_slot_ref_get(const stdlib_slot_ref *r, Error *err) {
         r->pool->generations[r->index] != r->generation)
         return error_fail_cat(err, STDLIB_CATEGORY_LIFECYCLE,
                               CPLUS_EXIT_USE_AFTER_FREE, "slot_pool: stale slot refused"), (void *)0;
-    /* The live table is keyed on allocation bases; a slot at index > 0 is an
-     * interior pointer, so validate the allocation that holds every slot. */
-    cplus_check_live(r->pool->items);
+    cplus_check_live(r->pool->items + r->index * r->pool->slot_size);
     return (void *)(r->pool->items + r->index * r->pool->slot_size);
 }
 
 /* free_ref: push the slot back onto the intrusive free list and bump its
  * generation.  A double free is refused, never corrupts the free list. */
-static inline void stdlib_slot_ref_free(stdlib_slot_ref *r, Error *err) {
+static inline void stdlib_slot_ref_free(stdlib_slot_ref *r, error *err) {
     error_reset(err);
     if (r == 0 || r->pool == 0)
         return (void)error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -693,7 +691,7 @@ static inline void stdlib_slot_ref_free(stdlib_slot_ref *r, Error *err) {
     r->pool = 0; r->index = 0; r->generation = 0;
 }
 
-static inline void stdlib_slot_pool_destroy(stdlib_slot_pool *p, Error *err) {
+static inline void stdlib_slot_pool_destroy(stdlib_slot_pool *p, error *err) {
     error_reset(err);
     if (p == 0 || !p->owns) return;
     cplus_release(p->items);
@@ -713,7 +711,7 @@ class stdlib_slot_pool_scope {
 
     void drop(void) {
         if (this->scope_pool != (stdlib_slot_pool *)0) {
-            Error e = Error();
+            error e = error();
             stdlib_slot_pool_destroy(this->scope_pool, &e);
             this->scope_pool = (stdlib_slot_pool *)0;
         }

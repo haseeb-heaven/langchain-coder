@@ -248,7 +248,7 @@ static struct adv_outcome adv_exec(int kind, unsigned long long r1,
                                    unsigned long long r3, int raw,
                                    const char **api, const char **case_name) {
     struct adv_outcome out;
-    Error e = Error();
+    error e = error();
     /* raw = 1 for the pinned breakers: r1 is the literal depth/length and r2
      * is a literal budget-table index.  Generated cases use PRNG mappings. */
     size_t depth = raw ? (size_t)r1 : adv_depth_from(r1);
@@ -627,7 +627,7 @@ static void adv_fixed_case(int id, int *kind, unsigned long long *r1,
 int main(int argc, char **argv) {
     const char *log_path = "results/scenarios.log";
     const char *probe_path = "results/probe.log";
-    Error log_err = Error();
+    error log_err = error();
     log_sink sink;
     log_sink probe;
     char line[192];

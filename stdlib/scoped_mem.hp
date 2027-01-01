@@ -22,11 +22,11 @@
 /* Thread data stack: one VM reservation, bump pointer, no per-object heap. */
 typedef stdlib_datastack stdlib_scoped_stack;
 
-static stdlib_scoped_stack *stdlib_scoped_stack_current(Error *err) {
+static stdlib_scoped_stack *stdlib_scoped_stack_current(error *err) {
     return stdlib_thread_datastack(err);
 }
 
-static void *stdlib_scoped_alloc(stdlib_scoped_stack *s, size_t bytes, Error *err) {
+static void *stdlib_scoped_alloc(stdlib_scoped_stack *s, size_t bytes, error *err) {
     return stdlib_datastack_alloc(s, bytes, 16u, err);
 }
 
@@ -65,7 +65,7 @@ typedef struct stdlib_datastack_chained {
 } stdlib_datastack_chained;
 
 static int stdlib_datastack_chained_init(stdlib_datastack_chained *c,
-                                         size_t capacity, Error *err) {
+                                         size_t capacity, error *err) {
     error_reset(err);
     if (c == (stdlib_datastack_chained *)0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -109,7 +109,7 @@ static int stdlib_datastack_chained_is_live(const stdlib_datastack_chained *c,
 }
 
 static void *stdlib_datastack_chained_alloc(stdlib_datastack_chained *c,
-                                            size_t n, size_t align, Error *err) {
+                                            size_t n, size_t align, error *err) {
     void *p;
     error_reset(err);
     if (c == (stdlib_datastack_chained *)0 || n == 0 || align == 0 ||
@@ -200,7 +200,7 @@ class stdlib_datastack_chained_scope {
             stdlib_datastack_poison(this->saved_top, (*c).stack.top);
             (*c).stack.top = this->saved_top;
             if ((*c).spill_ready) {
-                Error e = Error();
+                error e = error();
                 if (this->saved_arena_gen != 0 &&
                     this->saved_block != (stdlib_arena_block *)0 &&
                     this->saved_cursor != (unsigned char *)0) {
@@ -221,7 +221,7 @@ class stdlib_datastack_chained_scope {
     }
 };
 
-static void stdlib_datastack_chained_destroy(stdlib_datastack_chained *c, Error *err) {
+static void stdlib_datastack_chained_destroy(stdlib_datastack_chained *c, error *err) {
     error_reset(err);
     if (c == (stdlib_datastack_chained *)0) return;
     if (c->spill_ready) stdlib_arena_destroy(&c->spill, err);
@@ -232,14 +232,14 @@ static void stdlib_datastack_chained_destroy(stdlib_datastack_chained *c, Error 
 /* Dynamic arena: grows in blocks, reset reclaims all blocks at once. */
 typedef stdlib_arena stdlib_dyn_arena;
 
-static int stdlib_dyn_arena_open(stdlib_dyn_arena *a, size_t initial, Error *err) {
+static int stdlib_dyn_arena_open(stdlib_dyn_arena *a, size_t initial, error *err) {
     return stdlib_arena_init(a, initial, err);
 }
 
 /* Dynamic-arena takes are tracked in the shared lifetime registry.  A pointer
  * handed out here stays valid until it is released (or its scope drops), and a
  * rewind refuses to alias it. */
-static void *stdlib_dyn_arena_take(stdlib_dyn_arena *a, size_t bytes, Error *err) {
+static void *stdlib_dyn_arena_take(stdlib_dyn_arena *a, size_t bytes, error *err) {
     unsigned long long token = 0;
     /* The checked take writes through token_out, so hand it a real slot.
      * Release recovers the token from the pointer, so discarding this local
@@ -247,13 +247,13 @@ static void *stdlib_dyn_arena_take(stdlib_dyn_arena *a, size_t bytes, Error *err
     return stdlib_arena_take_checked(a, bytes, 16u, &token, err);
 }
 
-static int stdlib_dyn_arena_release(stdlib_dyn_arena *a, void *ptr, Error *err) {
+static int stdlib_dyn_arena_release(stdlib_dyn_arena *a, void *ptr, error *err) {
     return stdlib_arena_release_checked(a, ptr,
                                        stdlib_view_token_of(ptr), err);
 }
 
 /* 0 on success, -1 when a tracked pointer is still outstanding. */
-static int stdlib_dyn_arena_rewind(stdlib_dyn_arena *a, Error *err) {
+static int stdlib_dyn_arena_rewind(stdlib_dyn_arena *a, error *err) {
     return stdlib_arena_rewind_checked(a, err);
 }
 
@@ -262,19 +262,19 @@ typedef stdlib_slot_pool stdlib_handle_pool;
 typedef stdlib_slot_ref stdlib_pool_ref;
 
 static int stdlib_handle_pool_open(stdlib_handle_pool *p, size_t slot_size, size_t slots,
-                           Error *err) {
+                           error *err) {
     return stdlib_slot_pool_init(p, slot_size, slots, err);
 }
 
-static int stdlib_handle_pool_take(stdlib_handle_pool *p, stdlib_pool_ref *out, Error *err) {
+static int stdlib_handle_pool_take(stdlib_handle_pool *p, stdlib_pool_ref *out, error *err) {
     return stdlib_slot_pool_alloc_ref(p, out, err);
 }
 
-static void *stdlib_pool_ref_get(stdlib_pool_ref *r, Error *err) {
+static void *stdlib_pool_ref_get(stdlib_pool_ref *r, error *err) {
     return stdlib_slot_ref_get(r, err);
 }
 
-static void stdlib_pool_ref_release(stdlib_pool_ref *r, Error *err) {
+static void stdlib_pool_ref_release(stdlib_pool_ref *r, error *err) {
     stdlib_slot_ref_free(r, err);
 }
 

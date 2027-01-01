@@ -1,15 +1,9 @@
 /* C+ standard library: recoverable errors, telemetry and the checked allocator.
  *
- * C++-flavoured surface without C++ exceptions: an `Error` value carries a
+ * C++-flavoured surface without C++ exceptions: an `error` value carries a
  * status code, a stable category and a message, and library calls report
  * through it.  Nothing in this header terminates the process; fatal safety
  * violations stay the runtime's job (cplus_fatal).
- *
- * The canonical spelling is `Error error = Error();`, queried through
- * success() / has_error() / code() / category() / message() and reset through
- * clear().  The compatibility methods ok() / failed_now() / what() forward to
- * success() / has_error() / message() so existing call sites keep working;
- * the class was renamed from `error` to `Error`.
  *
  * `error_reset` / `error_fail` are free helpers as well as being what the
  * methods call, so they also work inside class methods, where method-call
@@ -707,28 +701,24 @@ static inline void error_fail(void *target, cplus_exit_code code,
 static inline void error_fail_cat(void *target, int category,
                                   cplus_exit_code code, const char *message);
 
-class Error {
+class error {
     int failed;
     int kind;
     cplus_exit_code status;
     char text[STDLIB_ERROR_SIZE];
 
-    /* Constructs a successful Error: has_error() is 0, code() is CPLUS_EXIT_OK
-     * and message() is the empty string. */
-    Error(void) {
+    error(void) {
         this->failed = 0;
         this->kind = STDLIB_CATEGORY_OK;
         this->status = CPLUS_EXIT_OK;
         this->text[0] = '\0';
     }
 
-    /* 1 when no failure was recorded, 0 after a failure. */
-    int success(void) {
+    int ok(void) {
         return !this->failed;
     }
 
-    /* 1 when a failure was recorded, 0 when the Error is clear. */
-    int has_error(void) {
+    int failed_now(void) {
         return this->failed;
     }
 
@@ -736,7 +726,7 @@ class Error {
         return (int)this->status;
     }
 
-    const char *message(void) {
+    const char *what(void) {
         return this->text;
     }
 
@@ -758,25 +748,10 @@ class Error {
                       const char *message) {
         error_fail_cat(this, category, code_value, message);
     }
-
-    /* Compatibility spellings kept for existing callers: ok() is success(),
-     * failed_now() is has_error(), what() is message().  Prefer the new names
-     * in new code. */
-    int ok(void) {
-        return !this->failed;
-    }
-
-    int failed_now(void) {
-        return this->failed;
-    }
-
-    const char *what(void) {
-        return this->text;
-    }
 };
 
 static inline void error_reset(void *target) {
-    Error *slot = (Error *)target;
+    error *slot = (error *)target;
     if (slot == NULL)
         return;
     slot->failed = 0;
@@ -803,7 +778,7 @@ static inline void error_fail(void *target, cplus_exit_code code,
 
 static inline void error_fail_cat(void *target, int category,
                                   cplus_exit_code code, const char *message) {
-    Error *slot = (Error *)target;
+    error *slot = (error *)target;
     /* Capture the message into the error record BEFORE invoking the callback:
      * a callback that mutates the caller's message buffer must not rewrite the
      * record (RED-20 E3).  The callback sees the stable copy in slot->text. */
@@ -826,10 +801,5 @@ static inline void error_fail_cat(void *target, int category,
         stdlib_note(category, code, message);
     }
 }
-
-/* C source compatibility: C callers may still spell the type `error`.
- * C+ code uses the class name `Error` (C+ constructor/method lowering resolves
- * only the real class name, not a typedef alias). */
-typedef Error error;
 
 #endif

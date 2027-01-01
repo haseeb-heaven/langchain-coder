@@ -41,7 +41,7 @@ static void re_mg_spin_child(void) {
 }
 
 static void re_mg_json_child(void) {
-    Error re_mg_err = Error();
+    error re_mg_err = error();
     json re_mg_doc = json(re_mg_text, &re_mg_err);
     /* Both valid and invalid are acceptable outcomes; the asserted contract is
      * that a bounded parse terminates and, on failure, reports a diagnostic. */
@@ -69,7 +69,7 @@ static void re_mg_utf8_child(void) {
 }
 
 static void re_mg_digits_child(void) {
-    Error re_mg_err = Error();
+    error re_mg_err = error();
     size_t re_mg_pos = 0;
     int re_mg_i;
     re_mg_put(re_mg_text, &re_mg_pos, '[');

@@ -2,7 +2,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 CC=${CPLUS_CLANG:-clang}
-OUT=${CPLUS_SAFECRT_OUT:-"$ROOT/build/safe"}
+OUT="$ROOT/build/safe"
 mkdir -p "$OUT"
 SC="$ROOT/third_party/safeclib"
 UP="$ROOT/third_party/intel-safestringlib"

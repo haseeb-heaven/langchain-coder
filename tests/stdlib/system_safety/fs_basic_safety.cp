@@ -45,12 +45,12 @@ static void fsb(const char *tag, int cond) {
     print(tag, cond ? 1 : 0);
 }
 
-static int fsb_is_io(long long rc, Error *e) {
+static int fsb_is_io(long long rc, error *e) {
     return rc == -1 && e->category() == STDLIB_CATEGORY_IO &&
            e->code() == CPLUS_EXIT_IO;
 }
 
-static int fsb_is_io_fail(int rc, Error *e) {
+static int fsb_is_io_fail(int rc, error *e) {
     return rc == STDLIB_FAIL && e->category() == STDLIB_CATEGORY_IO &&
            e->code() == CPLUS_EXIT_IO;
 }
@@ -96,7 +96,7 @@ static int fsb_count_tmp(const char *prefix) {
 }
 
 int main(void) {
-    Error fsb_err = Error();
+    error fsb_err = error();
     char fsb_pid[32];
     char fsb_prefix[64];
     char fsb_dir[160];

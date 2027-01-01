@@ -16,7 +16,7 @@ static void ck(int cond, const char *tag) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_arena arena;
     stdlib_slot_pool pool;
     stdlib_slot_ref ref;

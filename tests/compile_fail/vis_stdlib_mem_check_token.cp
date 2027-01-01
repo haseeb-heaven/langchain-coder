@@ -4,5 +4,5 @@
 #include "stdlib/memory.hp"
 
 int main(void) {
-    return stdlib_mem_check_token((const void *)0, 0ULL, (Error *)0);
+    return stdlib_mem_check_token((const void *)0, 0ULL, (error *)0);
 }

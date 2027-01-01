@@ -7,7 +7,6 @@
 #include <cctype>
 #include <cstring>
 #include <functional>
-#include <limits>
 #include <set>
 #include <map>
 #include <sstream>
@@ -222,7 +221,6 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
   /* Element wrappers with a `magic` field must be tagged whenever a clone is
    * stored in them, so a later drop()/find()/values() can release it. */
   std::string elemMagic = vecElem ? " out.magic = 0x43504C53u;" : "";
-    std::string elemField = stringElem ? "impl" : "data";
   std::string code =
       "CPLUS_STL_VECTOR_DEFINE(" + storage + ", " + tag + ", " + policyCRef(policy) + ")\n";
   if (stringElem || vecElem) {
@@ -253,32 +251,27 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
             "  bool empty(void) { return " + tag + "_size(this->data) == 0u; }\n"
             "  bool is_empty(void) { return " + tag + "_size(this->data) == 0u; }\n"
             "  int is_full(void) { return 0; }\n"
-            "  int push(" + element + " value) { if (this->data == (" + tag + "_state*)0 || this->data->released) return -1; cplus_stl_mark_node *saved_marks = this->data->owner.marks; if (cplus_stl_owner_extend(&this->data->owner) != STDLIB_OK) return -1; " + storage + " c = " + tag + "_elem_clone_owned(value." + elemField + ", this->data->policy); if (c == (" + storage + ")0) { cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return -1; } if (" + tag + "_push(this->data, c) != 0) { " + tag + "_elem_release(c); cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return -1; } return 0; }\n"
+            "  int push(" + element + " value) { if (this->data == (" + tag + "_state*)0 || this->data->released) return -1; cplus_stl_mark_node *saved_marks = this->data->owner.marks; if (cplus_stl_owner_extend(&this->data->owner) != STDLIB_OK) return -1; " + storage + " c = " + tag + "_elem_clone_owned(value.data, this->data->policy); if (c == (" + storage + ")0) { cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return -1; } if (" + tag + "_push(this->data, c) != 0) { " + tag + "_elem_release(c); cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return -1; } return 0; }\n"
             "  int push_back(" + element + " value) { return this->push(value); }\n"
             "  int push_front(" + element + " value) { return this->insert(0u, value); }\n"
             "  int add(" + element + " value) { return this->push(value); }\n"
-            "  " + element + " pop(void) { " + element + " out = {0}; if (this->data == (" + tag + "_state*)0 || " + tag + "_size(this->data) == 0u) return out; " + storage + " raw = " + tag + "_at(this->data, " + tag + "_size(this->data) - 1u); if (raw != (" + storage + ")0) { out." + elemField + " = " + tag + "_elem_clone_standalone(raw); if (out." + elemField + " == (" + storage + ")0) return out;" + elemMagic + " } (void)" + tag + "_pop(this->data); " + tag + "_elem_release(raw); return out; }\n"
+            "  " + element + " pop(void) { " + element + " out = {0}; if (this->data == (" + tag + "_state*)0 || " + tag + "_size(this->data) == 0u) return out; " + storage + " raw = " + tag + "_at(this->data, " + tag + "_size(this->data) - 1u); if (raw != (" + storage + ")0) { out.data = " + tag + "_elem_clone_standalone(raw); if (out.data == (" + storage + ")0) return out;" + elemMagic + " } (void)" + tag + "_pop(this->data); " + tag + "_elem_release(raw); return out; }\n"
             "  " + element + " pop_back(void) { return this->pop(); }\n"
-            "  " + element + " pop_front(void) { " + element + " out = {0}; if (this->data == (" + tag + "_state*)0 || " + tag + "_size(this->data) == 0u) return out; " + storage + " raw = " + tag + "_at(this->data, 0u); if (raw != (" + storage + ")0) { out." + elemField + " = " + tag + "_elem_clone_standalone(raw); if (out." + elemField + " == (" + storage + ")0) return out;" + elemMagic + " } " + tag + "_erase(this->data, 0u); " + tag + "_elem_release(raw); return out; }\n"
-            "  " + element + " at(size_t index) { " + element + " out = {0}; " + storage + " raw = " + tag + "_at(this->data, index); if (raw != (" + storage + ")0) { out." + elemField + " = " + tag + "_elem_clone_standalone(raw); if (out." + elemField + " != (" + storage + ")0) {" + elemMagic + " } } return out; }\n"
+            "  " + element + " pop_front(void) { " + element + " out = {0}; if (this->data == (" + tag + "_state*)0 || " + tag + "_size(this->data) == 0u) return out; " + storage + " raw = " + tag + "_at(this->data, 0u); if (raw != (" + storage + ")0) { out.data = " + tag + "_elem_clone_standalone(raw); if (out.data == (" + storage + ")0) return out;" + elemMagic + " } " + tag + "_erase(this->data, 0u); " + tag + "_elem_release(raw); return out; }\n"
+            "  " + element + " at(size_t index) { " + element + " out = {0}; " + storage + " raw = " + tag + "_at(this->data, index); if (raw != (" + storage + ")0) { out.data = " + tag + "_elem_clone_standalone(raw); if (out.data != (" + storage + ")0) {" + elemMagic + " } } return out; }\n"
             "  " + element + " get(size_t index) { return this->at(index); }\n"
-            "  void set(size_t index, " + element + " value) { if (this->data == (" + tag + "_state*)0 || this->data->released) return; " + storage + " old = " + tag + "_at(this->data, index); cplus_stl_mark_node *saved_marks = this->data->owner.marks; if (cplus_stl_owner_extend(&this->data->owner) != STDLIB_OK) return; " + storage + " c = " + tag + "_elem_clone_owned(value." + elemField + ", this->data->policy); if (c == (" + storage + ")0) { cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return; } " + tag + "_set(this->data, index, c); " + tag + "_elem_release(old); }\n"
+            "  void set(size_t index, " + element + " value) { if (this->data == (" + tag + "_state*)0 || this->data->released) return; " + storage + " old = " + tag + "_at(this->data, index); cplus_stl_mark_node *saved_marks = this->data->owner.marks; if (cplus_stl_owner_extend(&this->data->owner) != STDLIB_OK) return; " + storage + " c = " + tag + "_elem_clone_owned(value.data, this->data->policy); if (c == (" + storage + ")0) { cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return; } " + tag + "_set(this->data, index, c); " + tag + "_elem_release(old); }\n"
             "  " + element + " first(void) { return this->at(0u); }\n"
             "  " + element + " last(void) { size_t n = " + tag + "_size(this->data); cplus_stl_require(n > 0u, \"vector empty\"); return this->at(n - 1u); }\n"
             "  " + element + " front(void) { return this->at(0u); }\n"
             "  " + element + " back(void) { size_t n = " + tag + "_size(this->data); cplus_stl_require(n > 0u, \"vector empty\"); return this->at(n - 1u); }\n"
             "  " + element + " peek(void) { return this->at(0u); }\n"
-            "  int insert(size_t index, " + element + " value) { if (this->data == (" + tag + "_state*)0 || this->data->released || index > " + tag + "_size(this->data)) return -1; cplus_stl_mark_node *saved_marks = this->data->owner.marks; if (cplus_stl_owner_extend(&this->data->owner) != STDLIB_OK) return -1; " + storage + " c = " + tag + "_elem_clone_owned(value." + elemField + ", this->data->policy); if (c == (" + storage + ")0) { cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return -1; } if (" + tag + "_insert(this->data, index, c) != 0) { " + tag + "_elem_release(c); cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return -1; } return 0; }\n"
+            "  int insert(size_t index, " + element + " value) { if (this->data == (" + tag + "_state*)0 || this->data->released || index > " + tag + "_size(this->data)) return -1; cplus_stl_mark_node *saved_marks = this->data->owner.marks; if (cplus_stl_owner_extend(&this->data->owner) != STDLIB_OK) return -1; " + storage + " c = " + tag + "_elem_clone_owned(value.data, this->data->policy); if (c == (" + storage + ")0) { cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return -1; } if (" + tag + "_insert(this->data, index, c) != 0) { " + tag + "_elem_release(c); cplus_ctl_owner_rollback(&this->data->owner, saved_marks); return -1; } return 0; }\n"
             "  int erase(size_t index) { if (this->data == (" + tag + "_state*)0 || index >= " + tag + "_size(this->data)) return -1; " + storage + " old = " + tag + "_at(this->data, index); if (" + tag + "_erase(this->data, index) != 0) return -1; " + tag + "_elem_release(old); return 0; }\n"
             "  int remove_back(void) { size_t n = this->size(); if (n == 0u) return 0; return this->erase(n - 1u) == 0 ? 1 : 0; }\n"
             "  int remove_front(void) { if (this->size() == 0u) return 0; return this->erase(0u) == 0 ? 1 : 0; }\n"
             "  void clear(void) { if (this->data == (" + tag + "_state*)0) return; size_t i = " + tag + "_size(this->data); while (i > 0u) { --i; " + tag + "_elem_release(" + tag + "_at(this->data, i)); } " + tag + "_clear(this->data); }\n"
-            "  size_t capacity(void) { return " + tag + "_capacity(this->data); }\n"
-      "  int reserve(size_t want) { return " + tag + "_reserve(this->data, want); }\n"
-      "  int resize(size_t n, " + element + " value) { while (" + tag + "_size(this->data) > n) { " + storage + " raw = " + tag + "_at(this->data, " + tag + "_size(this->data) - 1u); if (raw != (" + storage + ")0) " + tag + "_elem_release(raw); (void)" + tag + "_pop(this->data); } while (" + tag + "_size(this->data) < n) { if (this->push(value) != 0) return -1; } return 0; }\n"
-      "  int emplace_back(" + element + " value) { return this->push(value); }\n"
-      "  int swap(" + tag + " *other) { " + tag + "_state *t; if (other == (" + tag + "*)0) return -1; t = this->data; this->data = other->data; other->data = t; return 0; }\n"
-      "  void drop(void) { this->clear(); " + tag + "_release(this->data); this->data = (" + tag + "_state*)0; this->magic = 0u; }\n"
+            "  void drop(void) { this->clear(); " + tag + "_release(this->data); this->data = (" + tag + "_state*)0; this->magic = 0u; }\n"
             "};\n";
   } else {
     code +=
@@ -319,11 +312,6 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
       "  int contains(" + element + " value) { return " + tag + "_contains(this->data, value); }\n"
       "  long find(" + element + " value) { return " + tag + "_find(this->data, value); }\n"
       "  void clear(void) { " + tag + "_clear(this->data); }\n"
-      "  size_t capacity(void) { return " + tag + "_capacity(this->data); }\n"
-      "  int reserve(size_t want) { return " + tag + "_reserve(this->data, want); }\n"
-      "  int resize(size_t n, " + element + " value) { while (" + tag + "_size(this->data) > n) (void)this->pop(); while (" + tag + "_size(this->data) < n) { if (this->push(value) != 0) return -1; } return 0; }\n"
-      "  int emplace_back(" + element + " value) { return this->push(value); }\n"
-      "  int swap(" + tag + " *other) { " + tag + "_state *t; if (other == (" + tag + "*)0) return -1; t = this->data; this->data = other->data; other->data = t; return 0; }\n"
       "  void drop(void) { " + tag + "_release(this->data); this->data = (" + tag + "_state*)0; this->magic = 0u; }\n"
       "};\n";
   }
@@ -367,7 +355,7 @@ std::string renderDataStackApi(const std::vector<Token> &tokens, size_t begin,
       "  int initialized;\n"
       "  " + tag + "() { this->initialized = 0; this->last_ptr = (unsigned char*)0; }\n"
       "  int open(size_t reserve) {\n"
-      "    Error e = Error();\n"
+      "    error e = error();\n"
       "    if (this->initialized != 0) return -1;\n"
       "    if (stdlib_datastack_init_vm(&this->impl, reserve == 0u ? (size_t)1048576u : reserve, &e) != STDLIB_OK) return -1;\n"
       "    this->initialized = 1;\n"
@@ -375,7 +363,7 @@ std::string renderDataStackApi(const std::vector<Token> &tokens, size_t begin,
       "  }\n"
       "  int init(size_t reserve) { return this->open(reserve); }\n"
       "  " + type + "* allocate(void) {\n"
-      "    Error e = Error();\n"
+      "    error e = error();\n"
       "    unsigned char *prev_top;\n"
       "    unsigned char *prev_last;\n"
       "    unsigned char *raw;\n"
@@ -409,7 +397,7 @@ std::string renderDataStackApi(const std::vector<Token> &tokens, size_t begin,
       "  size_t capacity(void) { return this->initialized != 0 ? this->impl.capacity : 0u; }\n"
       "  size_t used(void) { return this->initialized != 0 ? (size_t)(this->impl.top - this->impl.base) : 0u; }\n"
       "  void drop(void) {\n"
-      "    Error e = Error();\n"
+      "    error e = error();\n"
       "    if (this->initialized != 0) { stdlib_datastack_destroy(&this->impl, &e); this->initialized = 0; }\n"
       "    this->last_ptr = (unsigned char*)0;\n"
       "  }\n"
@@ -443,7 +431,7 @@ std::string renderPoolApi(const std::vector<Token> &tokens, size_t begin,
       "  size_t max_live;\n"
       "  " + tag + "() { this->initialized = 0; this->max_live = 0u; }\n"
       "  int open(size_t max_slots) {\n"
-      "    Error e = Error();\n"
+      "    error e = error();\n"
       "    if (this->initialized != 0) return -1;\n"
       "    if (stdlib_mem_pool_init(&this->impl, sizeof(" + type + "), 16u, &e) != STDLIB_OK) return -1;\n"
       "    this->max_live = max_slots;\n"
@@ -452,20 +440,20 @@ std::string renderPoolApi(const std::vector<Token> &tokens, size_t begin,
       "  }\n"
       "  int init(size_t max_slots) { return this->open(max_slots); }\n"
       "  " + type + "* allocate(void) {\n"
-      "    Error e = Error();\n"
+      "    error e = error();\n"
       "    if (this->initialized == 0 && this->open(0u) != 0) return (" + type + "*)0;\n"
       "    if (this->max_live != 0 && this->impl.live >= this->max_live) return (" + type + "*)0;\n"
       "    return (" + type + "*)stdlib_mem_pool_alloc(&this->impl, &e);\n"
       "  }\n"
       "  int deallocate(" + type + "* ptr) {\n"
-      "    Error e = Error();\n"
+      "    error e = error();\n"
       "    if (this->initialized == 0) return -1;\n"
       "    stdlib_mem_pool_release(&this->impl, (void*)ptr, &e);\n"
       "    return e.failed_now() ? -1 : 0;\n"
       "  }\n"
       "  size_t live(void) { return this->initialized != 0 ? this->impl.live : 0u; }\n"
       "  void drop(void) {\n"
-      "    Error e = Error();\n"
+      "    error e = error();\n"
       "    if (this->initialized != 0) { stdlib_mem_pool_destroy(&this->impl, &e); this->initialized = 0; }\n"
       "  }\n"
       "};\n";
@@ -603,56 +591,43 @@ std::string renderString(const std::vector<Token> &tokens, size_t begin, size_t 
   std::string tag = "__cplus_stl_string_" + policy;
   std::string code =
       "class " + tag + " {\n"
-      "  cplus_stl_string_state *impl;\n"
-      "  " + tag + "(const char *text) { this->impl = cplus_stl_string_create(" + policyCRef(policy) + ", text); }\n"
-      "  size_t size(void) { return cplus_stl_string_size(this->impl); }\n"
-      "  size_t len(void) { return cplus_stl_string_size(this->impl); }\n"
-      "  size_t length(void) { return cplus_stl_string_size(this->impl); }\n"
-      "  bool empty(void) { return cplus_stl_string_size(this->impl) == 0u; }\n"
-      "  bool is_empty(void) { return cplus_stl_string_size(this->impl) == 0u; }\n"
-      "  bool is_full(void) { return this->impl != (cplus_stl_string_state*)0 && this->impl->region.stack.capacity == this->impl->region.stack.top - this->impl->region.stack.base; }\n"
-      "  size_t capacity(void) { return cplus_stl_string_capacity(this->impl); }\n"
-      "  int reserve(size_t want) { return cplus_stl_string_reserve(this->impl, want); }\n"
-      "  int shrink_to_fit(void) { return cplus_stl_string_shrink_to_fit(this->impl); }\n"
-      "  int append(const char *text) { return cplus_stl_string_append_checked(this->impl, text); }\n"
-      "  int assign(const char *text) { return cplus_stl_string_assign(this->impl, text); }\n"
-      "  int insert(size_t index, const char *text) { return cplus_stl_string_insert(this->impl, index, text); }\n"
-      "  int resize(size_t n, char fill) { return cplus_stl_string_resize(this->impl, n, fill); }\n"
-      "  int push(char value) { cplus_stl_string_push(this->impl, value); return 0; }\n"
-      "  int push_back(char value) { cplus_stl_string_push(this->impl, value); return 0; }\n"
-      "  char pop(void) { return cplus_stl_string_pop(this->impl); }\n"
-      "  char pop_back(void) { return cplus_stl_string_pop(this->impl); }\n"
-      "  char get(size_t index) { return cplus_stl_string_get(this->impl, index); }\n"
-      "  char at(size_t index) { return cplus_stl_string_get(this->impl, index); }\n"
-      "  void set(size_t index, char value) { cplus_stl_string_set(this->impl, index, value); }\n"
-      "  char first(void) { return cplus_stl_string_get(this->impl, 0u); }\n"
-      "  char last(void) { return cplus_stl_string_last(this->impl); }\n"
-      "  char front(void) { return cplus_stl_string_get(this->impl, 0u); }\n"
-      "  char back(void) { return cplus_stl_string_last(this->impl); }\n"
-      "  char peek(void) { return cplus_stl_string_last(this->impl); }\n"
-      "  long find(const char *text) { return cplus_stl_string_find(this->impl, text); }\n"
-      "  long find_from(const char *text, size_t pos) { return cplus_stl_string_find_from(this->impl, text, pos); }\n"
-      "  long rfind(const char *text) { return cplus_stl_string_rfind(this->impl, text); }\n"
-      "  bool equals(const char *text) { const char *left = cplus_stl_string_c_str(this->impl); if (left == (const char*)0 || text == (const char*)0) return left == text; return strcmp(left, text) == 0; }\n"
+      "  cplus_stl_string_state *data;\n"
+      "  " + tag + "(const char *text) { this->data = cplus_stl_string_create(" + policyCRef(policy) + ", text); }\n"
+      "  size_t size(void) { return cplus_stl_string_size(this->data); }\n"
+      "  size_t len(void) { return cplus_stl_string_size(this->data); }\n"
+      "  size_t length(void) { return cplus_stl_string_size(this->data); }\n"
+      "  bool empty(void) { return cplus_stl_string_size(this->data) == 0u; }\n"
+      "  bool is_empty(void) { return cplus_stl_string_size(this->data) == 0u; }\n"
+      "  bool is_full(void) { return this->data != (cplus_stl_string_state*)0 && this->data->region.stack.capacity == this->data->region.stack.top - this->data->region.stack.base; }\n"
+      "  int append(const char *text) { cplus_stl_string_append(this->data, text); return 0; }\n"
+      "  int push(char value) { cplus_stl_string_push(this->data, value); return 0; }\n"
+      "  int push_back(char value) { cplus_stl_string_push(this->data, value); return 0; }\n"
+      "  char pop(void) { return cplus_stl_string_pop(this->data); }\n"
+      "  char pop_back(void) { return cplus_stl_string_pop(this->data); }\n"
+      "  char get(size_t index) { return cplus_stl_string_get(this->data, index); }\n"
+      "  char at(size_t index) { return cplus_stl_string_get(this->data, index); }\n"
+      "  void set(size_t index, char value) { cplus_stl_string_set(this->data, index, value); }\n"
+      "  char first(void) { return cplus_stl_string_get(this->data, 0u); }\n"
+      "  char last(void) { return cplus_stl_string_last(this->data); }\n"
+      "  char back(void) { return cplus_stl_string_last(this->data); }\n"
+      "  char peek(void) { return cplus_stl_string_last(this->data); }\n"
+      "  long find(const char *text) { return cplus_stl_string_find(this->data, text); }\n"
+      "  bool equals(const char *text) { const char *left = cplus_stl_string_c_str(this->data); if (left == (const char*)0 || text == (const char*)0) return left == text; return strcmp(left, text) == 0; }\n"
       "  bool compare(const char *text) { return this->equals(text); }\n"
-      "  bool contains(const char *text) { return cplus_stl_string_contains(this->impl, text) != 0; }\n"
-      "  bool has(const char *text) { return cplus_stl_string_contains(this->impl, text) != 0; }\n"
-      "  bool starts_with(const char *text) { return cplus_stl_string_starts_with(this->impl, text) != 0; }\n"
-      "  bool ends_with(const char *text) { return cplus_stl_string_ends_with(this->impl, text) != 0; }\n"
-      "  void trim(void) { cplus_stl_string_trim(this->impl); }\n"
-      "  int replace(const char *before, const char *after) { long idx = cplus_stl_string_find(this->impl, before); if (idx < 0) return 0; cplus_stl_string_replace(this->impl, before, after); return 1; }\n"
-      "  int remove(const char *text) { long idx = cplus_stl_string_find(this->impl, text); if (idx < 0) return 0; cplus_stl_string_remove(this->impl, (size_t)idx, strlen(text)); return 1; }\n"
-      "  int remove_back(void) { if (cplus_stl_string_size(this->impl) == 0u) return 0; cplus_stl_string_pop(this->impl); return 1; }\n"
-      "  void erase(size_t index, size_t count) { cplus_stl_string_remove(this->impl, index, count); }\n"
-      "  " + tag + " substr(size_t index, size_t count) { " + tag + " out = " + tag + "(\"\"); cplus_stl_string_substr_clone(out.impl, this->impl, index, count); return out; }\n"
-      "  int read_line(void) { return cplus_stl_string_read_line(this->impl); }\n"
-      "  int read(void) { return this->read_line(); }\n"
-      "  cplus_stl_split_result split(void) { return cplus_stl_string_split(this->impl, \"\"); }\n"
-      "  cplus_stl_split_result split_by(const char *delim) { return cplus_stl_string_split(this->impl, delim); }\n"
-      "  void clear(void) { cplus_stl_string_clear(this->impl); }\n"
-      "  void drop(void) { cplus_stl_string_release(this->impl); this->impl = (cplus_stl_string_state*)0; }\n"
-      "  const char *c_str(void) { return cplus_stl_string_c_str(this->impl); }\n"
-      "  char *data(void) { return cplus_stl_string_data(this->impl); }\n"
+      "  bool contains(const char *text) { return cplus_stl_string_contains(this->data, text) != 0; }\n"
+      "  bool has(const char *text) { return cplus_stl_string_contains(this->data, text) != 0; }\n"
+      "  bool starts_with(const char *text) { return cplus_stl_string_starts_with(this->data, text) != 0; }\n"
+      "  bool ends_with(const char *text) { return cplus_stl_string_ends_with(this->data, text) != 0; }\n"
+      "  void trim(void) { cplus_stl_string_trim(this->data); }\n"
+      "  int replace(const char *before, const char *after) { long idx = cplus_stl_string_find(this->data, before); if (idx < 0) return 0; cplus_stl_string_replace(this->data, before, after); return 1; }\n"
+      "  int remove(const char *text) { long idx = cplus_stl_string_find(this->data, text); if (idx < 0) return 0; cplus_stl_string_remove(this->data, (size_t)idx, strlen(text)); return 1; }\n"
+      "  int remove_back(void) { if (cplus_stl_string_size(this->data) == 0u) return 0; cplus_stl_string_pop(this->data); return 1; }\n"
+      "  void erase(size_t index, size_t count) { cplus_stl_string_remove(this->data, index, count); }\n"
+      "  cplus_stl_split_result split(void) { return cplus_stl_string_split(this->data, \"\"); }\n"
+      "  cplus_stl_split_result split_by(const char *delim) { return cplus_stl_string_split(this->data, delim); }\n"
+      "  void clear(void) { cplus_stl_string_clear(this->data); }\n"
+      "  void drop(void) { cplus_stl_string_release(this->data); this->data = (cplus_stl_string_state*)0; }\n"
+      "  const char *c_str(void) { return cplus_stl_string_c_str(this->data); }\n"
       "};\n";
   if (std::find(generated.begin(), generated.end(), code) == generated.end())
     generated.push_back(std::move(code));
@@ -794,8 +769,8 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
     std::string storedLookup = (flat || hashed)
         ? ("it = " + tree + "_find(self, q); if (" + iterator + "_done(&it)) return (const char*)0; return " + iterator + "_ref(&it)->key;")
         : ("n = (" + node + "*)" + tree + "_find_node(self, q); if (n == (" + node + "*)0) return (const char*)0; return n->value.key;");
-    code += "static const char *" + tag + "_key_copy(const char *text) { Error e = Error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(keyPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
-            "static void " + tag + "_key_free(const char *text) { Error e = Error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(keyPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
+    code += "static const char *" + tag + "_key_copy(const char *text) { error e = error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(keyPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
+            "static void " + tag + "_key_free(const char *text) { error e = error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(keyPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
             "static const char *" + tag + "_key_stored(" + tree + " *self, const char *key) { " + entry + " q = {key, " + zero + "}; " + iterator + " it; " + (flat || hashed ? "" : node + " *n; ") + storedLookup + " }\n"
             "static void " + tag + "_key_free_all(" + tree + " *self) { " + iterator + " it; if (self == (" + tree + "*)0) return; for (it = " + tree + "_begin(self); !" + iterator + "_done(&it); " + iterator + "_next(&it)) " + tag + "_key_free(" + iterator + "_ref(&it)->key); }\n";
     keyCopyDecl = "const char *previousKey = " + tag + "_key_stored(&this->data, key); const char *keyOwned = " + tag + "_key_copy(key); if (keyOwned == (const char*)0) { cplus_ctl_owner_rollback(&this->owner, saved_marks); return 0; } ";
@@ -823,7 +798,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
           "  int policy;\n"
           "  int released;\n"
           "  unsigned magic;\n"
-          "  " + tag + "() { Error e = Error(); cplus_stl_mark mark = {0}; __builtin_memset(&this->data, 0, sizeof(this->data)); __builtin_memset(&this->owner, 0, sizeof(this->owner)); this->policy = " + policyCRef(policy) + "; this->released = 0; this->magic = 0x43504C53u; mark = cplus_stl_enter(this->policy, &e); if (mark.policy < 0 || cplus_stl_owner_init(&this->owner, this->policy, mark, &e) != STDLIB_OK) { if (mark.policy >= 0) cplus_stl_leave(this->policy, mark, &e); this->released = 1; } else { cplus_stl_ctl_current = this->policy; this->data = " + tree + "_init(" + (hashed ? entry + "_hash, " : "") + entry + "_compare); cplus_stl_ctl_current = -1; } }\n"
+          "  " + tag + "() { error e = error(); cplus_stl_mark mark = {0}; __builtin_memset(&this->data, 0, sizeof(this->data)); __builtin_memset(&this->owner, 0, sizeof(this->owner)); this->policy = " + policyCRef(policy) + "; this->released = 0; this->magic = 0x43504C53u; mark = cplus_stl_enter(this->policy, &e); if (mark.policy < 0 || cplus_stl_owner_init(&this->owner, this->policy, mark, &e) != STDLIB_OK) { if (mark.policy >= 0) cplus_stl_leave(this->policy, mark, &e); this->released = 1; } else { cplus_stl_ctl_current = this->policy; this->data = " + tree + "_init(" + (hashed ? entry + "_hash, " : "") + entry + "_compare); cplus_stl_ctl_current = -1; } }\n"
           "  size_t size(void) { return this->released ? 0u : this->data.size; }\n"
           "  size_t len(void) { return this->released ? 0u : this->data.size; }\n"
           "  size_t length(void) { return this->released ? 0u : this->data.size; }\n"
@@ -891,7 +866,7 @@ std::string renderMap(const std::vector<Token> &tokens, size_t begin, size_t end
             "  size_t values(" + value + " *out, size_t capacity) { if (this->released || out == (" + value + "*)0 || capacity == 0u) return 0u; " + iterator + " it; it = " + tree + "_begin(&this->data); size_t n = 0u; while (!" + iterator + "_done(&it) && n < capacity) { if (out->magic != 0u && out->magic != 0x43504C53u) break; " + storage + " src = " + iterator + "_ref(&it)->value; if (src == (" + storage + ")0) break; " + storage + " cloned = " + value + "_rt_deep_clone_in(src, " + policyCRef(vecValuePolicy) + "); if (cloned == (" + storage + ")0) break; if (out->magic == 0x43504C53u && out->data != (" + storage + ")0) " + value + "_rt_deep_release(out->data); out->data = cloned; out->magic = 0x43504C53u; ++out; " + iterator + "_next(&it); ++n; } return n; }\n";
   else
     code += "  size_t values(" + value + " *out, size_t capacity) { if (this->released || out == (" + value + "*)0 || capacity == 0u) return 0u; " + iterator + " it; it = " + tree + "_begin(&this->data); size_t n = 0u; while (!" + iterator + "_done(&it) && n < capacity) { *out = " + iterator + "_ref(&it)->value; ++out; " + iterator + "_next(&it); ++n; } return n; }\n";
-  code += "  void drop(void) { Error e = Error(); if (this->released) return; this->released = 1; " + (keyPolicy.empty() ? std::string() : tag + "_key_free_all(&this->data); ") + "cplus_stl_ctl_current = this->policy; " + tree + "_free(&this->data); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&this->owner, &e); }\n"
+  code += "  void drop(void) { error e = error(); if (this->released) return; this->released = 1; " + (keyPolicy.empty() ? std::string() : tag + "_key_free_all(&this->data); ") + "cplus_stl_ctl_current = this->policy; " + tree + "_free(&this->data); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&this->owner, &e); }\n"
           "};\n";
   if (std::find(generated.begin(), generated.end(), code) == generated.end())
     generated.push_back(std::move(code));
@@ -1127,12 +1102,12 @@ std::string renderCtlSequence(const std::vector<Token> &tokens, size_t begin,
   }
   code += "typedef struct " + tag + "_state { " + ctl + " value; cplus_stl_owner owner; int policy; int released; } " + tag + "_state;\n";
   if (!elementPolicy.empty())
-    code += "static const char *" + tag + "_elem_copy(const char *text) { Error e = Error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(elementPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
-            "static void " + tag + "_elem_free(const char *text) { Error e = Error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(elementPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
+    code += "static const char *" + tag + "_elem_copy(const char *text) { error e = error(); size_t bytes; char *copy; if (text == (const char*)0) return (const char*)0; bytes = strlen(text) + 1u; copy = (char*)cplus_stl_alloc(" + policyCRef(elementPolicy) + ", bytes, 1u, &e); if (copy == (char*)0) return (const char*)0; memcpy(copy, text, bytes); return copy; }\n"
+            "static void " + tag + "_elem_free(const char *text) { error e = error(); if (text == (const char*)0) return; cplus_stl_release(" + policyCRef(elementPolicy) + ", (void*)text, strlen(text) + 1u, &e); }\n"
             "static int " + tag + "_elem_equal(const char *a, const char *b) { if (a == b) return 1; if (a == (const char*)0 || b == (const char*)0) return 0; return strcmp(a, b) == 0; }\n"
             "static int " + tag + "_elem_same(" + type + " *a, " + type + " *b) { return " + tag + "_elem_equal(*a, *b); }\n"
             "static void " + tag + "_elem_free_all(" + tag + "_state *s) { " + it + " it; if (s == (" + tag + "_state*)0) return; for (it = " + ctl + "_begin(&s->value); !" + it + "_done(&it); " + it + "_next(&it)) " + tag + "_elem_free(*" + it + "_ref(&it)); }\n";
-  code += "static " + tag + "_state *" + tag + "_create(void) { Error e = Error(); cplus_stl_mark mark = {0}; " + tag + "_state *s; mark = cplus_stl_enter(" + policyCRef(policy) + ", &e); if (mark.policy < 0) return (" + tag + "_state*)0; s = (" + tag + "_state*)cplus_stl_alloc(" + policyCRef(policy) + ", sizeof(" + tag + "_state), (size_t)_Alignof(" + tag + "_state), &e); if (s == (" + tag + "_state*)0) { cplus_stl_leave(" + policyCRef(policy) + ", mark, &e); return s; } memset(s, 0, sizeof(*s)); s->policy = " + policyCRef(policy) + "; if (cplus_stl_owner_init(&s->owner, " + policyCRef(policy) + ", mark, &e) != STDLIB_OK) return (" + tag + "_state*)0; cplus_stl_ctl_current = s->policy; s->value = " + ctl + "_init(" + (container.compare && !container.compareInit ? "" : init) + "); " + (container.compare ? "s->value.compare = " + tag + "_compare; " : "") + (elementPolicy.empty() ? std::string() : "s->value.equal = " + tag + "_elem_same; ") + "cplus_stl_ctl_current = -1; return s; }\n";
+  code += "static " + tag + "_state *" + tag + "_create(void) { error e = error(); cplus_stl_mark mark = {0}; " + tag + "_state *s; mark = cplus_stl_enter(" + policyCRef(policy) + ", &e); if (mark.policy < 0) return (" + tag + "_state*)0; s = (" + tag + "_state*)cplus_stl_alloc(" + policyCRef(policy) + ", sizeof(" + tag + "_state), (size_t)_Alignof(" + tag + "_state), &e); if (s == (" + tag + "_state*)0) { cplus_stl_leave(" + policyCRef(policy) + ", mark, &e); return s; } memset(s, 0, sizeof(*s)); s->policy = " + policyCRef(policy) + "; if (cplus_stl_owner_init(&s->owner, " + policyCRef(policy) + ", mark, &e) != STDLIB_OK) return (" + tag + "_state*)0; cplus_stl_ctl_current = s->policy; s->value = " + ctl + "_init(" + (container.compare && !container.compareInit ? "" : init) + "); " + (container.compare ? "s->value.compare = " + tag + "_compare; " : "") + (elementPolicy.empty() ? std::string() : "s->value.equal = " + tag + "_elem_same; ") + "cplus_stl_ctl_current = -1; return s; }\n";
   code += "static size_t " + tag + "_impl_size(" + tag + "_state *s) { return s == (" + tag + "_state*)0 ? 0u : " + size + "; }\n";
   if (access.empty()) {
     code += "static " + type + " " + tag + "_impl_at(" + tag + "_state *s, size_t index) { " + it + " it; size_t i = 0u; cplus_stl_require(s != (" + tag + "_state*)0 && index < " + tag + "_impl_size(s), \"STL container index out of bounds\"); it = " + ctl + "_begin(&s->value); while (i < index) { " + it + "_next(&it); ++i; } return *" + it + "_ref(&it); }\n";
@@ -1174,7 +1149,7 @@ std::string renderCtlSequence(const std::vector<Token> &tokens, size_t begin,
       code += "static int " + tag + "_impl_remove(" + tag + "_state *s, " + type + " value) { long index; int removed = 0; while ((index = " + tag + "_impl_find(s, value)) >= 0) { if (" + tag + "_impl_erase(s, (size_t)index) != 0) break; ++removed; } return removed; }\n";
   }
   code += "static void " + tag + "_impl_clear(" + tag + "_state *s) { if (s == (" + tag + "_state*)0) return; " + (elementPolicy.empty() ? std::string() : tag + "_elem_free_all(s); ") + "cplus_stl_ctl_current = s->policy; " + clear + "; cplus_stl_ctl_current = -1; }\n";
-  code += "static void " + tag + "_impl_release(" + tag + "_state *s) { Error e = Error(); if (s == (" + tag + "_state*)0 || s->released) return; s->released = 1; " + (elementPolicy.empty() ? std::string() : tag + "_elem_free_all(s); ") + "cplus_stl_ctl_current = s->policy; " + ctl + "_free(&s->value); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&s->owner, &e); }\n";
+  code += "static void " + tag + "_impl_release(" + tag + "_state *s) { error e = error(); if (s == (" + tag + "_state*)0 || s->released) return; s->released = 1; " + (elementPolicy.empty() ? std::string() : tag + "_elem_free_all(s); ") + "cplus_stl_ctl_current = s->policy; " + ctl + "_free(&s->value); cplus_stl_ctl_current = -1; cplus_stl_owner_release(&s->owner, &e); }\n";
   if (container.frontPush) {
     code += "static int " + tag + "_impl_push_front(" + tag + "_state *s, " + type + " value) { if (s == (" + tag + "_state*)0) return -1; if (cplus_stl_owner_extend(&s->owner) != STDLIB_OK) return -1; cplus_stl_ctl_current = s->policy; " + pushFront + "; cplus_stl_ctl_current = -1; return 0; }\n";
     code += "static " + type + " " + tag + "_impl_pop_front(" + tag + "_state *s) { " + type + " zero = {0}; if (s == (" + tag + "_state*)0 || " + tag + "_impl_size(s) == 0u) return zero; zero = " + valueFront + "; cplus_stl_ctl_current = s->policy; " + popFront + "; cplus_stl_ctl_current = -1; return zero; }\n";
@@ -1239,10 +1214,6 @@ std::string renderCtlSequence(const std::vector<Token> &tokens, size_t begin,
             "  " + type + " dequeue(void) { return this->pop(); }\n";
   if (container.top)
     code += "  " + type + " top(void) { return " + (container.name == "stack" ? "this->last()" : tag + "_impl_at(this->data, 0u)") + "; }\n";
-  code += "  int swap(" + tag + " *other) { " + tag + "_state *t; if (other == (" + tag + "*)0) return -1; t = this->data; this->data = other->data; other->data = t; return 0; }\n";
-  if (!container.keyed && !container.adaptor && (container.fixed < 0 || container.bounded))
-    code += "  int resize(size_t n, " + type + " value) { while (" + tag + "_impl_size(this->data) > n) " + tag + "_impl_pop(this->data); while (" + tag + "_impl_size(this->data) < n) { if (" + tag + "_impl_push(this->data, value) != 0) return -1; } return 0; }\n"
-            "  int emplace_back(" + type + " value) { return this->push(value); }\n";
   if (container.name == "priority_queue")
     code += "  " + type + " max(void) { return this->top(); }\n";
   code += "};\n";
@@ -1276,10 +1247,10 @@ std::string renderBorrowedView(const std::vector<Token> &tokens, size_t begin,
   }
   std::string tag = "__cplus_stl_" + name + "_" + identifier(type);
   std::string code = "class " + tag + " {\n  " +
-      (stringView ? "const char *elements;\n  size_t length;" : type + " *elements;\n  size_t length;") +
+      (stringView ? "const char *data;\n  size_t length;" : type + " *data;\n  size_t length;") +
       "\n  " + tag + "(" + (stringView ? "const char *text" : type + " *values, size_t count") +
-      ") { " + (stringView ? "this->elements = text; this->length = text == (const char*)0 ? 0u : strlen(text);" :
-                              "this->elements = values; this->length = values == (" + type + "*)0 ? 0u : count;") + " }\n"
+      ") { " + (stringView ? "this->data = text; this->length = text == (const char*)0 ? 0u : strlen(text);" :
+                              "this->data = values; this->length = values == (" + type + "*)0 ? 0u : count;") + " }\n"
       "  size_t size(void) { return this->length; }\n"
       "  size_t len(void) { return this->length; }\n"
       "  size_t length(void) { return this->length; }\n"
@@ -1287,33 +1258,31 @@ std::string renderBorrowedView(const std::vector<Token> &tokens, size_t begin,
       "  bool is_empty(void) { return this->length == 0u; }\n"
       "  int is_full(void) { return 0; }\n";
   if (stringView) {
-    code += "  char at(size_t index) { cplus_stl_require(index < this->length, \"view index out of bounds\"); return this->elements[index]; }\n"
+    code += "  char at(size_t index) { cplus_stl_require(index < this->length, \"view index out of bounds\"); return this->data[index]; }\n"
             "  char get(size_t index) { return this->at(index); }\n"
             "  char first(void) { return this->at(0u); }\n"
             "  char last(void) { return this->at(this->length - 1u); }\n"
             "  char front(void) { return this->at(0u); }\n"
             "  char back(void) { return this->at(this->length - 1u); }\n"
             "  char peek(void) { return this->at(0u); }\n"
-            "  long find(const char *text) { size_t i; size_t n; if (text == (const char*)0) return -1; n = strlen(text); if (n > this->length) return -1; for (i = 0u; i + n <= this->length; ++i) { if (memcmp(this->elements + i, text, n) == 0) return (long)i; } return -1; }\n"
+            "  long find(const char *text) { size_t i; size_t n; if (text == (const char*)0) return -1; n = strlen(text); if (n > this->length) return -1; for (i = 0u; i + n <= this->length; ++i) { if (memcmp(this->data + i, text, n) == 0) return (long)i; } return -1; }\n"
             "  int contains(const char *text) { return this->find(text) >= 0; }\n"
-            "  int starts_with(const char *text) { size_t n; if (text == (const char*)0) return 0; n = strlen(text); if (n > this->length) return 0; return memcmp(this->elements, text, n) == 0; }\n"
-            "  int ends_with(const char *text) { size_t n; if (text == (const char*)0) return 0; n = strlen(text); if (n > this->length) return 0; return memcmp(this->elements + this->length - n, text, n) == 0; }\n"
-            "  const char *c_str(void) { return this->elements == (const char*)0 ? \"\" : this->elements; }\n"
-            "  const char *data(void) { return this->elements; }\n";
+            "  int starts_with(const char *text) { size_t n; if (text == (const char*)0) return 0; n = strlen(text); if (n > this->length) return 0; return memcmp(this->data, text, n) == 0; }\n"
+            "  int ends_with(const char *text) { size_t n; if (text == (const char*)0) return 0; n = strlen(text); if (n > this->length) return 0; return memcmp(this->data + this->length - n, text, n) == 0; }\n"
+            "  const char *c_str(void) { return this->data == (const char*)0 ? \"\" : this->data; }\n";
   } else {
-    code += "  " + type + " at(size_t index) { cplus_stl_require(index < this->length, \"view index out of bounds\"); return this->elements[index]; }\n"
+    code += "  " + type + " at(size_t index) { cplus_stl_require(index < this->length, \"view index out of bounds\"); return this->data[index]; }\n"
             "  " + type + " get(size_t index) { return this->at(index); }\n"
-            "  void set(size_t index, " + type + " value) { cplus_stl_require(index < this->length, \"view index out of bounds\"); this->elements[index] = value; }\n"
+            "  void set(size_t index, " + type + " value) { cplus_stl_require(index < this->length, \"view index out of bounds\"); this->data[index] = value; }\n"
             "  " + type + " first(void) { return this->at(0u); }\n"
             "  " + type + " last(void) { return this->at(this->length - 1u); }\n"
             "  " + type + " front(void) { return this->at(0u); }\n"
             "  " + type + " back(void) { return this->at(this->length - 1u); }\n"
             "  " + type + " peek(void) { return this->at(0u); }\n"
-            "  long find(" + type + " value) { size_t i; for (i = 0u; i < this->length; ++i) { if (this->elements[i] == value) return (long)i; } return -1; }\n"
-            "  int contains(" + type + " value) { return this->find(value) >= 0; }\n"
-            "  " + type + " *data(void) { return this->elements; }\n";
+            "  long find(" + type + " value) { size_t i; for (i = 0u; i < this->length; ++i) { if (this->data[i] == value) return (long)i; } return -1; }\n"
+            "  int contains(" + type + " value) { return this->find(value) >= 0; }\n";
   }
-  code += "  void drop(void) { this->elements = (" +
+  code += "  void drop(void) { this->data = (" +
       (stringView ? "const char*" : type + "*") + ")0; this->length = 0u; }\n};\n";
   appendGenerated(generated, std::move(code));
   return tag;
@@ -1350,27 +1319,7 @@ std::string renderFixedSequence(const std::vector<Token> &tokens, size_t begin,
                 filename, site.line, site.column);
     return {};
   }
-  // The digit string is already validated; its range is not. A capacity the
-  // fixed-size lowering cannot hold is a diagnostic, never an exception.
-  unsigned long long parsedCapacity = 0;
-  bool capacityOverflow = false;
-  for (char c : count) {
-    parsedCapacity =
-        parsedCapacity * 10u + static_cast<unsigned long long>(c - '0');
-    if (parsedCapacity >
-        static_cast<unsigned long long>(std::numeric_limits<int>::max())) {
-      capacityOverflow = true;
-      break;
-    }
-  }
-  if (capacityOverflow) {
-    diags.error("std::" + name + " capacity " + count +
-                    " is out of range (maximum " +
-                    std::to_string(std::numeric_limits<int>::max()) + ")",
-                filename, site.line, site.column);
-    return {};
-  }
-  int fixed = static_cast<int>(parsedCapacity);
+  int fixed = std::stoi(count);
   CtlSequenceSpec spec;
   spec.name = name;
   spec.header = header;
@@ -1688,7 +1637,6 @@ struct FunctionTemplate {
   std::string name;
   std::vector<TemplateParam> params;
   std::vector<Token> tokens;
-  std::string ownerClass; ///< set when declared inside a class body
 };
 
 /// A `template <typename T> class|struct Name { ... };` declaration, kept as
@@ -1867,106 +1815,9 @@ static void splitParamDecl(const std::vector<Token> &toks, size_t begin, size_t 
   typeEnd = last;
 }
 
-/// One declared variable together with the source range over which its type is
-/// visible.  A flat name->type map for the whole translation unit let a later
-/// declaration with the same name hijack an earlier use (issue #1023).
-struct ScopedVarType {
-  std::string name;
-  std::string type;
-  size_t declOffset = 0;
-  size_t scopeEnd = 0;
-};
-
-static std::string lookupVarType(const std::vector<ScopedVarType> &vars,
-                                 const std::string &name, size_t offset) {
-  const ScopedVarType *best = nullptr;
-  for (const ScopedVarType &v : vars) {
-    if (v.name != name || offset < v.declOffset || offset > v.scopeEnd)
-      continue;
-    if (!best || v.declOffset >= best->declOffset)
-      best = &v;
-  }
-  return best ? best->type : std::string();
-}
-
-static std::vector<ScopedVarType> collectSimpleVarTypes(const std::vector<Token> &toks) {
-  std::vector<ScopedVarType> vars;
-  const size_t n = toks.size();
-  const size_t kNil = std::string::npos;
-  std::vector<size_t> matchBrace(n, kNil), matchParen(n, kNil);
-  {
-    std::vector<size_t> braces, parens;
-    for (size_t k = 0; k < n; ++k) {
-      if (toks[k].kind != TokKind::Punct) continue;
-      if (punct(toks, k, "{")) braces.push_back(k);
-      else if (punct(toks, k, "}") && !braces.empty()) {
-        matchBrace[braces.back()] = k;
-        braces.pop_back();
-      } else if (punct(toks, k, "(")) parens.push_back(k);
-      else if (punct(toks, k, ")") && !parens.empty()) {
-        matchParen[parens.back()] = k;
-        parens.pop_back();
-      }
-    }
-  }
-  // Innermost enclosing brace and paren of every token.
-  std::vector<size_t> encBrace(n, kNil), encParen(n, kNil);
-  {
-    std::vector<size_t> braces, parens;
-    for (size_t k = 0; k < n; ++k) {
-      if (punct(toks, k, "}") && !braces.empty()) braces.pop_back();
-      if (punct(toks, k, ")") && !parens.empty()) parens.pop_back();
-      encBrace[k] = braces.empty() ? kNil : braces.back();
-      encParen[k] = parens.empty() ? kNil : parens.back();
-      if (punct(toks, k, "{")) braces.push_back(k);
-      else if (punct(toks, k, "(")) parens.push_back(k);
-    }
-  }
-  auto prevSig = [&](size_t k) {
-    while (k > 0) {
-      --k;
-      if (!trivia(toks[k])) return k;
-    }
-    return kNil;
-  };
-  auto nextSig = [&](size_t k) {
-    size_t j = next(toks, k + 1);
-    return j < n && !trivia(toks[j]) ? j : kNil;
-  };
-  static const std::set<std::string> notParenOwners = {
-      "return", "case", "goto", "if", "while", "for", "switch", "sizeof",
-      "else", "do", "typedef"};
-  auto isParamListParen = [&](size_t parenIdx) {
-    size_t owner = prevSig(parenIdx);
-    if (owner == kNil || toks[owner].kind != TokKind::Identifier) return false;
-    return notParenOwners.count(toks[owner].text) == 0;
-  };
-  auto scopeEndOffset = [&](size_t at) {
-    size_t endIdx = kNil;
-    if (encParen[at] != kNil && isParamListParen(encParen[at])) {
-      // A parameter is visible in the function body that follows its list.
-      size_t close = matchParen[encParen[at]];
-      if (close != kNil) {
-        size_t body = nextSig(close);
-        if (body != kNil && punct(toks, body, "{") && matchBrace[body] != kNil)
-          endIdx = matchBrace[body];
-      }
-    }
-    if (endIdx == kNil && encBrace[at] != kNil && matchBrace[encBrace[at]] != kNil)
-      endIdx = matchBrace[encBrace[at]];
-    if (endIdx == kNil)
-      return n ? toks.back().offset + toks.back().text.size() : 0;
-    return toks[endIdx].offset + toks[endIdx].text.size();
-  };
-  auto addVar = [&](size_t typeIdx, const std::string &name, const std::string &type) {
-    ScopedVarType v;
-    v.name = name;
-    v.type = type;
-    v.declOffset = toks[typeIdx].offset;
-    v.scopeEnd = scopeEndOffset(typeIdx);
-    vars.push_back(std::move(v));
-  };
-  static const std::set<std::string> banned = {"return","case","goto","if","while","for","switch","sizeof","else","do","typedef","struct","union","enum"};
+static std::map<std::string, std::string> collectSimpleVarTypes(const std::vector<Token> &toks) {
+  std::map<std::string, std::string> vars;
+  static std::set<std::string> banned = {"return","case","goto","if","while","for","switch","sizeof","else","do","typedef","struct","union","enum"};
   for (size_t i=0;i<toks.size();i++) {
     if (trivia(toks[i]) || toks[i].kind != TokKind::Identifier) continue;
     if (banned.count(toks[i].text)) continue;
@@ -1974,22 +1825,8 @@ static std::vector<ScopedVarType> collectSimpleVarTypes(const std::vector<Token>
     bool isPrim = scalarTypeWord(base);
     bool isTypeLike = isPrim || std::isupper((unsigned char)base[0]) || base.find("_t")!=std::string::npos;
     if (!isTypeLike) continue;
-    // A struct/union/enum tag is part of the type name in C: remember the
-    // keyword so a deduced `T` substitutes the whole `struct Point`, not the
-    // bare tag that the backend rejects.
-    std::string tag;
-    for (size_t prev = i; prev > 0;) {
-      --prev;
-      if (trivia(toks[prev])) continue;
-      if (toks[prev].kind == TokKind::Identifier) {
-        if (toks[prev].text == "struct") tag = "struct ";
-        else if (toks[prev].text == "union") tag = "union ";
-        else if (toks[prev].text == "enum") tag = "enum ";
-      }
-      break;
-    }
     size_t j = next(toks, i+1);
-    std::string type = tag + base;
+    std::string type = base;
     if (isPrim) {
       while (j < toks.size() && toks[j].kind==TokKind::Identifier && scalarTypeWord(toks[j].text)) { type += " " + toks[j].text; j = next(toks,j+1); }
     }
@@ -2000,10 +1837,7 @@ static std::vector<ScopedVarType> collectSimpleVarTypes(const std::vector<Token>
     std::string name = toks[k].text;
     size_t after = next(toks,k+1);
     if (punct(toks,after,";") || punct(toks,after,"=") || punct(toks,after,",") || punct(toks,after,")") || punct(toks,after,"[")) {
-      // An array declaration decays to a pointer in an expression.
-      if (punct(toks, after, "["))
-        ptrType += "*";
-      addVar(i, name, ptrType);
+      vars[name] = ptrType;
     }
   }
   // Policy containers: `vector<int, data_stack> integers;` and parameters.
@@ -2028,284 +1862,48 @@ static std::vector<ScopedVarType> collectSimpleVarTypes(const std::vector<Token>
     if (!(punct(toks,after,";") || punct(toks,after,"=") || punct(toks,after,",") ||
           punct(toks,after,")") || punct(toks,after,"[") || punct(toks,after,"{")))
       continue;
-    addVar(i, toks[name].text, canonicalTypeText(toks, i, close+1));
+    vars[toks[name].text] = canonicalTypeText(toks, i, close+1);
   }
   return vars;
 }
 
-static std::string trimType(std::string s) {
-  size_t b = 0, e = s.size();
-  while (b < e && s[b] == ' ') ++b;
-  while (e > b && s[e - 1] == ' ') --e;
-  return s.substr(b, e - b);
-}
-
-static bool isPointerTypeName(const std::string &type) {
-  std::string s = trimType(type);
-  return !s.empty() && s.back() == '*';
-}
-
-static std::string elementTypeOf(const std::string &type) {
-  std::string s = trimType(type);
-  if (!s.empty() && s.back() == '*') { s.pop_back(); return trimType(s); }
-  size_t lb = s.find('[');
-  return lb == std::string::npos ? "" : trimType(s.substr(0, lb));
-}
-
-/// Rank of an integer arithmetic type (0 unknown, 2 char/bool, 3 short,
-/// 4 int, 5 long, 6 long long); `isUnsigned` receives the signedness.
-static int integerTypeRank(const std::string &type, bool &isUnsigned) {
-  isUnsigned = false;
-  std::istringstream ss(type);
-  std::string word;
-  int rank = 0;
-  while (ss >> word) {
-    if (word == "const" || word == "volatile" || word == "signed") continue;
-    if (word == "unsigned") { isUnsigned = true; continue; }
-    if (word == "uchar" || word == "char" || word == "bool" || word == "_Bool" ||
-        word == "int8_t" || word == "uint8_t") {
-      if (word == "uint8_t") isUnsigned = true;
-      rank = std::max(rank, 2);
-    } else if (word == "short" || word == "int16_t" || word == "uint16_t") {
-      if (word == "uint16_t") isUnsigned = true;
-      rank = std::max(rank, 3);
-    } else if (word == "int" || word == "int32_t" || word == "uint32_t" ||
-               word == "size_t") {
-      if (word == "uint32_t" || word == "size_t") isUnsigned = true;
-      rank = std::max(rank, 4);
-    } else if (word == "long" || word == "int64_t" || word == "uint64_t" ||
-               word == "ptrdiff_t" || word == "ssize_t" || word == "intptr_t" ||
-               word == "uintptr_t") {
-      if (word == "uint64_t" || word == "uintptr_t") isUnsigned = true;
-      rank = rank >= 5 ? 6 : 5;
-    } else {
-      return 0;
-    }
-  }
-  return rank;
-}
-
-static std::string integerTypeName(int rank, bool isUnsigned) {
-  if (rank < 4) rank = 4;
-  std::string base = rank >= 6 ? "long long" : (rank == 5 ? "long" : "int");
-  return isUnsigned ? "unsigned " + base : base;
-}
-
-static int floatTypeRank(const std::string &type) {
-  std::string s = trimType(type);
-  return s == "long double" ? 3 : (s == "double" ? 2 : (s == "float" ? 1 : 0));
-}
-
-static std::string promotedType(const std::string &type) {
-  int f = floatTypeRank(type);
-  if (f) return f == 3 ? "long double" : (f == 2 ? "double" : "float");
-  bool isUnsigned = false;
-  int rank = integerTypeRank(type, isUnsigned);
-  return rank ? integerTypeName(rank, isUnsigned) : type;
-}
-
-static std::string usualArithmeticType(const std::string &a, const std::string &b) {
-  int fa = floatTypeRank(a), fb = floatTypeRank(b);
-  if (fa || fb)
-    return (fa == 3 || fb == 3) ? "long double" : ((fa == 2 || fb == 2) ? "double" : "float");
-  bool ua = false, ub = false;
-  int ra = integerTypeRank(a, ua), rb = integerTypeRank(b, ub);
-  if (!ra || !rb) return "";
-  if (ra == rb) return integerTypeName(ra, ua || ub);
-  return ra > rb ? integerTypeName(ra, ua) : integerTypeName(rb, ub);
-}
-
-static std::string numberLiteralType(const std::string &text) {
-  bool hex = text.size() > 1 && text[0] == '0' &&
-             (text[1] == 'x' || text[1] == 'X');
-  bool real = text.find('.') != std::string::npos ||
-              (hex ? text.find_first_of("pP") : text.find_first_of("eE")) != std::string::npos;
-  int longs = 0;
-  bool suffixFloat = false, suffixUnsigned = false;
-  for (size_t k = text.size(); k > 0 && std::isalpha((unsigned char)text[k - 1]); --k) {
-    char c = (char)std::tolower((unsigned char)text[k - 1]);
-    if (c == 'u') suffixUnsigned = true;
-    else if (c == 'l') ++longs;
-    else if (c == 'f' && (real || !hex)) suffixFloat = true;
-    else break;
-  }
-  if (real)
-    return suffixFloat ? "float" : (longs ? "long double" : "double");
-  return integerTypeName(4 + (longs >= 2 ? 2 : longs), suffixUnsigned);
-}
-
-static int binaryPrecedence(const std::string &op) {
-  static const std::pair<const char *, int> table[] = {
-      {"||", 4}, {"&&", 5}, {"|", 6}, {"^", 7}, {"&", 8}, {"==", 9}, {"!=", 9},
-      {"<", 10}, {">", 10}, {"<=", 10}, {">=", 10}, {"<<", 11}, {">>", 11},
-      {"+", 12}, {"-", 12}, {"*", 13}, {"/", 13}, {"%", 13}};
-  for (const auto &e : table)
-    if (op == e.first) return e.second;
-  return 0;
-}
-
-static std::string combineBinaryTypes(const std::string &lhs, const std::string &op,
-                                      const std::string &rhs) {
-  int prec = binaryPrecedence(op);
-  if (prec >= 9 && prec <= 10) return "int";
-  if (prec == 4 || prec == 5) return "int";
-  if (op == "<<" || op == ">>") return lhs.empty() ? "" : promotedType(lhs);
-  bool lhsPtr = isPointerTypeName(lhs), rhsPtr = isPointerTypeName(rhs);
-  if (lhsPtr && rhsPtr) return op == "-" ? "long" : "";
-  if (lhsPtr && (op == "+" || op == "-")) return lhs;
-  if (rhsPtr && op == "+") return rhs;
-  if (lhs.empty() || rhs.empty()) return lhs == rhs ? lhs : "";
-  return usualArithmeticType(lhs, rhs);
-}
-
-/// Infers the type of a template argument expression using C's usual
-/// arithmetic conversions.  The previous version read only the first token,
-/// so `1 + 2.5` deduced `int` (issue #1023).
-class ArgTypeInfer {
-public:
-  ArgTypeInfer(const std::vector<Token> &toks, const std::vector<ScopedVarType> &vars,
-               size_t begin, size_t end)
-      : t(toks), vars(vars), pos(begin), end(end) {}
-  std::string run() { return parseExpr(1); }
-
-private:
-  const std::vector<Token> &t;
-  const std::vector<ScopedVarType> &vars;
-  size_t pos, end;
-  int depth = 0;
-
-  size_t skip(size_t p) const {
-    while (p < end && trivia(t[p])) ++p;
-    return p;
-  }
-
-  size_t closeOf(size_t p, const char *open, const char *close) const {
-    int d = 0;
-    for (size_t k = p; k < end; ++k) {
-      if (punct(t, k, open)) ++d;
-      else if (punct(t, k, close) && --d == 0) return k;
-    }
-    return std::string::npos;
-  }
-
-  /// A parenthesised type name followed by an operand is a cast.
-  bool castAt(size_t lp, size_t &rp, std::string &typeText) const {
-    rp = closeOf(lp, "(", ")");
-    if (rp == std::string::npos) return false;
-    bool sawName = false;
-    for (size_t k = lp + 1; k < rp; ++k) {
-      if (trivia(t[k])) continue;
-      if (t[k].kind == TokKind::Identifier) {
-        const std::string &w = t[k].text;
-        if (!scalarTypeWord(w) && w != "const" && w != "volatile" &&
-            w != "struct" && w != "union" && w != "enum" &&
-            !std::isupper((unsigned char)w[0]) && w.find("_t") == std::string::npos)
-          return false;
-        sawName = true;
-      } else if (!punct(t, k, "*")) {
-        return false;
-      }
-    }
-    if (!sawName || skip(rp + 1) >= end) return false;
-    typeText = canonicalTypeText(t, lp + 1, rp);
-    return true;
-  }
-
-  std::string parsePostfix(std::string type) {
-    for (;;) {
-      size_t p = skip(pos);
-      if (p >= end || t[p].kind != TokKind::Punct) return type;
-      if ((t[p].text == "[" && (type = elementTypeOf(type), true))) {
-        size_t close = closeOf(p, "[", "]");
-        if (close == std::string::npos) return "";
-        pos = close + 1;
-      } else if (t[p].text == "(") {
-        size_t close = closeOf(p, "(", ")");
-        if (close == std::string::npos) return "";
-        pos = close + 1;
-        type.clear();
-      } else if (t[p].text == "." || t[p].text == "->" || t[p].text == "::") {
-        size_t m = skip(p + 1);
-        if (m >= end || t[m].kind != TokKind::Identifier) return "";
-        pos = m + 1;
-        type.clear();
-      } else if (t[p].text == "++" || t[p].text == "--") {
-        pos = p + 1;
-      } else {
-        return type;
-      }
-    }
-  }
-
-  std::string parseUnary() {
-    size_t p = skip(pos);
-    if (p >= end) { pos = p; return ""; }
-    const Token &tok = t[p];
-    if (tok.kind == TokKind::Punct) {
-      size_t rp = std::string::npos;
-      std::string castType;
-      if (tok.text == "(") {
-        if (castAt(p, rp, castType)) { pos = rp + 1; parseUnary(); return trimType(castType); }
-        pos = p + 1;
-        std::string inner = parseExpr(1);
-        size_t q = skip(pos);
-        if (q < end && punct(t, q, ")")) pos = q + 1;
-        else return "";
-        return parsePostfix(inner);
-      }
-      if (tok.text == "+" || tok.text == "-" || tok.text == "~") {
-        pos = p + 1;
-        return promotedType(parseUnary());
-      }
-      if (tok.text == "!" || tok.text == "++" || tok.text == "--") {
-        pos = p + 1;
-        std::string inner = parseUnary();
-        return tok.text == "!" ? "int" : inner;
-      }
-      if (tok.text == "*") { pos = p + 1; return elementTypeOf(parseUnary()); }
-      if (tok.text == "&") {
-        pos = p + 1;
-        std::string inner = parseUnary();
-        return inner.empty() ? "" : inner + "*";
-      }
-      return "";
-    }
-    if (tok.kind == TokKind::Number) { pos = p + 1; return parsePostfix(numberLiteralType(tok.text)); }
-    if (tok.kind == TokKind::StringLit) { pos = p + 1; return parsePostfix("const char*"); }
-    if (tok.kind == TokKind::CharLit) { pos = p + 1; return parsePostfix("char"); }
-    if (tok.kind == TokKind::Identifier) {
-      pos = p + 1;
-      if (tok.text == "true" || tok.text == "false") return parsePostfix("bool");
-      return parsePostfix(lookupVarType(vars, tok.text, tok.offset));
-    }
-    return "";
-  }
-
-  std::string parseExpr(int minPrec) {
-    if (++depth > 40) return "";
-    std::string lhs = parseUnary();
-    while (!lhs.empty()) {
-      size_t p = skip(pos);
-      if (p >= end || t[p].kind != TokKind::Punct) break;
-      int prec = binaryPrecedence(t[p].text);
-      if (prec == 0 || prec < minPrec) break;
-      std::string op = t[p].text;
-      pos = p + 1;
-      std::string rhs = parseExpr(prec + 1);
-      lhs = combineBinaryTypes(lhs, op, rhs);
-    }
-    --depth;
-    return lhs;
-  }
-};
-
 static std::string deduceArgType(const std::vector<Token> &argToks,
-                                 const std::vector<ScopedVarType> &vars) {
+                                 const std::map<std::string, std::string> &vars) {
   size_t b=0; while(b<argToks.size() && trivia(argToks[b])) b++;
   size_t e=argToks.size(); while(e>b && trivia(argToks[e-1])) e--;
   if (b>=e) return "";
-  ArgTypeInfer infer(argToks, vars, b, e);
-  return infer.run();
+  auto memberOrCallFollows = [&](size_t tok) {
+    size_t after = next(argToks, tok + 1);
+    if (after >= e || argToks[after].kind != TokKind::Punct) return false;
+    const std::string &op = argToks[after].text;
+    return op == "." || op == "->" || op == "[" || op == "(" || op == "::";
+  };
+  if (argToks[b].kind==TokKind::Punct && argToks[b].text=="&") {
+    size_t n=next(argToks,b+1);
+    if (n<e && argToks[n].kind==TokKind::Identifier &&
+        !memberOrCallFollows(n)) {
+      auto it = vars.find(argToks[n].text);
+      if (it != vars.end()) return it->second;
+    }
+    return "";
+  }
+  // An arithmetic operand still has its leading identifier's type, but a
+  // member access, call, subscript or qualified name (b.doubled()) is not the
+  // receiver's type.
+  if (argToks[b].kind==TokKind::Identifier) {
+    if (memberOrCallFollows(b)) return "";
+    auto it = vars.find(argToks[b].text);
+    if (it != vars.end()) return it->second;
+    if (argToks[b].text=="true"||argToks[b].text=="false") return "bool";
+  }
+  if (argToks[b].kind==TokKind::Number) {
+    std::string t=argToks[b].text;
+    if (t.find('.')!=std::string::npos) return (t.back()=='f'||t.back()=='F') ? "float":"double";
+    return "int";
+  }
+  if (argToks[b].kind==TokKind::StringLit) return "const char*";
+  if (argToks[b].kind==TokKind::CharLit) return "char";
+  return "";
 }
 
 static std::vector<std::vector<Token>> splitCallArgs(const std::vector<Token> &toks, size_t lp, size_t rp) {
@@ -2371,8 +1969,6 @@ static std::string unsupportedParamForm(const std::vector<Token> &toks, size_t l
       return "variadic template parameters are not supported";
     if (toks[i].kind == TokKind::Identifier && toks[i].text == "template")
       return "template template parameters are not supported";
-    if (punct(toks, i, "="))
-      return "default template arguments are not supported";
   }
   size_t first = next(toks, lt + 1);
   if (first < gt && toks[first].kind == TokKind::Identifier &&
@@ -2399,38 +1995,14 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
         if (rep.find('(') != std::string::npos ||
             rep.find('[') != std::string::npos)
           rep = "__typeof__(" + rep + ")";
-        // A multi-word type argument (`unsigned int`, `long long`,
-        // `struct X`) must keep the words separated when the substituted
-        // tokens are emitted; without a whitespace token the rewriter glues
-        // them into one identifier (`unsignedint`).
-        bool havePiece = false;
-        bool prevWord = false;
-        auto pushPiece = [&](const std::string &text, TokKind kind) {
-          std::string piece = text;
-          if (kind == TokKind::Identifier && piece == "bool")
-            piece = "_Bool";
-          bool word = (kind == TokKind::Identifier || kind == TokKind::Number);
-          if (havePiece && prevWord && word) {
-            Token ws = t;
-            ws.kind = TokKind::Whitespace;
-            ws.text = " ";
-            out.push_back(ws);
-          }
-          Token nt = t;
-          nt.text = piece;
-          nt.kind = kind;
-          out.push_back(nt);
-          havePiece = true;
-          prevWord = word;
-        };
         std::string cur;
         for (size_t c=0;c<=rep.size();c++) {
           char ch = (c<rep.size()?rep[c]:' ');
           bool split = c==rep.size() || ch==' ' || ch=='*' || ch=='<' || ch=='>' ||
                        ch==',' || ch=='&';
           if (split) {
-            if (!cur.empty()) { pushPiece(cur, TokKind::Identifier); cur.clear(); }
-            if (c<rep.size() && ch!=' ') pushPiece(std::string(1,ch), TokKind::Punct);
+            if (!cur.empty()) { Token nt=t; nt.text=cur; nt.kind=TokKind::Identifier; out.push_back(nt); cur.clear(); }
+            if (c<rep.size() && ch!=' ') { Token nt=t; nt.text=std::string(1,ch); nt.kind=TokKind::Punct; out.push_back(nt); }
           } else cur += ch;
         }
         continue;
@@ -2442,16 +2014,13 @@ static std::vector<Token> substituteTemplateTokens(const std::vector<Token> &in,
 }
 
 static void replaceFunctionNameInTokens(std::vector<Token> &fnToks, const std::string &oldName, const std::string &newName) {
-  for (size_t i=0;i<fnToks.size();i++) {
-    if (fnToks[i].kind!=TokKind::Identifier || fnToks[i].text!=oldName) continue;
-    size_t n = next(fnToks,i+1);
-    if (!punct(fnToks,n,"(")) continue;
-    // A call through `.`, `->` or `::` names a different function.
-    size_t prev = i;
-    while (prev > 0) { --prev; if (!trivia(fnToks[prev])) break; }
-    if (prev < i && (punct(fnToks,prev,".") || punct(fnToks,prev,"->") || punct(fnToks,prev,"::")))
-      continue;
-    fnToks[i].text = newName;
+  size_t body = fnToks.size();
+  for (size_t i=0;i<fnToks.size();i++) if (punct(fnToks,i,"{")) { body=i; break; }
+  for (size_t i=0;i<body;i++) {
+    if (fnToks[i].kind==TokKind::Identifier && fnToks[i].text==oldName) {
+      size_t n = next(fnToks,i+1);
+      if (punct(fnToks,n,"(")) { fnToks[i].text = newName; return; }
+    }
   }
 }
 
@@ -2574,32 +2143,6 @@ static void declStartAtTopLevel(const std::vector<Token> &tokens, size_t begin,
   }
 }
 
-/// Name of the class whose body directly contains `at`, or empty at file
-/// scope.  A template declared in a class body is a member template and is
-/// instantiated with an explicit receiver parameter.
-static std::string enclosingClassName(const std::vector<Token> &tokens,
-                                      size_t at) {
-  int depth = 0;
-  for (size_t k = at; k > 0; --k) {
-    size_t j = k - 1;
-    if (punct(tokens, j, "}")) {
-      ++depth;
-    } else if (punct(tokens, j, "{")) {
-      if (depth > 0) { --depth; continue; }
-      size_t name = previousSig(tokens, j);
-      if (name >= tokens.size() || tokens[name].kind != TokKind::Identifier)
-        return "";
-      size_t kw = previousSig(tokens, name);
-      if (kw < tokens.size() && tokens[kw].kind == TokKind::Identifier &&
-          (tokens[kw].text == "class" || tokens[kw].text == "struct" ||
-           tokens[kw].text == "resource"))
-        return tokens[name].text;
-      return "";
-    }
-  }
-  return "";
-}
-
 static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
                                    const std::string &filename) {
   templateInstantiatedClassNames().clear();
@@ -2634,12 +2177,6 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
         return false;
       }
       size_t fnStart = next(tokens, gt+1);
-      if (fnStart < tokens.size() && tokens[fnStart].kind==TokKind::Identifier &&
-          tokens[fnStart].text=="concept") {
-        diags.error("concepts are not supported in C+", filename,
-                    tokens[i].line, tokens[i].column);
-        return false;
-      }
       if (fnStart < tokens.size() && tokens[fnStart].kind==TokKind::Identifier &&
           tokens[fnStart].text=="using") {
         diags.error("alias templates are not supported (only class/struct and function templates)", filename, tokens[i].line, tokens[i].column);
@@ -2677,7 +2214,6 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
         int bd=0; for(; fnEnd<tokens.size(); fnEnd++){ if(punct(tokens,fnEnd,"{")) bd++; else if(punct(tokens,fnEnd,"}")) { bd--; if(bd==0){ fnEnd++; break; } } }
       } else { fnEnd = bodyStart+1; }
       FunctionTemplate ft; ft.name=fname; ft.params=params; ft.tokens.assign(tokens.begin()+fnStart, tokens.begin()+fnEnd);
-      ft.ownerClass = enclosingClassName(tokens, i);
       templates.push_back(std::move(ft));
       i = fnEnd;
       continue;
@@ -2796,25 +2332,9 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       if (!instantiateClass(*ct, args, stream[i].line, stream[i].column)) return false;
       Token rep = stream[i];
       rep.text = classMangled[classKey(ct->name, args)];
-      // Inside the struct definition its typedef is not complete yet, so a
-      // pointer member to the instantiation needs the `struct` tag to be
-      // valid C (`Node__cpt_int *next` is incomplete until the closing });
-      // prefixing `struct` whenever a pointer follows is valid everywhere.
-      size_t afterGt = next(stream, gt + 1);
-      bool pointerUse = punct(stream, afterGt, "*");
-      Token structTok = rep;
-      structTok.kind = TokKind::Identifier;
-      structTok.text = "struct";
-      Token spaceTok = rep;
-      spaceTok.kind = TokKind::Whitespace;
-      spaceTok.text = " ";
       stream.erase(stream.begin() + static_cast<ptrdiff_t>(i),
                    stream.begin() + static_cast<ptrdiff_t>(gt) + 1);
       stream.insert(stream.begin() + static_cast<ptrdiff_t>(i), rep);
-      if (pointerUse) {
-        stream.insert(stream.begin() + static_cast<ptrdiff_t>(i), spaceTok);
-        stream.insert(stream.begin() + static_cast<ptrdiff_t>(i), structTok);
-      }
     }
     return true;
   };
@@ -2829,37 +2349,11 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
       return "";
     }
     std::string mangled = mangleTemplateName(ft.name, args);
-    if (!ft.ownerClass.empty())
-      mangled = ft.ownerClass + "_" + mangled;
     if (instantiatedNames.insert(mangled).second) {
       std::map<std::string,std::string> subs;
       for (size_t p=0;p<ft.params.size();p++) subs[ft.params[p].name] = args[p];
       std::vector<Token> body = substituteTemplateTokens(ft.tokens, subs);
       replaceFunctionNameInTokens(body, ft.name, mangled);
-      if (!ft.ownerClass.empty()) {
-        for (Token &bt : body)
-          if (bt.kind == TokKind::Identifier && bt.text == "this")
-            bt.text = "self";
-        for (size_t k = 0; k < body.size(); ++k) {
-          if (body[k].kind != TokKind::Identifier || body[k].text != mangled)
-            continue;
-          size_t lp = next(body, k + 1);
-          if (!punct(body, lp, "(")) break;
-          std::string param = ft.ownerClass + " *self";
-          size_t afterLp = next(body, lp + 1);
-          if (!punct(body, afterLp, ")")) param += ", ";
-          std::vector<Token> pToks = lexCPlus(param);
-          if (!pToks.empty() && pToks.back().kind == TokKind::EndOfFile)
-            pToks.pop_back();
-          for (Token &pt : pToks) {
-            pt.line = body[lp].line;
-            pt.column = body[lp].column;
-          }
-          body.insert(body.begin() + static_cast<ptrdiff_t>(lp + 1),
-                      pToks.begin(), pToks.end());
-          break;
-        }
-      }
       if (!body.empty()) {
         // Instantiations are per translation unit; internal linkage keeps
         // two TUs that instantiate the same specialisation linkable.
@@ -2879,244 +2373,116 @@ static bool lowerFunctionTemplates(std::vector<Token> &tokens, DiagnosticEngine 
     return mangled;
   };
 
-  auto processStream = [&](std::vector<Token> &stream, std::vector<Token> &result,
-                           const std::vector<ScopedVarType> &varTypes,
-                           size_t &firstCall) -> bool {
-    auto rewriteMemberCall = [&](size_t nameIdx, size_t openParen,
-                                 const std::string &mangled,
-                                 bool hasArgs) -> bool {
-      size_t dot = previousSig(stream, nameIdx);
-      size_t recv = previousSig(stream, dot);
-      if (dot >= stream.size() || recv >= stream.size() ||
-          stream[recv].kind != TokKind::Identifier) {
-        diags.error("member template call requires an object receiver",
-                    filename, stream[nameIdx].line, stream[nameIdx].column);
-        return false;
-      }
-      bool arrow = punct(stream, dot, "->");
-      size_t recvOffset = stream[recv].offset;
-      while (!result.empty()) {
-        Token last = result.back();
-        result.pop_back();
-        if (last.offset == recvOffset && last.kind == TokKind::Identifier)
-          break;
-      }
-      Token rep = stream[nameIdx];
-      rep.text = mangled;
-      result.push_back(rep);
-      result.push_back(stream[openParen]);
-      std::string self = arrow ? stream[recv].text : ("&" + stream[recv].text);
-      std::vector<Token> chunk = lexCPlus(self);
-      if (!chunk.empty() && chunk.back().kind == TokKind::EndOfFile)
-        chunk.pop_back();
-      for (Token &ct : chunk) {
-        ct.line = stream[nameIdx].line;
-        ct.column = stream[nameIdx].column;
-      }
-      result.insert(result.end(), chunk.begin(), chunk.end());
-      if (hasArgs) {
-        Token comma = stream[nameIdx];
-        comma.kind = TokKind::Punct;
-        comma.text = ",";
-        result.push_back(comma);
-      }
-      return true;
-    };
-    for (size_t i=0;i<stream.size();i++) {
-      bool handled=false;
-      if (stream[i].kind==TokKind::Identifier) {
-        for (const auto &ft : templates) {
-          if (stream[i].text != ft.name) continue;
-          size_t la = next(stream,i+1);
-          if (punct(stream,la,"<")) {
-            int d=0; size_t gt=la;
-            for (; gt<stream.size(); ++gt){ if(punct(stream,gt,"<")) d++; else if(punct(stream,gt,">")) { d--; if(d==0) break; } }
-            size_t lp = next(stream, gt+1);
-            if (gt < stream.size() && punct(stream,lp,"(")) {
-              std::vector<std::string> args;
-              std::string cur;
-              int p2=0,b2=0,br2=0,a2=0;
-              for(size_t k=next(stream,la+1); k<gt; k++){
-                const auto &tk=stream[k];
-                if(tk.kind==TokKind::Punct){ if(tk.text=="(")p2++; else if(tk.text==")")p2--; else if(tk.text=="[")b2++; else if(tk.text=="]")b2--; else if(tk.text=="{")br2++; else if(tk.text=="}")br2--; else if(tk.text=="<")a2++; else if(tk.text==">"&&a2>0)a2--; if(tk.text==","&&p2==0&&b2==0&&br2==0&&a2==0){ while(!cur.empty()&&cur.back()==' ')cur.pop_back(); size_t s=0; while(s<cur.size()&&cur[s]==' ')s++; args.push_back(cur.substr(s)); cur.clear(); continue; } }
-                if(trivia(tk)){ if(!cur.empty()&&cur.back()!=' ') cur+=' '; continue; }
-                if(!cur.empty() && (std::isalnum((unsigned char)cur.back())||cur.back()=='_') && (std::isalnum((unsigned char)tk.text[0])||tk.text[0]=='_')) cur+=' ';
-                cur+=tk.text;
-              }
-              while(!cur.empty()&&cur.back()==' ')cur.pop_back(); size_t s0=0; while(s0<cur.size()&&cur[s0]==' ')s0++; if(s0<cur.size()) args.push_back(cur.substr(s0));
-              std::string mangled = ensureInstantiation(ft, args, stream[i].line, stream[i].column);
-              if (mangled.empty()) return false;
-              if (firstCall == std::string::npos) firstCall = result.size();
-              size_t prev1 = previousSig(stream, i);
-              bool memberCall = prev1 < stream.size() &&
-                  (punct(stream, prev1, ".") || punct(stream, prev1, "->"));
-              if (memberCall && !ft.ownerClass.empty()) {
-                bool hasArgs = !punct(stream, next(stream, lp + 1), ")");
-                if (!rewriteMemberCall(i, lp, mangled, hasArgs)) return false;
-                i = lp;
-              } else {
-                Token rep = stream[i]; rep.text = mangled; result.push_back(rep);
-                i = gt;
-              }
-              handled=true; break;
-            }
-          }
-          if (punct(stream,la,"(")) {
-            int pd=0; size_t rp=la; for(;rp<stream.size();rp++){ if(punct(stream,rp,"(")) pd++; else if(punct(stream,rp,")")) { pd--; if(pd==0) break; } }
-            if (rp>=stream.size()) continue;
-            auto callArgs = splitCallArgs(stream, la, rp);
-            if (callArgs.empty() && !ft.params.empty()) {
-              diags.error("cannot deduce template parameter '" +
-                              ft.params[0].name + "' of '" + ft.name +
-                              "' with no arguments",
-                          filename, stream[i].line, stream[i].column);
-              return false;
-            }
-            // Parameter types, split on top-level commas only: a comma inside
-            // `vector<T, data_stack>` belongs to the type, not to the list.
-            std::vector<TypeNode> paramTypes;
-            size_t fpp=0; for(;fpp<ft.tokens.size();fpp++) if(punct(ft.tokens,fpp,"(")) break;
-            size_t fpr=fpp; int fpd2=0; for(;fpr<ft.tokens.size();fpr++){ if(punct(ft.tokens,fpr,"(")) fpd2++; else if(punct(ft.tokens,fpr,")")) { fpd2--; if(fpd2==0) break; } }
-            {
-              size_t start = next(ft.tokens, fpp+1);
-              int pd3=0, bd3=0, brd3=0, ad3=0;
-              for (size_t k=start; k<=fpr; k++) {
-                bool split = (k == fpr);
-                if (!split && !trivia(ft.tokens[k]) && ft.tokens[k].kind==TokKind::Punct) {
-                  const std::string &t = ft.tokens[k].text;
-                  if (t=="(") ++pd3;
-                  else if (t==")") { if (pd3>0) --pd3; }
-                  else if (t=="[") ++bd3;
-                  else if (t=="]") { if (bd3>0) --bd3; }
-                  else if (t=="{") ++brd3;
-                  else if (t=="}") { if (brd3>0) --brd3; }
-                  else if (t=="<") ++ad3;
-                  else if (t==">" && ad3>0) --ad3;
-                  else if (t=="," && pd3==0 && bd3==0 && brd3==0 && ad3==0) split = true;
-                }
-                if (!split) continue;
-                size_t typeEnd = k;
-                splitParamDecl(ft.tokens, start, k, typeEnd);
-                TypeNode node;
-                if (parseTypeText(canonicalTypeText(ft.tokens, start, typeEnd), node))
-                  paramTypes.push_back(node);
-                start = k + 1;
-              }
-            }
-            std::vector<std::string> args; bool ok=true;
-            std::string failedParam, failedType;
-            size_t failedArg = 0;
-            for (size_t pi=0; pi<ft.params.size(); pi++) {
-              const auto &tp = ft.params[pi];
-              if (!tp.isType) { ok=false; break; }
-              std::string deduced;
-              std::string conflictType;
-              for (size_t ai=0; ai<paramTypes.size() && ai<callArgs.size(); ai++) {
-                if (!typeMentionsParam(paramTypes[ai], tp.name)) continue;
-                std::string at = deduceArgType(callArgs[ai], varTypes);
-                if (at.empty()) {
-                  if (failedParam.empty()) { failedParam = tp.name; failedArg = ai; }
-                  continue;
-                }
-                TypeNode concrete;
-                if (!parseTypeText(at, concrete)) {
-                  if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
-                  continue;
-                }
-                std::string binding;
-                if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) {
-                  if (deduced.empty()) deduced = binding;
-                  else if (deduced != binding && conflictType.empty()) conflictType = binding;
-                } else if (failedParam.empty()) {
-                  failedParam = tp.name; failedType = at; failedArg = ai;
-                }
-              }
-              if (!deduced.empty() && !conflictType.empty()) {
-                diags.error("deduced conflicting types '" + deduced + "' and '" +
-                                conflictType + "' for template parameter '" +
-                                tp.name + "' of '" + ft.name + "'",
-                            filename, stream[i].line, stream[i].column);
-                return false;
-              }
-              if (deduced.empty()) { ok=false; break; }
-              args.push_back(deduced);
-            }
-            if (!ok && !failedParam.empty()) {
-              std::string message = "cannot deduce template parameter '" + failedParam +
-                                    "' of '" + ft.name + "' from argument " +
-                                    std::to_string(failedArg+1);
-              if (!failedType.empty()) message += " of type '" + failedType + "'";
-              diags.error(message, filename, stream[i].line, stream[i].column);
-              return false;
-            }
-            if (!ok || args.size()!=ft.params.size()) continue;
-            std::string mangled = ensureInstantiation(ft, args, stream[i].line, stream[i].column);
-            if (mangled.empty()) return false;
-            if (firstCall == std::string::npos) firstCall = result.size();
-            size_t prev1 = previousSig(stream, i);
-            bool memberCall = prev1 < stream.size() &&
-                (punct(stream, prev1, ".") || punct(stream, prev1, "->"));
-            if (memberCall && !ft.ownerClass.empty()) {
-              bool hasArgs = !punct(stream, next(stream, la + 1), ")");
-              if (!rewriteMemberCall(i, la, mangled, hasArgs)) return false;
-              i = la;
-            } else {
-              Token rep = stream[i]; rep.text = mangled; result.push_back(rep);
-            }
-            handled=true; break;
-          }
-        }
-      }
-      if (!handled) result.push_back(stream[i]);
-    }
-    return true;
-  };
-
   std::vector<Token> out2; out2.reserve(out.size());
   size_t firstCallOut2 = std::string::npos;
-  if (!processStream(out, out2, vars, firstCallOut2)) return false;
-
-  // An instantiated body may call another function template: rewrite those
-  // calls the same way, repeating until no new instantiation appears.  Each
-  // definition gets its own variable-type map so two instantiations that use
-  // the same parameter name for different types do not collide.
-  for (;;) {
-    std::vector<Token> stream = instantiatedDefs;
-    instantiatedDefs.clear();
-    std::vector<Token> rewritten;
-    size_t begin = 0;
-    while (begin < stream.size()) {
-      int depth = 0;
-      size_t end = stream.size();
-      bool started = false;
-      for (size_t k = begin; k < stream.size(); ++k) {
-        if (punct(stream, k, "{")) { ++depth; started = true; }
-        else if (punct(stream, k, "}") && depth > 0) {
-          if (--depth == 0) { end = k + 1; break; }
+  for (size_t i=0;i<out.size();i++) {
+    bool handled=false;
+    if (out[i].kind==TokKind::Identifier) {
+      for (const auto &ft : templates) {
+        if (out[i].text != ft.name) continue;
+        size_t la = next(out,i+1);
+        if (punct(out,la,"<")) {
+          int d=0; size_t gt=la;
+          for (; gt<out.size(); ++gt){ if(punct(out,gt,"<")) d++; else if(punct(out,gt,">")) { d--; if(d==0) break; } }
+          size_t lp = next(out, gt+1);
+          if (gt < out.size() && punct(out,lp,"(")) {
+            std::vector<std::string> args;
+            std::string cur;
+            int p2=0,b2=0,br2=0,a2=0;
+            for(size_t k=next(out,la+1); k<gt; k++){
+              const auto &tk=out[k];
+              if(tk.kind==TokKind::Punct){ if(tk.text=="(")p2++; else if(tk.text==")")p2--; else if(tk.text=="[")b2++; else if(tk.text=="]")b2--; else if(tk.text=="{")br2++; else if(tk.text=="}")br2--; else if(tk.text=="<")a2++; else if(tk.text==">"&&a2>0)a2--; if(tk.text==","&&p2==0&&b2==0&&br2==0&&a2==0){ while(!cur.empty()&&cur.back()==' ')cur.pop_back(); size_t s=0; while(s<cur.size()&&cur[s]==' ')s++; args.push_back(cur.substr(s)); cur.clear(); continue; } }
+              if(trivia(tk)){ if(!cur.empty()&&cur.back()!=' ') cur+=' '; continue; }
+              if(!cur.empty() && (std::isalnum((unsigned char)cur.back())||cur.back()=='_') && (std::isalnum((unsigned char)tk.text[0])||tk.text[0]=='_')) cur+=' ';
+              cur+=tk.text;
+            }
+            while(!cur.empty()&&cur.back()==' ')cur.pop_back(); size_t s0=0; while(s0<cur.size()&&cur[s0]==' ')s0++; if(s0<cur.size()) args.push_back(cur.substr(s0));
+            std::string mangled = ensureInstantiation(ft, args, out[i].line, out[i].column);
+            if (mangled.empty()) return false;
+            if (firstCallOut2 == std::string::npos) firstCallOut2 = out2.size();
+            Token rep = out[i]; rep.text = mangled; out2.push_back(rep);
+            i = gt; handled=true; break;
+          }
+        }
+        if (punct(out,la,"(")) {
+          int pd=0; size_t rp=la; for(;rp<out.size();rp++){ if(punct(out,rp,"(")) pd++; else if(punct(out,rp,")")) { pd--; if(pd==0) break; } }
+          if (rp>=out.size()) continue;
+          auto callArgs = splitCallArgs(out, la, rp);
+          // Parameter types, split on top-level commas only: a comma inside
+          // `vector<T, data_stack>` belongs to the type, not to the list.
+          std::vector<TypeNode> paramTypes;
+          size_t fpp=0; for(;fpp<ft.tokens.size();fpp++) if(punct(ft.tokens,fpp,"(")) break;
+          size_t fpr=fpp; int fpd2=0; for(;fpr<ft.tokens.size();fpr++){ if(punct(ft.tokens,fpr,"(")) fpd2++; else if(punct(ft.tokens,fpr,")")) { fpd2--; if(fpd2==0) break; } }
+          {
+            size_t start = next(ft.tokens, fpp+1);
+            int pd3=0, bd3=0, brd3=0, ad3=0;
+            for (size_t k=start; k<=fpr; k++) {
+              bool split = (k == fpr);
+              if (!split && !trivia(ft.tokens[k]) && ft.tokens[k].kind==TokKind::Punct) {
+                const std::string &t = ft.tokens[k].text;
+                if (t=="(") ++pd3;
+                else if (t==")") { if (pd3>0) --pd3; }
+                else if (t=="[") ++bd3;
+                else if (t=="]") { if (bd3>0) --bd3; }
+                else if (t=="{") ++brd3;
+                else if (t=="}") { if (brd3>0) --brd3; }
+                else if (t=="<") ++ad3;
+                else if (t==">" && ad3>0) --ad3;
+                else if (t=="," && pd3==0 && bd3==0 && brd3==0 && ad3==0) split = true;
+              }
+              if (!split) continue;
+              size_t typeEnd = k;
+              splitParamDecl(ft.tokens, start, k, typeEnd);
+              TypeNode node;
+              if (parseTypeText(canonicalTypeText(ft.tokens, start, typeEnd), node))
+                paramTypes.push_back(node);
+              start = k + 1;
+            }
+          }
+          std::vector<std::string> args; bool ok=true;
+          std::string failedParam, failedType;
+          size_t failedArg = 0;
+          for (size_t pi=0; pi<ft.params.size(); pi++) {
+            const auto &tp = ft.params[pi];
+            if (!tp.isType) { ok=false; break; }
+            std::string deduced;
+            for (size_t ai=0; ai<paramTypes.size() && ai<callArgs.size(); ai++) {
+              if (!typeMentionsParam(paramTypes[ai], tp.name)) continue;
+              std::string at = deduceArgType(callArgs[ai], vars);
+              if (at.empty()) {
+                if (failedParam.empty()) { failedParam = tp.name; failedArg = ai; }
+                continue;
+              }
+              TypeNode concrete;
+              if (!parseTypeText(at, concrete)) {
+                if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
+                continue;
+              }
+              std::string binding;
+              if (matchTypeParam(paramTypes[ai], concrete, tp.name, binding)) { deduced = binding; break; }
+              if (failedParam.empty()) { failedParam = tp.name; failedType = at; failedArg = ai; }
+            }
+            if (deduced.empty()) { ok=false; break; }
+            args.push_back(deduced);
+          }
+          if (!ok && !failedParam.empty()) {
+            std::string message = "cannot deduce template parameter '" + failedParam +
+                                  "' of '" + ft.name + "' from argument " +
+                                  std::to_string(failedArg+1);
+            if (!failedType.empty()) message += " of type '" + failedType + "'";
+            diags.error(message, filename, out[i].line, out[i].column);
+            return false;
+          }
+          if (!ok || args.size()!=ft.params.size()) continue;
+          std::string mangled = ensureInstantiation(ft, args, out[i].line, out[i].column);
+          if (mangled.empty()) return false;
+          if (firstCallOut2 == std::string::npos) firstCallOut2 = out2.size();
+          Token rep = out[i]; rep.text = mangled; out2.push_back(rep);
+          handled=true; break;
         }
       }
-      if (!started) break;
-      std::vector<Token> def(stream.begin() + static_cast<ptrdiff_t>(begin),
-                             stream.begin() + static_cast<ptrdiff_t>(end));
-      auto defVars = collectSimpleVarTypes(def);
-      std::vector<Token> defOut;
-      size_t ignoredCall = std::string::npos;
-      if (!processStream(def, defOut, defVars, ignoredCall)) return false;
-      rewritten.insert(rewritten.end(), defOut.begin(), defOut.end());
-      begin = end;
     }
-    if (begin < stream.size())
-      rewritten.insert(rewritten.end(), stream.begin() + static_cast<ptrdiff_t>(begin),
-                       stream.end());
-    bool fresh = !instantiatedDefs.empty();
-    // Callees must precede their callers: a definition emitted earlier cannot
-    // call a function defined later in C without a forward declaration.
-    std::vector<Token> next;
-    next.reserve(instantiatedDefs.size() + rewritten.size());
-    next.insert(next.end(), instantiatedDefs.begin(), instantiatedDefs.end());
-    next.insert(next.end(), rewritten.begin(), rewritten.end());
-    instantiatedDefs.swap(next);
-    if (!fresh) break;
+    if (!handled) out2.push_back(out[i]);
   }
 
   // An instantiated function body may itself name a class template, and an
@@ -3409,20 +2775,8 @@ bool lowerStlTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
               if (!std::isdigit(ch)) { allDigits = false; break; }
             }
             if (allDigits) {
-              size_t fixedCap = 0;
-              bool capOverflow = false;
-              for (unsigned char ch : tplArgs[1]) {
-                unsigned digit = static_cast<unsigned>(ch - '0');
-                if (fixedCap > (std::numeric_limits<size_t>::max() - digit) /
-                                   10u) {
-                  capOverflow = true;
-                  break;
-                }
-                fixedCap = fixedCap * 10u + digit;
-              }
-              // A capacity that overflows size_t was already rejected when
-              // the container type was lowered; there is nothing to compare.
-              if (!capOverflow && items.size() > fixedCap) {
+              size_t fixedCap = std::stoull(tplArgs[1]);
+              if (items.size() > fixedCap) {
                 diags.error("too many initializers for '" + tokens[name].text +
                             "<..., " + std::to_string(fixedCap) + ">': got " +
                             std::to_string(items.size()) + ", capacity is " +
@@ -3519,8 +2873,6 @@ bool lowerStlTemplates(std::vector<Token> &tokens, DiagnosticEngine &diags,
   std::string prefix;
   for (const auto &code : generated) prefix += code + "\n";
   std::vector<Token> wrappers = lexCPlus(prefix);
-  if (!wrappers.empty() && wrappers.back().kind == TokKind::EndOfFile)
-    wrappers.pop_back();
   // A wrapper must follow the element types it names, and must precede the
   // first declaration that uses it -- a policy container used as a class field
   // is such a use, so the field type has to be complete at the field.

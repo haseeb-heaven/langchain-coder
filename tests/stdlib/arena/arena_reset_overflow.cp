@@ -36,7 +36,7 @@ static void acheck(const char *tag, int cond) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     unsigned char buf[8];
     stdlib_arena a;
     stdlib_arena_block *first;

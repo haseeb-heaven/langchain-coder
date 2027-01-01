@@ -33,7 +33,7 @@ static int write_file(const char *path, const char *text) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int failures = 0;
     int ok;
     char tmpl[256];

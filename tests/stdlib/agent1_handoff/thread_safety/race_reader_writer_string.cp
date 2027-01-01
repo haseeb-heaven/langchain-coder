@@ -33,7 +33,7 @@ static void *rws_dropper(void *arg) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     string rws_text = string("hello");
     rws_ctx rws_shared;
     rws_shared.text = &rws_text;

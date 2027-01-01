@@ -95,7 +95,7 @@ int main(void) {
     /* Line-buffered so every check is visible even if an unfixed build
      * crashes while libcurl uses a freed header list. */
     setvbuf(stdout, (char *)0, _IOLBF, 0u);
-    Error err = Error();
+    error err = error();
     http global = http(&err);
     http_client client = http_client(&err);
     http_client fresh = http_client(&err);

@@ -118,7 +118,7 @@ static void need_keys(json_view obj, const char **required, int count,
 
 static int is_nonempty_string(json_view v) {
     CPLUS_NULLABLE const char *s = NULL;
-    Error e = Error();
+    error e = error();
     if (v.get_string(&s, &e) != STDLIB_OK)
         return 0;
     if (s == NULL)
@@ -130,7 +130,7 @@ static int is_nonempty_string(json_view v) {
 static int is_nonempty_trimmed(json_view v) {
     CPLUS_NULLABLE const char *s = NULL;
     size_t len;
-    Error e = Error();
+    error e = error();
     if (v.get_string(&s, &e) != STDLIB_OK)
         return 0;
     if (s == NULL)
@@ -175,7 +175,7 @@ static int path_is_file(const char *path) {
  * `out` is a local alias of the parameter: the bounded writes below are to a
  * caller-owned array whose capacity is `cap`, and the guard is checked before
  * every write.  The `file` owner is released exactly once by RAII scope exit. */
-static int read_text(const char *path, char *dst, size_t cap, Error *err) {
+static int read_text(const char *path, char *dst, size_t cap, error *err) {
     file f = file(path, "r");
     char *out;
     size_t used = 0;
@@ -312,7 +312,7 @@ static int declared_as_function(const char *text, const char *symbol) {
 /* --------------------------------------------------------------- validators */
 
 static void check_version(json_view root, int expected, const char *name) {
-    Error e = Error();
+    error e = error();
     json_view v = root.member("version");
     int got = -1;
     if (!v.is_number() || v.get_int(&got, &e) != STDLIB_OK || got != expected)
@@ -401,7 +401,7 @@ static void validate_symbol_map(json_view root) {
         CPLUS_NULLABLE const char *symstr = NULL;
         char where[96];
         int k, valid = 0;
-        Error e = Error();
+        error e = error();
 
         snprintf(where, sizeof(where), "symbol_map.json mappings[%zu]", i);
         need_keys(entry, req, 5, where);
@@ -445,7 +445,7 @@ static int validate_c17(json_view data) {
     size_t count, i, j;
     const char *seen[1024];
     int seen_count = 0;
-    Error e = Error();
+    error e = error();
 
     need_keys(data, req_top, 2, "c17_contracts.json");
     {
@@ -569,7 +569,7 @@ static int validate_c17(json_view data) {
 /* ---------------------------------------------------------------------- main */
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int c17_count;
     size_t i;
 

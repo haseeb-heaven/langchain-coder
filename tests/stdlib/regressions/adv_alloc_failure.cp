@@ -788,7 +788,7 @@ static void adv_fail_after_one(void) {
 static void adv_io_edges(void) {
     int ok = 1;
     char buf[8];
-    Error adv_io_err = Error();
+    error adv_io_err = error();
     stdlib_telemetry_stats io_before, io_after;
 
     stdlib_telemetry_snapshot(&io_before);

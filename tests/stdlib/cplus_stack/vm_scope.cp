@@ -4,7 +4,7 @@
 #include "stdlib/cplus_stack.hp"
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     goose_stack *ds = goose_stack_current(&e);
     stdlib_allocator alloc;
     unsigned char *outer_first;

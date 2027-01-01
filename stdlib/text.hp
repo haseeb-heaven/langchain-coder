@@ -47,7 +47,7 @@ class font {
         this->ready = 0;
     }
 
-    font(const char *path, Error *err) {
+    font(const char *path, error *err) {
         FILE *stream;
         long length;
         size_t got;
@@ -191,7 +191,7 @@ class font {
      * The baseline sits at `ascent(pixel_height)`.  Returns STDLIB_OK, or
      * STDLIB_FAIL with `err` set when the buffer is too small or invalid. */
     int render(const char *text, float pixel_height, unsigned char *out,
-               int out_w, int out_h, Error *err) {
+               int out_w, int out_h, error *err) {
         float scale;
         float pen_x;
         float baseline;

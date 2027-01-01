@@ -8,7 +8,7 @@ static int is_aligned(const void *p, size_t align) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_mem_pool p;
     stdlib_allocator a;
     void *v16;

@@ -6,7 +6,7 @@
 #include "stdlib/io.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     int accepted = 0;
     int total = 0;
 

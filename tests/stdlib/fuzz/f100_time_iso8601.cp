@@ -77,7 +77,7 @@ static void fold_text(const char *text) {
 static void fixed_case(const char *tag, unsigned long long ns,
                        const char *expected) {
     char buf[64];
-    Error err = Error();
+    error err = error();
     int rc = time_format_iso8601(ns, buf, sizeof(buf), &err);
     if (rc != STDLIB_OK || !err.ok() || strcmp(buf, expected) != 0) {
         print("INVARIANT", tag);
@@ -92,7 +92,7 @@ static void fixed_case(const char *tag, unsigned long long ns,
 /* Exact buffer-size boundary around the 20-byte ISO string + NUL. */
 static void size_case(int size, unsigned long long ns, const char *expected) {
     char buf[64];
-    Error err = Error();
+    error err = error();
     int rc;
     if (size == 0)
         rc = time_format_iso8601(ns, NULL, 0, &err);
@@ -119,7 +119,7 @@ int main(void) {
     char buf[64];
     char ref[64];
     char hex[32];
-    Error err = Error();
+    error err = error();
     int i;
     int rc;
     int size;

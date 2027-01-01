@@ -79,14 +79,14 @@ static int norm_rc(int sysrc) {
 }
 
 static int file_exists(const char *path) {
-    Error e = Error();
+    error e = error();
     file f = file(path, "r");
     return f.is_open() ? 1 : 0;
 }
 
 /* Exact byte read (embedded NULs survive), safely truncated to cap-1 bytes. */
 static long read_exact(const char *path, char *buf, size_t cap) {
-    Error e = Error();
+    error e = error();
     file f = file(path, "r");
     FILE *fp;
     long sz;
@@ -104,7 +104,7 @@ static long read_exact(const char *path, char *buf, size_t cap) {
 }
 
 static int write_file(const char *path, const char *data, size_t len) {
-    Error e = Error();
+    error e = error();
     file f = file(path, "w");
     if (!f.is_open()) return -1;
     if (len > 0 && f.write_bytes(data, len, &e) != STDLIB_OK) return -1;
@@ -112,7 +112,7 @@ static int write_file(const char *path, const char *data, size_t len) {
 }
 
 static int append_file(const char *path, const char *data, size_t len) {
-    Error e = Error();
+    error e = error();
     file f = file(path, "a");
     if (!f.is_open()) return -1;
     if (len > 0 && f.write_bytes(data, len, &e) != STDLIB_OK) return -1;
@@ -773,7 +773,7 @@ int main(int argc, char **argv) {
 
     /* summary.json: manual writer matching Python json.dumps(indent=2). */
     {
-        Error e = Error();
+        error e = error();
         char json_path[PATH_CAP];
         char line[256];
         int j;
@@ -853,7 +853,7 @@ int main(int argc, char **argv) {
     /* summary.txt plus terminal echo. */
     {
         char txt_path[PATH_CAP];
-        Error e = Error();
+        error e = error();
         file out;
         snprintf(txt_path, sizeof(txt_path), "%s/summary.txt", results);
         out = file(txt_path, "w");

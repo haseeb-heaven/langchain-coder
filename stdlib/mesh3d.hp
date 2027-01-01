@@ -140,7 +140,7 @@ static inline float mesh3d_vec3_len2(mesh3d_vec3 v) {
 /* Internal: guarded growth                                            */
 /* ------------------------------------------------------------------ */
 
-static inline int mesh3d_fail(Error *err, int category, cplus_exit_code code,
+static inline int mesh3d_fail(error *err, int category, cplus_exit_code code,
                               const char *message) {
     error_fail_cat(err, category, code, message);
     return STDLIB_FAIL;
@@ -151,7 +151,7 @@ static inline int mesh3d_fail(Error *err, int category, cplus_exit_code code,
  * allocator-derived ceiling).  Never returns a capacity below `need`. */
 static inline int mesh3d_capacity_for(size_t current, size_t need,
                                      size_t max_count, size_t *out,
-                                     Error *err) {
+                                     error *err) {
     size_t doubled;
     size_t want;
     error_reset(err);
@@ -182,7 +182,7 @@ static inline int mesh3d_capacity_for(size_t current, size_t need,
  * directly so failure injection and generation metadata stay active. */
 static inline void *mesh3d_realloc_bytes(const stdlib_allocator *a, void *ptr,
                                          size_t old_bytes, size_t new_bytes,
-                                         Error *err) {
+                                         error *err) {
     void *fresh;
     error_reset(err);
     if (a != (const stdlib_allocator *)0 && a->realloc == (void *)0 &&
@@ -205,7 +205,7 @@ static inline void *mesh3d_realloc_bytes(const stdlib_allocator *a, void *ptr,
 
 /* Initialise an empty mesh.  `alloc == NULL` selects the checked heap. */
 static inline int mesh3d_init(mesh3d *m, const stdlib_allocator *alloc,
-                              Error *err) {
+                              error *err) {
     error_reset(err);
     if (m == (mesh3d *)0)
         return mesh3d_fail(err, STDLIB_CATEGORY_INVALID,
@@ -240,7 +240,7 @@ static inline size_t mesh3d_triangle_capacity(const mesh3d *m) {
 }
 
 /* Reserve room for at least `want` vertices (no logical mutation). */
-static inline int mesh3d_reserve_vertices(mesh3d *m, size_t want, Error *err) {
+static inline int mesh3d_reserve_vertices(mesh3d *m, size_t want, error *err) {
     size_t newcap = 0u;
     mesh3d_vertex *fresh;
     error_reset(err);
@@ -264,7 +264,7 @@ static inline int mesh3d_reserve_vertices(mesh3d *m, size_t want, Error *err) {
 }
 
 /* Reserve room for at least `want` triangles (no logical mutation). */
-static inline int mesh3d_reserve_triangles(mesh3d *m, size_t want, Error *err) {
+static inline int mesh3d_reserve_triangles(mesh3d *m, size_t want, error *err) {
     size_t newcap = 0u;
     mesh3d_triangle *fresh;
     error_reset(err);
@@ -294,7 +294,7 @@ static inline int mesh3d_reserve_triangles(mesh3d *m, size_t want, Error *err) {
 /* Append a vertex.  Rejects non-finite position/normal and meshes already at
  * the vertex ceiling.  `out_index` is optional. */
 static inline int mesh3d_add_vertex(mesh3d *m, const mesh3d_vertex *vertex,
-                                    size_t *out_index, Error *err) {
+                                    size_t *out_index, error *err) {
     error_reset(err);
     if (!mesh3d_valid(m))
         return mesh3d_fail(err, STDLIB_CATEGORY_INVALID,
@@ -321,7 +321,7 @@ static inline int mesh3d_add_vertex(mesh3d *m, const mesh3d_vertex *vertex,
 /* Append a triangle.  Refuses indices outside [0, vertex_count) and triangles
  * that are degenerate (a repeated index or a zero-area cross product). */
 static inline int mesh3d_add_triangle(mesh3d *m, const mesh3d_triangle *tri,
-                                      Error *err) {
+                                      error *err) {
     mesh3d_vec3 ab;
     mesh3d_vec3 ac;
     mesh3d_vec3 cross;
@@ -359,9 +359,9 @@ static inline int mesh3d_add_triangle(mesh3d *m, const mesh3d_triangle *tri,
 
 /* Uniform scale helper (calls mesh3d_scale with the same factor on all axes). */
 static inline int mesh3d_scale(mesh3d *m, float sx, float sy, float sz,
-                               Error *err);
+                               error *err);
 
-static inline int mesh3d_scale_uniform(mesh3d *m, float s, Error *err) {
+static inline int mesh3d_scale_uniform(mesh3d *m, float s, error *err) {
     return mesh3d_scale(m, s, s, s, err);
 }
 
@@ -370,7 +370,7 @@ static inline int mesh3d_scale_uniform(mesh3d *m, float s, Error *err) {
  * write, so a refusal leaves the mesh untouched.  Normals are NOT transformed
  * by non-uniform scale -- call mesh3d_compute_normals() afterwards. */
 static inline int mesh3d_scale(mesh3d *m, float sx, float sy, float sz,
-                               Error *err) {
+                               error *err) {
     size_t i;
     error_reset(err);
     if (!mesh3d_valid(m))
@@ -400,7 +400,7 @@ static inline int mesh3d_scale(mesh3d *m, float sx, float sy, float sz,
 /* Translate vertex positions by (dx, dy, dz).  Two-pass and failure-atomic;
  * normals are unaffected by translation. */
 static inline int mesh3d_translate(mesh3d *m, float dx, float dy, float dz,
-                                   Error *err) {
+                                   error *err) {
     size_t i;
     error_reset(err);
     if (!mesh3d_valid(m))
@@ -428,7 +428,7 @@ static inline int mesh3d_translate(mesh3d *m, float dx, float dy, float dz,
 }
 
 /* Reset logical size to zero while keeping capacity for reuse. */
-static inline int mesh3d_clear(mesh3d *m, Error *err) {
+static inline int mesh3d_clear(mesh3d *m, error *err) {
     error_reset(err);
     if (!mesh3d_valid(m))
         return mesh3d_fail(err, STDLIB_CATEGORY_INVALID,
@@ -462,7 +462,7 @@ static inline void mesh3d_drop(mesh3d *m) {
 /* Bounds-checked element access.  Returns STDLIB_FAIL and populates `err` on
  * an out-of-range index; STDLIB_OK on success. */
 static inline int mesh3d_vertex_at(const mesh3d *m, size_t index,
-                                   const mesh3d_vertex **out, Error *err) {
+                                   const mesh3d_vertex **out, error *err) {
     error_reset(err);
     if (!mesh3d_valid(m) || out == (const mesh3d_vertex **)0)
         return mesh3d_fail(err, STDLIB_CATEGORY_INVALID,
@@ -475,7 +475,7 @@ static inline int mesh3d_vertex_at(const mesh3d *m, size_t index,
 }
 
 static inline int mesh3d_triangle_at(const mesh3d *m, size_t index,
-                                     const mesh3d_triangle **out, Error *err) {
+                                     const mesh3d_triangle **out, error *err) {
     error_reset(err);
     if (!mesh3d_valid(m) || out == (const mesh3d_triangle **)0)
         return mesh3d_fail(err, STDLIB_CATEGORY_INVALID,
@@ -489,7 +489,7 @@ static inline int mesh3d_triangle_at(const mesh3d *m, size_t index,
 
 /* Axis-aligned bounding box.  An empty mesh yields valid == 0 (and STDLIB_OK). */
 static inline int mesh3d_bounding_box(const mesh3d *m, mesh3d_aabb *out,
-                                      Error *err) {
+                                      error *err) {
     size_t i;
     error_reset(err);
     if (!mesh3d_valid(m) || out == (mesh3d_aabb *)0)
@@ -519,7 +519,7 @@ static inline int mesh3d_bounding_box(const mesh3d *m, mesh3d_aabb *out,
 }
 
 /* Center of the mesh's bounding box.  Refuses an empty mesh. */
-static inline int mesh3d_center(const mesh3d *m, mesh3d_vec3 *out, Error *err) {
+static inline int mesh3d_center(const mesh3d *m, mesh3d_vec3 *out, error *err) {
     mesh3d_aabb box;
     error_reset(err);
     if (!mesh3d_valid(m) || out == (mesh3d_vec3 *)0)
@@ -547,7 +547,7 @@ static inline int mesh3d_center(const mesh3d *m, mesh3d_vec3 *out, Error *err) {
  * each result to unit length.  Refuses (atomically) when any triangle is
  * degenerate, since a zero-area face has no usable normal.  Vertices not
  * referenced by any triangle keep a zero normal. */
-static inline int mesh3d_compute_normals(mesh3d *m, Error *err) {
+static inline int mesh3d_compute_normals(mesh3d *m, error *err) {
     size_t i;
     error_reset(err);
     if (!mesh3d_valid(m))
@@ -611,7 +611,7 @@ static inline int mesh3d_compute_normals(mesh3d *m, Error *err) {
  * non-finite vertices, out-of-range triangles and degenerate triangles.
  * Returns STDLIB_OK only when all three counts are zero. */
 static inline int mesh3d_validate(const mesh3d *m, mesh3d_validation *report,
-                                  Error *err) {
+                                  error *err) {
     size_t i;
     mesh3d_validation local;
     error_reset(err);

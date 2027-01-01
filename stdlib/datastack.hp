@@ -150,7 +150,7 @@ static inline size_t stdlib_datastack_page_size(void) {
  * resident until touched.  Returns STDLIB_FAIL and leaves ds untouched if the
  * platform cannot reserve. */
 static inline int stdlib_datastack_init_vm(stdlib_datastack *ds, size_t reserve,
-                                           Error *err) {
+                                           error *err) {
     size_t page = stdlib_datastack_page_size();
     error_reset(err);
     if (ds == 0 || reserve == 0 || page == 0)
@@ -187,7 +187,7 @@ static inline int stdlib_datastack_init_vm(stdlib_datastack *ds, size_t reserve,
 
 /* Commit [committed, need) rounded to page size. */
 static inline int stdlib_datastack_commit(stdlib_datastack *ds, size_t need,
-                                          Error *err) {
+                                          error *err) {
     size_t target;
     error_reset(err);
     if (ds == 0 || ds->backing != 1 || need <= ds->committed) return STDLIB_OK;
@@ -220,7 +220,7 @@ static inline int stdlib_datastack_commit(stdlib_datastack *ds, size_t need,
  * logical ceiling is kept so an oversized request is refused deterministically
  * instead of depending on the host VM overcommit policy. */
 static inline int stdlib_datastack_init(stdlib_datastack *ds, size_t capacity,
-                                        Error *err) {
+                                        error *err) {
     error_reset(err);
     if (capacity == 0)
         return error_fail_cat(err, STDLIB_CATEGORY_INVALID,
@@ -232,7 +232,7 @@ static inline int stdlib_datastack_init(stdlib_datastack *ds, size_t capacity,
     return stdlib_datastack_init_vm(ds, capacity, err);
 }
 
-static inline void stdlib_datastack_destroy(stdlib_datastack *ds, Error *err) {
+static inline void stdlib_datastack_destroy(stdlib_datastack *ds, error *err) {
     error_reset(err);
     if (ds == 0 || ds->base == 0) return;
     if (ds->backing == 1) {
@@ -253,13 +253,13 @@ static inline void stdlib_datastack_destroy(stdlib_datastack *ds, Error *err) {
 
 /* Commit-on-demand wrapper used by the bump allocator. */
 static inline int stdlib_datastack_ensure(stdlib_datastack *ds, size_t need,
-                                          Error *err) {
+                                          error *err) {
     if (ds == 0 || ds->backing != 1) return STDLIB_OK;
     return stdlib_datastack_commit(ds, need, err);
 }
 
 /* Return the calling thread's scratch stack, lazily initialised. */
-static inline stdlib_datastack *stdlib_thread_datastack(Error *err) {
+static inline stdlib_datastack *stdlib_thread_datastack(error *err) {
     if (stdlib_tls_datastack.base == (unsigned char *)0) {
         /* VM only: a refused reservation is a recoverable STDLIB_FAIL with a
          * category/code set by stdlib_datastack_init_vm.  No heap fallback. */
@@ -291,7 +291,7 @@ static inline void stdlib_scratch_leave(stdlib_datastack *ds,
 }
 
 static inline void *stdlib_datastack_alloc(stdlib_datastack *ds, size_t n,
-                                           size_t align, Error *err) {
+                                           size_t align, error *err) {
     uintptr_t p, mask;
     size_t pad, slots;
     error_reset(err);
@@ -322,7 +322,7 @@ static inline void *stdlib_datastack_alloc(stdlib_datastack *ds, size_t n,
 
 static inline void *stdlib_datastack_realloc(stdlib_datastack *ds, void *ptr,
                                              size_t old_size, size_t new_size,
-                                             size_t align, Error *err) {
+                                             size_t align, error *err) {
     unsigned char *top;
     void *fresh;
     size_t old_slots, new_slots;
@@ -391,7 +391,7 @@ static inline void *stdlib_datastack_realloc(stdlib_datastack *ds, void *ptr,
 }
 
 static inline void stdlib_datastack_release(stdlib_datastack *ds, void *ptr,
-                                            size_t size, Error *err) {
+                                            size_t size, error *err) {
     error_reset(err);
     /* Issue #218: validate before subtracting so a forged size cannot make
      * ds->top - size point below the backing buffer. */
@@ -408,24 +408,24 @@ static inline void stdlib_datastack_release(stdlib_datastack *ds, void *ptr,
 
 /* Vtable adapters bound to the calling thread's scratch stack. */
 static inline void *stdlib_scratch_op_alloc(void *ctx, size_t size, size_t align) {
-    Error e = Error(); (void)ctx;
+    error e = error(); (void)ctx;
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     return ds == 0 ? (void *)0 : stdlib_datastack_alloc(ds, size, align, &e);
 }
 static inline void *stdlib_scratch_op_realloc(void *ctx, void *ptr,
                                               size_t old_size, size_t new_size,
                                               size_t align) {
-    Error e = Error(); (void)ctx;
+    error e = error(); (void)ctx;
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     return ds == 0 ? (void *)0 : stdlib_datastack_realloc(ds, ptr, old_size, new_size, align, &e);
 }
 static inline void stdlib_scratch_op_release(void *ctx, void *ptr, size_t size) {
-    Error e = Error(); (void)ctx;
+    error e = error(); (void)ctx;
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     if (ds != 0) stdlib_datastack_release(ds, ptr, size, &e);
 }
 static inline void stdlib_scratch_op_reset(void *ctx) {
-    Error e = Error(); (void)ctx;
+    error e = error(); (void)ctx;
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     if (ds != 0) {
         stdlib_datastack_retire_rewound(ds->base, ds->top);

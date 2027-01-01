@@ -177,7 +177,7 @@ static void c_conn_descriptor(struct case_result *r) {
 static void c_conn_read_valid(struct case_result *r) {
     int fds[2];
     connection cnn;
-    Error e = Error();
+    error e = error();
     char buf[16];
     int n;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
@@ -193,7 +193,7 @@ static void c_conn_read_valid(struct case_result *r) {
 static void c_conn_read_eof(struct case_result *r) {
     int fds[2];
     connection cnn;
-    Error e = Error();
+    error e = error();
     char buf[8];
     int n;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
@@ -207,7 +207,7 @@ static void c_conn_read_eof(struct case_result *r) {
 static void c_conn_read_null(struct case_result *r) {
     int fds[2];
     connection cnn;
-    Error e = Error();
+    error e = error();
     int n;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
     cnn = connection(fds[0]);
@@ -219,7 +219,7 @@ static void c_conn_read_null(struct case_result *r) {
 static void c_conn_read_zerocap(struct case_result *r) {
     int fds[2];
     connection cnn;
-    Error e = Error();
+    error e = error();
     char buf[8];
     int n;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
@@ -234,7 +234,7 @@ static void c_conn_read_zerocap(struct case_result *r) {
 static void c_conn_read_invalid(struct case_result *r) {
     connection cnn = connection(-1);
     connection cnnb = connection_borrow(2);
-    Error e = Error();
+    error e = error();
     char buf[8];
     int n1, n2;
     memset(buf, 0x5A, sizeof(buf));
@@ -249,7 +249,7 @@ static void c_conn_read_invalid(struct case_result *r) {
 static void c_conn_read_stale(struct case_result *r) {
     int fds[2];
     connection cnnb;
-    Error e = Error();
+    error e = error();
     char buf[8];
     int n;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
@@ -266,7 +266,7 @@ static void c_conn_read_stale(struct case_result *r) {
 static void c_conn_write_valid(struct case_result *r) {
     int fds[2];
     connection cnn;
-    Error e = Error();
+    error e = error();
     char dst[16];
     int rc, n;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
@@ -281,7 +281,7 @@ static void c_conn_write_valid(struct case_result *r) {
 static void c_conn_write_null(struct case_result *r) {
     int fds[2];
     connection cnn;
-    Error e = Error();
+    error e = error();
     int rc;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
     cnn = connection(fds[0]);
@@ -293,7 +293,7 @@ static void c_conn_write_null(struct case_result *r) {
 static void c_conn_write_zerolen(struct case_result *r) {
     int fds[2];
     connection cnn;
-    Error e = Error();
+    error e = error();
     int rc;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
     cnn = connection(fds[0]);
@@ -304,7 +304,7 @@ static void c_conn_write_zerolen(struct case_result *r) {
 
 static void c_conn_write_invalid(struct case_result *r) {
     connection cnn = connection(-1);
-    Error e = Error();
+    error e = error();
     int rc = cnn.write("x", 1, &e);
     check(r, rc == STDLIB_FAIL && e.category() == STDLIB_CATEGORY_INVALID, 0);
     cnn.drop();
@@ -313,7 +313,7 @@ static void c_conn_write_invalid(struct case_result *r) {
 static void c_conn_write_stale(struct case_result *r) {
     int fds[2];
     connection cnnb;
-    Error e = Error();
+    error e = error();
     int rc;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) { pass(r, 99); return; }
     cnnb = connection_borrow(fds[0]);
@@ -454,7 +454,7 @@ static void c_lsn_accept_valid(struct case_result *r) {
     c = lsn.accept();
     if (!c.is_valid()) { close(cfd); lsn.drop(); fail(r, 0); return; }
     if (send(cfd, "OK", 2, 0) == 2) {
-        Error e = Error();
+        error e = error();
         n = c.read(buf, sizeof(buf), &e);
         check(r, n == 2 && memcmp(buf, "OK", 2) == 0 && e.ok(), 0);
     } else {
@@ -525,19 +525,19 @@ static void c_lsn_port_max(struct case_result *r) {
 /* ========================================================================= */
 
 static void c_http_ctor_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http hg = http(&e);
     check(r, hg.valid() && e.ok(), 0);
     hg.drop();
     check(r, !hg.valid(), 1);
 }
 static void c_http_null_err(struct case_result *r) {
-    http hg = http((Error *)0);
+    http hg = http((error *)0);
     check(r, hg.valid(), 0);
     hg.drop();
 }
 static void c_http_drop_double(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http hg = http(&e);
     hg.drop(); hg.drop(); hg.drop();
     check(r, !hg.valid(), 0);
@@ -552,7 +552,7 @@ static void c_headers_ctor_valid(struct case_result *r) {
     hh.drop();
 }
 static void c_headers_add_null(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_headers hh = http_headers();
     int rc = hh.add((const char *)0, &e);
     check(r, rc == STDLIB_FAIL && e.category() == STDLIB_CATEGORY_INVALID &&
@@ -560,7 +560,7 @@ static void c_headers_add_null(struct case_result *r) {
     hh.drop();
 }
 static void c_headers_add_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_headers hh = http_headers();
     int rc = hh.add("X-Edge100: 1", &e);
     check(r, rc == STDLIB_OK && e.ok() && hh.valid() &&
@@ -569,7 +569,7 @@ static void c_headers_add_valid(struct case_result *r) {
     check(r, !hh.valid(), 1);
 }
 static void c_headers_add_hostile(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_headers hh = http_headers();
     int a = hh.add("X-A: 1\r\nX-B: 2", &e);
     int b = hh.add("X-C: \x01\x02", &e);
@@ -578,7 +578,7 @@ static void c_headers_add_hostile(struct case_result *r) {
     hh.drop();
 }
 static void c_headers_add_empty(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_headers hh = http_headers();
     int rc = hh.add("", &e);
     check(r, rc == STDLIB_OK && hh.valid(), 0);
@@ -587,13 +587,13 @@ static void c_headers_add_empty(struct case_result *r) {
 static void c_headers_native(struct case_result *r) {
     http_headers hh = http_headers();
     struct curl_slist *n0 = hh.native();
-    hh.add("X-N: 1", (Error *)0);
+    hh.add("X-N: 1", (error *)0);
     check(r, n0 == (struct curl_slist *)0 && hh.native() != (struct curl_slist *)0, 0);
     hh.drop();
 }
 static void c_headers_drop_double(struct case_result *r) {
     http_headers hh = http_headers();
-    hh.add("X-N: 1", (Error *)0);
+    hh.add("X-N: 1", (error *)0);
     hh.drop(); hh.drop(); hh.drop();
     check(r, !hh.valid(), 0);
 }
@@ -687,37 +687,37 @@ static void c_sink_boundary_nul(struct case_result *r) {
               byte_at(sk.buf, 15) == '\0' && canaries_ok(), 0);
 }
 static void c_client_ctor_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     check(r, hc.valid() && e.ok(), 0);
     hc.drop();
 }
 static void c_client_null_err(struct case_result *r) {
-    http_client hc = http_client((Error *)0);
+    http_client hc = http_client((error *)0);
     check(r, hc.valid(), 0);
     hc.drop();
 }
 static void c_client_set_timeout_neg(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     int rc = hc.set_timeout(-1, &e);
     check(r, rc == STDLIB_FAIL && e.category() == STDLIB_CATEGORY_INVALID, 0);
     hc.drop();
 }
 static void c_client_set_timeout_zero(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     check(r, hc.set_timeout(0, &e) == STDLIB_OK && e.ok(), 0);
     hc.drop();
 }
 static void c_client_set_timeout_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     check(r, hc.set_timeout(1, &e) == STDLIB_OK, 0);
     hc.drop();
 }
 static void c_client_set_timeout_max(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     /* libcurl converts CURLOPT_TIMEOUT seconds to signed-int milliseconds:
      * 2147483s is the largest value it accepts here; past that it refuses the
@@ -731,19 +731,19 @@ static void c_client_set_timeout_max(struct case_result *r) {
     hc.drop();
 }
 static void c_client_set_timeout_after_drop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     hc.drop();
     check(r, hc.set_timeout(1, &e) == STDLIB_FAIL, 0);
 }
 static void c_client_follow_0(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     check(r, hc.follow_redirects(0, &e) == STDLIB_OK && e.ok(), 0);
     hc.drop();
 }
 static void c_client_follow_1(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     int a = hc.follow_redirects(1, &e);
     int b = hc.follow_redirects(-7, &e);
@@ -751,13 +751,13 @@ static void c_client_follow_1(struct case_result *r) {
     hc.drop();
 }
 static void c_client_follow_after_drop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     hc.drop();
     check(r, hc.follow_redirects(1, &e) == STDLIB_FAIL, 0);
 }
 static void c_client_headers_null(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     int rc = hc.set_headers((http_headers *)0, &e);
     check(r, rc == STDLIB_FAIL &&
@@ -765,7 +765,7 @@ static void c_client_headers_null(struct case_result *r) {
     hc.drop();
 }
 static void c_client_headers_empty(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     http_headers hh = http_headers();
     int rc = hc.set_headers(&hh, &e);
@@ -773,7 +773,7 @@ static void c_client_headers_empty(struct case_result *r) {
     hh.drop(); hc.drop();
 }
 static void c_client_headers_owned(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     http_headers hh = http_headers();
     hh.add("X-Edge: a", &e);
@@ -784,14 +784,14 @@ static void c_client_headers_owned(struct case_result *r) {
     hc.drop();
 }
 static void c_client_header_lines_fresh(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     int n = hc.header_lines();
     hc.drop();
     check(r, n == 0, 0);
 }
 static void c_client_headers_after_drop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     http_headers hh = http_headers();
     hh.add("X-Edge: z", &e);
@@ -800,33 +800,33 @@ static void c_client_headers_after_drop(struct case_result *r) {
     hh.drop();
 }
 static void c_client_status_fresh(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     long s = hc.status();
     hc.drop();
     check(r, s == 0L && hc.status() == 0L, 0);
 }
 static void c_client_status_after_drop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     hc.drop();
     check(r, hc.status() == 0L, 0);
 }
 static void c_client_bytes_fresh(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     unsigned long long b = hc.bytes();
     hc.drop();
     check(r, b == 0ULL && hc.bytes() == 0ULL, 0);
 }
 static void c_client_bytes_after_drop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     hc.drop();
     check(r, hc.bytes() == 0ULL, 0);
 }
 static void c_client_get_null_url(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char buf[32];
     memset(buf, 0x5A, sizeof(buf));
@@ -836,14 +836,14 @@ static void c_client_get_null_url(struct case_result *r) {
     hc.drop();
 }
 static void c_client_get_null_buf(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     int rc = hc.get("http://127.0.0.1:1/", (char *)0, 32, &e);
     check(r, rc == STDLIB_FAIL, 0);
     hc.drop();
 }
 static void c_client_get_zero_size(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char buf[8];
     int rc = hc.get("http://127.0.0.1:1/", buf, 0, &e);
@@ -851,14 +851,14 @@ static void c_client_get_zero_size(struct case_result *r) {
     hc.drop();
 }
 static void c_client_get_after_drop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char buf[8];
     hc.drop();
     check(r, hc.get("http://127.0.0.1:1/", buf, sizeof(buf), &e) == STDLIB_FAIL, 0);
 }
 static void c_client_get_bad_url_timeout(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char buf[64];
     unsigned long long t0 = time_monotonic_ms();
@@ -871,7 +871,7 @@ static void c_client_get_bad_url_timeout(struct case_result *r) {
     hc.drop();
 }
 static void c_client_get_file_ok(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char url[512];
     char buf[128];
@@ -884,7 +884,7 @@ static void c_client_get_file_ok(struct case_result *r) {
     hc.drop();
 }
 static void c_client_post_null_body(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char url[512];
     char buf[128];
@@ -895,7 +895,7 @@ static void c_client_post_null_body(struct case_result *r) {
     hc.drop();
 }
 static void c_client_post_file_ok(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char url[512];
     char buf[128];
@@ -908,7 +908,7 @@ static void c_client_post_file_ok(struct case_result *r) {
     hc.drop();
 }
 static void c_client_post_null_url(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char buf[16];
     int rc = hc.post((const char *)0, "x", buf, sizeof(buf), &e);
@@ -916,7 +916,7 @@ static void c_client_post_null_url(struct case_result *r) {
     hc.drop();
 }
 static void c_client_request_direct(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char url[512];
     char buf[128];
@@ -928,7 +928,7 @@ static void c_client_request_direct(struct case_result *r) {
     hc.drop();
 }
 static void c_client_drop_double(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     check(r, hc.valid(), 0);
     hc.drop(); hc.drop(); hc.drop();
@@ -937,7 +937,7 @@ static void c_client_drop_double(struct case_result *r) {
 }
 
 static void c_http_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http hg = http(&e);
     int a = hg.valid();
     hg.drop();
@@ -946,13 +946,13 @@ static void c_http_valid(struct case_result *r) {
 static void c_headers_valid(struct case_result *r) {
     http_headers hh = http_headers();
     int a = hh.valid();
-    (void)hh.add("X-Valid: 1", (Error *)0);
+    (void)hh.add("X-Valid: 1", (error *)0);
     int b = hh.valid();
     hh.drop();
     check(r, a == 0 && b == 1 && hh.valid() == 0, 0);
 }
 static void c_client_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     int a = hc.valid();
     hc.drop();
@@ -1087,7 +1087,7 @@ static void *cv_worker(void *p) {
     return (void *)0;
 }
 static void c_condvar_wait_signal(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     mutex m = mutex();
     condvar cv = condvar();
     thread thr = thread();
@@ -1119,7 +1119,7 @@ static void c_condvar_broadcast(struct case_result *r) {
     check(r, a == 0 && b == 0 && cv.broadcast() == -1, 0);
 }
 static void c_thread_is_joinable(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     int a = th.is_joinable();
     th.start(edge_worker, (void *)0, &e);
@@ -1130,7 +1130,7 @@ static void c_thread_is_joinable(struct case_result *r) {
     check(r, a == 0 && b == 1 && c == 0 && !th.is_joinable(), 0);
 }
 static void c_thread_ctor_zero(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread thz;
     void *out = (void *)0;
     check(r, !thz.is_joinable(), 0);
@@ -1139,14 +1139,14 @@ static void c_thread_ctor_zero(struct case_result *r) {
     thz.drop(); thz.drop();
 }
 static void c_thread_start_null_fn(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     int rc = th.start((void *(*)(void *))0, (void *)0, &e);
     check(r, rc == STDLIB_FAIL && !th.is_joinable(), 0);
     th.drop();
 }
 static void c_thread_start_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     void *out = (void *)0;
     void *want = (void *)(uintptr_t)0x1234ULL;
@@ -1157,7 +1157,7 @@ static void c_thread_start_valid(struct case_result *r) {
     th.drop();
 }
 static void c_thread_start_twice(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     int a = th.start(edge_worker, (void *)0, &e);
     int b = th.start(edge_worker, (void *)0, &e);
@@ -1166,7 +1166,7 @@ static void c_thread_start_twice(struct case_result *r) {
     th.drop();
 }
 static void c_thread_join_before_start(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     void *out = (void *)0;
     int rc = th.join(&out, &e);
@@ -1174,7 +1174,7 @@ static void c_thread_join_before_start(struct case_result *r) {
     th.drop();
 }
 static void c_thread_join_double(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     void *out = (void *)0;
     th.start(edge_worker, (void *)(uintptr_t)7, &e);
@@ -1186,7 +1186,7 @@ static void c_thread_join_double(struct case_result *r) {
     th.drop(); th.drop();
 }
 static void c_thread_drop_joinable(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     th.start(edge_worker, (void *)0, &e);
     th.drop(); /* drop joins */
@@ -1194,7 +1194,7 @@ static void c_thread_drop_joinable(struct case_result *r) {
     th.drop(); th.drop();
 }
 static void c_thread_generation_reuse(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     void *out = (void *)0;
     int a = th.start(edge_worker, (void *)(uintptr_t)11, &e);
@@ -1208,7 +1208,7 @@ static void c_thread_generation_reuse(struct case_result *r) {
     th.drop();
 }
 static void c_thread_bounded_join(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     thread th = thread();
     unsigned long long t0 = time_monotonic_ms();
     th.start(edge_worker, (void *)0, &e);
@@ -1231,26 +1231,26 @@ static void c_uv_mode_invalid(struct case_result *r) {
               !stdlib_uv_run_mode_valid(99), 0);
 }
 static void c_loop_ctor_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     check(r, lp.valid() && e.ok(), 0);
     lp.drop();
 }
 static void c_loop_ctor_null_err(struct case_result *r) {
-    loop lp = loop((Error *)0);
+    loop lp = loop((error *)0);
     check(r, lp.valid(), 0);
     lp.drop();
 }
 static void c_loop_zero_init(struct case_result *r) {
     loop lpz;
-    Error e = Error();
+    error e = error();
     int rc = lpz.run(0, &e);
     check(r, !lpz.valid() && lpz.now_ms() == 0ULL && rc == STDLIB_FAIL &&
               e.category() == STDLIB_CATEGORY_INVALID, 0);
     lpz.stop(); lpz.drop();
 }
 static void c_loop_native(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     uv_loop_t *n = lp.native();
     check(r, n != (uv_loop_t *)0, 0);
@@ -1258,7 +1258,7 @@ static void c_loop_native(struct case_result *r) {
     check(r, !lp.valid() && lp.native() != (uv_loop_t *)0, 1);
 }
 static void c_loop_run_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     unsigned long long t0 = time_monotonic_ms();
     int a = lp.run(0, &e); /* UV_RUN_DEFAULT on an empty loop */
@@ -1269,7 +1269,7 @@ static void c_loop_run_valid(struct case_result *r) {
     lp.drop();
 }
 static void c_loop_run_invalid_mode(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     int a = lp.run(-1, &e);
     int b = lp.run(3, &e);
@@ -1279,39 +1279,39 @@ static void c_loop_run_invalid_mode(struct case_result *r) {
     lp.drop();
 }
 static void c_loop_run_invalid_loop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     lp.drop();
     check(r, lp.run(2, &e) == STDLIB_FAIL && !lp.valid(), 0);
 }
 static void c_loop_stop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     lp.stop();
     check(r, lp.run(0, &e) == STDLIB_OK, 0);
     lp.drop(); lp.stop(); lp.drop();
 }
 static void c_loop_now_ms(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     unsigned long long n = lp.now_ms();
     lp.drop();
     check(r, n > 0ULL && lp.now_ms() == 0ULL, 0);
 }
 static void c_loop_drop_double(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     lp.drop(); lp.drop(); lp.drop();
     check(r, !lp.valid() && lp.now_ms() == 0ULL, 0);
 }
 static void c_timer_ctor_null_loop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     timer tm = timer((uv_loop_t *)0, &e);
     check(r, !tm.valid() && e.category() == STDLIB_CATEGORY_INVALID, 0);
     tm.drop(); tm.drop();
 }
 static void c_timer_ctor_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     timer tm = timer(lp.native(), &e);
     check(r, lp.valid() && tm.valid() && e.ok(), 0);
@@ -1319,14 +1319,14 @@ static void c_timer_ctor_valid(struct case_result *r) {
 }
 static void c_timer_zero_init(struct case_result *r) {
     timer tmz;
-    Error e = Error();
+    error e = error();
     check(r, !tmz.valid() && tmz.is_active() == 0 &&
               tmz.stop(&e) == STDLIB_FAIL, 0);
     tmz.drop(); tmz.drop();
 }
 static void edge_timer_cb(uv_timer_t *h) { (void)h; }
 static void c_timer_start_null_cb(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     timer tm = timer(lp.native(), &e);
     int rc = tm.start((uv_timer_cb)0, 0, 0, (void *)0, &e);
@@ -1334,7 +1334,7 @@ static void c_timer_start_null_cb(struct case_result *r) {
     tm.drop(); lp.drop();
 }
 static void c_timer_start_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     timer tm = timer(lp.native(), &e);
     int rc = tm.start(edge_timer_cb, 2, 0, (void *)0, &e);
@@ -1344,7 +1344,7 @@ static void c_timer_start_valid(struct case_result *r) {
     tm.drop(); lp.drop();
 }
 static void c_timer_start_extremes(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     timer tm = timer(lp.native(), &e);
     int a = tm.start(edge_timer_cb, 0ULL, ULLONG_MAX, (void *)0, &e);
@@ -1355,7 +1355,7 @@ static void c_timer_start_extremes(struct case_result *r) {
     tm.drop(); lp.drop();
 }
 static void c_timer_start_after_drop(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     timer tm = timer(lp.native(), &e);
     tm.drop();
@@ -1364,19 +1364,19 @@ static void c_timer_start_after_drop(struct case_result *r) {
 }
 static void c_timer_stop_invalid(struct case_result *r) {
     timer tmz;
-    Error e = Error();
+    error e = error();
     check(r, tmz.stop(&e) == STDLIB_FAIL, 0);
     tmz.drop();
 }
 static void c_timer_stop_valid(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     timer tm = timer(lp.native(), &e);
     check(r, tm.stop(&e) == STDLIB_OK && e.ok(), 0);
     tm.drop(); lp.drop();
 }
 static void c_timer_is_active(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     timer tm = timer(lp.native(), &e);
     int a = tm.is_active();
@@ -1387,7 +1387,7 @@ static void c_timer_is_active(struct case_result *r) {
     lp.drop();
 }
 static void c_timer_drop_double(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     timer tm = timer(lp.native(), &e);
     tm.start(edge_timer_cb, 0, 0, (void *)0, &e);
@@ -1396,20 +1396,20 @@ static void c_timer_drop_double(struct case_result *r) {
     lp.drop();
 }
 static void c_read_file_null_owner(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     char buf[16];
     check(r, read_file((loop *)0, "/dev/null", buf, sizeof(buf), &e) == -1 &&
               e.category() == STDLIB_CATEGORY_INVALID, 0);
 }
 static void c_read_file_invalid_owner(struct case_result *r) {
     loop lpz;
-    Error e = Error();
+    error e = error();
     char buf[16];
     check(r, read_file(&lpz, "/dev/null", buf, sizeof(buf), &e) == -1 &&
               e.category() == STDLIB_CATEGORY_INVALID, 0);
 }
 static void c_read_file_null_path(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     char buf[16];
     check(r, read_file(&lp, (const char *)0, buf, sizeof(buf), &e) == -1 &&
@@ -1417,14 +1417,14 @@ static void c_read_file_null_path(struct case_result *r) {
     lp.drop();
 }
 static void c_read_file_null_buf(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     check(r, read_file(&lp, "/dev/null", (char *)0, 16, &e) == -1 &&
               e.category() == STDLIB_CATEGORY_INVALID, 0);
     lp.drop();
 }
 static void c_read_file_zero_size(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     char buf[16];
     check(r, read_file(&lp, "/dev/null", buf, 0, &e) == -1 &&
@@ -1432,7 +1432,7 @@ static void c_read_file_zero_size(struct case_result *r) {
     lp.drop();
 }
 static void c_read_file_size_bounds(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     char buf[16];
     size_t huge = (size_t)UINT_MAX + (size_t)1;
@@ -1441,7 +1441,7 @@ static void c_read_file_size_bounds(struct case_result *r) {
     lp.drop();
 }
 static void c_read_file_missing(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     char buf[16];
     check(r, read_file(&lp, "/definitely/not/here/edge100", buf, sizeof(buf), &e) == -1 &&
@@ -1449,7 +1449,7 @@ static void c_read_file_missing(struct case_result *r) {
     lp.drop();
 }
 static void c_read_file_devnull(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     char buf[16];
     memset(buf, 0x5A, sizeof(buf));
@@ -1458,7 +1458,7 @@ static void c_read_file_devnull(struct case_result *r) {
     lp.drop();
 }
 static void c_read_file_fixture(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     char url[512];
     char path[512];
@@ -1473,7 +1473,7 @@ static void c_read_file_fixture(struct case_result *r) {
     lp.drop();
 }
 static void c_read_file_partial(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     loop lp = loop(&e);
     char url[512];
     char path[512];
@@ -1546,14 +1546,14 @@ static void c_time_sleep_bounded(struct case_result *r) {
               (time_monotonic_ms() - t0) < 2000ULL, 0);
 }
 static void c_time_iso_epoch(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     char iso[32];
     int rc = time_format_iso8601(0ULL, iso, sizeof(iso), &e);
     check(r, rc == STDLIB_OK && e.ok() &&
               strcmp(iso, "1970-01-01T00:00:00Z") == 0, 0);
 }
 static void c_time_iso_subsec(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     char iso[32];
     int a = time_format_iso8601(999999999ULL, iso, sizeof(iso), &e);
     int b = time_format_iso8601(1000000000ULL, iso, sizeof(iso), &e);
@@ -1561,13 +1561,13 @@ static void c_time_iso_subsec(struct case_result *r) {
               b == STDLIB_OK, 0);
 }
 static void c_time_iso_sec_boundary(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     char iso[32];
     int rc = time_format_iso8601(1234567890ULL * 1000000000ULL, iso, sizeof(iso), &e);
     check(r, rc == STDLIB_OK && strcmp(iso, "2009-02-13T23:31:30Z") == 0, 0);
 }
 static void c_time_iso_far_epoch(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     char iso[32];
     int rc = time_format_iso8601(ULLONG_MAX, iso, sizeof(iso), &e);
     check(r, rc == STDLIB_OK && strlen(iso) == 20u &&
@@ -1577,18 +1577,18 @@ static void c_time_iso_far_epoch(struct case_result *r) {
               byte_at(iso, 20) == '\0', 0);
 }
 static void c_time_iso_null_buf(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     int rc = time_format_iso8601(0ULL, (char *)0, 32, &e);
     check(r, rc == STDLIB_FAIL && e.category() == STDLIB_CATEGORY_INVALID, 0);
 }
 static void c_time_iso_zero_size(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     char iso[4];
     int rc = time_format_iso8601(0ULL, iso, 0, &e);
     check(r, rc == STDLIB_FAIL && e.category() == STDLIB_CATEGORY_INVALID, 0);
 }
 static void c_time_iso_small_buf(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     char iso[32];
     memset(iso, 0x5A, sizeof(iso));
     int rc = time_format_iso8601(0ULL, iso, 20, &e);
@@ -1596,14 +1596,14 @@ static void c_time_iso_small_buf(struct case_result *r) {
               iso[0] == '\0', 0);
 }
 static void c_time_iso_exact_buf(struct case_result *r) {
-    Error e = Error();
+    error e = error();
     char iso[21];
     int rc = time_format_iso8601(0ULL, iso, sizeof(iso), &e);
     check(r, rc == STDLIB_OK && strcmp(iso, "1970-01-01T00:00:00Z") == 0, 0);
 }
 static void c_time_iso_null_err(struct case_result *r) {
     char iso[32];
-    int rc = time_format_iso8601(0ULL, iso, sizeof(iso), (Error *)0);
+    int rc = time_format_iso8601(0ULL, iso, sizeof(iso), (error *)0);
     check(r, rc == STDLIB_OK && strcmp(iso, "1970-01-01T00:00:00Z") == 0, 0);
 }
 

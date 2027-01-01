@@ -46,7 +46,7 @@ static int fail_here(const char *label) {
 int main(void) {
     unsigned long long digest = 1469598103934665603ULL;
     static const size_t lens[8] = { 0, 1, 3, 5, 7, 8, 9, 12 };
-    Error err = Error();
+    error err = error();
     file f = file_temp(&err);
     char buf[LBUF];
     char hex[24];

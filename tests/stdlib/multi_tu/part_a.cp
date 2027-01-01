@@ -5,7 +5,7 @@
 #include "stdlib/io.hp"
 
 int part_a(void) {
-    Error err = Error();
+    error err = error();
     int value = 0;
     if (read_int(&value, &err) != STDLIB_OK && !err.failed_now())
         return 0; /* end of input is not a failure */

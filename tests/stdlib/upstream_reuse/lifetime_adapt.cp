@@ -38,7 +38,7 @@ int main(void) {
     size_t live_before;
     unsigned char src[4];
     unsigned char out[4];
-    Error err = Error();
+    error err = error();
 
     src[0] = 1u; src[1] = 2u; src[2] = 3u; src[3] = 4u;
 

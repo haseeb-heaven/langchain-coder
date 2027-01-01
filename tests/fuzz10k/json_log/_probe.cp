@@ -16,7 +16,7 @@ int main(void) {
     pid_t pid;
     int status = 0;
     struct rusage ru;
-    Error e = Error();
+    error e = error();
     json d = json_parse_budget("{\"a\":1}", 7, 8, &e);
     unsigned char guard[16];
     __builtin_memset(guard, 0xA5, 16);

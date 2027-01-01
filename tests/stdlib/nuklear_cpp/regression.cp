@@ -29,7 +29,7 @@ static int later_throw(void) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_datastack *ds = stdlib_thread_datastack(&e);
     unsigned char *base_top;
     int fails = 0;

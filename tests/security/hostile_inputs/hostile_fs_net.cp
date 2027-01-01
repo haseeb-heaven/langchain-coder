@@ -53,12 +53,12 @@ int main(int argc, char **argv) {
 
     /* ---- fs.hp: NULL paths --------------------------------------------- */
     {
-        Error null_err = Error();
-        Error size_err = Error();
-        Error rm_err = Error();
-        Error rename_err = Error();
-        Error mkdir_err = Error();
-        Error temp_err = Error();
+        error null_err = error();
+        error size_err = error();
+        error rm_err = error();
+        error rename_err = error();
+        error mkdir_err = error();
+        error temp_err = error();
         char tmp_path[640];
         hn_check("fs_exists_null", fs_exists(NULL) == 0);
         hn_check("fs_is_file_null", fs_is_file(NULL) == 0);
@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
     {
         char short_tmpl[8];
         char bad_tmpl[32];
-        Error tmpl_err = Error();
+        error tmpl_err = error();
         int short_len = snprintf(short_tmpl, sizeof(short_tmpl), "%s", "abc");
         int bad_len = snprintf(bad_tmpl, sizeof(bad_tmpl), "%s", "abcdefgh");
         hn_check("fs_mkdtemp_short_size",
@@ -102,8 +102,8 @@ int main(int argc, char **argv) {
         char missing_path[640];
         int path_len = snprintf(missing_path, sizeof(missing_path),
                                 "%s/definitely_missing", hn_base_path);
-        Error size_err = Error();
-        Error rm_err = Error();
+        error size_err = error();
+        error rm_err = error();
         hn_check("fs_size_missing",
                  path_len > 0 && fs_size(missing_path, &size_err) == -1 &&
                  size_err.category() == STDLIB_CATEGORY_IO);
@@ -112,7 +112,7 @@ int main(int argc, char **argv) {
                  rm_err.category() == STDLIB_CATEGORY_IO);
     }
     {
-        Error mkdir_err = Error();
+        error mkdir_err = error();
         hn_check("fs_mkdir_existing",
                  fs_mkdir(".", &mkdir_err) == STDLIB_FAIL &&
                  mkdir_err.category() == STDLIB_CATEGORY_IO);
@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
         char temp_tmpl[640];
         int tmpl_len = snprintf(temp_tmpl, sizeof(temp_tmpl), "%s/tmp_XXXXXX",
                                 hn_base_path);
-        Error temp_err = Error();
+        error temp_err = error();
         if (tmpl_len > 0 && (size_t)tmpl_len < sizeof(temp_tmpl)) {
             int rc = fs_mkdtemp(temp_tmpl, sizeof(temp_tmpl), &temp_err);
             hn_check("fs_mkdtemp_valid", rc == STDLIB_OK);
@@ -137,7 +137,7 @@ int main(int argc, char **argv) {
     }
     {
         char long_path[5000];
-        Error long_err = Error();
+        error long_err = error();
         memset(long_path, 'a', sizeof(long_path) - 1);
         long_path[sizeof(long_path) - 1] = '\0';
         hn_check("fs_long_path_exists", fs_exists(long_path) == 0);
@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
     }
     {
         char bogus_buf[16];
-        Error bogus_err = Error();
+        error bogus_err = error();
         connection bogus_conn = connection_borrow(999999);
         /* Metadata observation: is_valid() only checks the numeric range. */
         hn_check("net_conn_bogus_is_valid", bogus_conn.is_valid() == 1);

@@ -97,7 +97,7 @@ static void report(int fd, int id, const char *api, const char *name,
 
 /* ---------------------------------------------------------------- JSON -- */
 static void f_json_null_zero(int id, int fd, Rng *r) {
-    Error e = Error();
+    error e = error();
     char name[32];
     int mode = (int)(rnd(r) % 6u);
     int ok = 0, sent;
@@ -123,7 +123,7 @@ static void f_json_null_zero(int id, int fd, Rng *r) {
 }
 
 static void f_json_depth(int id, int fd, Rng *r) {
-    Error e = Error();
+    error e = error();
     size_t depth, i, len = 0;
     int mode = (int)(rnd(r) % 5u);
     int within, ok, sent;
@@ -153,7 +153,7 @@ static void f_json_depth(int id, int fd, Rng *r) {
 static void f_json_escaped_budget(int id, int fd, Rng *r) {
     /* Brackets hidden inside strings must not be counted; escaped quotes
      * must not be mistaken for the end of a string. */
-    Error e = Error();
+    error e = error();
     static const char *cases[] = {
         "[\"[[[[[\"]",
         "[\"a\\\\\"[[[\"]",
@@ -175,7 +175,7 @@ static void f_json_escaped_budget(int id, int fd, Rng *r) {
 }
 
 static void f_json_parse_budget(int id, int fd, Rng *r) {
-    Error e = Error();
+    error e = error();
     size_t len, d, k;
     int mode = (int)(rnd(r) % 8u);
     int valid, ok, sent, promise = 0;
@@ -257,7 +257,7 @@ static void f_json_parse_budget(int id, int fd, Rng *r) {
 }
 
 static void f_json_view_builder(int id, int fd, Rng *r) {
-    Error e = Error();
+    error e = error();
     const char *s = "{\"arr\":[1,2,3],\"n\":1.5,\"b\":true,\"s\":\"hi\"}";
     size_t len = strlen(s);
     int ok = 1, sent, val;
@@ -428,7 +428,7 @@ static void f_sink_poison(int id, int fd, Rng *r) {
 
 static void f_headers(int id, int fd, Rng *r) {
     http_headers hh = http_headers();
-    Error e = Error();
+    error e = error();
     size_t len = 0, k;
     int mode = (int)(rnd(r) % 8u);
     int rc, ok, sent, promise = 0;
@@ -542,7 +542,7 @@ static void f_url_offline(int id, int fd, Rng *r) {
 }
 
 static void f_http_client(int id, int fd, Rng *r) {
-    Error e = Error();
+    error e = error();
     http_client c = http_client(&e);
     int mode = (int)(rnd(r) % 7u);
     int rc, ok, sent;
@@ -567,7 +567,7 @@ static void f_http_client(int id, int fd, Rng *r) {
 }
 
 static void f_net_invalid(int id, int fd, Rng *r) {
-    Error e = Error();
+    error e = error();
     int fdval, mode, expect, got, ok, sent;
     char name[32];
     const char *api;
@@ -633,7 +633,7 @@ static void f_utf8_stream(int id, int fd, Rng *r) {
     ssize_t got;
     ssize_t w;
     connection cx;
-    Error e = Error();
+    error e = error();
     char name[32];
     fill(gr, sizeof(gr));
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) != 0) {

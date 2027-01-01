@@ -10,7 +10,7 @@
 #include "stdlib/io.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     char line[16];
     int i = 0;
     long l = 0;

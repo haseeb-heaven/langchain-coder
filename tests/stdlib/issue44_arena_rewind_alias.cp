@@ -18,7 +18,7 @@ static void ck(int cond, const char *tag) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     unsigned long long t1 = 0;
     unsigned long long t2 = 0;

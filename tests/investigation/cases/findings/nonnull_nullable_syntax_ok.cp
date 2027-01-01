@@ -7,7 +7,7 @@ static void takes(int *CPLUS_NULLABLE p) { (void)p; }
 int main(void) {
   int *CPLUS_NULLABLE q = NULL;
   CPLUS_NULLABLE int *r = NULL;
-  CPLUS_NULLABLE int *s = nullptr;
+  int *s = nullptr;
   takes(NULL);
   (void)q;
   (void)r;

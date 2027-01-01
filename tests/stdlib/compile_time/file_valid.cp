@@ -6,7 +6,7 @@
 #include "stdlib/file.hp"
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     file f = file_temp(&err);
     if (!f.is_open())
         return 1;

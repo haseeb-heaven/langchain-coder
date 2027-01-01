@@ -1,13 +1,8 @@
 /* C+ portable atomic wrappers - issue #251 (ABI-safe inline values).
- * atomic_int32 / atomic_uint32 / atomic_int64 / atomic_uint64 / atomic_ptr wrap
- * a single inline value and use the compiler __atomic builtins for every
- * operation, so the object layout stays that of the underlying scalar.
+ * atomic_int32 / atomic_uint32 wrap a single inline 32-bit value and use the
+ * compiler __atomic builtins for load, store, fetch_add and compare_exchange.
  * No heap, no allocator, no new syntax; sizeof/alignof match the underlying
  * fixed-width integers exactly so C ABI layout is unchanged.
- *
- * Every explicit-order operation validates its memory-order argument before
- * reaching the builtin: an illegal order terminates deterministically with
- * CPLUS_EXIT_UNSUPPORTED instead of invoking undefined compiler behaviour.
  */
 #ifndef CPLUS_STD_ADVANCED_ATOMIC_HP
 #define CPLUS_STD_ADVANCED_ATOMIC_HP
@@ -19,53 +14,6 @@
 #include <stdint.h>
 #include "cplus/cplus.h"
 
-/* Memory orders use the C11 / __atomic_* numeric encoding. */
-#define CPLUS_ATOMIC_RELAXED 0
-#define CPLUS_ATOMIC_CONSUME 1
-#define CPLUS_ATOMIC_ACQUIRE 2
-#define CPLUS_ATOMIC_RELEASE 3
-#define CPLUS_ATOMIC_ACQ_REL 4
-#define CPLUS_ATOMIC_SEQ_CST 5
-
-static inline void stdlib_atomic_bad_order(const char *what) {
-    cplus_fatal(CPLUS_EXIT_UNSUPPORTED, "invalid atomic memory order",
-                (const char *)0, 0, what);
-}
-
-/* Any of the six ISO C11 orders (consume included) is a legal operation
- * order for a read-modify-write; a load may not be release/acq_rel and a
- * store may not be consume/acquire/acq_rel. */
-static inline int stdlib_atomic_rmw_order(int order) {
-    if (order < CPLUS_ATOMIC_RELAXED || order > CPLUS_ATOMIC_SEQ_CST)
-        stdlib_atomic_bad_order("read-modify-write order must be 0..5");
-    return order;
-}
-
-static inline int stdlib_atomic_load_order(int order) {
-    if (order < CPLUS_ATOMIC_RELAXED || order > CPLUS_ATOMIC_SEQ_CST)
-        stdlib_atomic_bad_order("load order must be 0..5");
-    if (order == CPLUS_ATOMIC_RELEASE || order == CPLUS_ATOMIC_ACQ_REL)
-        stdlib_atomic_bad_order("load cannot have release semantics");
-    return order;
-}
-
-static inline int stdlib_atomic_store_order(int order) {
-    if (order < CPLUS_ATOMIC_RELAXED || order > CPLUS_ATOMIC_SEQ_CST)
-        stdlib_atomic_bad_order("store order must be 0..5");
-    if (order == CPLUS_ATOMIC_CONSUME || order == CPLUS_ATOMIC_ACQUIRE ||
-        order == CPLUS_ATOMIC_ACQ_REL)
-        stdlib_atomic_bad_order("store cannot have acquire semantics");
-    return order;
-}
-
-static inline void stdlib_atomic_cas_orders(int success, int failure) {
-    (void)stdlib_atomic_rmw_order(success);
-    (void)stdlib_atomic_load_order(failure);
-    if (failure > success)
-        stdlib_atomic_bad_order("compare_exchange failure order is stronger "
-                               "than the success order");
-}
-
 class atomic_int32 {
     int32_t value;
 
@@ -74,7 +22,7 @@ class atomic_int32 {
     }
 
     void init(int32_t initial) {
-        __atomic_store_n(&this->value, initial, __ATOMIC_RELAXED);
+        this->value = initial;
     }
 
     int32_t load(void) {
@@ -94,62 +42,6 @@ class atomic_int32 {
         return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
                                            __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
     }
-
-    int is_lock_free(void) {
-        return __atomic_is_lock_free(sizeof(int32_t), &this->value) ? 1 : 0;
-    }
-
-    int32_t load_explicit(int order) {
-        return __atomic_load_n(&this->value, stdlib_atomic_load_order(order));
-    }
-
-    void store_explicit(int32_t desired, int order) {
-        __atomic_store_n(&this->value, desired,
-                         stdlib_atomic_store_order(order));
-    }
-
-    int32_t exchange(int32_t desired) {
-        return __atomic_exchange_n(&this->value, desired, __ATOMIC_SEQ_CST);
-    }
-
-    int32_t exchange_explicit(int32_t desired, int order) {
-        return __atomic_exchange_n(&this->value, desired,
-                                   stdlib_atomic_rmw_order(order));
-    }
-
-    int32_t fetch_add_explicit(int32_t amount, int order) {
-        return __atomic_fetch_add(&this->value, amount,
-                                  stdlib_atomic_rmw_order(order));
-    }
-
-    int32_t fetch_sub(int32_t amount) {
-        return __atomic_fetch_sub(&this->value, amount, __ATOMIC_SEQ_CST);
-    }
-
-    int32_t fetch_sub_explicit(int32_t amount, int order) {
-        return __atomic_fetch_sub(&this->value, amount,
-                                  stdlib_atomic_rmw_order(order));
-    }
-
-    int32_t fetch_and(int32_t mask) {
-        return __atomic_fetch_and(&this->value, mask, __ATOMIC_SEQ_CST);
-    }
-
-    int32_t fetch_or(int32_t mask) {
-        return __atomic_fetch_or(&this->value, mask, __ATOMIC_SEQ_CST);
-    }
-
-    int32_t fetch_xor(int32_t mask) {
-        return __atomic_fetch_xor(&this->value, mask, __ATOMIC_SEQ_CST);
-    }
-
-    int compare_exchange_explicit(int32_t *expected, int32_t desired,
-                                  int success, int failure) {
-        if (expected == NULL) return 0;
-        stdlib_atomic_cas_orders(success, failure);
-        return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
-                                           success, failure);
-    }
 };
 
 class atomic_uint32 {
@@ -160,7 +52,7 @@ class atomic_uint32 {
     }
 
     void init(uint32_t initial) {
-        __atomic_store_n(&this->value, initial, __ATOMIC_RELAXED);
+        this->value = initial;
     }
 
     uint32_t load(void) {
@@ -180,307 +72,6 @@ class atomic_uint32 {
         return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
                                            __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
     }
-
-    int is_lock_free(void) {
-        return __atomic_is_lock_free(sizeof(uint32_t), &this->value) ? 1 : 0;
-    }
-
-    uint32_t load_explicit(int order) {
-        return __atomic_load_n(&this->value, stdlib_atomic_load_order(order));
-    }
-
-    void store_explicit(uint32_t desired, int order) {
-        __atomic_store_n(&this->value, desired,
-                         stdlib_atomic_store_order(order));
-    }
-
-    uint32_t exchange(uint32_t desired) {
-        return __atomic_exchange_n(&this->value, desired, __ATOMIC_SEQ_CST);
-    }
-
-    uint32_t exchange_explicit(uint32_t desired, int order) {
-        return __atomic_exchange_n(&this->value, desired,
-                                   stdlib_atomic_rmw_order(order));
-    }
-
-    uint32_t fetch_add_explicit(uint32_t amount, int order) {
-        return __atomic_fetch_add(&this->value, amount,
-                                  stdlib_atomic_rmw_order(order));
-    }
-
-    uint32_t fetch_sub(uint32_t amount) {
-        return __atomic_fetch_sub(&this->value, amount, __ATOMIC_SEQ_CST);
-    }
-
-    uint32_t fetch_sub_explicit(uint32_t amount, int order) {
-        return __atomic_fetch_sub(&this->value, amount,
-                                  stdlib_atomic_rmw_order(order));
-    }
-
-    uint32_t fetch_and(uint32_t mask) {
-        return __atomic_fetch_and(&this->value, mask, __ATOMIC_SEQ_CST);
-    }
-
-    uint32_t fetch_or(uint32_t mask) {
-        return __atomic_fetch_or(&this->value, mask, __ATOMIC_SEQ_CST);
-    }
-
-    uint32_t fetch_xor(uint32_t mask) {
-        return __atomic_fetch_xor(&this->value, mask, __ATOMIC_SEQ_CST);
-    }
-
-    int compare_exchange_explicit(uint32_t *expected, uint32_t desired,
-                                  int success, int failure) {
-        if (expected == NULL) return 0;
-        stdlib_atomic_cas_orders(success, failure);
-        return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
-                                           success, failure);
-    }
 };
 
-class atomic_int64 {
-    int64_t value;
-
-    atomic_int64(void) {
-        this->value = 0;
-    }
-
-    void init(int64_t initial) {
-        __atomic_store_n(&this->value, initial, __ATOMIC_RELAXED);
-    }
-
-    int64_t load(void) {
-        return __atomic_load_n(&this->value, __ATOMIC_SEQ_CST);
-    }
-
-    void store(int64_t desired) {
-        __atomic_store_n(&this->value, desired, __ATOMIC_SEQ_CST);
-    }
-
-    int64_t fetch_add(int64_t amount) {
-        return __atomic_fetch_add(&this->value, amount, __ATOMIC_SEQ_CST);
-    }
-
-    int compare_exchange(int64_t *expected, int64_t desired) {
-        if (expected == NULL) return 0;
-        return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
-                                           __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-    }
-
-    int is_lock_free(void) {
-        return __atomic_is_lock_free(sizeof(int64_t), &this->value) ? 1 : 0;
-    }
-
-    int64_t load_explicit(int order) {
-        return __atomic_load_n(&this->value, stdlib_atomic_load_order(order));
-    }
-
-    void store_explicit(int64_t desired, int order) {
-        __atomic_store_n(&this->value, desired,
-                         stdlib_atomic_store_order(order));
-    }
-
-    int64_t exchange(int64_t desired) {
-        return __atomic_exchange_n(&this->value, desired, __ATOMIC_SEQ_CST);
-    }
-
-    int64_t exchange_explicit(int64_t desired, int order) {
-        return __atomic_exchange_n(&this->value, desired,
-                                   stdlib_atomic_rmw_order(order));
-    }
-
-    int64_t fetch_add_explicit(int64_t amount, int order) {
-        return __atomic_fetch_add(&this->value, amount,
-                                  stdlib_atomic_rmw_order(order));
-    }
-
-    int64_t fetch_sub(int64_t amount) {
-        return __atomic_fetch_sub(&this->value, amount, __ATOMIC_SEQ_CST);
-    }
-
-    int64_t fetch_sub_explicit(int64_t amount, int order) {
-        return __atomic_fetch_sub(&this->value, amount,
-                                  stdlib_atomic_rmw_order(order));
-    }
-
-    int compare_exchange_explicit(int64_t *expected, int64_t desired,
-                                  int success, int failure) {
-        if (expected == NULL) return 0;
-        stdlib_atomic_cas_orders(success, failure);
-        return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
-                                           success, failure);
-    }
-};
-
-class atomic_uint64 {
-    uint64_t value;
-
-    atomic_uint64(void) {
-        this->value = 0u;
-    }
-
-    void init(uint64_t initial) {
-        __atomic_store_n(&this->value, initial, __ATOMIC_RELAXED);
-    }
-
-    uint64_t load(void) {
-        return __atomic_load_n(&this->value, __ATOMIC_SEQ_CST);
-    }
-
-    void store(uint64_t desired) {
-        __atomic_store_n(&this->value, desired, __ATOMIC_SEQ_CST);
-    }
-
-    uint64_t fetch_add(uint64_t amount) {
-        return __atomic_fetch_add(&this->value, amount, __ATOMIC_SEQ_CST);
-    }
-
-    int compare_exchange(uint64_t *expected, uint64_t desired) {
-        if (expected == NULL) return 0;
-        return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
-                                           __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-    }
-
-    int is_lock_free(void) {
-        return __atomic_is_lock_free(sizeof(uint64_t), &this->value) ? 1 : 0;
-    }
-
-    uint64_t load_explicit(int order) {
-        return __atomic_load_n(&this->value, stdlib_atomic_load_order(order));
-    }
-
-    void store_explicit(uint64_t desired, int order) {
-        __atomic_store_n(&this->value, desired,
-                         stdlib_atomic_store_order(order));
-    }
-
-    uint64_t exchange(uint64_t desired) {
-        return __atomic_exchange_n(&this->value, desired, __ATOMIC_SEQ_CST);
-    }
-
-    uint64_t exchange_explicit(uint64_t desired, int order) {
-        return __atomic_exchange_n(&this->value, desired,
-                                   stdlib_atomic_rmw_order(order));
-    }
-
-    uint64_t fetch_add_explicit(uint64_t amount, int order) {
-        return __atomic_fetch_add(&this->value, amount,
-                                  stdlib_atomic_rmw_order(order));
-    }
-
-    uint64_t fetch_sub(uint64_t amount) {
-        return __atomic_fetch_sub(&this->value, amount, __ATOMIC_SEQ_CST);
-    }
-
-    uint64_t fetch_sub_explicit(uint64_t amount, int order) {
-        return __atomic_fetch_sub(&this->value, amount,
-                                  stdlib_atomic_rmw_order(order));
-    }
-
-    int compare_exchange_explicit(uint64_t *expected, uint64_t desired,
-                                  int success, int failure) {
-        if (expected == NULL) return 0;
-        stdlib_atomic_cas_orders(success, failure);
-        return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
-                                           success, failure);
-    }
-};
-
-class atomic_ptr {
-    void *value;
-
-    atomic_ptr(void) {
-        this->value = (void *)0;
-    }
-
-    void init(void *initial) {
-        __atomic_store_n(&this->value, initial, __ATOMIC_RELAXED);
-    }
-
-    void *load(void) {
-        return __atomic_load_n(&this->value, __ATOMIC_SEQ_CST);
-    }
-
-    void *load_explicit(int order) {
-        return __atomic_load_n(&this->value, stdlib_atomic_load_order(order));
-    }
-
-    void store(void *desired) {
-        __atomic_store_n(&this->value, desired, __ATOMIC_SEQ_CST);
-    }
-
-    void store_explicit(void *desired, int order) {
-        __atomic_store_n(&this->value, desired,
-                         stdlib_atomic_store_order(order));
-    }
-
-    void *exchange(void *desired) {
-        return __atomic_exchange_n(&this->value, desired, __ATOMIC_SEQ_CST);
-    }
-
-    int compare_exchange(void **expected, void *desired) {
-        if (expected == NULL) return 0;
-        return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
-                                           __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-    }
-
-    int compare_exchange_explicit(void **expected, void *desired,
-                                  int success, int failure) {
-        if (expected == NULL) return 0;
-        stdlib_atomic_cas_orders(success, failure);
-        return __atomic_compare_exchange_n(&this->value, expected, desired, 0,
-                                           success, failure);
-    }
-
-    /* Byte-addressed fetch-add (atomic_ptr is a void * atomic, not T*): a
-     * delta of 1 moves to the next byte, matching char-pointer arithmetic. */
-    void *fetch_add(ptrdiff_t delta) {
-        return this->fetch_add_explicit(delta, CPLUS_ATOMIC_SEQ_CST);
-    }
-
-    void *fetch_add_explicit(ptrdiff_t delta, int order) {
-        int checked = stdlib_atomic_rmw_order(order);
-        void *old = __atomic_load_n(&this->value, __ATOMIC_RELAXED);
-        for (;;) {
-            void *want = old;
-            void *next = (void *)((char *)old + delta);
-            if (__atomic_compare_exchange_n(&this->value, &want, next, 0,
-                                            checked, CPLUS_ATOMIC_RELAXED))
-                return old;
-            old = want;
-        }
-    }
-
-    int is_lock_free(void) {
-        return __atomic_is_lock_free(sizeof(void *), &this->value) ? 1 : 0;
-    }
-};
-
-/* Test-and-set flag: the storage is a single byte (see the C11 atomic_flag
- * ABI).  test_and_set returns the previous state (0 or 1). */
-class atomic_flag {
-    unsigned char value;
-
-    atomic_flag(void) {
-        this->value = 0;
-    }
-
-    int test_and_set(void) {
-        return __atomic_test_and_set(&this->value, __ATOMIC_SEQ_CST) ? 1 : 0;
-    }
-
-    int test_and_set_explicit(int order) {
-        return __atomic_test_and_set(&this->value,
-                                     stdlib_atomic_rmw_order(order)) ? 1 : 0;
-    }
-
-    void clear(void) {
-        __atomic_clear(&this->value, __ATOMIC_SEQ_CST);
-    }
-
-    void clear_explicit(int order) {
-        __atomic_clear(&this->value, stdlib_atomic_store_order(order));
-    }
-};
-
-#endif /* CPLUS_STD_ADVANCED_ATOMIC_HP */
+#endif /* CPLUS_ADVANCED_ATOMIC_HP */

@@ -7,7 +7,7 @@
 struct item252 { int id; };
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     goose_stack *ds = goose_stack_current(&e);
     goose_pool pool;
     goose_ref ref;

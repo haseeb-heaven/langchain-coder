@@ -163,7 +163,7 @@ static void reset_hook(void *ctx) { (void)ctx; g_reset_calls++; }
 /* alloc_iface.hp                                                             */
 /* ========================================================================= */
 static void r000(int kind, struct cres *r) { /* stdlib_allocate */
-    Error e = Error(); void *p = (void *)0; void *q = (void *)0;
+    error e = error(); void *p = (void *)0; void *q = (void *)0;
     switch (kind) {
     case K_VALID:
         p = stdlib_allocate((const stdlib_allocator *)0, 32u, 16u, &e);
@@ -171,7 +171,7 @@ static void r000(int kind, struct cres *r) { /* stdlib_allocate */
         stdlib_release(p);
         break;
     case K_NULL:
-        p = stdlib_allocate((const stdlib_allocator *)0, 16u, 16u, (Error *)0);
+        p = stdlib_allocate((const stdlib_allocator *)0, 16u, 16u, (error *)0);
         ex(r, p != 0); stdlib_release(p);
         break;
     case K_ZERO:
@@ -214,7 +214,7 @@ static void r000(int kind, struct cres *r) { /* stdlib_allocate */
     }
 }
 static void r001(int kind, struct cres *r) { /* stdlib_reallocate */
-    Error e = Error(); void *p = (void *)0; void *q = (void *)0;
+    error e = error(); void *p = (void *)0; void *q = (void *)0;
     p = stdlib_alloc(16u);
     if (p == 0) { r->pass = 0; return; }
     switch (kind) {
@@ -223,7 +223,7 @@ static void r001(int kind, struct cres *r) { /* stdlib_reallocate */
         ex(r, q != 0 && e.ok()); stdlib_release(q); p = 0;
         break;
     case K_NULL:
-        q = stdlib_reallocate((const stdlib_allocator *)0, p, 16u, 32u, 16u, (Error *)0);
+        q = stdlib_reallocate((const stdlib_allocator *)0, p, 16u, 32u, 16u, (error *)0);
         ex(r, q != 0); stdlib_release(q); p = 0;
         break;
     case K_ZERO:
@@ -262,7 +262,7 @@ static void r001(int kind, struct cres *r) { /* stdlib_reallocate */
     if (p != 0) stdlib_release(p);
 }
 static void r002(int kind, struct cres *r) { /* stdlib_deallocate */
-    Error e = Error(); void *p;
+    error e = error(); void *p;
     switch (kind) {
     case K_NULL:
         stdlib_deallocate((const stdlib_allocator *)0, (void *)0, 0u);
@@ -322,7 +322,7 @@ static void r005(int kind, struct cres *r) { /* stdlib_arena_next_generation */
     ex(r, g1 != 0 && g2 != 0 && g2 != g1);
 }
 static void r006(int kind, struct cres *r) { /* stdlib_arena_new_block */
-    stdlib_arena a; Error e = Error(); Error e2 = Error();
+    stdlib_arena a; error e = error(); error e2 = error();
     a.block = 0; a.first_base = 0;
     if (stdlib_arena_init(&a, 64u, &e) != STDLIB_OK) { r->pass = 0; return; }
     switch (kind) {
@@ -335,7 +335,7 @@ static void r006(int kind, struct cres *r) { /* stdlib_arena_new_block */
     if (a.block != 0) stdlib_arena_destroy(&a, &e);
 }
 static void r007(int kind, struct cres *r) { /* stdlib_arena_init */
-    stdlib_arena a; Error e = Error(); uint64_t g1;
+    stdlib_arena a; error e = error(); uint64_t g1;
     a.block = 0; a.first_base = 0;
     switch (kind) {
     case K_NULL:
@@ -364,7 +364,7 @@ static void r007(int kind, struct cres *r) { /* stdlib_arena_init */
     }
 }
 static void r008(int kind, struct cres *r) { /* stdlib_arena_from_buffer */
-    unsigned char buf[512]; stdlib_arena a; Error e = Error(); uint64_t g1;
+    unsigned char buf[512]; stdlib_arena a; error e = error(); uint64_t g1;
     a.block = 0; a.first_base = 0;
     switch (kind) {
     case K_NULL:
@@ -401,14 +401,14 @@ static void r008(int kind, struct cres *r) { /* stdlib_arena_from_buffer */
     if (a.block != 0) stdlib_arena_destroy(&a, &e);
 }
 static void r009(int kind, struct cres *r) { /* stdlib_arena_alloc */
-    stdlib_arena a; Error e = Error(); void *p;
+    stdlib_arena a; error e = error(); void *p;
     a.block = 0; a.first_base = 0;
     if (stdlib_arena_init(&a, 256u, &e) != STDLIB_OK) { r->pass = 0; return; }
     switch (kind) {
     case K_NULL:
         p = stdlib_arena_alloc((stdlib_arena *)0, 32u, 16u, &e);
         ex(r, p == 0);
-        p = stdlib_arena_alloc(&a, 32u, 16u, (Error *)0);
+        p = stdlib_arena_alloc(&a, 32u, 16u, (error *)0);
         ex(r, p != 0);
         break;
     case K_ZERO:
@@ -445,7 +445,7 @@ static void r009(int kind, struct cres *r) { /* stdlib_arena_alloc */
     stdlib_arena_destroy(&a, &e);
 }
 static void r010(int kind, struct cres *r) { /* stdlib_arena_realloc */
-    stdlib_arena a; Error e = Error(); void *p; void *q; void *top;
+    stdlib_arena a; error e = error(); void *p; void *q; void *top;
     a.block = 0; a.first_base = 0;
     if (stdlib_arena_init(&a, 256u, &e) != STDLIB_OK) { r->pass = 0; return; }
     p = stdlib_arena_alloc(&a, 32u, 16u, &e);
@@ -484,7 +484,7 @@ static void r010(int kind, struct cres *r) { /* stdlib_arena_realloc */
     stdlib_arena_destroy(&a, &e);
 }
 static void r011(int kind, struct cres *r) { /* stdlib_arena_release */
-    stdlib_arena a; Error e = Error(); void *p;
+    stdlib_arena a; error e = error(); void *p;
     a.block = 0; a.first_base = 0;
     if (stdlib_arena_init(&a, 64u, &e) != STDLIB_OK) { r->pass = 0; return; }
     p = stdlib_arena_alloc(&a, 16u, 16u, &e);
@@ -499,7 +499,7 @@ static void r011(int kind, struct cres *r) { /* stdlib_arena_release */
     stdlib_arena_destroy(&a, &e);
 }
 static void r012(int kind, struct cres *r) { /* stdlib_arena_used */
-    stdlib_arena a; Error e = Error(); void *p; size_t used;
+    stdlib_arena a; error e = error(); void *p; size_t used;
     a.block = 0; a.first_base = 0;
     ex(r, stdlib_arena_used((const stdlib_arena *)0) == 0);
     if (stdlib_arena_init(&a, 256u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -515,7 +515,7 @@ static void r012(int kind, struct cres *r) { /* stdlib_arena_used */
     stdlib_arena_destroy(&a, &e);
 }
 static void r013(int kind, struct cres *r) { /* stdlib_arena_do_reset */
-    stdlib_arena a; Error e = Error(); uint64_t g; void *p;
+    stdlib_arena a; error e = error(); uint64_t g; void *p;
     a.block = 0; a.first_base = 0;
     stdlib_arena_do_reset((stdlib_arena *)0, &e); /* documented no-op */
     if (stdlib_arena_init(&a, 128u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -537,7 +537,7 @@ static void r013(int kind, struct cres *r) { /* stdlib_arena_do_reset */
     stdlib_arena_destroy(&a, &e);
 }
 static void r014(int kind, struct cres *r) { /* stdlib_arena_destroy */
-    stdlib_arena a; Error e = Error(); uint64_t g;
+    stdlib_arena a; error e = error(); uint64_t g;
     a.block = 0; a.first_base = 0;
     stdlib_arena_destroy((stdlib_arena *)0, &e); /* no-op */
     if (stdlib_arena_init(&a, 64u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -554,7 +554,7 @@ static void r014(int kind, struct cres *r) { /* stdlib_arena_destroy */
     }
 }
 static void r015(int kind, struct cres *r) { /* stdlib_arena_handle_valid */
-    stdlib_arena a; Error e = Error(); stdlib_arena_handle h, z;
+    stdlib_arena a; error e = error(); stdlib_arena_handle h, z;
     a.block = 0; a.first_base = 0;
     if (stdlib_arena_init(&a, 64u, &e) != STDLIB_OK) { r->pass = 0; return; }
     h = stdlib_arena_mark((const stdlib_arena *)&a);
@@ -578,7 +578,7 @@ static void r015(int kind, struct cres *r) { /* stdlib_arena_handle_valid */
     if (a.block != 0) stdlib_arena_destroy(&a, &e);
 }
 static void r016(int kind, struct cres *r) { /* stdlib_arena_mark */
-    stdlib_arena a; Error e = Error(); stdlib_arena_handle h, z;
+    stdlib_arena a; error e = error(); stdlib_arena_handle h, z;
     a.block = 0; a.first_base = 0;
     h = stdlib_arena_mark((const stdlib_arena *)0);
     ex(r, h.arena == 0 && h.generation == 0);
@@ -593,7 +593,7 @@ static void r016(int kind, struct cres *r) { /* stdlib_arena_mark */
     (void)z;
 }
 static void r017(int kind, struct cres *r) { /* stdlib_arena_op_alloc */
-    stdlib_arena a; Error e = Error(); void *p;
+    stdlib_arena a; error e = error(); void *p;
     a.block = 0; a.first_base = 0;
     ex(r, stdlib_arena_op_alloc((void *)0, 16u, 16u) == 0);
     if (stdlib_arena_init(&a, 128u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -606,7 +606,7 @@ static void r017(int kind, struct cres *r) { /* stdlib_arena_op_alloc */
     stdlib_arena_destroy(&a, &e);
 }
 static void r018(int kind, struct cres *r) { /* stdlib_arena_op_realloc */
-    stdlib_arena a; Error e = Error(); void *p; void *q;
+    stdlib_arena a; error e = error(); void *p; void *q;
     a.block = 0; a.first_base = 0;
     ex(r, stdlib_arena_op_realloc((void *)0, (void *)0, 0u, 16u, 16u) == 0);
     if (stdlib_arena_init(&a, 128u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -623,7 +623,7 @@ static void r018(int kind, struct cres *r) { /* stdlib_arena_op_realloc */
     stdlib_arena_destroy(&a, &e);
 }
 static void r019(int kind, struct cres *r) { /* stdlib_arena_op_release */
-    stdlib_arena a; Error e = Error(); void *p;
+    stdlib_arena a; error e = error(); void *p;
     a.block = 0; a.first_base = 0;
     stdlib_arena_op_release((void *)0, (void *)0, 0u); /* no-op */
     if (stdlib_arena_init(&a, 64u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -633,7 +633,7 @@ static void r019(int kind, struct cres *r) { /* stdlib_arena_op_release */
     stdlib_arena_destroy(&a, &e);
 }
 static void r020(int kind, struct cres *r) { /* stdlib_arena_op_reset */
-    stdlib_arena a; Error e = Error(); void *p; uint64_t g;
+    stdlib_arena a; error e = error(); void *p; uint64_t g;
     a.block = 0; a.first_base = 0;
     stdlib_arena_op_reset((void *)0);
     if (stdlib_arena_init(&a, 64u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -649,7 +649,7 @@ static void r020(int kind, struct cres *r) { /* stdlib_arena_op_reset */
     stdlib_arena_destroy(&a, &e);
 }
 static void r021(int kind, struct cres *r) { /* stdlib_arena_as_allocator */
-    stdlib_arena a; Error e = Error(); stdlib_allocator v;
+    stdlib_arena a; error e = error(); stdlib_allocator v;
     a.block = 0; a.first_base = 0;
     v = stdlib_arena_as_allocator((stdlib_arena *)0);
     ex(r, v.ctx == 0 && v.alloc == stdlib_arena_op_alloc);
@@ -669,7 +669,7 @@ static void r021(int kind, struct cres *r) { /* stdlib_arena_as_allocator */
 /* mempool.hp                                                                 */
 /* ========================================================================= */
 static void r022(int kind, struct cres *r) { /* stdlib_mem_pool_init */
-    stdlib_mem_pool p; Error e = Error(); void *s;
+    stdlib_mem_pool p; error e = error(); void *s;
     switch (kind) {
     case K_NULL: ex(r, stdlib_mem_pool_init((stdlib_mem_pool *)0, 16u, 4u, &e) == STDLIB_FAIL); break;
     case K_ZERO:
@@ -696,7 +696,7 @@ static void r022(int kind, struct cres *r) { /* stdlib_mem_pool_init */
     }
 }
 static void r023(int kind, struct cres *r) { /* stdlib_mem_pool_add_slab */
-    stdlib_mem_pool p; Error e = Error();
+    stdlib_mem_pool p; error e = error();
     if (stdlib_mem_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     switch (kind) {
     case K_NULL:
@@ -722,7 +722,7 @@ static void r023(int kind, struct cres *r) { /* stdlib_mem_pool_add_slab */
     stdlib_mem_pool_destroy(&p, &e);
 }
 static void r024(int kind, struct cres *r) { /* stdlib_mem_pool_alloc */
-    stdlib_mem_pool p; Error e = Error(); void *s;
+    stdlib_mem_pool p; error e = error(); void *s;
     switch (kind) {
     case K_NULL: ex(r, stdlib_mem_pool_alloc((stdlib_mem_pool *)0, &e) == 0); break;
     case K_SIZEMAX:
@@ -750,7 +750,7 @@ static void r024(int kind, struct cres *r) { /* stdlib_mem_pool_alloc */
     }
 }
 static void r025(int kind, struct cres *r) { /* stdlib_mem_pool_release */
-    stdlib_mem_pool p; Error e = Error(); void *s; void *foreign;
+    stdlib_mem_pool p; error e = error(); void *s; void *foreign;
     unsigned char stackbuf[64];
     if (stdlib_mem_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     s = stdlib_mem_pool_alloc(&p, &e);
@@ -781,7 +781,7 @@ static void r025(int kind, struct cres *r) { /* stdlib_mem_pool_release */
     stdlib_mem_pool_destroy(&p, &e);
 }
 static void r026(int kind, struct cres *r) { /* stdlib_mem_pool_destroy */
-    stdlib_mem_pool p; Error e = Error();
+    stdlib_mem_pool p; error e = error();
     stdlib_mem_pool_destroy((stdlib_mem_pool *)0, &e);
     ex(r, stdlib_mem_pool_init(&p, 16u, 4u, &e) == STDLIB_OK);
     if (kind != K_ZERO) {
@@ -796,7 +796,7 @@ static void r026(int kind, struct cres *r) { /* stdlib_mem_pool_destroy */
     }
 }
 static void r027(int kind, struct cres *r) { /* stdlib_pool_op_alloc */
-    stdlib_mem_pool p; Error e = Error(); void *s;
+    stdlib_mem_pool p; error e = error(); void *s;
     if (stdlib_mem_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     switch (kind) {
     case K_NULL: stdlib_pool_op_alloc((void *)0, 16u, 16u); break; /* crash isolated */
@@ -808,7 +808,7 @@ static void r027(int kind, struct cres *r) { /* stdlib_pool_op_alloc */
     stdlib_mem_pool_destroy(&p, &e);
 }
 static void r028(int kind, struct cres *r) { /* stdlib_pool_op_realloc */
-    stdlib_mem_pool p; Error e = Error(); void *s; void *q;
+    stdlib_mem_pool p; error e = error(); void *s; void *q;
     if (stdlib_mem_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     s = stdlib_pool_op_alloc(&p, 16u, 16u);
     ex(r, s != 0);
@@ -822,7 +822,7 @@ static void r028(int kind, struct cres *r) { /* stdlib_pool_op_realloc */
     stdlib_mem_pool_destroy(&p, &e);
 }
 static void r029(int kind, struct cres *r) { /* stdlib_pool_op_release */
-    stdlib_mem_pool p; Error e = Error(); void *s;
+    stdlib_mem_pool p; error e = error(); void *s;
     if (stdlib_mem_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     s = stdlib_pool_op_alloc(&p, 16u, 16u);
     switch (kind) {
@@ -834,7 +834,7 @@ static void r029(int kind, struct cres *r) { /* stdlib_pool_op_release */
     stdlib_mem_pool_destroy(&p, &e);
 }
 static void r030(int kind, struct cres *r) { /* stdlib_pool_op_reset */
-    stdlib_mem_pool p; Error e = Error(); void *s;
+    stdlib_mem_pool p; error e = error(); void *s;
     stdlib_pool_op_reset((void *)0);
     ex(r, stdlib_mem_pool_init(&p, 16u, 4u, &e) == STDLIB_OK);
     s = stdlib_pool_op_alloc(&p, 16u, 16u);
@@ -848,7 +848,7 @@ static void r030(int kind, struct cres *r) { /* stdlib_pool_op_reset */
     stdlib_mem_pool_destroy(&p, &e);
 }
 static void r031(int kind, struct cres *r) { /* stdlib_mem_pool_as_allocator */
-    stdlib_mem_pool p; Error e = Error(); stdlib_allocator v; void *s;
+    stdlib_mem_pool p; error e = error(); stdlib_allocator v; void *s;
     v = stdlib_mem_pool_as_allocator((stdlib_mem_pool *)0);
     ex(r, v.ctx == 0 && v.alloc == stdlib_pool_op_alloc);
     ex(r, stdlib_mem_pool_init(&p, 16u, 4u, &e) == STDLIB_OK);
@@ -878,7 +878,7 @@ static void slot56_clean(const stdlib_slot_pool *q, struct cres *r) {
            q->owns == 0);
 }
 static void r032(int kind, struct cres *r) { /* stdlib_slot_pool_init */
-    stdlib_slot_pool p; Error e = Error();
+    stdlib_slot_pool p; error e = error();
     switch (kind) {
     case K_NULL: ex(r, stdlib_slot_pool_init((stdlib_slot_pool *)0, 16u, 4u, &e) == STDLIB_FAIL); break;
     case K_ZERO: ex(r, stdlib_slot_pool_init(&p, 0u, 4u, &e) == STDLIB_FAIL); break;
@@ -914,7 +914,7 @@ static void r032(int kind, struct cres *r) { /* stdlib_slot_pool_init */
     }
 }
 static void r033(int kind, struct cres *r) { /* stdlib_slot_pool_grow */
-    stdlib_slot_pool p; Error e = Error(); size_t cap;
+    stdlib_slot_pool p; error e = error(); size_t cap;
     if (stdlib_slot_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     switch (kind) {
     case K_NULL: stdlib_slot_pool_grow((stdlib_slot_pool *)0, &e); break; /* crash */
@@ -964,7 +964,7 @@ static void r033(int kind, struct cres *r) { /* stdlib_slot_pool_grow */
     stdlib_slot_pool_destroy(&p, &e);
 }
 static void r034(int kind, struct cres *r) { /* stdlib_slot_pool_alloc_ref */
-    stdlib_slot_pool p; Error e = Error(); stdlib_slot_ref ref; void *v;
+    stdlib_slot_pool p; error e = error(); stdlib_slot_ref ref; void *v;
     if (stdlib_slot_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     switch (kind) {
     case K_NULL:
@@ -987,7 +987,7 @@ static void r034(int kind, struct cres *r) { /* stdlib_slot_pool_alloc_ref */
     stdlib_slot_pool_destroy(&p, &e);
 }
 static void r035(int kind, struct cres *r) { /* stdlib_slot_ref_get */
-    stdlib_slot_pool p; Error e = Error(); stdlib_slot_ref ref, stale; void *v;
+    stdlib_slot_pool p; error e = error(); stdlib_slot_ref ref, stale; void *v;
     if (stdlib_slot_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     ex(r, stdlib_slot_pool_alloc_ref(&p, &ref, &e) == STDLIB_OK);
     switch (kind) {
@@ -1009,7 +1009,7 @@ static void r035(int kind, struct cres *r) { /* stdlib_slot_ref_get */
     stdlib_slot_pool_destroy(&p, &e);
 }
 static void r036(int kind, struct cres *r) { /* stdlib_slot_ref_free */
-    stdlib_slot_pool p; Error e = Error(); stdlib_slot_ref ref, stale;
+    stdlib_slot_pool p; error e = error(); stdlib_slot_ref ref, stale;
     if (stdlib_slot_pool_init(&p, 16u, 4u, &e) != STDLIB_OK) { r->pass = 0; return; }
     ex(r, stdlib_slot_pool_alloc_ref(&p, &ref, &e) == STDLIB_OK);
     switch (kind) {
@@ -1028,7 +1028,7 @@ static void r036(int kind, struct cres *r) { /* stdlib_slot_ref_free */
     stdlib_slot_pool_destroy(&p, &e);
 }
 static void r037(int kind, struct cres *r) { /* stdlib_slot_pool_destroy */
-    stdlib_slot_pool p; Error e = Error(); stdlib_slot_ref ref;
+    stdlib_slot_pool p; error e = error(); stdlib_slot_ref ref;
     stdlib_slot_pool_destroy((stdlib_slot_pool *)0, &e);
     ex(r, stdlib_slot_pool_init(&p, 16u, 4u, &e) == STDLIB_OK);
     if (kind != K_ZERO) {
@@ -1042,7 +1042,7 @@ static void r037(int kind, struct cres *r) { /* stdlib_slot_pool_destroy */
     }
 }
 static void r038(int kind, struct cres *r) { /* stdlib_slot_pool_scope */
-    stdlib_slot_pool p; Error e = Error();
+    stdlib_slot_pool p; error e = error();
     {
         stdlib_slot_pool_scope g = stdlib_slot_pool_scope((stdlib_slot_pool *)0);
         stdlib_slot_pool_scope_drop(&g);
@@ -1079,7 +1079,7 @@ static void r040(int kind, struct cres *r) { /* stdlib_datastack_page_size */
     ex(r, ps > 0 && (ps & (ps - 1u)) == 0);
 }
 static void r041(int kind, struct cres *r) { /* stdlib_datastack_init_vm */
-    stdlib_datastack ds; Error e = Error(); uint64_t g;
+    stdlib_datastack ds; error e = error(); uint64_t g;
     ds.base = 0;
     switch (kind) {
     case K_NULL: ex(r, stdlib_datastack_init_vm((stdlib_datastack *)0, 1u<<20u, &e) == STDLIB_FAIL); break;
@@ -1100,7 +1100,7 @@ static void r041(int kind, struct cres *r) { /* stdlib_datastack_init_vm */
     }
 }
 static void r042(int kind, struct cres *r) { /* stdlib_datastack_commit */
-    stdlib_datastack ds; Error e = Error();
+    stdlib_datastack ds; error e = error();
     ds.base = 0;
     ex(r, stdlib_datastack_commit((stdlib_datastack *)0, 16u, &e) == STDLIB_OK);
     if (stdlib_datastack_init_vm(&ds, 1u<<20u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -1119,7 +1119,7 @@ static void r042(int kind, struct cres *r) { /* stdlib_datastack_commit */
     stdlib_datastack_destroy(&ds, &e);
 }
 static void r043(int kind, struct cres *r) { /* stdlib_datastack_init */
-    stdlib_datastack ds; Error e = Error(); uint64_t g;
+    stdlib_datastack ds; error e = error(); uint64_t g;
     ds.base = 0;
     switch (kind) {
     case K_NULL: ex(r, stdlib_datastack_init((stdlib_datastack *)0, 4096u, &e) == STDLIB_FAIL); break;
@@ -1140,7 +1140,7 @@ static void r043(int kind, struct cres *r) { /* stdlib_datastack_init */
     }
 }
 static void r044(int kind, struct cres *r) { /* stdlib_datastack_destroy */
-    stdlib_datastack ds; Error e = Error(); uint64_t g;
+    stdlib_datastack ds; error e = error(); uint64_t g;
     stdlib_datastack_destroy((stdlib_datastack *)0, &e);
     ex(r, stdlib_datastack_init(&ds, 4096u, &e) == STDLIB_OK);
     g = ds.generation;
@@ -1156,7 +1156,7 @@ static void r044(int kind, struct cres *r) { /* stdlib_datastack_destroy */
     }
 }
 static void r045(int kind, struct cres *r) { /* stdlib_datastack_ensure */
-    stdlib_datastack ds; Error e = Error();
+    stdlib_datastack ds; error e = error();
     ds.base = 0;
     ex(r, stdlib_datastack_ensure((stdlib_datastack *)0, 16u, &e) == STDLIB_OK);
     if (stdlib_datastack_init_vm(&ds, 1u<<20u, &e) != STDLIB_OK) { r->pass = 0; return; }
@@ -1169,14 +1169,14 @@ static void r045(int kind, struct cres *r) { /* stdlib_datastack_ensure */
     stdlib_datastack_destroy(&ds, &e);
 }
 static void r046(int kind, struct cres *r) { /* stdlib_thread_datastack */
-    stdlib_datastack *ds; Error e = Error(); Error *ep = &e;
-    if (kind == K_NULL) ep = (Error *)0;
+    stdlib_datastack *ds; error e = error(); error *ep = &e;
+    if (kind == K_NULL) ep = (error *)0;
     ds = stdlib_thread_datastack(ep);
     ex(r, ds != 0 && ds->base != 0);
     if (ds != 0) ds->top = ds->base;
 }
 static void r047(int kind, struct cres *r) { /* stdlib_scratch_enter */
-    stdlib_datastack ds; Error e = Error(); stdlib_scratch_mark m;
+    stdlib_datastack ds; error e = error(); stdlib_scratch_mark m;
     if (stdlib_datastack_init(&ds, 4096u, &e) != STDLIB_OK) { r->pass = 0; return; }
     switch (kind) {
     case K_NULL:
@@ -1189,7 +1189,7 @@ static void r047(int kind, struct cres *r) { /* stdlib_scratch_enter */
     stdlib_datastack_destroy(&ds, &e);
 }
 static void r048(int kind, struct cres *r) { /* stdlib_scratch_leave */
-    stdlib_datastack ds; Error e = Error(); stdlib_scratch_mark m; void *p;
+    stdlib_datastack ds; error e = error(); stdlib_scratch_mark m; void *p;
     if (stdlib_datastack_init(&ds, 4096u, &e) != STDLIB_OK) { r->pass = 0; return; }
     m = stdlib_scratch_enter(&ds);
     p = stdlib_datastack_alloc(&ds, 32u, 16u, &e);
@@ -1210,7 +1210,7 @@ static void r048(int kind, struct cres *r) { /* stdlib_scratch_leave */
     stdlib_datastack_destroy(&ds, &e);
 }
 static void r049(int kind, struct cres *r) { /* stdlib_datastack_alloc */
-    stdlib_datastack ds; Error e = Error(); void *p;
+    stdlib_datastack ds; error e = error(); void *p;
     if (stdlib_datastack_init(&ds, 4096u, &e) != STDLIB_OK) { r->pass = 0; return; }
     switch (kind) {
     case K_NULL:
@@ -1247,7 +1247,7 @@ static void r049(int kind, struct cres *r) { /* stdlib_datastack_alloc */
     if (ds.base != 0) stdlib_datastack_destroy(&ds, &e);
 }
 static void r050(int kind, struct cres *r) { /* stdlib_datastack_realloc */
-    stdlib_datastack ds; Error e = Error(); void *p; void *q; void *top;
+    stdlib_datastack ds; error e = error(); void *p; void *q; void *top;
     if (stdlib_datastack_init(&ds, 4096u, &e) != STDLIB_OK) { r->pass = 0; return; }
     p = stdlib_datastack_alloc(&ds, 32u, 16u, &e);
     ex(r, p != 0);
@@ -1277,7 +1277,7 @@ static void r050(int kind, struct cres *r) { /* stdlib_datastack_realloc */
     stdlib_datastack_destroy(&ds, &e);
 }
 static void r051(int kind, struct cres *r) { /* stdlib_datastack_release */
-    stdlib_datastack ds; Error e = Error(); void *p;
+    stdlib_datastack ds; error e = error(); void *p;
     if (stdlib_datastack_init(&ds, 4096u, &e) != STDLIB_OK) { r->pass = 0; return; }
     p = stdlib_datastack_alloc(&ds, 32u, 16u, &e);
     ex(r, p != 0);
@@ -1326,7 +1326,7 @@ static void r055(int kind, struct cres *r) { /* stdlib_scratch_op_reset */
     stdlib_scratch_op_reset((void *)0);
 }
 static void r056(int kind, struct cres *r) { /* stdlib_scratch_scope */
-    stdlib_datastack ds; Error e = Error();
+    stdlib_datastack ds; error e = error();
     if (stdlib_datastack_init(&ds, 4096u, &e) != STDLIB_OK) { r->pass = 0; return; }
     {
         stdlib_scratch_scope g = stdlib_scratch_scope((stdlib_datastack *)0);
@@ -1401,7 +1401,7 @@ static void r062(int kind, struct cres *r) { /* stdlib_telemetry_snapshot */
     ex(r, 1); /* all fields are scalars; snapshot is a pure copy */
 }
 static void r063(int kind, struct cres *r) { /* stdlib_set_error_callback */
-    Error e = Error();
+    error e = error();
     g_cb_calls = 0; g_cb_cat = -1;
     if (kind == K_NULL) {
         stdlib_set_error_callback((stdlib_error_callback)0);
@@ -1669,7 +1669,7 @@ static void r087(int kind, struct cres *r) { /* stdlib_release */
     stdlib_release(p); ex(r, stdlib_alloc_size(p) == 0);
 }
 static void r088(int kind, struct cres *r) { /* error_reset */
-    Error e = Error();
+    error e = error();
     error_reset((void *)0);
     error_fail_cat(&e, STDLIB_CATEGORY_MEMORY, CPLUS_EXIT_RESOURCE, "x");
     ex(r, e.failed_now() == 1);
@@ -1678,7 +1678,7 @@ static void r088(int kind, struct cres *r) { /* error_reset */
     (void)kind;
 }
 static void r089(int kind, struct cres *r) { /* error_fail */
-    Error e = Error();
+    error e = error();
     error_fail((void *)0, CPLUS_EXIT_UNSUPPORTED, "x"); /* no crash */
     error_fail(&e, (kind == K_ZERO) ? CPLUS_EXIT_OK :
                (kind == K_ALIGN) ? CPLUS_EXIT_RESOURCE : CPLUS_EXIT_BOUNDS, "msg");
@@ -1687,7 +1687,7 @@ static void r089(int kind, struct cres *r) { /* error_fail */
     else if (kind != K_ZERO) ex(r, e.category() == STDLIB_CATEGORY_BOUNDS);
 }
 static void r090(int kind, struct cres *r) { /* error_fail_cat */
-    Error e = Error(); char longmsg[600]; int i;
+    error e = error(); char longmsg[600]; int i;
     error_fail_cat((void *)0, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED, "x");
     for (i = 0; i < 599; i++) longmsg[i] = 'z';
     longmsg[599] = '\0';
@@ -1701,7 +1701,7 @@ static void r090(int kind, struct cres *r) { /* error_fail_cat */
     }
 }
 static void r091(int kind, struct cres *r) { /* error class */
-    Error e = Error();
+    error e = error();
     ex(r, e.ok() == 1 && e.failed_now() == 0 && e.code() == (int)CPLUS_EXIT_OK &&
           e.category() == STDLIB_CATEGORY_OK && e.what()[0] == '\0');
     if (kind == K_NULL) { e.clear(); ex(r, e.ok() == 1); return; }

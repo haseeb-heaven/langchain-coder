@@ -56,7 +56,7 @@ static int hf_switch_stdin(const char *name) {
 
 /* Open <base>/<name> through file.hp and read raw bytes into dst. */
 static long hf_load(const char *name, char *dst, size_t cap) {
-    Error load_err = Error();
+    error load_err = error();
     int path_len;
     long before_pos;
     long after_pos;
@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
     /* ---- NULL / invalid length (no stream access needed) --------------- */
     {
         char probe_buf[16];
-        Error null_err = Error();
+        error null_err = error();
         hf_check("io_token_null_buf", stdlib_io_token(NULL, 10) == 1);
         hf_check("io_token_zero_size", stdlib_io_token(probe_buf, 0) == 1);
         hf_check("io_read_line_null", read_line(NULL, 10, &null_err) ==
@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
     /* ---- signed overflow, negative values, non-finite floats ----------- */
     {
         int int_value = 0;
-        Error num_err = Error();
+        error num_err = error();
         int switched = hf_switch_stdin("io_overflow_int.txt");
         int rc = switched ? read_int(&int_value, &num_err) : STDLIB_FAIL;
         hf_check("io_int_overflow", switched == 1 && rc == STDLIB_FAIL &&
@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
     }
     {
         int neg_value = 0;
-        Error neg_err = Error();
+        error neg_err = error();
         int switched = hf_switch_stdin("io_negative_int.txt");
         int rc = switched ? read_int(&neg_value, &neg_err) : STDLIB_FAIL;
         hf_check("io_int_negative_int_min",
@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
     }
     {
         long long_value = 0;
-        Error long_err = Error();
+        error long_err = error();
         int switched = hf_switch_stdin("io_overflow_long.txt");
         int rc = switched ? read_long(&long_value, &long_err) : STDLIB_FAIL;
         hf_check("io_long_overflow", switched == 1 && rc == STDLIB_FAIL &&
@@ -164,7 +164,7 @@ int main(int argc, char **argv) {
     }
     {
         float float_value = 0.0f;
-        Error float_err = Error();
+        error float_err = error();
         int switched = hf_switch_stdin("io_float_overflow.txt");
         int rc = switched ? read_float(&float_value, &float_err) : STDLIB_FAIL;
         hf_check("io_float_overflow", switched == 1 && rc == STDLIB_FAIL &&
@@ -172,7 +172,7 @@ int main(int argc, char **argv) {
     }
     {
         float nan_value = 0.0f;
-        Error nan_err = Error();
+        error nan_err = error();
         int switched = hf_switch_stdin("io_float_nan.txt");
         int rc = switched ? read_float(&nan_value, &nan_err) : STDLIB_FAIL;
         hf_check("io_float_nan_rejected", switched == 1 && rc == STDLIB_FAIL &&
@@ -180,7 +180,7 @@ int main(int argc, char **argv) {
     }
     {
         double inf_value = 0.0;
-        Error inf_err = Error();
+        error inf_err = error();
         int switched = hf_switch_stdin("io_double_inf.txt");
         int rc = switched ? read_double(&inf_value, &inf_err) : STDLIB_FAIL;
         hf_check("io_double_inf_rejected", switched == 1 && rc == STDLIB_FAIL &&
@@ -188,7 +188,7 @@ int main(int argc, char **argv) {
     }
     {
         int bad_value = 0;
-        Error bad_err = Error();
+        error bad_err = error();
         int switched = hf_switch_stdin("io_not_integer.txt");
         int rc = switched ? read_int(&bad_value, &bad_err) : STDLIB_FAIL;
         hf_check("io_not_integer", switched == 1 && rc == STDLIB_FAIL &&
@@ -205,7 +205,7 @@ int main(int argc, char **argv) {
     }
     {
         char line_buf[16];
-        Error line_err = Error();
+        error line_err = error();
         int switched = hf_switch_stdin("io_long_line.txt");
         int rc = switched ? read_line(line_buf, sizeof(line_buf), &line_err) : STDLIB_FAIL;
         hf_check("io_read_line_truncated", switched == 1 && rc == STDLIB_FAIL &&
@@ -214,7 +214,7 @@ int main(int argc, char **argv) {
     }
     {
         char line_buf[16];
-        Error line_err = Error();
+        error line_err = error();
         int switched = hf_switch_stdin("io_unterminated.txt");
         int rc = switched ? read_line(line_buf, sizeof(line_buf), &line_err) : STDLIB_FAIL;
         hf_check("io_read_line_unterminated", switched == 1 && rc == STDLIB_OK &&
@@ -222,7 +222,7 @@ int main(int argc, char **argv) {
     }
     {
         char line_buf[16];
-        Error line_err = Error();
+        error line_err = error();
         int switched = hf_switch_stdin("io_repeated_crlf.txt");
         int rc = switched ? read_line(line_buf, sizeof(line_buf), &line_err) : STDLIB_FAIL;
         hf_check("io_read_line_repeated_crlf",
@@ -245,7 +245,7 @@ int main(int argc, char **argv) {
                                 hf_base_path, "file_binary_nul.bin");
         if (path_len > 0 && (size_t)path_len < sizeof(bin_path)) {
             char read_buf[32];
-            Error file_err = Error();
+            error file_err = error();
             file bin_file = file(bin_path, "rb");
             hf_check("file_open_fixture", bin_file.is_open() == 1);
             hf_check("file_read_null_buf",
@@ -282,7 +282,7 @@ int main(int argc, char **argv) {
         }
     }
     {
-        Error borrow_err = Error();
+        error borrow_err = error();
         file borrowed = file_borrow(NULL);
         char borrow_buf[8];
         hf_check("file_borrow_null_not_open", borrowed.is_open() == 0);
@@ -291,8 +291,8 @@ int main(int argc, char **argv) {
                  STDLIB_FAIL);
     }
     {
-        Error empty_err = Error();
-        Error missing_err = Error();
+        error empty_err = error();
+        error missing_err = error();
         file empty_file = file("", "rb");
         file missing_file = file("/definitely/no/such/dir/file", "rb");
         (void)empty_err;
@@ -301,7 +301,7 @@ int main(int argc, char **argv) {
         hf_check("file_missing_path_not_open", missing_file.is_open() == 0);
     }
     {
-        Error temp_err = Error();
+        error temp_err = error();
         file temp_file = file_temp(&temp_err);
         char temp_buf[8];
         hf_check("file_temp_open", temp_file.is_open() == 1);

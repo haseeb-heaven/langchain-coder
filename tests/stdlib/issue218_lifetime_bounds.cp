@@ -19,7 +19,7 @@ static void check(int cond) {
 }
 
 int main(void) {
-    Error e = Error();
+    error e = error();
     stdlib_arena a;
     stdlib_datastack ds;
     unsigned long long t1 = 0u;

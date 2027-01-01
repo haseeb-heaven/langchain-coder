@@ -74,7 +74,7 @@ static void report(int fd, int id, const char *api, const char *result,
 
 /* ---------------- HTTP: overflow error propagation (primary regression) -- */
 static void case_http(int id, int fd, int size) {
-    Error e = Error();
+    error e = error();
     http_client hc = http_client(&e);
     char url[128];
     char *buf = g_guard + GUARD;
@@ -104,7 +104,7 @@ static void case_http(int id, int fd, int size) {
 
 /* ---------------- filesystem: defined edge behaviour ---------------------- */
 static void case_fs(int id, int fd, int mode) {
-    Error e = Error();
+    error e = error();
     char *path = g_guard + GUARD;
     int ok = 1, sent, upto;
     long long sz;
@@ -173,7 +173,7 @@ static void case_fs(int id, int fd, int mode) {
 
 /* ---------------- network: socketpair, borrowed handles, disconnect ------ */
 static void case_net(int id, int fd, int mode) {
-    Error e = Error();
+    error e = error();
     int sp[2];
     int rc, ok = 1, sent;
     char *buf = g_guard + GUARD;

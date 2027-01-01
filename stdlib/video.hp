@@ -13,7 +13,7 @@
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
-#include <libavutil/Error.h>
+#include <libavutil/error.h>
 #include <libavutil/imgutils.h>
 #include "cplus/cplus.h"
 #include "stdlib/error.hp"
@@ -28,7 +28,7 @@ static inline void video_error_text(int status, char *buf, size_t size) {
 class frame {
     AVFrame *native_frame;
 
-    frame(Error *err) {
+    frame(error *err) {
         error_reset(err);
         this->native_frame = av_frame_alloc();
         if (this->native_frame == NULL)
@@ -86,7 +86,7 @@ class decoder {
     int initialized;
 
     /* Takes the native container: a constructor must not use `->`. */
-    decoder(AVFormatContext *owner_format, int stream, Error *err) {
+    decoder(AVFormatContext *owner_format, int stream, error *err) {
         do {
             const AVCodec *found;
             const AVCodecParameters *params;
@@ -148,7 +148,7 @@ class decoder {
     }
 
     /* 0 decoded, 1 end of stream, -1 with err set. */
-    int next_frame(frame *out, Error *err) {
+    int next_frame(frame *out, error *err) {
         error_reset(err);
         if (!this->valid() || out == NULL || out->native_frame == NULL) {
             error_fail(err, CPLUS_EXIT_UNSUPPORTED, "decoder::next_frame: invalid argument");
@@ -210,7 +210,7 @@ class media {
     int video_stream;
     int initialized;
 
-    media(const char *path, Error *err) {
+    media(const char *path, error *err) {
         do {
             char why[256];
             int rc;
@@ -283,7 +283,7 @@ class media {
     }
 
     /* Opens a decoder for the best video stream. */
-    decoder open_decoder(Error *err) {
+    decoder open_decoder(error *err) {
         decoder opened = decoder(this->format, this->video_stream, err);
         return opened;
     }

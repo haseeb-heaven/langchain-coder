@@ -12,7 +12,7 @@ static const char * CPLUS_NULLABLE g_null_cstr = (const char * CPLUS_NULLABLE)0;
  * jk_reuse_stack overwrites that same stack region. A builder that kept the
  * raw pointers would serialise filler bytes (or fail outright); a builder
  * that duplicates keys emits the originals regardless of the dead frame. */
-static void jk_add_transients(json_builder *builder, Error *err) {
+static void jk_add_transients(json_builder *builder, error *err) {
     char key[32];
     int i;
     for (i = 0; i < 32; i++)
@@ -35,7 +35,7 @@ static void jk_reuse_stack(void) {
 }
 
 int main(void) {
-    Error err = Error();
+    error err = error();
     const char *text =
         "{\"name\":\"cplus\",\"stars\":5,\"ratio\":1.5,\"ok\":true,"
         "\"tags\":[\"a\",\"b\",\"c\"]}";

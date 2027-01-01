@@ -436,80 +436,6 @@ private:
     return ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
   }
 
-  /// A record-typed lvalue addressed as a base variable plus a member path
-  /// (`a` -> prefix "", `o.in` -> prefix "in").
-  struct RecordSource {
-    const VarDecl *base = nullptr;
-    std::string prefix;
-  };
-
-  static bool recordSourceOf(const Expr *e, RecordSource &out) {
-    if (!e)
-      return false;
-    FieldKey key;
-    if (fieldKeyOf(e, key)) {
-      out.base = key.first;
-      out.prefix = key.second;
-      return true;
-    }
-    if (const VarDecl *vd = varDeclOf(e)) {
-      out.base = vd;
-      out.prefix.clear();
-      return true;
-    }
-    return false;
-  }
-
-  /// Model a struct/union value copy (`struct S b = a;`, `b = a;`) as field
-  /// aliases: every tracked pointer field of the source becomes the matching
-  /// field of the destination sharing the same provenance root, so a release
-  /// through either copy invalidates both (#883).
-  void copyRecordAliases(const VarDecl *dstBase, const std::string &dstPrefix,
-                         const Expr *srcExpr) {
-    RecordSource src;
-    if (!dstBase || !recordSourceOf(srcExpr, src))
-      return;
-    if (dstBase == src.base && dstPrefix == src.prefix)
-      return;
-    auto matchesPrefix = [](const std::string &path, const std::string &pre) {
-      return pre.empty() || path == pre ||
-             path.compare(0, pre.size() + 1, pre + ".") == 0;
-    };
-    // The copy overwrites the destination record wholesale.
-    for (auto it = fieldRoot_.begin(); it != fieldRoot_.end();) {
-      if (it->first.first == dstBase &&
-          matchesPrefix(it->first.second, dstPrefix))
-        it = fieldRoot_.erase(it);
-      else
-        ++it;
-    }
-    std::vector<std::pair<FieldKey, int>> copied;
-    for (const auto &kv : fieldRoot_) {
-      if (kv.first.first != src.base)
-        continue;
-      const std::string &path = kv.first.second;
-      std::string suffix;
-      if (src.prefix.empty())
-        suffix = path;
-      else if (path == src.prefix)
-        suffix.clear();
-      else if (path.compare(0, src.prefix.size() + 1, src.prefix + ".") == 0)
-        suffix = path.substr(src.prefix.size() + 1);
-      else
-        continue;
-      std::string newPath = dstPrefix;
-      if (!suffix.empty()) {
-        if (!newPath.empty())
-          newPath += ".";
-        newPath += suffix;
-      }
-      if (!newPath.empty())
-        copied.push_back({{dstBase, newPath}, kv.second});
-    }
-    for (const auto &kv : copied)
-      fieldRoot_[kv.first] = kv.second;
-  }
-
   static std::string varNameOf(const Expr *e) {
     const VarDecl *vd = varDeclOf(e);
     return vd ? vd->getNameAsString() : std::string();
@@ -906,9 +832,7 @@ private:
           vd = derefTargetVar(lhs);
         if (vd) {
           const std::string ln = vd->getNameAsString();
-          if (vd->getType()->isRecordType()) {
-            copyRecordAliases(vd, std::string(), bo->getRHS());
-          } else if (vd->getType()->isPointerType()) {
+          if (vd->getType()->isPointerType()) {
             const bool nullRhs = isNullPointerExpr(bo->getRHS());
             auto oit = varRoot_.find(vd);
             if (oit != varRoot_.end()) {
@@ -957,10 +881,6 @@ private:
               intRoot_.erase(vd);
           }
         } else {
-          RecordSource dst;
-          if (lhs->getType()->isRecordType() &&
-              recordSourceOf(lhs, dst))
-            copyRecordAliases(dst.base, dst.prefix, bo->getRHS());
           FieldKey key;
           if (lhs->getType()->isPointerType() && fieldKeyOf(lhs, key)) {
             if (nr != 0)
@@ -1079,11 +999,8 @@ private:
         intRoot_[vd] = r;
       return;
     }
-    if (vd->getInit()) {
+    if (vd->getInit())
       evalExpr(vd->getInit(), true);
-      if (vd->getType()->isRecordType())
-        copyRecordAliases(vd, std::string(), vd->getInit());
-    }
   }
 
   void handleReturn(const ReturnStmt *ret) {

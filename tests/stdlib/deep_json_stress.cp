@@ -61,7 +61,7 @@ static void walk(json_view v, int depth, int *count, int *maxdepth) {
 
 /* Parse one document, bound-walk it, serialize twice, reparse and compare. */
 static void process_line(const char *text, int line_no) {
-    Error err = Error();
+    error err = error();
     json doc;
     json_view root;
     char *dump_a;
@@ -114,7 +114,7 @@ static void process_line(const char *text, int line_no) {
 int main(void) {
     char line[JSON_LINE_CAP];
     int line_no = 0;
-    Error err = Error();
+    error err = error();
     json doc;
     json_view root;
     json_view v;

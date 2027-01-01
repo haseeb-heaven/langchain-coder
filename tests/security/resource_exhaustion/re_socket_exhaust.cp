@@ -100,7 +100,7 @@ static void re_se_exhaust_child(void) {
 }
 
 static void re_se_loopback_child(void) {
-    Error re_se_err = Error();
+    error re_se_err = error();
     listener re_se_server = listener(0);
     struct sockaddr_in re_se_addr;
     struct pollfd re_se_poll;

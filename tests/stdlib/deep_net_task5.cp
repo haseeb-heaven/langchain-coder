@@ -133,7 +133,7 @@ static int t5_wait_child(pid_t pid, int *status) {
 }
 
 int main(void) {
-    Error t5_err = Error();
+    error t5_err = error();
     int t5_fd_baseline = t5_fd_count();
     int t5_status = 0;
 
@@ -341,7 +341,7 @@ int main(void) {
             if (t5_ei_kid == 0) {
                 char t5_ei_go = 'R';
                 char t5_ei_buf[16];
-                Error t5_ei_child_err = Error();
+                error t5_ei_child_err = error();
                 int t5_ei_n;
                 int t5_ei_sig;
                 int t5_ei_failed;
