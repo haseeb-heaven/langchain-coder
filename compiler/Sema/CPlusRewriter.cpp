@@ -8410,6 +8410,8 @@ struct NonnullSite {
   size_t baseBegin = 0; ///< first byte of the pointer expression's spelling
   size_t baseEnd = 0;   ///< one past its last byte
   std::string expr;     ///< spelling used in the runtime diagnostic
+  bool nonnull = true;  ///< wrap in CPLUS_NONNULL (NULL dereference check)
+  bool managed = false; ///< wrap in CPLUS_LIVE (managed allocation check)
 };
 
 static bool isDeclTypeTok(const std::string &s) {
@@ -9122,6 +9124,134 @@ collectNonnullDerefSites(const std::string &source,
         }
       }
       tryAdd(si - 1);
+      continue;
+    }
+  }
+  return sites;
+}
+
+/// Dereference sites of the managed pointers the C+ rewriter proved are
+/// backed by an allocation (`managedPointerNames()`).  Kept separate from the
+/// NULL-dereference site list on purpose: the NULL guard skips bases followed
+/// by `)` (to stay clear of `(*p)` forms and call arguments), which is exactly
+/// where a freed read hides in `printf("%d", *q)`.  The liveness guard has no
+/// such restriction — the base is a bare identifier and the macro returns the
+/// pointer value unchanged, so `*p`, `p->f` and `p[i]` keep their semantics.
+static std::vector<NonnullSite>
+collectManagedDerefSites(const std::string &source) {
+  std::vector<NonnullSite> sites;
+  const std::set<std::string> &names = managedPointerNames();
+  if (names.empty())
+    return sites;
+  const std::set<std::string> &always = callDerivedPointerNames();
+  const std::vector<Token> toks = lexCPlus(source);
+  std::vector<size_t> sig;
+  for (size_t i = 0; i < toks.size(); ++i)
+    if (!isTriviaTok(toks[i]) && toks[i].kind != TokKind::EndOfFile)
+      sig.push_back(i);
+  // A locally allocated pointer is provably live until a release-family call
+  // it names; only a dereference after that call is guarded, so an ordinary
+  // allocate-use-free loop pays nothing.  A value whose liveness crossed a
+  // call/table boundary is guarded unconditionally.
+  std::map<std::string, size_t> releasedAt;
+  static const std::set<std::string> kReleases = {
+      "cplus_release", "stdlib_release", "cplus_stl_release",
+      "cplus_free_registered", "cplus_realloc", "stdlib_realloc", "free",
+      "realloc"};
+  for (size_t si = 0; si < sig.size(); ++si) {
+    const Token &t = toks[sig[si]];
+    if (t.kind != TokKind::Identifier || !kReleases.count(t.text))
+      continue;
+    if (si + 1 >= sig.size() || !(toks[sig[si + 1]].kind == TokKind::Punct &&
+                                  toks[sig[si + 1]].text == "("))
+      continue;
+    int depth = 0;
+    size_t close = kNPos;
+    for (size_t k = si + 1; k < sig.size(); ++k) {
+      if (toks[sig[k]].kind != TokKind::Punct)
+        continue;
+      if (toks[sig[k]].text == "(")
+        ++depth;
+      else if (toks[sig[k]].text == ")" && --depth == 0) {
+        close = k;
+        break;
+      }
+    }
+    if (close == kNPos)
+      continue;
+    for (size_t k = si + 2; k < close; ++k) {
+      const Token &a = toks[sig[k]];
+      if (a.kind != TokKind::Identifier || !names.count(a.text))
+        continue;
+      auto it = releasedAt.find(a.text);
+      if (it == releasedAt.end() || t.offset < it->second)
+        releasedAt[a.text] = t.offset;
+    }
+  }
+  std::set<size_t> seen;
+  auto add = [&](size_t baseSi) {
+    const Token &b = toks[sig[baseSi]];
+    if (b.kind != TokKind::Identifier || !names.count(b.text))
+      return;
+    if (!always.count(b.text)) {
+      auto it = releasedAt.find(b.text);
+      if (it == releasedAt.end() || b.offset <= it->second)
+        return;
+    }
+    if (!seen.insert(b.offset).second)
+      return;
+    sites.push_back(NonnullSite{b.offset, endOfToken(b), b.text, false, true});
+  };
+  for (size_t si = 0; si < sig.size(); ++si) {
+    const Token &t = toks[sig[si]];
+    if (t.kind != TokKind::Punct)
+      continue;
+    if (t.text == "->") {
+      if (si == 0)
+        continue;
+      const Token &base = toks[sig[si - 1]];
+      if (base.kind != TokKind::Identifier)
+        continue;
+      if (si >= 2) {
+        const std::string &bt = toks[sig[si - 2]].text;
+        if (bt == "." || bt == "->" || isDeclTypeTok(bt))
+          continue; // struct field / declarator, not a standalone pointer
+      }
+      add(si - 1);
+      continue;
+    }
+    if (t.text == "*") {
+      if (si == 0 || si + 1 >= sig.size())
+        continue;
+      const Token &prev = toks[sig[si - 1]];
+      // `int *p;` is a declaration; `a * b` is multiplication.  `canEndFactor`
+      // also treats unary operators (return, sizeof, ...) as non-factors.
+      if (canEndFactor(prev) || isDeclTypeTok(prev.text) ||
+          prev.text == "sizeof" || prev.text == "&")
+        continue;
+      const Token &base = toks[sig[si + 1]];
+      if (base.kind != TokKind::Identifier)
+        continue; // parenthesised / nested derefs stay untouched
+      add(si + 1);
+      continue;
+    }
+    if (t.text == "[") {
+      if (si == 0 || si + 1 >= sig.size())
+        continue;
+      if (toks[sig[si + 1]].kind == TokKind::Punct &&
+          toks[sig[si + 1]].text == "]")
+        continue; // empty subscript: declaration / incomplete type
+      const Token &base = toks[sig[si - 1]];
+      if (base.kind != TokKind::Identifier)
+        continue;
+      if (si >= 2) {
+        const Token &before = toks[sig[si - 2]];
+        const std::string &bt = before.text;
+        if (isDeclTypeTok(bt) || bt == "typedef" || bt == "*" || bt == "." ||
+            bt == "->")
+          continue; // declarator or struct field, not a pointer variable
+      }
+      add(si - 1);
       continue;
     }
   }
@@ -13375,6 +13505,11 @@ std::string instrumentDynamicArrayBounds(
   // remain untouched.
   const std::vector<NonnullSite> nonnullSites =
       collectNonnullDerefSites(source, arrayLengths);
+  // Dereferences of managed pointers get the CPLUS_LIVE guard (see
+  // collectManagedDerefSites): a freed object traps instead of reading stale
+  // data through a side-table alias.
+  const std::vector<NonnullSite> managedSites =
+      collectManagedDerefSites(source);
   // Safe-mode C99 VLA lowering (see rationale above).  This runs here, and
   // only here, because the driver calls this function exclusively in Safe
   // mode; LEGACY byte preservation therefore remains exact.
@@ -13392,8 +13527,8 @@ std::string instrumentDynamicArrayBounds(
   const bool haveVlaTypedef = !vlaTdSites.empty();
   if (arrayLengths.empty() && arith.empty() && bounds.empty() &&
       checkedPointerSites().empty() && checkedAllocSites().empty() &&
-      checkedFreeSites().empty() && nonnullSites.empty() && !needZeroDecl &&
-      !haveVla && !haveVlaTypedef)
+      checkedFreeSites().empty() && nonnullSites.empty() &&
+      managedSites.empty() && !needZeroDecl && !haveVla && !haveVlaTypedef)
     return source;
 
   // Enum initializers must be integer constant expressions.  A checked helper
@@ -13435,6 +13570,7 @@ std::string instrumentDynamicArrayBounds(
   bool haveBounds = false;
   bool havePtrFormation = false;
   bool haveNonnull = false;
+  bool haveLive = false;
   bool haveRuntimeRegistry = false;
   bool haveFloatToInt = false;
   bool haveSizeMul = false;
@@ -14266,9 +14402,30 @@ std::string instrumentDynamicArrayBounds(
       }
     }
     const size_t span = site.baseEnd - site.baseBegin;
-    insertions.push_back({site.baseBegin, span, 0, "CPLUS_NONNULL(", 0});
+    if (site.managed) {
+      insertions.push_back({site.baseBegin, span, 0, "CPLUS_LIVE(", 0});
+      haveLive = true;
+    }
+    if (site.nonnull) {
+      insertions.push_back({site.baseBegin, span, 0, "CPLUS_NONNULL(", 0});
+      haveNonnull = true;
+    }
+    if (site.nonnull)
+      insertions.push_back({site.baseEnd, span, 2, ")", 0});
+    if (site.managed)
+      insertions.push_back({site.baseEnd, span, 2, ")", 0});
+  }
+
+  // Liveness guard for a dereference of a managed pointer (global-table read,
+  // getter result, slice::raw_data() result, pool slot, direct allocation).
+  // The macro returns the pointer value unchanged, so the access form
+  // (`*p`, `p->f`, `p[i]`) is preserved; the runtime only traps on an address
+  // that was released and not taken over by a fresh allocation.
+  for (const NonnullSite &site : managedSites) {
+    const size_t span = site.baseEnd - site.baseBegin;
+    insertions.push_back({site.baseBegin, span, 0, "CPLUS_LIVE(", 0});
     insertions.push_back({site.baseEnd, span, 2, ")", 0});
-    haveNonnull = true;
+    haveLive = true;
   }
 
   // VLA lowering edits are already in final lowered-C coordinates; merge them
@@ -14469,6 +14626,21 @@ std::string instrumentDynamicArrayBounds(
                "  CPLUS_PTR_CHECK(B, I, C, N, T, D)\n"
                "#define CPLUS_PTR_CHECK_ASSIGN(B, I, C, N, T, D) \\\n"
                "  ((B) = CPLUS_PTR_CHECK(B, I, C, N, T, D))\n"
+               "#endif\n";
+  if (haveLive)
+    // Liveness guard for a dereference of a managed pointer: the runtime only
+    // traps when the address was released (and not taken over by a fresh
+    // allocation), so untracked pointers pass through.  The pointer value is
+    // returned unchanged so `*p`, `p->f` and `p[i]` keep their semantics.
+    prelude += "extern void cplus_check_deref(const void *);\n"
+               "#if defined(__GNUC__) || defined(__clang__)\n"
+               "#define CPLUS_LIVE(P) ({ __typeof__(1 ? (P) : (P)) __cplus_lv_p = "
+               "(P); \\\n"
+               "  cplus_check_deref((const void *)__cplus_lv_p); \\\n"
+               "  __cplus_lv_p; })\n"
+               "#else\n"
+               "#define CPLUS_LIVE(P) \\\n"
+               "  (cplus_check_deref((const void *)(P)), (P))\n"
                "#endif\n";
   if (haveNonnull)
     // The signature must match runtime/include/cplus/cplus.h exactly.  Bind
