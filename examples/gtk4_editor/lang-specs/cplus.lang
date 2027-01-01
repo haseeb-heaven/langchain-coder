@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- GtkSourceView 5 (language definition format 2.0) definition for C+.
+     Keywords and literals follow compiler/Sema/CPlusLexer.cpp and
+     compiler/LangFeatures.h; the style ids mirror editors/textmate and
+     editors/nvim so the highlighting stays consistent with the other editors.
+     Install: copy into a directory placed on GtkSourceLanguageManager's
+     search path (examples/gtk4_editor does this at startup). -->
+<language id="cplus" name="C+" version="2.0" section="Sources">
+  <metadata>
+    <property name="mimetypes">text/x-cplus;text/x-cplus-src;text/x-cp</property>
+    <property name="globs">*.cp;*.hp</property>
+    <property name="line-comment-start">//</property>
+    <property name="block-comment-start">/*</property>
+    <property name="block-comment-end">*/</property>
+    <property name="suggested-suffix">.cp</property>
+  </metadata>
+  <styles>
+    <style id="comment" name="Comment" map-to="def:comment"/>
+    <style id="string" name="String" map-to="def:string"/>
+    <style id="char" name="Character" map-to="def:character"/>
+    <style id="escaped-character" name="Escaped Character" map-to="def:special-char"/>
+    <style id="keyword" name="Keyword" map-to="def:keyword"/>
+    <style id="type" name="Data Type" map-to="def:type"/>
+    <style id="constant" name="Constant" map-to="def:constant"/>
+    <style id="boolean" name="Boolean" map-to="def:boolean"/>
+    <style id="nullptr" name="Null Pointer" map-to="def:special-constant"/>
+    <style id="preprocessor" name="Preprocessor" map-to="def:preprocessor"/>
+    <style id="included-file" name="Included File" map-to="def:string"/>
+    <style id="function" name="Function" map-to="def:function"/>
+    <style id="builtin" name="Runtime Builtin" map-to="def:builtin"/>
+    <style id="error" name="Error" map-to="def:error"/>
+  </styles>
+  <definitions>
+    <define-regex id="escaped-character" extended="true">\\([\\\"\'nrbtfav?]|[0-7]{1,3}|x[0-9A-Fa-f]+)</define-regex>
+    <define-regex id="integer-suffix">(?:ll?|LL?)[uU]|[uU]?(?:ll?|LL?)|[uU]?</define-regex>
+
+    <context id="comments">
+      <include>
+        <context ref="def:c-like-comment" style-ref="comment"/>
+        <context ref="def:c-like-comment-multiline" style-ref="comment"/>
+        <context ref="def:c-like-close-comment-outside-comment" style-ref="error"/>
+      </include>
+    </context>
+
+    <context id="string" style-ref="string" end-at-line-end="true" class="string" class-disabled="no-spell-check">
+      <start>(L|u8|u|U)?"</start>
+      <end>"</end>
+      <include>
+        <context id="escaped-character" style-ref="escaped-character"><match>\%{escaped-character}</match></context>
+        <context ref="def:line-continue"/>
+      </include>
+    </context>
+
+    <context id="char" style-ref="char" class="string">
+      <match>(L|u8|u|U)?'((\%{escaped-character})|[^'\\])'</match>
+    </context>
+
+    <context id="preprocessor" end-at-line-end="true" style-ref="preprocessor">
+      <start>^\s*#[ \t]*[a-zA-Z_][a-zA-Z0-9_]*</start>
+      <include>
+        <context id="included-file" style-ref="included-file" class="path"><match>&lt;[^&gt;\n]*&gt;</match></context>
+        <context ref="string"/>
+        <context ref="comments:*"/>
+      </include>
+    </context>
+
+    <context id="float" style-ref="constant">
+      <match extended="true">(?&lt;![A-Za-z0-9_])((\d+\.\d*|\.\d+)([eE][+-]?\d+)?|[0-9]+[eE][+-]?\d+)[fFlL]?</match>
+    </context>
+
+    <context id="number" style-ref="constant">
+      <match extended="true">(?&lt;![A-Za-z0-9_])((0[xX][0-9A-Fa-f]+)|(0[bB][01]+)|(0[0-7]+)|([1-9][0-9]*))\%{integer-suffix}</match>
+    </context>
+
+    <context id="control-keywords" style-ref="keyword">
+      <keyword>if</keyword>
+      <keyword>else</keyword>
+      <keyword>for</keyword>
+      <keyword>while</keyword>
+      <keyword>do</keyword>
+      <keyword>switch</keyword>
+      <keyword>case</keyword>
+      <keyword>default</keyword>
+      <keyword>break</keyword>
+      <keyword>continue</keyword>
+      <keyword>goto</keyword>
+      <keyword>return</keyword>
+      <keyword>defer</keyword>
+      <keyword>try</keyword>
+      <keyword>catch</keyword>
+      <keyword>throw</keyword>
+    </context>
+
+    <context id="declaration-keywords" style-ref="keyword">
+      <keyword>class</keyword>
+      <keyword>struct</keyword>
+      <keyword>union</keyword>
+      <keyword>enum</keyword>
+      <keyword>typedef</keyword>
+      <keyword>template</keyword>
+      <keyword>typename</keyword>
+      <keyword>resource</keyword>
+      <keyword>public</keyword>
+      <keyword>private</keyword>
+      <keyword>protected</keyword>
+      <keyword>virtual</keyword>
+      <keyword>operator</keyword>
+    </context>
+
+    <context id="storage-keywords" style-ref="keyword">
+      <keyword>auto</keyword>
+      <keyword>const</keyword>
+      <keyword>constexpr</keyword>
+      <keyword>volatile</keyword>
+      <keyword>restrict</keyword>
+      <keyword>static</keyword>
+      <keyword>extern</keyword>
+      <keyword>register</keyword>
+      <keyword>inline</keyword>
+      <keyword>thread_local</keyword>
+      <keyword>noreturn</keyword>
+      <keyword>_Atomic</keyword>
+      <keyword>_Thread_local</keyword>
+      <keyword>_Noreturn</keyword>
+      <keyword>owned</keyword>
+      <keyword>managed</keyword>
+      <keyword>move</keyword>
+      <keyword>borrow</keyword>
+      <keyword>self</keyword>
+      <keyword>this</keyword>
+    </context>
+
+    <context id="operator-keywords" style-ref="keyword">
+      <keyword>sizeof</keyword>
+      <keyword>alignof</keyword>
+      <keyword>_Alignof</keyword>
+      <keyword>alignas</keyword>
+      <keyword>_Generic</keyword>
+      <keyword>_Static_assert</keyword>
+      <keyword>offsetof</keyword>
+      <keyword>asm</keyword>
+    </context>
+
+    <context id="scalar-types" style-ref="type">
+      <keyword>void</keyword>
+      <keyword>char</keyword>
+      <keyword>short</keyword>
+      <keyword>int</keyword>
+      <keyword>long</keyword>
+      <keyword>float</keyword>
+      <keyword>double</keyword>
+      <keyword>signed</keyword>
+      <keyword>unsigned</keyword>
+      <keyword>_Bool</keyword>
+      <keyword>bool</keyword>
+      <keyword>_Complex</keyword>
+      <keyword>_Imaginary</keyword>
+      <keyword>_BitInt</keyword>
+      <keyword>size_t</keyword>
+      <keyword>ssize_t</keyword>
+      <keyword>ptrdiff_t</keyword>
+      <keyword>intptr_t</keyword>
+      <keyword>uintptr_t</keyword>
+      <keyword>max_align_t</keyword>
+      <keyword>va_list</keyword>
+      <keyword>Error</keyword>
+    </context>
+
+    <context id="boolean" style-ref="boolean">
+      <keyword>true</keyword>
+      <keyword>false</keyword>
+    </context>
+
+    <context id="nullptr" style-ref="nullptr">
+      <keyword>nullptr</keyword>
+      <keyword>NULL</keyword>
+    </context>
+
+    <context id="runtime-builtins" style-ref="builtin">
+      <keyword>cplus_new</keyword>
+      <keyword>cplus_new_array</keyword>
+      <keyword>cplus_alloc</keyword>
+      <keyword>cplus_alloc_array</keyword>
+      <keyword>cplus_zalloc</keyword>
+      <keyword>cplus_realloc</keyword>
+      <keyword>cplus_release</keyword>
+      <keyword>cplus_move</keyword>
+      <keyword>cplus_borrow</keyword>
+      <keyword>cplus_dealloc</keyword>
+      <keyword>cplus_trusted</keyword>
+      <keyword>cplus_no_cleanup</keyword>
+    </context>
+
+    <context id="type-name" style-ref="type">
+      <match extended="true">(?&lt;![A-Za-z0-9_])(?:class|struct|union|enum|resource)[ \t]+[A-Za-z_][A-Za-z0-9_]*</match>
+    </context>
+
+    <context id="function-call" style-ref="function">
+      <match extended="true">(?&lt;![A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*(?=[ \t]*\()</match>
+    </context>
+
+    <context id="code" class="no-spell-check">
+      <include>
+        <context ref="preprocessor"/>
+        <context ref="string"/>
+        <context ref="char"/>
+        <context ref="float"/>
+        <context ref="number"/>
+        <context ref="type-name"/>
+        <context ref="control-keywords"/>
+        <context ref="declaration-keywords"/>
+        <context ref="storage-keywords"/>
+        <context ref="operator-keywords"/>
+        <context ref="scalar-types"/>
+        <context ref="boolean"/>
+        <context ref="nullptr"/>
+        <context ref="runtime-builtins"/>
+        <context ref="function-call"/>
+      </include>
+    </context>
+
+    <context id="cplus" class="no-spell-check">
+      <include>
+        <context ref="def:line-continue" ignore-style="true"/>
+        <context ref="comments:*"/>
+        <context ref="code:*"/>
+      </include>
+    </context>
+  </definitions>
+</language>
