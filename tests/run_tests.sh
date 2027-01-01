@@ -761,6 +761,19 @@ if matches "issue_1039"; then
   fi
 fi
 
+# --- defect #1043: #if/#elif constant expression evaluation ----------------
+
+if matches "issue_1043"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1043.sh" \
+      >"$OUT/issue_1043.suite.log" 2>&1; then
+    pass "issue_1043"
+  else
+    cat "$OUT/issue_1043.suite.log" >&2
+    fail "issue_1043" "see tests/out/issue_1043.suite.log"
+  fi
+fi
+
 # --- core language and type system extensions ------------------------------
 
 if matches "core_language"; then

@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1057,25 +1058,404 @@ static std::string maskComments(const std::string &line,
   return masked;
 }
 
-/// Integer literal after a #if/#elif: only 0 (false) and a nonzero decimal
-/// literal are known; everything else stays unknown so includes in that
-/// branch keep being rewritten instead of being silently dropped.
-static std::optional<bool> literalBool(const std::string &s, size_t pos) {
-  while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t'))
-    ++pos;
-  size_t start = pos;
-  bool nonzero = false;
-  while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) {
-    if (s[pos] != '0')
-      nonzero = true;
-    ++pos;
+/// Result of one `#if` / `#elif` sub-expression.  `known == false` means the
+/// value depends on a macro the driver has not expanded (or the expression is
+/// not a constant expression), so the caller keeps the conservative behaviour
+/// of rewriting includes in that branch.
+struct IfValue {
+  bool known;
+  unsigned long long value;
+};
+
+/// Evaluates the integer constant expression of a `#if` / `#elif` line with
+/// the preprocessor's operator precedence, so `0 || USE_MODERN`, `1 && 0` and
+/// `1 - 1` get their real value instead of the value of their leading literal.
+/// Identifiers, `defined`, floating literals and malformed input stay unknown:
+/// the driver does not expand macros here, and an unknown branch keeps having
+/// its `.hp` includes rewritten.  Short-circuit rules are honoured, so
+/// `1 || NAME` is definitely true and `0 && NAME` definitely false even when
+/// `NAME` is unknown.
+class IfConditionEvaluator {
+public:
+  IfConditionEvaluator(const std::string &text, size_t pos)
+      : s(text), p(pos) {}
+
+  std::optional<bool> evaluate() {
+    IfValue v = parseConditional();
+    skipSpace();
+    if (failed || p != s.size() || !v.known)
+      return std::nullopt;
+    return v.value != 0;
   }
-  if (pos == start) return std::nullopt;
-  if (pos < s.size() &&
-      (std::isalnum(static_cast<unsigned char>(s[pos])) || s[pos] == '_' ||
-       s[pos] == '.'))
-    return std::nullopt;
-  return nonzero;
+
+private:
+  const std::string &s;
+  size_t p;
+  bool failed = false;
+
+  static IfValue unknown() { return IfValue{false, 0}; }
+  static IfValue known(unsigned long long v) { return IfValue{true, v}; }
+
+  void skipSpace() {
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r'))
+      ++p;
+  }
+
+  bool eat(char c) {
+    skipSpace();
+    if (p >= s.size() || s[p] != c)
+      return false;
+    ++p;
+    return true;
+  }
+
+  /// Single-character operator that must not be the first half of a
+  /// two-character one (`&` vs `&&`, `|` vs `||`, `<` vs `<<`, `>` vs `>>`).
+  bool eatSingle(char c) {
+    skipSpace();
+    if (p >= s.size() || s[p] != c)
+      return false;
+    if (p + 1 < s.size() && s[p + 1] == c)
+      return false;
+    ++p;
+    return true;
+  }
+
+  bool eatOperator(const char *op) {
+    skipSpace();
+    size_t len = std::strlen(op);
+    if (s.compare(p, len, op) != 0)
+      return false;
+    p += len;
+    return true;
+  }
+
+  IfValue parseConditional() {
+    IfValue cond = parseLogicalOr();
+    skipSpace();
+    if (p >= s.size() || s[p] != '?')
+      return cond;
+    ++p;
+    IfValue whenTrue = parseConditional();
+    if (!eat(':')) {
+      failed = true;
+      return unknown();
+    }
+    IfValue whenFalse = parseConditional();
+    if (!cond.known)
+      return unknown();
+    return cond.value != 0 ? whenTrue : whenFalse;
+  }
+
+  IfValue parseLogicalOr() {
+    IfValue v = parseLogicalAnd();
+    while (eatOperator("||")) {
+      IfValue r = parseLogicalAnd();
+      if ((v.known && v.value != 0) || (r.known && r.value != 0))
+        v = known(1);
+      else if (v.known && r.known)
+        v = known(0);
+      else
+        v = unknown();
+    }
+    return v;
+  }
+
+  IfValue parseLogicalAnd() {
+    IfValue v = parseBitOr();
+    while (eatOperator("&&")) {
+      IfValue r = parseBitOr();
+      if ((v.known && v.value == 0) || (r.known && r.value == 0))
+        v = known(0);
+      else if (v.known && r.known)
+        v = known(1);
+      else
+        v = unknown();
+    }
+    return v;
+  }
+
+  IfValue parseBitOr() {
+    IfValue v = parseBitXor();
+    while (eatSingle('|')) {
+      IfValue r = parseBitXor();
+      v = (v.known && r.known) ? known(v.value | r.value) : unknown();
+    }
+    return v;
+  }
+
+  IfValue parseBitXor() {
+    IfValue v = parseBitAnd();
+    while (eatSingle('^')) {
+      IfValue r = parseBitAnd();
+      v = (v.known && r.known) ? known(v.value ^ r.value) : unknown();
+    }
+    return v;
+  }
+
+  IfValue parseBitAnd() {
+    IfValue v = parseEquality();
+    while (eatSingle('&')) {
+      IfValue r = parseEquality();
+      v = (v.known && r.known) ? known(v.value & r.value) : unknown();
+    }
+    return v;
+  }
+
+  IfValue parseEquality() {
+    IfValue v = parseRelational();
+    for (;;) {
+      if (eatOperator("==")) {
+        IfValue r = parseRelational();
+        v = (v.known && r.known) ? known(v.value == r.value ? 1 : 0) : unknown();
+      } else if (eatOperator("!=")) {
+        IfValue r = parseRelational();
+        v = (v.known && r.known) ? known(v.value != r.value ? 1 : 0) : unknown();
+      } else {
+        return v;
+      }
+    }
+  }
+
+  IfValue parseRelational() {
+    IfValue v = parseShift();
+    for (;;) {
+      if (eatOperator("<=")) {
+        IfValue r = parseShift();
+        v = (v.known && r.known)
+                ? known(static_cast<long long>(v.value) <=
+                                static_cast<long long>(r.value)
+                            ? 1
+                            : 0)
+                : unknown();
+      } else if (eatOperator(">=")) {
+        IfValue r = parseShift();
+        v = (v.known && r.known)
+                ? known(static_cast<long long>(v.value) >=
+                                static_cast<long long>(r.value)
+                            ? 1
+                            : 0)
+                : unknown();
+      } else if (eatOperator("<")) {
+        IfValue r = parseShift();
+        v = (v.known && r.known)
+                ? known(static_cast<long long>(v.value) <
+                                static_cast<long long>(r.value)
+                            ? 1
+                            : 0)
+                : unknown();
+      } else if (eatOperator(">")) {
+        IfValue r = parseShift();
+        v = (v.known && r.known)
+                ? known(static_cast<long long>(v.value) >
+                                static_cast<long long>(r.value)
+                            ? 1
+                            : 0)
+                : unknown();
+      } else {
+        return v;
+      }
+    }
+  }
+
+  IfValue parseShift() {
+    IfValue v = parseAdditive();
+    for (;;) {
+      if (eatOperator("<<")) {
+        IfValue r = parseAdditive();
+        if (v.known && r.known && r.value < 64u)
+          v = known(v.value << r.value);
+        else
+          v = unknown();
+      } else if (eatOperator(">>")) {
+        IfValue r = parseAdditive();
+        if (v.known && r.known && r.value < 64u)
+          v = known(v.value >> r.value);
+        else
+          v = unknown();
+      } else {
+        return v;
+      }
+    }
+  }
+
+  IfValue parseAdditive() {
+    IfValue v = parseMultiplicative();
+    for (;;) {
+      if (eatOperator("+")) {
+        IfValue r = parseMultiplicative();
+        v = (v.known && r.known) ? known(v.value + r.value) : unknown();
+      } else if (eatSingle('-')) {
+        IfValue r = parseMultiplicative();
+        v = (v.known && r.known) ? known(v.value - r.value) : unknown();
+      } else {
+        return v;
+      }
+    }
+  }
+
+  IfValue parseMultiplicative() {
+    IfValue v = parseUnary();
+    for (;;) {
+      if (eatOperator("*")) {
+        IfValue r = parseUnary();
+        v = (v.known && r.known) ? known(v.value * r.value) : unknown();
+      } else if (eatOperator("/")) {
+        IfValue r = parseUnary();
+        v = (v.known && r.known && r.value != 0)
+                ? known(v.value / r.value)
+                : unknown();
+      } else if (eatOperator("%")) {
+        IfValue r = parseUnary();
+        v = (v.known && r.known && r.value != 0)
+                ? known(v.value % r.value)
+                : unknown();
+      } else {
+        return v;
+      }
+    }
+  }
+
+  IfValue parseUnary() {
+    skipSpace();
+    if (p < s.size()) {
+      char c = s[p];
+      bool notEquals = c == '!' && p + 1 < s.size() && s[p + 1] == '=';
+      if (c == '!' && !notEquals) {
+        ++p;
+        IfValue v = parseUnary();
+        return v.known ? known(v.value == 0 ? 1u : 0u) : unknown();
+      }
+      if (c == '~') {
+        ++p;
+        IfValue v = parseUnary();
+        return v.known ? known(~v.value) : unknown();
+      }
+      if (c == '-') {
+        ++p;
+        IfValue v = parseUnary();
+        return v.known ? known(0u - v.value) : unknown();
+      }
+      if (c == '+') {
+        ++p;
+        return parseUnary();
+      }
+    }
+    return parsePrimary();
+  }
+
+  IfValue parsePrimary() {
+    skipSpace();
+    if (p >= s.size()) {
+      failed = true;
+      return unknown();
+    }
+    char c = s[p];
+    if (c == '(') {
+      ++p;
+      IfValue v = parseConditional();
+      if (!eat(')'))
+        failed = true;
+      return v;
+    }
+    if (std::isdigit(static_cast<unsigned char>(c)))
+      return parseNumber();
+    if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
+      return parseIdentifier();
+    if (c == '\'')
+      return parseCharacterLiteral();
+    failed = true;
+    return unknown();
+  }
+
+  IfValue parseNumber() {
+    size_t start = p;
+    while (p < s.size() &&
+           (std::isalnum(static_cast<unsigned char>(s[p])) || s[p] == '_' ||
+            s[p] == '.'))
+      ++p;
+    std::string text = s.substr(start, p - start);
+    if (text.find('.') != std::string::npos) {
+      // A floating literal is not a valid #if operand.
+      failed = true;
+      return unknown();
+    }
+    while (!text.empty() && (text.back() == 'u' || text.back() == 'U' ||
+                             text.back() == 'l' || text.back() == 'L'))
+      text.pop_back();
+    if (text.empty()) {
+      failed = true;
+      return unknown();
+    }
+    char *end = nullptr;
+    errno = 0;
+    unsigned long long value = std::strtoull(text.c_str(), &end, 0);
+    if (end == nullptr || *end != '\0' || errno == ERANGE)
+      return unknown();
+    return known(value);
+  }
+
+  IfValue parseIdentifier() {
+    while (p < s.size() &&
+           (std::isalnum(static_cast<unsigned char>(s[p])) || s[p] == '_'))
+      ++p;
+    // An identifier (including `defined X`) depends on the command line's
+    // macro definitions, which this pre-pass does not expand.  Swallow a
+    // function-like argument list so the rest of the expression still parses.
+    skipSpace();
+    if (p < s.size() && s[p] == '(') {
+      int depth = 0;
+      while (p < s.size()) {
+        if (s[p] == '(')
+          ++depth;
+        else if (s[p] == ')' && --depth == 0) {
+          ++p;
+          break;
+        }
+        ++p;
+      }
+      if (depth != 0)
+        failed = true;
+    }
+    return unknown();
+  }
+
+  IfValue parseCharacterLiteral() {
+    ++p; // opening quote
+    unsigned long long value = 0;
+    bool sawChar = false;
+    while (p < s.size() && s[p] != '\'') {
+      unsigned long long code = static_cast<unsigned char>(s[p]);
+      if (s[p] == '\\' && p + 1 < s.size()) {
+        ++p;
+        switch (s[p]) {
+        case 'n': code = '\n'; break;
+        case 't': code = '\t'; break;
+        case 'r': code = '\r'; break;
+        case '0': code = 0; break;
+        case '\\': code = '\\'; break;
+        case '\'': code = '\''; break;
+        default: code = static_cast<unsigned char>(s[p]); break;
+        }
+      }
+      value = (value << 8) | code;
+      sawChar = true;
+      ++p;
+    }
+    if (p >= s.size() || !sawChar) {
+      failed = true;
+      return unknown();
+    }
+    ++p; // closing quote
+    return known(value);
+  }
+};
+
+/// Value of the constant expression after a #if/#elif, or unknown when it
+/// depends on a macro: unknown branches keep being rewritten so no `.hp`
+/// include is silently dropped.
+static std::optional<bool> ifConditionValue(const std::string &s, size_t pos) {
+  return IfConditionEvaluator(s, pos).evaluate();
 }
 
 struct If0Frame {
@@ -1142,7 +1522,7 @@ std::string preprocessModernHeaders(
       while (p < masked.size() && (masked[p] == ' ' || masked[p] == '\t'))
         ++p;
       if (wordAt(masked, p, "if")) {
-        auto v = literalBool(masked, p + 2);
+        auto v = ifConditionValue(masked, p + 2);
         conditions.push_back(
             {skipIncludes, v.has_value(), v.value_or(true), false});
         skipIncludes = currentSkip();
@@ -1153,7 +1533,7 @@ std::string preprocessModernHeaders(
         skipIncludes = currentSkip();
       } else if (wordAt(masked, p, "elif")) {
         if (!conditions.empty()) {
-          auto v = literalBool(masked, p + 4);
+          auto v = ifConditionValue(masked, p + 4);
           conditions.back().condKnown = v.has_value();
           conditions.back().condValue = v.value_or(true);
           conditions.back().inElse = false;
