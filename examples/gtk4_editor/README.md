@@ -16,6 +16,7 @@ to replace the SDL3 + Nuklear backend that stays untouched in `stdlib/`.
 | `lang-specs/cplus.lang` | GtkSourceView 5 definition for C+ (`.cp`, `.hp`). |
 | `CMakeLists.txt` | Build for macOS/Linux (pkg-config); Windows notes below. |
 | `smoke.sh` | Builds nothing; runs the app in `--smoke` mode and checks the result. |
+| `shim_check.c` | Lifecycle checks for the shim: closed window, pending dialog, NULL handles. |
 
 The C+ analyser never parses a GTK header: `main.cp` sees only `gtk4_ui.h`,
 whose functions take `void *` handles and copied strings, and whose callbacks
@@ -31,10 +32,21 @@ cmake --build build/gtk4_editor -j 2
 sh examples/gtk4_editor/smoke.sh build/gtk4_editor/gtk4_editor build/gtk4_editor
 ```
 
-`smoke.sh` runs `gtk4_editor --smoke <language-dir> <sample.cp> <saved.cp> <png>`,
-which drives the window, menu bar, toolbar, explorer, editor, language
-definition, output panel and save/open, writes a screenshot and prints
-`GTK4_POC 0` when every check passed.
+`smoke.sh` runs `gtk4_editor --smoke <language-dir> <sample.cp> <saved.cp> <png>
+[explorer-root]`, which drives the window, menu bar, toolbar, explorer, editor,
+language definition, output panel and save/open, writes a screenshot and prints
+`GTK4_POC 0` when every check passed. It also requires the explorer to
+enumerate only its root and the first level of a probe tree.
+
+Both CTest entries run the same way:
+
+```sh
+ctest --test-dir build/gtk4_editor --output-on-failure   # smoke + shim lifecycle
+```
+
+`shim_check` covers what the smoke test cannot reach: every shim call after the
+user closes the window, a file dialog that is still pending when the desktop is
+closed, and every entry point with a NULL handle.
 
 ## Build (Linux)
 
@@ -73,5 +85,9 @@ the GTK4 runtime libraries and their licenses (LGPL-2.1-or-later).
    handler (`GTK4_ACTION_FILE_LOADED`, `GTK4_ACTION_FILE_SAVED`).
 9. Build — macOS verified; Linux and Windows are documented, not verified here.
 
-Teardown (`gtk4_close`) destroys the window, drops the application and frees
-every owned string; the smoke test exits cleanly after it.
+Teardown (`gtk4_close`) cancels pending dialogs, destroys the window, drops the
+application and frees every owned string. The window and the widgets the shim
+caches (menubar, toolbar, explorer slot, editor view, output view and buffer)
+are tracked by weak pointers, so closing the window first is safe: the handles
+become NULL and every callback completion checks for it. Both tests exit
+cleanly after teardown.
