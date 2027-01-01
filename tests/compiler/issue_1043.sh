@@ -58,10 +58,15 @@ case "$out" in
 *) fail "or_active: unexpected output '$out'" ;;
 esac
 
-# The same condition without the macro definition must still be accepted: the
-# driver cannot decide the value, so it keeps the include rewritten and Clang
-# drops the inactive branch.
-expect_compiles or_undefined "$PROGRAM"
+# Without the definition `0 || USE_MODERN` is false, so the branch really is
+# dropped and `nothing` is undeclared: the driver must not force the include.
+printf '%s\n' "$PROGRAM" > or_undefined.cp
+if run_timeout 120 "$CPLUS" --no-werror or_undefined.cp -o or_undefined \
+    >or_undefined.log 2>&1; then
+  fail "or_undefined: dead branch was compiled"
+fi
+grep -q "undeclared function 'nothing'" or_undefined.log ||
+  fail "or_undefined: unexpected diagnostic" or_undefined.log
 
 # `#if 1 && 0` is false, so the `#else` branch is the live one.
 AND_ELSE='#include <stdio.h>
