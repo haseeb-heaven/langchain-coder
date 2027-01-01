@@ -275,7 +275,7 @@ std::string renderVector(const std::vector<Token> &tokens, size_t begin, size_t 
             "  void clear(void) { if (this->data == (" + tag + "_state*)0) return; size_t i = " + tag + "_size(this->data); while (i > 0u) { --i; " + tag + "_elem_release(" + tag + "_at(this->data, i)); } " + tag + "_clear(this->data); }\n"
             "  size_t capacity(void) { return " + tag + "_capacity(this->data); }\n"
       "  int reserve(size_t want) { return " + tag + "_reserve(this->data, want); }\n"
-      "  int resize(size_t n, " + element + " value) { while (" + tag + "_size(this->data) > n) (void)this->pop(); while (" + tag + "_size(this->data) < n) { if (this->push(value) != 0) return -1; } return 0; }\n"
+      "  int resize(size_t n, " + element + " value) { while (" + tag + "_size(this->data) > n) { " + storage + " raw = " + tag + "_at(this->data, " + tag + "_size(this->data) - 1u); if (raw != (" + storage + ")0) " + tag + "_elem_release(raw); (void)" + tag + "_pop(this->data); } while (" + tag + "_size(this->data) < n) { if (this->push(value) != 0) return -1; } return 0; }\n"
       "  int emplace_back(" + element + " value) { return this->push(value); }\n"
       "  int swap(" + tag + " *other) { " + tag + "_state *t; if (other == (" + tag + "*)0) return -1; t = this->data; this->data = other->data; other->data = t; return 0; }\n"
       "  void drop(void) { this->clear(); " + tag + "_release(this->data); this->data = (" + tag + "_state*)0; this->magic = 0u; }\n"
