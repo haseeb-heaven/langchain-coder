@@ -42,17 +42,18 @@ includes a GTK header, and GTK stays behind one plain-C translation unit.
 
 ## 2. What was built
 
-`examples/gtk4_editor/` (1,699 lines total):
+`examples/gtk4_editor/` (1,888 lines of source, 1,988 with the README):
 
 | File | Lines | Role |
 |---|---|---|
-| `gtk4_ui.h` | 101 | Plain-C ABI: opaque `void *` handle, `gtk4_*` functions, copied strings, one C callback. No GTK types. |
-| `gtk4_ui.c` | 885 | The only TU that includes `gtk/gtk.h` and `gtksourceview/gtksource.h`. |
-| `gtk_app.hp` | 92 | C+ public class `gtk4_desktop_app` with descriptive method names (no `cplus_` prefix). |
-| `main.cp` | 209 | C+ application and its `--smoke` self-test. |
-| `lang-specs/cplus.lang` | 230 | GtkSourceView 5 (format 2.0) language definition for C+. |
-| `CMakeLists.txt` | 58 | Cross-platform build (pkg-config). |
-| `smoke.sh` | 47 | Runs the binary in `--smoke` mode and asserts the result. |
+| `gtk4_ui.h` | 106 | Plain-C ABI: opaque `void *` handle, `gtk4_*` functions, copied strings, one C callback. No GTK types. |
+| `gtk4_ui.c` | 993 | The only TU that includes `gtk/gtk.h` and `gtksourceview/gtksource.h`. |
+| `gtk_app.hp` | 98 | C+ public class `gtk4_desktop_app` with descriptive method names (no `cplus_` prefix). |
+| `main.cp` | 237 | C+ application and its `--smoke` self-test. |
+| `lang-specs/cplus.lang` | 225 | GtkSourceView 5 (format 2.0) language definition for C+. |
+| `CMakeLists.txt` | 66 | Cross-platform build (pkg-config) and the two CTest entries. |
+| `smoke.sh` | 55 | Runs the binary in `--smoke` mode and asserts the result. |
+| `shim_check.c` | 115 | Lifecycle checks: closed window, pending dialog, NULL handles. |
 
 C ABI is untouched: the shim is plain C, linked after `c+` compiles the C+
 source, exactly like the existing `stdlib/nuklear/nuklear_gui_api.h` +
@@ -189,3 +190,24 @@ them rather than requiring them to be drawn. SDL3 + Nuklear stays the lighter
 option and should remain available unchanged. A unified C+ Desktop UI API should
 use this split: one C+ header of descriptive types and calls, two thin C shims
 behind it, selected at build time.
+
+## 9. Crash and bug fixes in this revision
+
+The first revision was reverted from `develop` until every crash and bug in
+it was fixed. This revision carries the fixes below; each one is a separate
+commit with the evidence shown.
+
+| # | Defect | Evidence | Fix |
+|---|---|---|---|
+| 1 | Closing the window from the UI freed the `GtkWindow` while the shim kept the handle; `gtk4_close` then ran `gtk_window_destroy` on freed memory (Gtk-CRITICAL, then SIGABRT at exit). | Reported in the first revision. | Weak pointer on the window, `gtk4_quit()` so the Quit action only closes it. |
+| 2 | After the user closed the window, `gtk4_add_menu`, `gtk4_add_toolbar_button`, `gtk4_set_output`, `gtk4_append_output` and `gtk4_set_explorer_root` dereferenced the freed menubar, toolbar, output buffer and explorer slot: SEGV in `g_action_map_lookup_action`, `g_type_check_instance_cast` and `gtk_text_buffer_set_text`. | AddressSanitizer harness: each call aborts before the fix, returns 0/void after it; `shim_check` (new CTest entry) segfaults with exit 139 against the old shim. | Weak pointers on every widget the shim caches; `rebuild_menubar` and `register_action` reject a missing widget. |
+| 3 | `GtkTreeListModel` was created with autoexpand on, so every directory the model loaded expanded in turn: pointing the explorer at `~/.capy` walked the whole tree synchronously and the window stopped responding. | Old build did not finish in 40 s on `~/.capy`; the fixed build scans the root plus its first level (15 directories) in 1.4 s. Smoke test asserts `explorer scanned=2` on a probe tree and reports 4 with autoexpand on. | autoexpand off; the root row is expanded explicitly. |
+| 4 | `on_open_ready` / `on_save_ready` carried the raw desktop pointer with no cancellation: a file dialog completing after `gtk4_close` would use freed memory. | Traced: the completion arrives after teardown; it now sees `desktop == NULL`. | Per-dialog request record with a `GCancellable`; `gtk4_close` cancels and detaches it. |
+| 5 | Reference leaks from GIR transfer-full returns: `gtk_source_buffer_new`, `gtk_tree_list_row_get_item` (per row bound), `gtk_about_dialog_new`; the failed-`gtk4_open` path leaked the menu and dialog lists. | GIR: `transfer-ownership="full"` for each. The root `GtkStringList` is **not** a leak (`gtk_tree_list_model_new` takes ownership). | Unref each; failed open tears down through `gtk4_close`. |
+| 6 | `smoke.sh` failed with a relative binary path because it changes directory first. | Review note 1; `sh smoke.sh build/gtk4_editor/gtk4_editor` exited 1. | Resolve the binary path to absolute like the output directory. |
+| 7 | `cplus.lang` highlighted five C++ spellings that C+ does not treat as keywords: `virtual` (rejected by CLS-7), `operator`, `constexpr`, `thread_local`, `noreturn`. | A C+ program declaring all five as variables compiles and prints 15. | Removed; `xmllint --relaxng language2.rng` still validates. |
+| 8 | The C+ facade returned `const char *` pointers owned by the shim. | Review note 4. | `language_id`, `text`, `current_path` and `error` return the C+ `string` type. |
+
+Not fixed, and not a crash: GtkSourceView 5.22 ships **no undo API** (no
+`gtk_source_buffer_undo`, no `undo` action), so the editor has no undo; and the
+app asks nothing before closing a window with unsaved edits.
