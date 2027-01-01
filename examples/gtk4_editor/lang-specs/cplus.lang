@@ -103,22 +103,17 @@
       <keyword>public</keyword>
       <keyword>private</keyword>
       <keyword>protected</keyword>
-      <keyword>virtual</keyword>
-      <keyword>operator</keyword>
     </context>
 
     <context id="storage-keywords" style-ref="keyword">
       <keyword>auto</keyword>
       <keyword>const</keyword>
-      <keyword>constexpr</keyword>
       <keyword>volatile</keyword>
       <keyword>restrict</keyword>
       <keyword>static</keyword>
       <keyword>extern</keyword>
       <keyword>register</keyword>
       <keyword>inline</keyword>
-      <keyword>thread_local</keyword>
-      <keyword>noreturn</keyword>
       <keyword>_Atomic</keyword>
       <keyword>_Thread_local</keyword>
       <keyword>_Noreturn</keyword>
