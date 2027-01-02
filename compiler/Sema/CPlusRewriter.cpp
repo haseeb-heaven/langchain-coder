@@ -9405,6 +9405,7 @@ collectManagedDerefSites(const std::string &source) {
   for (size_t i = 0; i < toks.size(); ++i)
     if (!isTriviaTok(toks[i]) && toks[i].kind != TokKind::EndOfFile)
       sig.push_back(i);
+  const std::set<std::string> typeNames = collectDeclTypeNames(toks, sig);
   // A locally allocated pointer is provably live until a release-family call
   // it names; only a dereference after that call is guarded, so an ordinary
   // allocate-use-free loop pays nothing.  A value whose liveness crossed a
@@ -9614,6 +9615,8 @@ collectManagedDerefSites(const std::string &source) {
       if (canEndFactor(prev) || isDeclTypeTok(prev.text) ||
           prev.text == "sizeof" || prev.text == "&")
         continue;
+      if (isDeclaratorStarRun(toks, sig, si, typeNames))
+        continue; // `T *p;`, `T *a, *b;`, `T **q` declarator
       if (prev.kind == TokKind::Punct && prev.text == "*") {
         // A pointer declarator run (`const char **b`) is a parameter
         // declaration, not a dereference of `b`.
@@ -9657,6 +9660,8 @@ collectManagedDerefSites(const std::string &source) {
       if (toks[sig[si + 1]].kind == TokKind::Punct &&
           toks[sig[si + 1]].text == "]")
         continue; // empty subscript: declaration / incomplete type
+      if (isArrayDeclaratorBracket(toks, sig, si, typeNames))
+        continue; // `T *a[N];` array declarator, not a subscript
       const Token &base = toks[sig[si - 1]];
       if (base.kind != TokKind::Identifier) {
         if (base.kind == TokKind::Punct && base.text == ")") {
