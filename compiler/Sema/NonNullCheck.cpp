@@ -205,7 +205,9 @@ private:
       std::string word = text.substr(p, e - p);
       if (word.empty()) return -1;
       if (word.find_first_not_of("0123456789") != std::string::npos) return -1;
-      return std::stoi(word) != 0 ? 1 : 0;
+      // A decimal literal is nonzero exactly when one of its digits is, so a
+      // value above INT_MAX can be classified without std::stoi overflow (#1095).
+      return word.find_first_not_of('0') != std::string::npos ? 1 : 0;
     };
     while (std::getline(in, raw)) {
       while (!raw.empty() && raw.back() == '\\') {
