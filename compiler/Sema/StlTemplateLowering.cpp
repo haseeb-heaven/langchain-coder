@@ -1950,6 +1950,11 @@ static std::vector<ScopedVarType> collectSimpleVarTypes(const std::vector<Token>
         size_t body = nextSig(close);
         if (body != kNil && punct(toks, body, "{") && matchBrace[body] != kNil)
           endIdx = matchBrace[body];
+        else
+          // A bodyless declaration (a prototype): the parameter names end
+          // with the declaration instead of leaking to the end of the
+          // translation unit and hijacking template deduction (issue #1082).
+          endIdx = close;
       }
     }
     if (endIdx == kNil && encBrace[at] != kNil && matchBrace[encBrace[at]] != kNil)
