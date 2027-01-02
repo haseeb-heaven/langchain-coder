@@ -468,6 +468,13 @@ public:
   const std::map<std::string, std::set<int>> &userFrees() const {
     return userFrees_;
   }
+  const std::map<std::string, std::set<std::string>> &acquiredLocks() const {
+    return acquiredLocks_;
+  }
+  void setAcquiredLocks(
+      const std::map<std::string, std::set<std::string>> &m) {
+    acquiredLocks_ = m;
+  }
   void setStrict(bool strict) { strict_ = strict; }
   void setRecordArithmeticSites(bool v) { recordArithmeticSites_ = v; }
   void setRecordPtrSites(bool v) { recordPtrSites_ = v; }
@@ -8770,6 +8777,23 @@ public:
     std::string rawName = callee ? callee->getNameAsString() : std::string();
     std::string name = normalizeFortifyName(rawName);
 
+    // Interprocedural lock summary: collect the mutexes each function
+    // acquires (directly or through same-TU callees) so an inversion through
+    // helper calls is diagnosed at the call site that holds the outer lock.
+    if (!report_) {
+      if (!rawName.empty()) {
+        auto cit = acquiredLocks_.find(rawName);
+        if (cit != acquiredLocks_.end())
+          acquiredLocks_[currentFunction_].insert(cit->second.begin(),
+                                                  cit->second.end());
+      }
+      if (call->getNumArgs() >= 1) {
+        const std::string mutex = lockNameOf(call->getArg(0));
+        if (!mutex.empty() && isMutexLockCall(rawName))
+          acquiredLocks_[currentFunction_].insert(mutex);
+      }
+    }
+
     // Lock discipline. State is per function; an unlock without a matching
     // lock and opposite nesting orders across functions are diagnosed in
     // STRICT. This is static analysis only: no runtime concurrency service is
@@ -8820,6 +8844,27 @@ public:
             }
           } else if (--it->second == 0) {
             heldLocks_.erase(it);
+          }
+        }
+      }
+    }
+    if (report_ && callee) {
+      auto sit = acquiredLocks_.find(callee->getNameAsString());
+      if (sit != acquiredLocks_.end()) {
+        for (const std::string &acquired : sit->second) {
+          for (const auto &held : heldLocks_) {
+            if (held.first == acquired)
+              continue;
+            auto order = std::make_pair(held.first, acquired);
+            auto reverse = std::make_pair(acquired, held.first);
+            if (lockOrders_.find(reverse) != lockOrders_.end())
+              warnAt(call->getBeginLoc(),
+                     "inconsistent lock order: '" + acquired + "' and '" +
+                         held.first +
+                         "' are acquired in opposite orders; potential "
+                         "deadlock");
+            if (!lockOrders_.count(order))
+              lockOrders_[order] = currentFunction_;
           }
         }
       }
@@ -11076,6 +11121,7 @@ private:
   // success path, so they balance an unlock without being reported as leaks.
   std::set<std::string> conditionalLocks_;
   std::map<std::pair<std::string, std::string>, std::string> lockOrders_;
+  std::map<std::string, std::set<std::string>> acquiredLocks_;
   std::set<std::string> provenanceInts_;
   // Interprocedural allocation extents: callee name -> param index -> bytes,
   // gathered from call sites whose argument is a tracked allocation.
@@ -12190,6 +12236,7 @@ void checkAstSafety(
       collect.hasLockCalls());
   check.setParamWriteSlots(collect.paramWriteSlots());
   check.userFrees_ = collect.userFrees_;
+  check.setAcquiredLocks(collect.acquiredLocks());
   // A function defined in another translation unit (a sibling input or a
   // `.o` ownership sidecar) keeps its ownership effects at call sites here:
   // the call releases, transfers or allocates even though the body is not in

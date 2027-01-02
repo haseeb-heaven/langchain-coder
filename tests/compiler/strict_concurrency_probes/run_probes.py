@@ -216,6 +216,14 @@ PROBES = [
         "strict_expected": "reject_detected",
         "default_expected": "detect",
     },
+    {
+        "name": "lock_order_helper_calls",
+        "files": ["lock_order_helper_calls.c"],
+        "category": "lock_order",
+        "summary": "Lock-order inversion across same-TU helper calls is diagnosed (#1101).",
+        "strict_expected": "reject_detected",
+        "default_expected": "detect",
+    },
 ]
 
 DETECTED_MARKERS = (
