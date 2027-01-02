@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Merged on `develop` after `v0.5.0-alpha`. Only what has landed is recorded here; nothing pending is listed.
+
+### Desktop UI: GTK4 backend
+- **GTK4 + GtkSourceView backend proof of concept (#1068)**: `examples/gtk4_editor/` pairs a plain-C shim (`gtk4_ui.c`/`gtk4_ui.h`) with a C+ facade (`gtk4_desktop_app`, `gtk_app.hp`) and an editor app (`main.cp`) for native GTK4 windows: menu bar, toolbar, file explorer, output panel and a GtkSourceView editor with C+ highlighting via `lang-specs/cplus.lang`, plus CMake build/install, `smoke.sh` and `reports/gtk4-backend-poc.md`. Cached handles for the menu bar, toolbar, explorer slot, editor view, output view and output buffer are weak pointers, so calls after the window is destroyed return their "nothing to do" value instead of dereferencing freed widgets, and the close/quit path no longer leaves a dangling window handle.
+- **Shim memory safety and threading (#1066)**: shim calls from a non-UI thread are refused instead of touching the GTK widget tree; the pump and application hooks stay safe across teardown (shared alive flag, the `GApplication` stays referenced across `gtk4_run`, the activate handler is disconnected on close, weak-pointer slots are cleared before the desktop is freed, the window handle is dropped after `gtk4_quit`); a failed screenshot write is reported and an empty `append_output` is ignored.
+- **C+ strings across the facade and app (#1067)**: every string in `gtk4_desktop_app` is a `string` value from `stdlib/string.hp` (`c_str()` only at the plain-C call); `main.cp` builds its report and output messages with `string::append`, owns the path it passes back to the shim, and walks the buffer by length so embedded NUL bytes no longer end the line count early.
+- **Build, install and smoke paths (#1065)**: `smoke.sh` resolves the binary, output and language directories against the caller's directory and supports an installed language directory and the `.exe` suffix; CMake prefers `pkg-config` but falls back to direct header/library lookup under `CPLUS_GTK4_ROOT`, installs the binary and language specs, guards the ctest entry on a shell, and names the missing package and its install command. Build and smoke are verified on macOS; Linux and Windows are documented only.
+
+### Documentation
+- **README UI backends (#1071)**: "UI libraries and backends C+ supports today" lists SDL3 + Nuklear, microui + SDL3, SDL3 direct, GTK4 + GtkSourceView, WebGPU, WebAssembly / browser canvas and the headless widget core with a sample and a "use when" line each, and states that there is no terminal/ANSI or raw framebuffer backend in the repository today.
+
+### Website
+- **GTK4 code editor in the showcase (#1070)**: the showcase catalog and site list the native GTK4 + GtkSourceView code editor with a screenshot, marked as also compiled to WebAssembly so it runs in the browser.
+
 ## v0.5.0-alpha
 
 **Why the minor bump.** Adds a first-class browser WebAssembly target (`--target=wasm32-emscripten`), a wider core language surface (scoped enums, `static_assert`, `using` aliases, `decltype`, static class members, explicit/deleted constructors), a std::string-parity string API, iterator and algorithm layers, a renamed `Error` API, regex/serialization/facility headers, concurrency primitives, and length-delimited native string printing.
