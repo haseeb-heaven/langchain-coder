@@ -10393,6 +10393,47 @@ static void collectAliasBoundsSites(
     }
   }
 
+  // Pointer-to-row typedefs: `typedef int (*RowPtr)[3];` (issue #1083).
+  std::map<std::string, std::vector<std::string>> ptrTypedefDims;
+  for (size_t si = 0; si + 1 < sig.size(); ++si) {
+    if (!ts.isIdent(sig[si], "typedef"))
+      continue;
+    for (size_t k = si + 1; k + 1 < sig.size(); ++k) {
+      if (ts.isPunct(sig[k], ";"))
+        break;
+      if (toks[sig[k]].kind != TokKind::Identifier)
+        continue;
+      size_t star = ts.prevSig(sig[k]);
+      if (star == kNPos || !ts.isPunct(star, "*"))
+        continue;
+      size_t lp = ts.prevSig(star);
+      if (lp == kNPos || !ts.isPunct(lp, "("))
+        continue;
+      size_t rp = ts.nextSig(sig[k]);
+      if (rp == kNPos || !ts.isPunct(rp, ")"))
+        continue;
+      size_t lb = ts.nextSig(rp);
+      if (lb >= toks.size() || !ts.isPunct(lb, "["))
+        continue;
+      std::vector<std::string> dims;
+      size_t cur = lb;
+      while (cur < toks.size() && ts.isPunct(cur, "[")) {
+        size_t rb = ts.matchBracket(cur);
+        if (rb == kNPos || rb == ts.nextSig(cur))
+          break;
+        const std::string count =
+            sliceAlias(src, toks, ts.nextSig(cur), rb);
+        if (count.empty())
+          break;
+        dims.push_back(count);
+        cur = ts.nextSig(rb);
+      }
+      if (!dims.empty())
+        ptrTypedefDims[toks[sig[k]].text] = std::move(dims);
+      break;
+    }
+  }
+
   // Fixed-size, multidimensional and member array declarations.  Every
   // dimension is recorded so subscripts past the second (`m[0][0][j]`) and
   // interior element pointers (`&m[0][0]`) can be guarded (issue #1020).
@@ -10451,6 +10492,40 @@ static void collectAliasBoundsSites(
       scopeExtent(ts, nameIdx, rowExtent);
       rows[name].push_back(std::move(rowExtent));
     }
+  }
+
+  // Pointers to typedef'd row types: `Row *r = m;` and `RowPtr r = m;`
+  // (issue #1083).  They carry the row's inner dimensions so `r[i][j]` is
+  // bounded like `m[i][j]`; the outer count is filled from the initialising
+  // array in the assignment pass below.
+  for (size_t si = 1; si < sig.size(); ++si) {
+    const size_t nameIdx = sig[si];
+    if (toks[nameIdx].kind != TokKind::Identifier)
+      continue;
+    const std::vector<std::string> *inner = nullptr;
+    size_t beforeName = ts.prevSig(nameIdx);
+    if (beforeName != kNPos && ts.isPunct(beforeName, "*")) {
+      size_t typeTok = ts.prevSig(beforeName);
+      if (typeTok != kNPos && toks[typeTok].kind == TokKind::Identifier) {
+        auto td = typedefDims.find(toks[typeTok].text);
+        if (td != typedefDims.end())
+          inner = &td->second;
+      }
+    } else if (beforeName != kNPos && toks[beforeName].kind == TokKind::Identifier) {
+      auto pt = ptrTypedefDims.find(toks[beforeName].text);
+      if (pt != ptrTypedefDims.end())
+        inner = &pt->second;
+    }
+    if (inner == nullptr || inner->empty())
+      continue;
+    size_t lb = ts.nextSig(nameIdx);
+    if (!(ts.isPunct(lb, "=") || ts.isPunct(lb, ";") || ts.isPunct(lb, ",")))
+      continue;
+    std::vector<std::string> dims{std::string()};
+    dims.insert(dims.end(), inner->begin(), inner->end());
+    AliasShape shape{dims, kNPos, kNPos};
+    scopeShape(ts, nameIdx, shape);
+    shapes[toks[nameIdx].text].push_back(shape);
   }
 
   // Pointer-to-row declarators `int (*r)[3]` / `int (*r)[2][3]`.  The inner
