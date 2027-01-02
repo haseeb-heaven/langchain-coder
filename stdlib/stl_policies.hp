@@ -200,7 +200,17 @@ static void *cplus_stl_pool_take(size_t bytes, size_t align, Error *err) {
 
 static int cplus_stl_pool_put(void *ptr) {
     cplus_stl_pool_slot *slot = (cplus_stl_pool_slot *)ptr;
+    cplus_stl_pool_slot *walk;
     if (slot == (cplus_stl_pool_slot *)0) return 0;
+    /* Issue #1096: releasing the same slot twice used to write the slot's own
+     * address into slot->next, turning the available-slot chain into a cycle
+     * so the next two allocations handed out the same address.  A slot
+     * already on the chain is a double release: refuse it deterministically. */
+    for (walk = cplus_stl_pool_free; walk != (cplus_stl_pool_slot *)0;
+         walk = walk->next)
+        if (walk == slot)
+            cplus_fatal(CPLUS_EXIT_DOUBLE_FREE, "double release", NULL, 0,
+                        "stl pool: slot released twice");
     slot->next = cplus_stl_pool_free;
     cplus_stl_pool_free = slot;
     /* The slot is recycled, not freed: arm the dereference guard so a read of

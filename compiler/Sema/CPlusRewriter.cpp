@@ -59,8 +59,12 @@ static bool evalArrayExtentTokens(const std::vector<Token> &toks,
 static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
                                       const std::vector<size_t> &sig,
                                       size_t bracePos, size_t closePos);
+void setManagedGetterNames(std::set<std::string> names);
+const std::set<std::string> &managedGetterNames();
 
 namespace {
+
+static bool isDeclTypeTok(const std::string &s);
 
 constexpr size_t kNPos = static_cast<size_t>(-1);
 
@@ -610,6 +614,7 @@ public:
     // it the managed-pointer names for the CPLUS_LIVE dereference guard.
     setManagedPointerNames(managedDerefNames_);
     setCallDerivedPointerNames(callDerivedDerefNames_);
+    setManagedGetterNames(managedGetterNames_);
     return result;
   }
 
@@ -4329,7 +4334,53 @@ private:
       }
     }
 
-    for (int round = 0; round < 6; ++round) {
+    // Pointer parameters of functions defined in this unit.  A callee that
+    // receives a managed pointer dereferences it behind a call boundary, so
+    // its parameter name must join the managed set (always guarded).
+    std::map<std::string, std::vector<std::string>> fnPointerParams;
+    static const std::set<std::string> kNotFunctions = {
+        "if", "for", "while", "switch", "return", "sizeof", "do", "else",
+        "catch", "try", "case", "defined"};
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts[i].kind != TokKind::Identifier || kNotFunctions.count(ts[i].text))
+        continue;
+      size_t open = ts.nextSig(i);
+      if (!ts.isPunct(open, "("))
+        continue;
+      size_t close = ts.matchParen(open);
+      if (close == kNPos || !ts.isPunct(ts.nextSig(close), "{"))
+        continue;
+      std::vector<std::string> params;
+      auto recordParam = [&](size_t segStart, size_t segEnd) {
+        std::string name;
+        bool pointer = false;
+        for (size_t k = segStart; k < segEnd; k = ts.nextSig(k)) {
+          if (ts.isPunct(k, "*")) {
+            pointer = true;
+            continue;
+          }
+          if (ts[k].kind == TokKind::Identifier && !isDeclTypeTok(ts[k].text))
+            name = ts[k].text;
+        }
+        params.push_back(pointer ? name : std::string());
+      };
+      size_t segStart = ts.nextSig(open);
+      if (segStart < close) {
+        size_t k = segStart;
+        while (k < close) {
+          if (ts.isPunct(k, ",")) {
+            recordParam(segStart, k);
+            segStart = ts.nextSig(k);
+          }
+          k = ts.nextSig(k);
+        }
+        recordParam(segStart, close);
+      }
+      if (!params.empty())
+        fnPointerParams[ts[i].text] = params;
+    }
+
+    for (int round = 0; round < 8; ++round) {
       bool grew = false;
       for (size_t i = 0; i < ts.size(); ++i) {
         if (ts[i].kind != TokKind::Identifier)
@@ -4388,11 +4439,100 @@ private:
           grew |= callDerived.insert(ts[target].text).second;
         }
       }
+      // A parameter is only marked managed when every call site passes a
+      // bare managed pointer (or a managed getter result).  A derived
+      // argument such as `p + 4` is an interior pointer the runtime guard
+      // cannot distinguish from a stale retired address, so leave that
+      // callee's parameter unguarded rather than risk a false trap.
+      std::map<std::pair<std::string, size_t>, int> paramCallState;
+      for (size_t i = 0; i < ts.size(); ++i) {
+        if (ts[i].kind != TokKind::Identifier)
+          continue;
+        const std::string fnName = ts[i].text;
+        auto fp = fnPointerParams.find(fnName);
+        if (fp == fnPointerParams.end())
+          continue;
+        size_t open = ts.nextSig(i);
+        if (!ts.isPunct(open, "("))
+          continue;
+        size_t close = ts.matchParen(open);
+        if (close == kNPos || ts.isPunct(ts.nextSig(close), "{"))
+          continue;
+        size_t prev = ts.prevSig(i);
+        if (prev != kNPos && (ts.isPunct(prev, ".") || ts.isPunct(prev, "->")))
+          continue;
+        const std::vector<std::string> &params = fp->second;
+        size_t argIndex = 0;
+        size_t segStart = ts.nextSig(open);
+        if (segStart >= close)
+          continue;
+        auto checkArg = [&](size_t a, size_t b) {
+          if (argIndex >= params.size() || params[argIndex].empty())
+            return;
+          bool managedArg = false;
+          if (a < b && ts[a].kind == TokKind::Identifier) {
+            size_t after = ts.nextSig(a);
+            if (after == b && managed.count(ts[a].text) != 0) {
+              managedArg = true;
+            } else if (after < b && ts.isPunct(after, "(") &&
+                       getters.count(ts[a].text) != 0) {
+              size_t callClose = ts.matchParen(after);
+              if (callClose != kNPos && ts.nextSig(callClose) == b)
+                managedArg = true;
+            }
+          }
+          int &state = paramCallState[{fnName, argIndex}];
+          if (managedArg) {
+            if (state == 0)
+              state = 1;
+          } else {
+            state = -1;
+          }
+        };
+        int paren = 0, bracket = 0, brace = 0;
+        size_t k = segStart;
+        while (k < close) {
+          if (ts.isPunct(k, "("))
+            ++paren;
+          else if (ts.isPunct(k, ")"))
+            --paren;
+          else if (ts.isPunct(k, "["))
+            ++bracket;
+          else if (ts.isPunct(k, "]"))
+            --bracket;
+          else if (ts.isPunct(k, "{"))
+            ++brace;
+          else if (ts.isPunct(k, "}"))
+            --brace;
+          else if (ts.isPunct(k, ",") && paren == 0 && bracket == 0 &&
+                   brace == 0) {
+            checkArg(segStart, k);
+            ++argIndex;
+            segStart = ts.nextSig(k);
+          }
+          k = ts.nextSig(k);
+        }
+        checkArg(segStart, close);
+      }
+      for (const auto &entry : paramCallState) {
+        if (entry.second != 1)
+          continue;
+        auto fp = fnPointerParams.find(entry.first.first);
+        if (fp == fnPointerParams.end() ||
+            entry.first.second >= fp->second.size())
+          continue;
+        const std::string &param = fp->second[entry.first.second];
+        if (param.empty())
+          continue;
+        grew |= managed.insert(param).second;
+        grew |= callDerived.insert(param).second;
+      }
       if (!grew)
         break;
     }
     managedDerefNames_ = managed;
     callDerivedDerefNames_ = callDerived;
+    managedGetterNames_ = getters;
   }
 
   /// Emit a range of tokens, applying the same C+ rewrites as the top level.
@@ -6942,6 +7082,8 @@ private:
   std::set<std::string> managedDerefNames_;
   /// Subset whose liveness crossed a call/table boundary (always guarded).
   std::set<std::string> callDerivedDerefNames_;
+  /// Functions that return a managed pointer (getter call results).
+  std::set<std::string> managedGetterNames_;
   std::vector<DynamicLength> dynamicLengths_;
   struct ReleaseInfo {
     size_t pos;
@@ -7510,6 +7652,19 @@ void setCallDerivedPointerNames(std::set<std::string> names) {
 
 const std::set<std::string> &callDerivedPointerNames() {
   return callDerivedPointerNameRegistry();
+}
+
+std::set<std::string> &managedGetterNameRegistry() {
+  static std::set<std::string> names;
+  return names;
+}
+
+void setManagedGetterNames(std::set<std::string> names) {
+  managedGetterNameRegistry() = std::move(names);
+}
+
+const std::set<std::string> &managedGetterNames() {
+  return managedGetterNameRegistry();
 }
 
 namespace {
@@ -9271,16 +9426,78 @@ collectManagedDerefSites(const std::string &source) {
   if (names.empty())
     return sites;
   const std::set<std::string> &always = callDerivedPointerNames();
+  const std::set<std::string> &getters = managedGetterNames();
   const std::vector<Token> toks = lexCPlus(source);
   std::vector<size_t> sig;
   for (size_t i = 0; i < toks.size(); ++i)
     if (!isTriviaTok(toks[i]) && toks[i].kind != TokKind::EndOfFile)
       sig.push_back(i);
+  const std::set<std::string> typeNames = collectDeclTypeNames(toks, sig);
   // A locally allocated pointer is provably live until a release-family call
   // it names; only a dereference after that call is guarded, so an ordinary
   // allocate-use-free loop pays nothing.  A value whose liveness crossed a
   // call/table boundary is guarded unconditionally.
   std::map<std::string, size_t> releasedAt;
+  // Alias groups: `int *q = p;` makes a release of either name release both,
+  // so the guard arms on `p` when the release call names `q` (issue #1093).
+  std::map<std::string, std::string> aliasRoot;
+  for (const std::string &n : names)
+    aliasRoot[n] = n;
+  std::function<std::string(const std::string &)> findAlias =
+      [&](const std::string &n) -> std::string {
+    auto it = aliasRoot.find(n);
+    if (it == aliasRoot.end() || it->second == n)
+      return n;
+    std::string root = findAlias(it->second);
+    aliasRoot[n] = root;
+    return root;
+  };
+  for (size_t si = 0; si + 1 < sig.size(); ++si) {
+    const Token &eq = toks[sig[si]];
+    if (!(eq.kind == TokKind::Punct && eq.text == "="))
+      continue;
+    if (si + 1 < sig.size() && toks[sig[si + 1]].kind == TokKind::Punct &&
+        toks[sig[si + 1]].text == "=")
+      continue;
+    if (si == 0 || toks[sig[si - 1]].kind != TokKind::Identifier)
+      continue; // not the plain `name = value` alias shape
+    size_t lhs = si - 1;
+    size_t rhs = si + 1;
+    for (int guard = 0; guard < 4 && rhs < sig.size() &&
+                        toks[sig[rhs]].kind == TokKind::Punct &&
+                        toks[sig[rhs]].text == "(";
+         ++guard) {
+      int depth = 0;
+      size_t close = sig.size();
+      for (size_t k = rhs; k < sig.size(); ++k) {
+        if (toks[sig[k]].kind != TokKind::Punct)
+          continue;
+        if (toks[sig[k]].text == "(")
+          ++depth;
+        else if (toks[sig[k]].text == ")" && --depth == 0) {
+          close = k;
+          break;
+        }
+      }
+      if (close == sig.size())
+        break;
+      rhs = close + 1;
+    }
+    if (rhs >= sig.size())
+      continue;
+    const Token &a = toks[sig[lhs]];
+    const Token &b = toks[sig[rhs]];
+    if (a.kind != TokKind::Identifier || b.kind != TokKind::Identifier)
+      continue;
+    if (!names.count(a.text) || !names.count(b.text))
+      continue;
+    std::string ra = findAlias(a.text), rb = findAlias(b.text);
+    if (ra != rb)
+      aliasRoot[rb] = ra;
+  }
+  std::map<std::string, std::set<std::string>> aliasGroups;
+  for (const std::string &n : names)
+    aliasGroups[findAlias(n)].insert(n);
   static const std::set<std::string> kReleases = {
       "cplus_release", "stdlib_release", "cplus_stl_release",
       "cplus_free_registered", "cplus_realloc", "stdlib_realloc", "free",
@@ -9310,12 +9527,27 @@ collectManagedDerefSites(const std::string &source) {
       const Token &a = toks[sig[k]];
       if (a.kind != TokKind::Identifier || !names.count(a.text))
         continue;
-      auto it = releasedAt.find(a.text);
-      if (it == releasedAt.end() || t.offset < it->second)
-        releasedAt[a.text] = t.offset;
+      // A release through an alias releases every name in its alias group.
+      auto group = aliasGroups.find(findAlias(a.text));
+      if (group == aliasGroups.end()) {
+        auto it = releasedAt.find(a.text);
+        if (it == releasedAt.end() || t.offset < it->second)
+          releasedAt[a.text] = t.offset;
+        continue;
+      }
+      for (const std::string &alias : group->second) {
+        auto it = releasedAt.find(alias);
+        if (it == releasedAt.end() || t.offset < it->second)
+          releasedAt[alias] = t.offset;
+      }
     }
   }
   std::set<size_t> seen;
+  auto addSpan = [&](size_t begin, size_t end, const std::string &expr) {
+    if (!seen.insert(begin).second)
+      return;
+    sites.push_back(NonnullSite{begin, end, expr, false, true});
+  };
   auto add = [&](size_t baseSi) {
     const Token &b = toks[sig[baseSi]];
     if (b.kind != TokKind::Identifier || !names.count(b.text))
@@ -9325,9 +9557,57 @@ collectManagedDerefSites(const std::string &source) {
       if (it == releasedAt.end() || b.offset <= it->second)
         return;
     }
-    if (!seen.insert(b.offset).second)
-      return;
-    sites.push_back(NonnullSite{b.offset, endOfToken(b), b.text, false, true});
+    addSpan(b.offset, endOfToken(b), b.text);
+  };
+  auto closeParenSi = [&](size_t openSi) -> size_t {
+    int depth = 0;
+    for (size_t k = openSi; k < sig.size(); ++k) {
+      if (toks[sig[k]].kind != TokKind::Punct)
+        continue;
+      if (toks[sig[k]].text == "(")
+        ++depth;
+      else if (toks[sig[k]].text == ")" && --depth == 0)
+        return k;
+    }
+    return kNPos;
+  };
+  // Wraps `name(args)` when `name` is a function that returns a managed
+  // pointer: the result crossed a call boundary, so it is always guarded
+  // (issue #1094).
+  auto addGetterCall = [&](size_t calleeSi, size_t closeSi) {
+    const Token &callee = toks[sig[calleeSi]];
+    if (callee.kind != TokKind::Identifier || !getters.count(callee.text))
+      return false;
+    addSpan(callee.offset, endOfToken(toks[sig[closeSi]]), callee.text);
+    return true;
+  };
+  // Index of the callee identifier when the `)` at closeSi closes a call to a
+  // managed-pointer getter; kNPos otherwise.
+  auto getterCallBeforeClose = [&](size_t closeSi) -> size_t {
+    if (closeSi >= sig.size() ||
+        !(toks[sig[closeSi]].kind == TokKind::Punct &&
+          toks[sig[closeSi]].text == ")"))
+      return kNPos;
+    int depth = 0;
+    size_t k = closeSi;
+    for (;;) {
+      const Token &u = toks[sig[k]];
+      if (u.kind == TokKind::Punct) {
+        if (u.text == ")")
+          ++depth;
+        else if (u.text == "(" && --depth == 0)
+          break;
+      }
+      if (k == 0)
+        return kNPos;
+      --k;
+    }
+    if (k == 0)
+      return kNPos;
+    const Token &callee = toks[sig[k - 1]];
+    if (callee.kind == TokKind::Identifier && getters.count(callee.text))
+      return k - 1;
+    return kNPos;
   };
   for (size_t si = 0; si < sig.size(); ++si) {
     const Token &t = toks[sig[si]];
@@ -9337,8 +9617,14 @@ collectManagedDerefSites(const std::string &source) {
       if (si == 0)
         continue;
       const Token &base = toks[sig[si - 1]];
-      if (base.kind != TokKind::Identifier)
+      if (base.kind != TokKind::Identifier) {
+        if (base.kind == TokKind::Punct && base.text == ")") {
+          size_t calleeSi = getterCallBeforeClose(si - 1);
+          if (calleeSi != kNPos)
+            addGetterCall(calleeSi, si - 1);
+        }
         continue;
+      }
       if (si >= 2) {
         const std::string &bt = toks[sig[si - 2]].text;
         if (bt == "." || bt == "->" || isDeclTypeTok(bt))
@@ -9356,9 +9642,42 @@ collectManagedDerefSites(const std::string &source) {
       if (canEndFactor(prev) || isDeclTypeTok(prev.text) ||
           prev.text == "sizeof" || prev.text == "&")
         continue;
+      if (isDeclaratorStarRun(toks, sig, si, typeNames))
+        continue; // `T *p;`, `T *a, *b;`, `T **q` declarator
+      if (prev.kind == TokKind::Punct && prev.text == "*") {
+        // A pointer declarator run (`const char **b`) is a parameter
+        // declaration, not a dereference of `b`.
+        size_t k = si - 1;
+        while (k > 0) {
+          const Token &u = toks[sig[k]];
+          if (u.kind == TokKind::Punct && u.text == "*") {
+            --k;
+            continue;
+          }
+          if (u.kind == TokKind::Identifier &&
+              (u.text == "const" || u.text == "volatile" ||
+               u.text == "restrict")) {
+            --k;
+            continue;
+          }
+          break;
+        }
+        const Token &beforeRun = toks[sig[k]];
+        if (isDeclTypeTok(beforeRun.text) || beforeRun.text == "," ||
+            beforeRun.text == "(")
+          continue;
+      }
       const Token &base = toks[sig[si + 1]];
       if (base.kind != TokKind::Identifier)
         continue; // parenthesised / nested derefs stay untouched
+      if (si + 2 < sig.size() &&
+          toks[sig[si + 2]].kind == TokKind::Punct &&
+          toks[sig[si + 2]].text == "(" && getters.count(base.text)) {
+        size_t closeSi = closeParenSi(si + 2);
+        if (closeSi != kNPos)
+          addGetterCall(si + 1, closeSi);
+        continue;
+      }
       add(si + 1);
       continue;
     }
@@ -9368,9 +9687,17 @@ collectManagedDerefSites(const std::string &source) {
       if (toks[sig[si + 1]].kind == TokKind::Punct &&
           toks[sig[si + 1]].text == "]")
         continue; // empty subscript: declaration / incomplete type
+      if (isArrayDeclaratorBracket(toks, sig, si, typeNames))
+        continue; // `T *a[N];` array declarator, not a subscript
       const Token &base = toks[sig[si - 1]];
-      if (base.kind != TokKind::Identifier)
+      if (base.kind != TokKind::Identifier) {
+        if (base.kind == TokKind::Punct && base.text == ")") {
+          size_t calleeSi = getterCallBeforeClose(si - 1);
+          if (calleeSi != kNPos)
+            addGetterCall(calleeSi, si - 1);
+        }
         continue;
+      }
       if (si >= 2) {
         const Token &before = toks[sig[si - 2]];
         const std::string &bt = before.text;
