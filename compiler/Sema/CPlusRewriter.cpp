@@ -9281,6 +9281,66 @@ collectManagedDerefSites(const std::string &source) {
   // allocate-use-free loop pays nothing.  A value whose liveness crossed a
   // call/table boundary is guarded unconditionally.
   std::map<std::string, size_t> releasedAt;
+  // Alias groups: `int *q = p;` makes a release of either name release both,
+  // so the guard arms on `p` when the release call names `q` (issue #1093).
+  std::map<std::string, std::string> aliasRoot;
+  for (const std::string &n : names)
+    aliasRoot[n] = n;
+  std::function<std::string(const std::string &)> findAlias =
+      [&](const std::string &n) -> std::string {
+    auto it = aliasRoot.find(n);
+    if (it == aliasRoot.end() || it->second == n)
+      return n;
+    std::string root = findAlias(it->second);
+    aliasRoot[n] = root;
+    return root;
+  };
+  for (size_t si = 0; si + 1 < sig.size(); ++si) {
+    const Token &eq = toks[sig[si]];
+    if (!(eq.kind == TokKind::Punct && eq.text == "="))
+      continue;
+    if (si + 1 < sig.size() && toks[sig[si + 1]].kind == TokKind::Punct &&
+        toks[sig[si + 1]].text == "=")
+      continue;
+    if (si == 0 || toks[sig[si - 1]].kind != TokKind::Identifier)
+      continue; // not the plain `name = value` alias shape
+    size_t lhs = si - 1;
+    size_t rhs = si + 1;
+    for (int guard = 0; guard < 4 && rhs < sig.size() &&
+                        toks[sig[rhs]].kind == TokKind::Punct &&
+                        toks[sig[rhs]].text == "(";
+         ++guard) {
+      int depth = 0;
+      size_t close = sig.size();
+      for (size_t k = rhs; k < sig.size(); ++k) {
+        if (toks[sig[k]].kind != TokKind::Punct)
+          continue;
+        if (toks[sig[k]].text == "(")
+          ++depth;
+        else if (toks[sig[k]].text == ")" && --depth == 0) {
+          close = k;
+          break;
+        }
+      }
+      if (close == sig.size())
+        break;
+      rhs = close + 1;
+    }
+    if (rhs >= sig.size())
+      continue;
+    const Token &a = toks[sig[lhs]];
+    const Token &b = toks[sig[rhs]];
+    if (a.kind != TokKind::Identifier || b.kind != TokKind::Identifier)
+      continue;
+    if (!names.count(a.text) || !names.count(b.text))
+      continue;
+    std::string ra = findAlias(a.text), rb = findAlias(b.text);
+    if (ra != rb)
+      aliasRoot[rb] = ra;
+  }
+  std::map<std::string, std::set<std::string>> aliasGroups;
+  for (const std::string &n : names)
+    aliasGroups[findAlias(n)].insert(n);
   static const std::set<std::string> kReleases = {
       "cplus_release", "stdlib_release", "cplus_stl_release",
       "cplus_free_registered", "cplus_realloc", "stdlib_realloc", "free",
@@ -9310,12 +9370,27 @@ collectManagedDerefSites(const std::string &source) {
       const Token &a = toks[sig[k]];
       if (a.kind != TokKind::Identifier || !names.count(a.text))
         continue;
-      auto it = releasedAt.find(a.text);
-      if (it == releasedAt.end() || t.offset < it->second)
-        releasedAt[a.text] = t.offset;
+      // A release through an alias releases every name in its alias group.
+      auto group = aliasGroups.find(findAlias(a.text));
+      if (group == aliasGroups.end()) {
+        auto it = releasedAt.find(a.text);
+        if (it == releasedAt.end() || t.offset < it->second)
+          releasedAt[a.text] = t.offset;
+        continue;
+      }
+      for (const std::string &alias : group->second) {
+        auto it = releasedAt.find(alias);
+        if (it == releasedAt.end() || t.offset < it->second)
+          releasedAt[alias] = t.offset;
+      }
     }
   }
   std::set<size_t> seen;
+  auto addSpan = [&](size_t begin, size_t end, const std::string &expr) {
+    if (!seen.insert(begin).second)
+      return;
+    sites.push_back(NonnullSite{begin, end, expr, false, true});
+  };
   auto add = [&](size_t baseSi) {
     const Token &b = toks[sig[baseSi]];
     if (b.kind != TokKind::Identifier || !names.count(b.text))
