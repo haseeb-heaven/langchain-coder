@@ -3372,7 +3372,22 @@ private:
       outerR = nextSig(outerR);
       outerL = prevSig(outerL);
     }
-    return outerL != kNPos && isPunct(outerL, "&");
+    if (outerL == kNPos || !isPunct(outerL, "&"))
+      return false;
+    return !addressOfIsDereferenced(outerL, outerR);
+  }
+
+  /// True when the `&` forming a one-past pointer is itself dereferenced
+  /// (`*(&a[N])`, `(&a[N])[0]`): that is an access, not pointer formation
+  /// (issue #1077).
+  bool addressOfIsDereferenced(size_t ampIdx, size_t outerR) const {
+    size_t p = prevSig(ampIdx);
+    size_t r = outerR;
+    while (p != kNPos && isPunct(p, "(") && match(p, "(", ")") == r) {
+      r = nextSig(r);
+      p = prevSig(p);
+    }
+    return p != kNPos && isPunct(p, "*");
   }
 
   /// True when a constant index equal to the array extent is the operand of
@@ -3394,7 +3409,9 @@ private:
     }
     if (outerR < toks_.size() && isPunct(outerR, "["))
       return false;
-    return outerL != kNPos && isPunct(outerL, "&");
+    if (outerL == kNPos || !isPunct(outerL, "&"))
+      return false;
+    return !addressOfIsDereferenced(outerL, outerR);
   }
 
   void checkFoldedIndexSubscript(size_t i) {
@@ -4683,18 +4700,32 @@ private:
     size_t closeBracket = prevSig(eq);
     if (closeBracket == kNPos || !isPunct(closeBracket, "]"))
       return kNPos;
-    int depth = 0;
     size_t lb = closeBracket;
+    // Skip every inner bracket suffix of the declarator so a multi-dimensional
+    // row pointer (`int (*r)[3][4]`) is tracked like `int (*r)[3]` (issue
+    // #1078).
     for (;;) {
-      if (isPunct(lb, "]")) ++depth;
-      else if (isPunct(lb, "[") && --depth == 0) break;
-      if (lb == 0) return kNPos;
-      --lb;
+      int depth = 0;
+      lb = closeBracket;
+      bool found = false;
+      for (;;) {
+        if (isPunct(lb, "]")) ++depth;
+        else if (isPunct(lb, "[") && --depth == 0) { found = true; break; }
+        if (lb == 0) break;
+        --lb;
+      }
+      if (!found) return kNPos;
+      size_t before = prevSig(lb);
+      if (before != kNPos && isPunct(before, "]")) {
+        closeBracket = before;
+        continue;
+      }
+      break;
     }
     size_t rp = prevSig(lb);
     if (rp == kNPos || !isPunct(rp, ")"))
       return kNPos;
-    depth = 0;
+    int depth = 0;
     size_t lp = rp;
     for (;;) {
       if (isPunct(lp, ")")) ++depth;
@@ -4779,13 +4810,31 @@ private:
       const std::vector<size_t> *dims = nullptr;
       if (!findShape(toks_[id].text, rhs, &dims) || dims->empty())
         return false;
-      size_t rb = match(lb, "[", "]");
-      long idx = 0;
-      if (rb == kNPos || !constantIndexAt(lb + 1, rb, &idx))
+      // Fold the whole subscript chain into a row-major element offset so
+      // `&m[1][0]` on `int m[2][3]` is offset 3, not 1 (issue #1079).  A
+      // non-constant or over-deep chain stays untracked.
+      size_t cursor = lb;
+      long offset = 0;
+      size_t depth = 0;
+      while (isPunct(cursor, "[")) {
+        size_t rb = match(cursor, "[", "]");
+        long idx = 0;
+        if (rb == kNPos || !constantIndexAt(cursor + 1, rb, &idx))
+          return false;
+        if (depth >= dims->size())
+          return false;
+        if (depth == 0)
+          offset = idx;
+        else
+          offset = offset * static_cast<long>((*dims)[depth]) + idx;
+        ++depth;
+        cursor = nextSig(rb);
+      }
+      if (depth == 0)
         return false;
       out->array = toks_[id].text;
       out->dims = *dims;
-      out->offset = idx;
+      out->offset = offset;
       return true;
     }
     // `int *p = s.p` / `int *p = s.a`: follow a struct/union field to the

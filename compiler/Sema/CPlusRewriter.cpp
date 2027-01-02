@@ -12129,6 +12129,73 @@ static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
 /// the earlier extent, so a dynamic subscript of the smaller array was checked
 /// against the larger bound (issue #236).  Resolve the extent from the
 /// declaration actually in scope at the access instead.
+/// Number of decoded characters in a string literal token (quotes and
+/// escapes accounted for).  Used to infer the extent of `char s[] = "hi"`.
+static size_t stringLiteralExtentChars(const std::string &lit) {
+  if (lit.size() < 2)
+    return 0;
+  size_t i = 1;
+  const size_t end = lit.size() - 1;
+  size_t count = 0;
+  auto isHex = [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+           (c >= 'A' && c <= 'F');
+  };
+  while (i < end) {
+    if (lit[i] != '\\') {
+      ++count;
+      ++i;
+      continue;
+    }
+    ++i;
+    if (i >= end)
+      break;
+    if (lit[i] == '\n' || lit[i] == '\r') {
+      if (lit[i] == '\r' && i + 1 < end && lit[i + 1] == '\n')
+        i += 2;
+      else
+        ++i;
+      continue;
+    }
+    if (lit[i] >= '0' && lit[i] <= '7') {
+      int digits = 0;
+      while (i < end && digits < 3 && lit[i] >= '0' && lit[i] <= '7') {
+        ++i;
+        ++digits;
+      }
+    } else if (lit[i] == 'x' || lit[i] == 'u' || lit[i] == 'U') {
+      ++i;
+      while (i < end && isHex(lit[i]))
+        ++i;
+    } else {
+      ++i;
+    }
+    ++count;
+  }
+  return count;
+}
+
+/// True when the array named by `nameSig` has a character element type, so
+/// a string literal initialiser supplies its characters (not a pointer).
+static bool arrayElementIsChar(const std::vector<Token> &toks,
+                               const std::vector<size_t> &sig, size_t nameSig) {
+  size_t k = nameSig;
+  while (k > 0) {
+    const Token &t = toks[sig[k - 1]];
+    if (t.kind == TokKind::Identifier &&
+        (t.text == "const" || t.text == "volatile" || t.text == "static" ||
+         t.text == "register" || t.text == "extern")) {
+      --k;
+      continue;
+    }
+    if (t.kind != TokKind::Identifier)
+      return false;
+    return t.text == "char" || t.text == "wchar_t" || t.text == "char8_t" ||
+           t.text == "char16_t" || t.text == "char32_t";
+  }
+  return false;
+}
+
 static std::vector<ScopedArrayExtent>
 collectScopedArrayExtents(const std::string &source) {
   const std::vector<Token> toks = lexCPlus(source);
@@ -12177,6 +12244,22 @@ collectScopedArrayExtents(const std::string &source) {
         }
         if (close != kNPos)
           extent = inferBraceInitExtentSig(toks, sig, brace, close);
+      } else if (brace < sig.size() &&
+                 toks[sig[brace]].kind == TokKind::StringLit &&
+                 arrayElementIsChar(toks, sig, si - 1)) {
+        // `char s[] = "hi"` infers its extent from the literal plus the
+        // terminating NUL so dynamic subscripts get a runtime guard
+        // (issue #1076).
+        size_t chars = 0;
+        size_t k = brace;
+        while (k < sig.size() && toks[sig[k]].kind == TokKind::StringLit) {
+          chars += stringLiteralExtentChars(toks[sig[k]].text);
+          ++k;
+        }
+        if (k < sig.size() &&
+            (toks[sig[k]].text == ";" || toks[sig[k]].text == "," ||
+             toks[sig[k]].text == "}"))
+          extent = chars + 1;
       }
     }
     if (extent == 0) continue;
