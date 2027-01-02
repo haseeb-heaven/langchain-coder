@@ -68,6 +68,21 @@ extern "C" {
 #define CPLUS_SAFE_FMT_3RD_(a, b, c, ...) (c)
 #define CPLUS_SAFE_FMT_3RD(...) CPLUS_SAFE_FMT_3RD_(__VA_ARGS__, 0, 0, 0)
 
+/* Total argument count of a scanf wrapper call (up to 40, which covers the
+ * 16-conversion scan limit with a capacity word per conversion plus the
+ * stream/input and format).  The checked wrappers encode it in the high bits
+ * of `fmt_is_literal` so scan_dispatch knows exactly how many va_arg words
+ * the caller supplied and never reads past the end of a POSIX-shape call when
+ * looking for a trailing Annex K capacity (#1073). */
+#define CPLUS_SAFE_SCAN_ARGC_PICK(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, \
+    _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, \
+    _25, _26, _27, _28, _29, _30, _31, _32, _33, _34, _35, _36, _37, _38, \
+    _39, _40, N, ...) N
+#define CPLUS_SAFE_SCAN_ARGC(...) CPLUS_SAFE_SCAN_ARGC_PICK(__VA_ARGS__, \
+    40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, \
+    22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, \
+    3, 2, 1, 0)
+
 int cplus_snprintf_s(char *dest, size_t dmax, const char *fmt, ...) CPLUS_SAFE_FMT_PRINTF(3, 4);
 int cplus_vsnprintf_s(char *dest, size_t dmax, const char *fmt, va_list ap) CPLUS_SAFE_FMT_PRINTF(3, 0);
 int cplus_printf_s(const char *fmt, ...) CPLUS_SAFE_FMT_PRINTF(1, 2);
@@ -101,13 +116,16 @@ int cplus_sscanf_s_checked(int fmt_is_literal, const char *str, const char *fmt,
     cplus_sprintf_s_checked(CPLUS_SAFE_IS_LITERAL(CPLUS_SAFE_FMT_3RD(__VA_ARGS__)), CPLUS_SAFE_OBJ_SIZE(CPLUS_SAFE_FMT_1ST(__VA_ARGS__)), __VA_ARGS__)
 #undef scanf_s
 #define scanf_s(...) \
-    cplus_scanf_s_checked(CPLUS_SAFE_IS_LITERAL(CPLUS_SAFE_FMT_1ST(__VA_ARGS__)), __VA_ARGS__)
+    cplus_scanf_s_checked(((int)CPLUS_SAFE_SCAN_ARGC(__VA_ARGS__) << 2) | \
+        CPLUS_SAFE_IS_LITERAL(CPLUS_SAFE_FMT_1ST(__VA_ARGS__)), __VA_ARGS__)
 #undef fscanf_s
 #define fscanf_s(...) \
-    cplus_fscanf_s_checked(CPLUS_SAFE_IS_LITERAL(CPLUS_SAFE_FMT_2ND(__VA_ARGS__)), __VA_ARGS__)
+    cplus_fscanf_s_checked(((int)CPLUS_SAFE_SCAN_ARGC(__VA_ARGS__) << 2) | \
+        CPLUS_SAFE_IS_LITERAL(CPLUS_SAFE_FMT_2ND(__VA_ARGS__)), __VA_ARGS__)
 #undef sscanf_s
 #define sscanf_s(...) \
-    cplus_sscanf_s_checked(CPLUS_SAFE_IS_LITERAL(CPLUS_SAFE_FMT_2ND(__VA_ARGS__)), __VA_ARGS__)
+    cplus_sscanf_s_checked(((int)CPLUS_SAFE_SCAN_ARGC(__VA_ARGS__) << 2) | \
+        CPLUS_SAFE_IS_LITERAL(CPLUS_SAFE_FMT_2ND(__VA_ARGS__)), __VA_ARGS__)
 #undef vsnprintf_s
 #define vsnprintf_s cplus_vsnprintf_s
 #undef vsprintf_s
