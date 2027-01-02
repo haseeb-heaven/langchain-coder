@@ -447,8 +447,17 @@ static inline int filesystem_copy_file(const char *source,
                        "filesystem copy: source and destination are the same path");
         return STDLIB_FAIL;
     }
-    if (stat(source, &source_info) == 0 &&
-        stat(destination, &destination_info) == 0 &&
+    if (stat(source, &source_info) != 0) {
+        filesystem_error_from_errno(err, "filesystem copy: cannot stat source",
+                                    source);
+        return STDLIB_FAIL;
+    }
+    if (!S_ISREG(source_info.st_mode)) {
+        error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
+                       "filesystem copy: source is not a regular file");
+        return STDLIB_FAIL;
+    }
+    if (stat(destination, &destination_info) == 0 &&
         source_info.st_dev == destination_info.st_dev &&
         source_info.st_ino == destination_info.st_ino) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,

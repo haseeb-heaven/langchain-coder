@@ -935,6 +935,55 @@ static inline int filesystem_copy_tree(const char *source,
     return failed ? STDLIB_FAIL : STDLIB_OK;
 }
 
+/* Resolve symbolic links in the longest existing prefix of `path` and keep
+ * the remaining components lexically, so a destination that does not exist
+ * yet still resolves through a linked parent directory.  Returns "" when no
+ * component resolves. */
+static inline string filesystem_canonical_string(const char *path) {
+    char resolved[CPLUS_FILESYSTEM_PATH_MAX];
+    string current;
+    string suffix = string("");
+    if (path == NULL || filesystem_byte_at(path, 0) == '\0')
+        return string("");
+    current = string(path);
+    if (!current.valid() || !suffix.valid())
+        return string("");
+#if defined(__wasi__)
+    return current;
+#else
+    for (;;) {
+        if (realpath(current.c_str(), resolved) != NULL) {
+            if (suffix.len() == 0u) {
+                string exact = string("");
+                if (exact.append_bytes(resolved, strlen(resolved)) != 0)
+                    return string("");
+                return exact;
+            }
+            return filesystem_join_string(resolved, suffix.c_str());
+        }
+        {
+            string parent = filesystem_parent_string(current.c_str());
+            string name = filesystem_filename_string(current.c_str());
+            string next_suffix = string("");
+            if (!parent.valid() || !name.valid() || !next_suffix.valid())
+                return string("");
+            if (strcmp(parent.c_str(), current.c_str()) == 0)
+                return string("");
+            if (suffix.len() == 0u) {
+                if (next_suffix.append_bytes(name.c_str(), name.len()) != 0)
+                    return string("");
+            } else if (next_suffix.append_bytes(name.c_str(), name.len()) != 0 ||
+                       next_suffix.append_bytes("/", 1u) != 0 ||
+                       next_suffix.append_bytes(suffix.c_str(), suffix.len()) != 0) {
+                return string("");
+            }
+            current = cplus_move(parent);
+            suffix = cplus_move(next_suffix);
+        }
+    }
+#endif
+}
+
 /* Refuse copying a directory into itself or one of its descendants: that
  * would otherwise recurse into the newly created copy forever. */
 static inline int filesystem_copy_tree_checked(const char *source,
@@ -942,6 +991,10 @@ static inline int filesystem_copy_tree_checked(const char *source,
                                                Error *err) {
     string source_absolute;
     string destination_absolute;
+    string source_canonical;
+    string destination_canonical;
+    const char *source_check;
+    const char *destination_check;
     size_t prefix_length;
     Error *check_error = err;
     source_absolute = filesystem_absolute_string(source, check_error);
@@ -961,13 +1014,19 @@ static inline int filesystem_copy_tree_checked(const char *source,
     }
     if (!check_error->ok())
         return STDLIB_FAIL;
-    prefix_length = strlen(source_absolute.c_str());
-    if (strcmp(source_absolute.c_str(), destination_absolute.c_str()) == 0 ||
-        (strlen(destination_absolute.c_str()) > prefix_length &&
-         strncmp(destination_absolute.c_str(), source_absolute.c_str(),
-                 prefix_length) == 0 &&
-         filesystem_byte_at(destination_absolute.c_str(),
-                            prefix_length) == '/')) {
+    source_canonical = filesystem_canonical_string(source_absolute.c_str());
+    destination_canonical =
+        filesystem_canonical_string(destination_absolute.c_str());
+    source_check = source_canonical.len() > 0u ? source_canonical.c_str()
+                                               : source_absolute.c_str();
+    destination_check =
+        destination_canonical.len() > 0u ? destination_canonical.c_str()
+                                         : destination_absolute.c_str();
+    prefix_length = strlen(source_check);
+    if (strcmp(source_check, destination_check) == 0 ||
+        (strlen(destination_check) > prefix_length &&
+         strncmp(destination_check, source_check, prefix_length) == 0 &&
+         filesystem_byte_at(destination_check, prefix_length) == '/')) {
         error_fail_cat(err, STDLIB_CATEGORY_INVALID, CPLUS_EXIT_UNSUPPORTED,
                        "Directory::copy_to: destination is inside the source directory");
         return STDLIB_FAIL;
