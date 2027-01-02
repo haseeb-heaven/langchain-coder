@@ -491,32 +491,38 @@ static size_t scan_dec_digits(size_t v) {
 }
 
 /* mode: 0 = vscanf, 1 = vfscanf, 2 = vsscanf. */
+/* `nwords` is the exact number of variadic words the caller supplied after
+ * `fmt`, or (size_t)-1 when the raw-C-ABI entry point cannot know it. */
 static int scan_dispatch(const char *api, int mode, FILE *stream, const char *str,
-                         const char *fmt, va_list ap) {
+                         const char *fmt, size_t nwords, va_list ap) {
     fmt_spec_t specs[CPLUS_SCAN_MAX_ARGS];
     void *args[CPLUS_SCAN_MAX_ARGS];
     size_t caps[CPLUS_SCAN_MAX_ARGS];
     size_t nspecs = 0, nargs = 0, flen, pos = 0, i, n, newfmt_cap;
+    size_t used = 0;
     const unsigned char *p = (const unsigned char *)fmt;
     const unsigned char *last = p;
     int r, rc, annexk = 0, have_pending = 0, unbounded_posix = 0;
+    int count_known = (nwords != (size_t)-1);
     void *pending = NULL;
     va_list peek;
     char *newfmt;
 
     while (*p) {
-        r = fmt_parse_spec(&p, &specs[nspecs]);
+        fmt_spec_t extra;
+        fmt_spec_t *s = (nspecs < CPLUS_SCAN_MAX_ARGS) ? &specs[nspecs] : &extra;
+        r = fmt_parse_spec(&p, s);
         if (r < 0) return fmt_violation(api, "malformed scanf format");
         if (r == 0) continue;
-        if (specs[nspecs].conv != 0) {
-            if (specs[nspecs].bounded && !specs[nspecs].suppressed &&
-                !specs[nspecs].has_width && specs[nspecs].conv != 'C' &&
-                specs[nspecs].conv != 'c')
-                unbounded_posix = 1;
-            if (++nspecs == CPLUS_SCAN_MAX_ARGS) {
-                while (*p) { r = fmt_parse_spec(&p, &specs[0]); if (r < 0) return fmt_violation(api, "malformed scanf format"); }
+        if (s->conv != 0) {
+            if (nspecs == CPLUS_SCAN_MAX_ARGS) {
+                while (*p) { r = fmt_parse_spec(&p, &extra); if (r < 0) return fmt_violation(api, "malformed scanf format"); }
                 return fmt_violation(api, "too many scanf conversions");
             }
+            if (s->bounded && !s->suppressed &&
+                !s->has_width && s->conv != 'C' && s->conv != 'c')
+                unbounded_posix = 1;
+            ++nspecs;
         }
     }
 
@@ -527,24 +533,42 @@ static int scan_dispatch(const char *api, int mode, FILE *stream, const char *st
         const fmt_spec_t *s = &specs[i];
         void *word;
         if (s->conv == '%' || s->suppressed) continue;
-        word = have_pending ? pending : va_arg(peek, void *);
-        have_pending = 0;
+        if (have_pending) {
+            word = pending;
+            have_pending = 0;
+        } else {
+            if (count_known && used >= nwords) {
+                va_end(peek);
+                return fmt_violation(api, "missing scanf argument");
+            }
+            word = va_arg(peek, void *);
+            ++used;
+        }
         if (nargs == CPLUS_SCAN_MAX_ARGS) { va_end(peek); return fmt_violation(api, "too many scanf arguments"); }
         args[nargs++] = word;
         if (!s->bounded) continue;
         {
-            /* Never read past the caller's va_list on a lone bounded
-             * conversion with no width: that is the POSIX shape (and the
-             * historically refused unbounded "%s"), and the extra va_arg
-             * would inspect an uninitialised register save slot. */
+            /* Every bounded conversion carries an Annex K capacity word
+             * after its pointer, including the LAST one: a trailing %c/%s/%[
+             * has no following conversion to tell us the capacity exists
+             * (#1073).  When the wrapper reported the exact argument count,
+             * only peek if a word remains (so a POSIX-shape call without a
+             * capacity never reads past its va_list).  The raw ABI entry
+             * point has no count, so it keeps the conservative rule of
+             * peeking only when another non-suppressed conversion follows. */
             size_t j;
             int peek_ok = 0;
-            for (j = i + 1; j < nspecs && !peek_ok; ++j)
-                if (specs[j].conv != 0 && specs[j].conv != '%' && !specs[j].suppressed)
-                    peek_ok = 1;
+            if (count_known) {
+                peek_ok = (used < nwords);
+            } else {
+                for (j = i + 1; j < nspecs && !peek_ok; ++j)
+                    if (specs[j].conv != 0 && specs[j].conv != '%' && !specs[j].suppressed)
+                        peek_ok = 1;
+            }
             if (!peek_ok) continue;
             {
             void *next = va_arg(peek, void *);
+            ++used;
             uintptr_t v = (uintptr_t)next;
             if (v != 0 && v <= CPLUS_SCAN_CAP_MAX) {
                 caps[i] = (size_t)v;
@@ -674,6 +698,15 @@ static int scan_dispatch(const char *api, int mode, FILE *stream, const char *st
     return rc;
 }
 
+/* Words supplied after the leading fixed arguments, decoded from the
+ * argument count the header macros fold into `fmt_flags`; (size_t)-1 when a
+ * raw caller numbered its arguments itself (count unknown). */
+static size_t scan_arg_words(int fmt_flags, size_t fixed_args) {
+    unsigned argc = (unsigned)fmt_flags >> 2;
+    if (argc == 0 || (size_t)argc < fixed_args) return (size_t)-1;
+    return (size_t)argc - fixed_args;
+}
+
 int cplus_scanf_s(const char *fmt, ...) {
     cplus_safe_log(CPLUS_SAFE_LOG_TRACE, "scanf_s", "enter");
     if (!fmt) { errno = EINVAL; cplus_safe_log(CPLUS_SAFE_LOG_ERROR, "scanf_s", "null format"); cplus_safe_stat_record("scanf_s", 0); return -1; }
@@ -681,7 +714,7 @@ int cplus_scanf_s(const char *fmt, ...) {
     if (fmt_check_scanf_spec("scanf_s", fmt) < 0) return -1;
     {
         va_list ap; va_start(ap, fmt);
-        int n = scan_dispatch("scanf_s", 0, NULL, NULL, fmt, ap);
+        int n = scan_dispatch("scanf_s", 0, NULL, NULL, fmt, (size_t)-1, ap);
         va_end(ap);
         if (n < 0) cplus_safe_log(CPLUS_SAFE_LOG_WARN, "scanf_s", "io/format error or EOF");
         cplus_safe_stat_record("scanf_s", n >= 0);
@@ -692,11 +725,11 @@ int cplus_scanf_s_checked(int fmt_is_literal, const char *fmt, ...) {
     cplus_safe_log(CPLUS_SAFE_LOG_TRACE, "scanf_s", "enter");
     if (!fmt) { errno = EINVAL; cplus_safe_log(CPLUS_SAFE_LOG_ERROR, "scanf_s", "null format"); cplus_safe_stat_record("scanf_s", 0); return -1; }
     if (cplus_safe_ptr_was_freed(fmt)) return fmt_violation("scanf_s", "use-after-free detected in format string");
-    if (!fmt_is_literal) return fmt_violation("scanf_s", "non-literal format string refused (CWE-134)");
+    if ((fmt_is_literal & 1) == 0) return fmt_violation("scanf_s", "non-literal format string refused (CWE-134)");
     if (fmt_check_scanf_spec("scanf_s", fmt) < 0) return -1;
     {
         va_list ap; va_start(ap, fmt);
-        int n = scan_dispatch("scanf_s", 0, NULL, NULL, fmt, ap);
+        int n = scan_dispatch("scanf_s", 0, NULL, NULL, fmt, scan_arg_words(fmt_is_literal, 1u), ap);
         va_end(ap);
         if (n < 0) cplus_safe_log(CPLUS_SAFE_LOG_WARN, "scanf_s", "io/format error or EOF");
         cplus_safe_stat_record("scanf_s", n >= 0);
@@ -712,7 +745,7 @@ int cplus_fscanf_s(FILE *stream, const char *fmt, ...) {
     if (fmt_check_scanf_spec("fscanf_s", fmt) < 0) return -1;
     {
         va_list ap; va_start(ap, fmt);
-        int n = scan_dispatch("fscanf_s", 1, stream, NULL, fmt, ap);
+        int n = scan_dispatch("fscanf_s", 1, stream, NULL, fmt, (size_t)-1, ap);
         va_end(ap);
         if (n < 0) cplus_safe_log(CPLUS_SAFE_LOG_WARN, "fscanf_s", "io/format error or EOF");
         cplus_safe_stat_record("fscanf_s", n >= 0);
@@ -725,11 +758,11 @@ int cplus_fscanf_s_checked(int fmt_is_literal, FILE *stream, const char *fmt, ..
     if (!fmt) { errno = EINVAL; cplus_safe_log(CPLUS_SAFE_LOG_ERROR, "fscanf_s", "null format"); cplus_safe_stat_record("fscanf_s", 0); return -1; }
     if (fmt_check_stream("fscanf_s", stream) < 0) return -1;
     if (cplus_safe_ptr_was_freed(fmt)) return fmt_violation("fscanf_s", "use-after-free detected in format string");
-    if (!fmt_is_literal) return fmt_violation("fscanf_s", "non-literal format string refused (CWE-134)");
+    if ((fmt_is_literal & 1) == 0) return fmt_violation("fscanf_s", "non-literal format string refused (CWE-134)");
     if (fmt_check_scanf_spec("fscanf_s", fmt) < 0) return -1;
     {
         va_list ap; va_start(ap, fmt);
-        int n = scan_dispatch("fscanf_s", 1, stream, NULL, fmt, ap);
+        int n = scan_dispatch("fscanf_s", 1, stream, NULL, fmt, scan_arg_words(fmt_is_literal, 2u), ap);
         va_end(ap);
         if (n < 0) cplus_safe_log(CPLUS_SAFE_LOG_WARN, "fscanf_s", "io/format error or EOF");
         cplus_safe_stat_record("fscanf_s", n >= 0);
@@ -744,7 +777,7 @@ int cplus_sscanf_s(const char *str, const char *fmt, ...) {
     if (fmt_check_scanf_spec("sscanf_s", fmt) < 0) return -1;
     {
         va_list ap; va_start(ap, fmt);
-        int n = scan_dispatch("sscanf_s", 2, NULL, str, fmt, ap);
+        int n = scan_dispatch("sscanf_s", 2, NULL, str, fmt, (size_t)-1, ap);
         va_end(ap);
         if (n < 0) cplus_safe_log(CPLUS_SAFE_LOG_WARN, "sscanf_s", "input/format error or EOF");
         cplus_safe_stat_record("sscanf_s", n >= 0);
@@ -756,11 +789,11 @@ int cplus_sscanf_s_checked(int fmt_is_literal, const char *str, const char *fmt,
     if (!str || !fmt) { errno = EINVAL; cplus_safe_log(CPLUS_SAFE_LOG_ERROR, "sscanf_s", "null input/format"); cplus_safe_stat_record("sscanf_s", 0); return -1; }
     if (cplus_safe_ptr_was_freed(str)) return fmt_violation("sscanf_s", "use-after-free detected in input string");
     if (cplus_safe_ptr_was_freed(fmt)) return fmt_violation("sscanf_s", "use-after-free detected in format string");
-    if (!fmt_is_literal) return fmt_violation("sscanf_s", "non-literal format string refused (CWE-134)");
+    if ((fmt_is_literal & 1) == 0) return fmt_violation("sscanf_s", "non-literal format string refused (CWE-134)");
     if (fmt_check_scanf_spec("sscanf_s", fmt) < 0) return -1;
     {
         va_list ap; va_start(ap, fmt);
-        int n = scan_dispatch("sscanf_s", 2, NULL, str, fmt, ap);
+        int n = scan_dispatch("sscanf_s", 2, NULL, str, fmt, scan_arg_words(fmt_is_literal, 2u), ap);
         va_end(ap);
         if (n < 0) cplus_safe_log(CPLUS_SAFE_LOG_WARN, "sscanf_s", "input/format error or EOF");
         cplus_safe_stat_record("sscanf_s", n >= 0);
