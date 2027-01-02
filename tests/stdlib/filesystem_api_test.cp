@@ -323,6 +323,51 @@ int main(void) {
           "tree-copy-collision-fails");
     check(treeCollision.exists(), "tree-dest-collision-kept");
 
+    /* regression #1091: a directory source must be refused before the
+     * pre-existing destination file is opened and truncated */
+    File dirCopyVictim = File(CPLUS_TEST_ROOT "/copy_alias/dir_victim.txt");
+    check(dirCopyVictim.create(&err) == STDLIB_OK, "dir-copy-victim-create");
+    check(dirCopyVictim.write("PRECIOUS DATA", &err) == STDLIB_OK, "dir-copy-victim-write");
+    check(dirCopyVictim.flush(&err) == STDLIB_OK, "dir-copy-victim-flush");
+    dirCopyVictim.close(&err);
+    File dirCopySource = File(CPLUS_TEST_ROOT "/copy_alias");
+    check(dirCopySource.copy_to(CPLUS_TEST_ROOT "/copy_alias/dir_victim.txt", &err) ==
+              STDLIB_FAIL,
+          "dir-copy-source-refused");
+    check(err.failed_now(), "dir-copy-source-error");
+    File dirCopyKept = File(CPLUS_TEST_ROOT "/copy_alias/dir_victim.txt");
+    check(dirCopyKept.size(&err) == 13, "dir-copy-victim-size-kept");
+    string dirCopyBody = dirCopyKept.read_all(&err);
+    check(strcmp(dirCopyBody.c_str(), "PRECIOUS DATA") == 0,
+          "dir-copy-victim-content-kept");
+
+    /* regression #1097: a destination that resolves inside the source through
+     * a symlink must be refused before anything is created */
+    Directory symlinkDestSource = Directory(CPLUS_TEST_ROOT "/copy_sym_src");
+    check(symlinkDestSource.create_all(&err) == STDLIB_OK, "symdest-source-create");
+    Directory symlinkDestSub = Directory(CPLUS_TEST_ROOT "/copy_sym_src/sub");
+    check(symlinkDestSub.create(&err) == STDLIB_OK, "symdest-sub-create");
+    File symlinkDestFile = File(CPLUS_TEST_ROOT "/copy_sym_src/sub/entry.txt");
+    check(symlinkDestFile.create(&err) == STDLIB_OK, "symdest-file-create");
+    check(symlinkDestFile.write("x", &err) == STDLIB_OK, "symdest-file-write");
+    symlinkDestFile.close(&err);
+    Directory symlinkDestOut = Directory(CPLUS_TEST_ROOT "/copy_sym_out");
+    check(symlinkDestOut.create(&err) == STDLIB_OK, "symdest-out-create");
+    check(symlink(CPLUS_TEST_ROOT "/copy_sym_src/sub",
+                  CPLUS_TEST_ROOT "/copy_sym_out/link") == 0,
+          "symdest-out-link");
+    check(symlinkDestSource.copy_to(CPLUS_TEST_ROOT "/copy_sym_out/link", &err) ==
+              STDLIB_FAIL,
+          "symdest-copy-refused");
+    check(err.failed_now(), "symdest-copy-error");
+    check(filesystem_is_directory_path(CPLUS_TEST_ROOT "/copy_sym_src/sub/sub") == 0,
+          "symdest-no-recursion");
+    check(symlinkDestSource.copy_to(CPLUS_TEST_ROOT "/copy_sym_out/link/deep", &err) ==
+              STDLIB_FAIL,
+          "symdest-child-copy-refused");
+    check(filesystem_is_directory_path(CPLUS_TEST_ROOT "/copy_sym_src/sub/deep") == 0,
+          "symdest-child-no-creation");
+
     /* low-level file methods */
     File io = File(CPLUS_TEST_ROOT "/io.txt");
     check(io.create(&err) == STDLIB_OK, "io-create");
