@@ -21,6 +21,7 @@ struct NG {
     SDL_Renderer *renderer;
     struct nk_context *ctx;
     int events_seen;
+    int input_open;
 };
 
 void *ng_init(void) {
@@ -55,6 +56,12 @@ int ng_poll(void *p, int *quit) {
     int n = 0;
     if (!g || !g->ctx)
         return 0;
+    /* Input for a frame must be recorded between nk_input_begin() and
+     * nk_input_end(); the latter runs in ng_ui() after the widgets read it. */
+    if (!g->input_open) {
+        nk_input_begin(g->ctx);
+        g->input_open = 1;
+    }
     while (SDL_PollEvent(&ev)) {
         nk_sdl_handle_event(g->ctx, &ev);
         if (ev.type == SDL_EVENT_QUIT && quit) *quit = 1;
@@ -72,7 +79,10 @@ void ng_ui(void *p, int frame, int *clicks, float *value, int *check, char *name
         return;
     ctx = g->ctx;
     (void)frame;
-    nk_input_begin(ctx); nk_input_end(ctx);
+    if (!g->input_open) {
+        nk_input_begin(ctx);
+        g->input_open = 1;
+    }
     if (nk_begin(ctx, "Nuklear demo", nk_rect(20, 20, 460, 400),
                NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE | NK_WINDOW_TITLE)) {
         nk_layout_row_dynamic(ctx, 30, 1);
@@ -97,6 +107,8 @@ void ng_ui(void *p, int frame, int *clicks, float *value, int *check, char *name
         }
     }
     nk_end(ctx);
+    nk_input_end(ctx);
+    g->input_open = 0;
 }
 
 /* Read the current render target back to a BMP file. Must run after the

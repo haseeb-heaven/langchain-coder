@@ -178,6 +178,20 @@ else
     tail -4 "$OUT/nuklear_smoke.out" 2>/dev/null | sed 's/^/      /'
 fi
 
+# Regression #1098: synthetic SDL input must reach the Nuklear widgets.
+if run_compile nuklear_input "$HERE/nuklear_input.cp" \
+      "-I$ROOT/third_party/nuklear" \
+      "$EXT/nuklear_gui_backend.o" "$EXT/libnuklear.a" "$EXT/libstb.a" &&
+   bounded 30 env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+      "$OUT/nuklear_input" >"$OUT/nuklear_input.out" 2>&1 &&
+   grep -qF 'nuklear_input clicks 0 -> 1 (next 1,' "$OUT/nuklear_input.out"; then
+    ok "gfx_nuklear input"
+else
+    bad "gfx_nuklear input" "see tests/out/graphics_desktop/nuklear_input.*"
+    tail -4 "$OUT/nuklear_input.build.log" 2>/dev/null | sed 's/^/      /'
+    tail -4 "$OUT/nuklear_input.out" 2>/dev/null | sed 's/^/      /'
+fi
+
 build_obj microui "$ROOT/stdlib/microui/microui.c" -I"$ROOT/stdlib/microui" || true
 build_obj microui_sdl3_backend "$ROOT/stdlib/microui/microui_sdl3_backend.c" \
     -I"$ROOT/stdlib/microui" $(pkg-config --cflags sdl3) || true
