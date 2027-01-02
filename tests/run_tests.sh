@@ -773,6 +773,19 @@ if matches "issue_1043"; then
     fail "issue_1043" "see tests/out/issue_1043.suite.log"
   fi
 fi
+# --- defect #1095: #if decimal literal above INT_MAX ------------------------
+
+if matches "issue_1095"; then
+  if CPLUS_BIN="$CPLUS" /bin/sh \
+      "$ROOT/tests/compiler/issue_1095.sh" \
+      >"$OUT/issue_1095.suite.log" 2>&1; then
+    pass "issue_1095"
+  else
+    cat "$OUT/issue_1095.suite.log" >&2
+    fail "issue_1095" "see tests/out/issue_1095.suite.log"
+  fi
+fi
+
 # --- defect #1020: multi-dimensional/alias dynamic bounds checks -----------
 
 if matches "issue_1020"; then
