@@ -1653,13 +1653,31 @@ void cplus_check_live(const void *ptr) {
  * them through unchanged and never mis-traps polymorphic table contents.  An
  * address that was released (or handed back to a pool free list) traps unless
  * a fresh allocation has taken it over since. */
+/* True when `p` points inside a currently live managed allocation.  An
+ * interior pointer into a live block is valid even if a previously released
+ * allocation once occupied that exact address, which leaves a stale poison
+ * entry behind.  Called with the allocator lock held. */
+static int cplus_live_contains(const void *p) {
+  uintptr_t q = (uintptr_t)p;
+  for (size_t i = 0; i < cplus_live_cap; ++i) {
+    void *base = cplus_live[i].ptr;
+    if (base == NULL || base == CPLUS_TOMBSTONE)
+      continue;
+    uintptr_t b = (uintptr_t)base;
+    if (q >= b && q - b < cplus_live[i].size)
+      return 1;
+  }
+  return 0;
+}
+
 void cplus_check_deref(const void *ptr) {
   if (!ptr || !cplus_poison_contains(ptr))
     return;
   cplus_alloc_lock();
   cplus_live_slot *slot = cplus_find_live(ptr);
+  int contained = slot != NULL || cplus_live_contains(ptr);
   cplus_alloc_unlock();
-  if (slot)
+  if (contained)
     return; /* a fresh allocation reuses the address: poison entry is stale */
   cplus_log(CPLUS_LOG_WARN, "use-after-free on dereference ptr=%p", ptr);
   cplus_print_fatal(CPLUS_EXIT_USE_AFTER_FREE, "use-after-free", NULL, 0,

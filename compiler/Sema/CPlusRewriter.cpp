@@ -4439,10 +4439,17 @@ private:
           grew |= callDerived.insert(ts[target].text).second;
         }
       }
+      // A parameter is only marked managed when every call site passes a
+      // bare managed pointer (or a managed getter result).  A derived
+      // argument such as `p + 4` is an interior pointer the runtime guard
+      // cannot distinguish from a stale retired address, so leave that
+      // callee's parameter unguarded rather than risk a false trap.
+      std::map<std::pair<std::string, size_t>, int> paramCallState;
       for (size_t i = 0; i < ts.size(); ++i) {
         if (ts[i].kind != TokKind::Identifier)
           continue;
-        auto fp = fnPointerParams.find(ts[i].text);
+        const std::string fnName = ts[i].text;
+        auto fp = fnPointerParams.find(fnName);
         if (fp == fnPointerParams.end())
           continue;
         size_t open = ts.nextSig(i);
@@ -4464,15 +4471,22 @@ private:
             return;
           bool managedArg = false;
           if (a < b && ts[a].kind == TokKind::Identifier) {
-            if (managed.count(ts[a].text) != 0)
+            size_t after = ts.nextSig(a);
+            if (after == b && managed.count(ts[a].text) != 0) {
               managedArg = true;
-            else if (getters.count(ts[a].text) != 0 &&
-                     ts.isPunct(ts.nextSig(a), "("))
-              managedArg = true;
+            } else if (after < b && ts.isPunct(after, "(") &&
+                       getters.count(ts[a].text) != 0) {
+              size_t callClose = ts.matchParen(after);
+              if (callClose != kNPos && ts.nextSig(callClose) == b)
+                managedArg = true;
+            }
           }
+          int &state = paramCallState[{fnName, argIndex}];
           if (managedArg) {
-            grew |= managed.insert(params[argIndex]).second;
-            grew |= callDerived.insert(params[argIndex]).second;
+            if (state == 0)
+              state = 1;
+          } else {
+            state = -1;
           }
         };
         int paren = 0, bracket = 0, brace = 0;
@@ -4499,6 +4513,19 @@ private:
           k = ts.nextSig(k);
         }
         checkArg(segStart, close);
+      }
+      for (const auto &entry : paramCallState) {
+        if (entry.second != 1)
+          continue;
+        auto fp = fnPointerParams.find(entry.first.first);
+        if (fp == fnPointerParams.end() ||
+            entry.first.second >= fp->second.size())
+          continue;
+        const std::string &param = fp->second[entry.first.second];
+        if (param.empty())
+          continue;
+        grew |= managed.insert(param).second;
+        grew |= callDerived.insert(param).second;
       }
       if (!grew)
         break;
