@@ -81,7 +81,27 @@ def main():
          "C+ runtime error: use-after-free", None),
         ("u7_pool_slot_runtime", "u7_pool_slot.cp", 103,
          "C+ runtime error: use-after-free", None),
+        # Issue #1093: a release through an alias arms the guard on the
+        # original name.
+        ("alias_release_runtime", "alias_release.cp", 103,
+         "C+ runtime error: use-after-free", None),
+        # Issue #1094: dereference of a getter call result and a dereference
+        # inside a callee that received the managed pointer.
+        ("call_deref_runtime", "call_deref.cp", 103,
+         "C+ runtime error: use-after-free", None),
+        ("param_deref_runtime", "param_deref.cp", 103,
+         "C+ runtime error: use-after-free", None),
+        # Issue #1096: double release of a pool slot is refused (104) and the
+        # free list is not corrupted.
+        ("pool_double_release_runtime", "pool_double_release.cp", 104,
+         "stl pool: slot released twice", None),
         ("u2_getter_live_runtime_control", "u2_getter_live.cp", 0, None, "42\n"),
+        ("alias_release_live_runtime_control", "alias_release_live.cp", 0,
+         None, "alias_live=42\n"),
+        ("call_deref_live_runtime_control", "call_deref_live.cp", 0, None,
+         "call_live=77\n"),
+        ("param_deref_live_runtime_control", "param_deref_live.cp", 0, None,
+         "param_live=55\n"),
         ("u7_pool_live_runtime_control", "u7_pool_live.cp", 0, None,
          "first=42 released=0 second=7\n"),
     ]
