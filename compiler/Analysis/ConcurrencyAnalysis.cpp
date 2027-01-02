@@ -1831,8 +1831,12 @@ private:
     }
     for (const Expr *arg : call->arguments())
       walkExpr(arg);
-    if (hostMode_ && (name == "pthread_create" || name == "thrd_create"))
+    if (hostMode_ && (name == "pthread_create" || name == "thrd_create")) {
       hostSpawnSeen_ = true;
+      // A new spawn starts another live phase: host accesses after the
+      // previous join are no longer post-join for the newly spawned thread.
+      hostJoined_ = false;
+    }
     if (hostMode_ && name == "pthread_join")
       hostJoined_ = true;
   }

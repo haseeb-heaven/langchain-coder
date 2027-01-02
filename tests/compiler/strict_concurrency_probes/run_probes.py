@@ -185,6 +185,14 @@ PROBES = [
         "default_expected": "detect",
     },
     {
+        "name": "host_write_second_spawn_phase",
+        "files": ["host_write_second_spawn_phase.c"],
+        "category": "host_concurrency",
+        "summary": "Unlocked host write in a second spawn/join phase races the thread (#1099).",
+        "strict_expected": "reject_detected",
+        "default_expected": "detect",
+    },
+    {
         "name": "disjoint_mutex_one_entry",
         "files": ["disjoint_mutex_one_entry.c"],
         "category": "inconsistent_protection",
