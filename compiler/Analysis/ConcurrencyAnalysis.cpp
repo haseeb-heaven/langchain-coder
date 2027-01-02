@@ -1298,13 +1298,27 @@ private:
   std::string mutexNameOf(const Expr *e) const {
     if (!e)
       return {};
-    if (const auto *uo = dyn_cast<UnaryOperator>(e->IgnoreParenImpCasts())) {
+    const Expr *inner = stripParenCasts(e);
+    if (const auto *uo = dyn_cast<UnaryOperator>(inner)) {
       if (uo->getOpcode() == UO_AddrOf)
-        e = uo->getSubExpr();
+        inner = stripParenCasts(uo->getSubExpr());
     }
-    const auto *ref = dyn_cast<DeclRefExpr>(e->IgnoreParenImpCasts());
-    const auto *vd = ref ? dyn_cast<VarDecl>(ref->getDecl()) : nullptr;
-    return vd ? vd->getNameAsString() : std::string("mutex");
+    if (const auto *ref = dyn_cast<DeclRefExpr>(inner)) {
+      const auto *vd = dyn_cast<VarDecl>(ref->getDecl());
+      if (vd)
+        return vd->getNameAsString();
+    }
+    // A member (`&s1.m`), array element (`&arr[i]`) or dereference names a
+    // distinct mutex object; keep its printed spelling instead of collapsing
+    // every such argument onto one generic lock name.
+    std::string text;
+    llvm::raw_string_ostream os(text);
+    inner->printPretty(os, nullptr, PrintingPolicy(ctx_.getLangOpts()));
+    os.flush();
+    text.erase(std::remove_if(text.begin(), text.end(),
+                              [](char c) { return c == ' ' || c == '\t'; }),
+               text.end());
+    return !text.empty() ? text : std::string("mutex");
   }
 
   // The lowered guard constructor call, if `e` is one.

@@ -193,6 +193,14 @@ PROBES = [
         "default_expected": "detect",
     },
     {
+        "name": "disjoint_mutex_struct_members",
+        "files": ["disjoint_mutex_struct_members.c"],
+        "category": "inconsistent_protection",
+        "summary": "Two distinct struct-member mutexes protect the same global without overlap (#1100).",
+        "strict_expected": "reject_detected",
+        "default_expected": "detect",
+    },
+    {
         "name": "lock_order_one_function",
         "files": ["lock_order_one_function.c"],
         "category": "lock_order",
