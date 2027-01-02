@@ -10545,8 +10545,29 @@ public:
         cur = DynTypedNode::create(*paren);
         continue;
       }
-      if (const auto *uo = parent.get<UnaryOperator>())
-        return uo->getOpcode() == UO_AddrOf;
+      if (const auto *uo = parent.get<UnaryOperator>()) {
+        if (uo->getOpcode() != UO_AddrOf)
+          return false;
+        // `*(&arr[N])` dereferences the one-past pointer: forming it is
+        // legal, using it is an out-of-bounds access (issue #1077).
+        DynTypedNode addr = DynTypedNode::create(*uo);
+        for (int up = 0; up < 4; ++up) {
+          DynTypedNodeList ap = ctx_.getParents(addr);
+          if (ap.empty())
+            return true;
+          const DynTypedNode &p = *ap.begin();
+          if (const auto *paren = p.get<ParenExpr>()) {
+            addr = DynTypedNode::create(*paren);
+            continue;
+          }
+          if (const auto *deref = p.get<UnaryOperator>())
+            return deref->getOpcode() != UO_Deref;
+          if (p.get<ArraySubscriptExpr>())
+            return false;
+          return true;
+        }
+        return true;
+      }
       return false;
     }
     return false;
