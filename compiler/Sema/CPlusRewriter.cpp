@@ -59,8 +59,12 @@ static bool evalArrayExtentTokens(const std::vector<Token> &toks,
 static size_t inferBraceInitExtentSig(const std::vector<Token> &toks,
                                       const std::vector<size_t> &sig,
                                       size_t bracePos, size_t closePos);
+void setManagedGetterNames(std::set<std::string> names);
+const std::set<std::string> &managedGetterNames();
 
 namespace {
+
+static bool isDeclTypeTok(const std::string &s);
 
 constexpr size_t kNPos = static_cast<size_t>(-1);
 
@@ -610,6 +614,7 @@ public:
     // it the managed-pointer names for the CPLUS_LIVE dereference guard.
     setManagedPointerNames(managedDerefNames_);
     setCallDerivedPointerNames(callDerivedDerefNames_);
+    setManagedGetterNames(managedGetterNames_);
     return result;
   }
 
@@ -4329,7 +4334,53 @@ private:
       }
     }
 
-    for (int round = 0; round < 6; ++round) {
+    // Pointer parameters of functions defined in this unit.  A callee that
+    // receives a managed pointer dereferences it behind a call boundary, so
+    // its parameter name must join the managed set (always guarded).
+    std::map<std::string, std::vector<std::string>> fnPointerParams;
+    static const std::set<std::string> kNotFunctions = {
+        "if", "for", "while", "switch", "return", "sizeof", "do", "else",
+        "catch", "try", "case", "defined"};
+    for (size_t i = 0; i < ts.size(); ++i) {
+      if (ts[i].kind != TokKind::Identifier || kNotFunctions.count(ts[i].text))
+        continue;
+      size_t open = ts.nextSig(i);
+      if (!ts.isPunct(open, "("))
+        continue;
+      size_t close = ts.matchParen(open);
+      if (close == kNPos || !ts.isPunct(ts.nextSig(close), "{"))
+        continue;
+      std::vector<std::string> params;
+      auto recordParam = [&](size_t segStart, size_t segEnd) {
+        std::string name;
+        bool pointer = false;
+        for (size_t k = segStart; k < segEnd; k = ts.nextSig(k)) {
+          if (ts.isPunct(k, "*")) {
+            pointer = true;
+            continue;
+          }
+          if (ts[k].kind == TokKind::Identifier && !isDeclTypeTok(ts[k].text))
+            name = ts[k].text;
+        }
+        params.push_back(pointer ? name : std::string());
+      };
+      size_t segStart = ts.nextSig(open);
+      if (segStart < close) {
+        size_t k = segStart;
+        while (k < close) {
+          if (ts.isPunct(k, ",")) {
+            recordParam(segStart, k);
+            segStart = ts.nextSig(k);
+          }
+          k = ts.nextSig(k);
+        }
+        recordParam(segStart, close);
+      }
+      if (!params.empty())
+        fnPointerParams[ts[i].text] = params;
+    }
+
+    for (int round = 0; round < 8; ++round) {
       bool grew = false;
       for (size_t i = 0; i < ts.size(); ++i) {
         if (ts[i].kind != TokKind::Identifier)
@@ -4388,11 +4439,73 @@ private:
           grew |= callDerived.insert(ts[target].text).second;
         }
       }
+      for (size_t i = 0; i < ts.size(); ++i) {
+        if (ts[i].kind != TokKind::Identifier)
+          continue;
+        auto fp = fnPointerParams.find(ts[i].text);
+        if (fp == fnPointerParams.end())
+          continue;
+        size_t open = ts.nextSig(i);
+        if (!ts.isPunct(open, "("))
+          continue;
+        size_t close = ts.matchParen(open);
+        if (close == kNPos || ts.isPunct(ts.nextSig(close), "{"))
+          continue;
+        size_t prev = ts.prevSig(i);
+        if (prev != kNPos && (ts.isPunct(prev, ".") || ts.isPunct(prev, "->")))
+          continue;
+        const std::vector<std::string> &params = fp->second;
+        size_t argIndex = 0;
+        size_t segStart = ts.nextSig(open);
+        if (segStart >= close)
+          continue;
+        auto checkArg = [&](size_t a, size_t b) {
+          if (argIndex >= params.size() || params[argIndex].empty())
+            return;
+          bool managedArg = false;
+          if (a < b && ts[a].kind == TokKind::Identifier) {
+            if (managed.count(ts[a].text) != 0)
+              managedArg = true;
+            else if (getters.count(ts[a].text) != 0 &&
+                     ts.isPunct(ts.nextSig(a), "("))
+              managedArg = true;
+          }
+          if (managedArg) {
+            grew |= managed.insert(params[argIndex]).second;
+            grew |= callDerived.insert(params[argIndex]).second;
+          }
+        };
+        int paren = 0, bracket = 0, brace = 0;
+        size_t k = segStart;
+        while (k < close) {
+          if (ts.isPunct(k, "("))
+            ++paren;
+          else if (ts.isPunct(k, ")"))
+            --paren;
+          else if (ts.isPunct(k, "["))
+            ++bracket;
+          else if (ts.isPunct(k, "]"))
+            --bracket;
+          else if (ts.isPunct(k, "{"))
+            ++brace;
+          else if (ts.isPunct(k, "}"))
+            --brace;
+          else if (ts.isPunct(k, ",") && paren == 0 && bracket == 0 &&
+                   brace == 0) {
+            checkArg(segStart, k);
+            ++argIndex;
+            segStart = ts.nextSig(k);
+          }
+          k = ts.nextSig(k);
+        }
+        checkArg(segStart, close);
+      }
       if (!grew)
         break;
     }
     managedDerefNames_ = managed;
     callDerivedDerefNames_ = callDerived;
+    managedGetterNames_ = getters;
   }
 
   /// Emit a range of tokens, applying the same C+ rewrites as the top level.
@@ -6942,6 +7055,8 @@ private:
   std::set<std::string> managedDerefNames_;
   /// Subset whose liveness crossed a call/table boundary (always guarded).
   std::set<std::string> callDerivedDerefNames_;
+  /// Functions that return a managed pointer (getter call results).
+  std::set<std::string> managedGetterNames_;
   std::vector<DynamicLength> dynamicLengths_;
   struct ReleaseInfo {
     size_t pos;
@@ -7510,6 +7625,19 @@ void setCallDerivedPointerNames(std::set<std::string> names) {
 
 const std::set<std::string> &callDerivedPointerNames() {
   return callDerivedPointerNameRegistry();
+}
+
+std::set<std::string> &managedGetterNameRegistry() {
+  static std::set<std::string> names;
+  return names;
+}
+
+void setManagedGetterNames(std::set<std::string> names) {
+  managedGetterNameRegistry() = std::move(names);
+}
+
+const std::set<std::string> &managedGetterNames() {
+  return managedGetterNameRegistry();
 }
 
 namespace {
@@ -9271,6 +9399,7 @@ collectManagedDerefSites(const std::string &source) {
   if (names.empty())
     return sites;
   const std::set<std::string> &always = callDerivedPointerNames();
+  const std::set<std::string> &getters = managedGetterNames();
   const std::vector<Token> toks = lexCPlus(source);
   std::vector<size_t> sig;
   for (size_t i = 0; i < toks.size(); ++i)
@@ -9400,9 +9529,57 @@ collectManagedDerefSites(const std::string &source) {
       if (it == releasedAt.end() || b.offset <= it->second)
         return;
     }
-    if (!seen.insert(b.offset).second)
-      return;
-    sites.push_back(NonnullSite{b.offset, endOfToken(b), b.text, false, true});
+    addSpan(b.offset, endOfToken(b), b.text);
+  };
+  auto closeParenSi = [&](size_t openSi) -> size_t {
+    int depth = 0;
+    for (size_t k = openSi; k < sig.size(); ++k) {
+      if (toks[sig[k]].kind != TokKind::Punct)
+        continue;
+      if (toks[sig[k]].text == "(")
+        ++depth;
+      else if (toks[sig[k]].text == ")" && --depth == 0)
+        return k;
+    }
+    return kNPos;
+  };
+  // Wraps `name(args)` when `name` is a function that returns a managed
+  // pointer: the result crossed a call boundary, so it is always guarded
+  // (issue #1094).
+  auto addGetterCall = [&](size_t calleeSi, size_t closeSi) {
+    const Token &callee = toks[sig[calleeSi]];
+    if (callee.kind != TokKind::Identifier || !getters.count(callee.text))
+      return false;
+    addSpan(callee.offset, endOfToken(toks[sig[closeSi]]), callee.text);
+    return true;
+  };
+  // Index of the callee identifier when the `)` at closeSi closes a call to a
+  // managed-pointer getter; kNPos otherwise.
+  auto getterCallBeforeClose = [&](size_t closeSi) -> size_t {
+    if (closeSi >= sig.size() ||
+        !(toks[sig[closeSi]].kind == TokKind::Punct &&
+          toks[sig[closeSi]].text == ")"))
+      return kNPos;
+    int depth = 0;
+    size_t k = closeSi;
+    for (;;) {
+      const Token &u = toks[sig[k]];
+      if (u.kind == TokKind::Punct) {
+        if (u.text == ")")
+          ++depth;
+        else if (u.text == "(" && --depth == 0)
+          break;
+      }
+      if (k == 0)
+        return kNPos;
+      --k;
+    }
+    if (k == 0)
+      return kNPos;
+    const Token &callee = toks[sig[k - 1]];
+    if (callee.kind == TokKind::Identifier && getters.count(callee.text))
+      return k - 1;
+    return kNPos;
   };
   for (size_t si = 0; si < sig.size(); ++si) {
     const Token &t = toks[sig[si]];
@@ -9412,8 +9589,14 @@ collectManagedDerefSites(const std::string &source) {
       if (si == 0)
         continue;
       const Token &base = toks[sig[si - 1]];
-      if (base.kind != TokKind::Identifier)
+      if (base.kind != TokKind::Identifier) {
+        if (base.kind == TokKind::Punct && base.text == ")") {
+          size_t calleeSi = getterCallBeforeClose(si - 1);
+          if (calleeSi != kNPos)
+            addGetterCall(calleeSi, si - 1);
+        }
         continue;
+      }
       if (si >= 2) {
         const std::string &bt = toks[sig[si - 2]].text;
         if (bt == "." || bt == "->" || isDeclTypeTok(bt))
@@ -9431,9 +9614,40 @@ collectManagedDerefSites(const std::string &source) {
       if (canEndFactor(prev) || isDeclTypeTok(prev.text) ||
           prev.text == "sizeof" || prev.text == "&")
         continue;
+      if (prev.kind == TokKind::Punct && prev.text == "*") {
+        // A pointer declarator run (`const char **b`) is a parameter
+        // declaration, not a dereference of `b`.
+        size_t k = si - 1;
+        while (k > 0) {
+          const Token &u = toks[sig[k]];
+          if (u.kind == TokKind::Punct && u.text == "*") {
+            --k;
+            continue;
+          }
+          if (u.kind == TokKind::Identifier &&
+              (u.text == "const" || u.text == "volatile" ||
+               u.text == "restrict")) {
+            --k;
+            continue;
+          }
+          break;
+        }
+        const Token &beforeRun = toks[sig[k]];
+        if (isDeclTypeTok(beforeRun.text) || beforeRun.text == "," ||
+            beforeRun.text == "(")
+          continue;
+      }
       const Token &base = toks[sig[si + 1]];
       if (base.kind != TokKind::Identifier)
         continue; // parenthesised / nested derefs stay untouched
+      if (si + 2 < sig.size() &&
+          toks[sig[si + 2]].kind == TokKind::Punct &&
+          toks[sig[si + 2]].text == "(" && getters.count(base.text)) {
+        size_t closeSi = closeParenSi(si + 2);
+        if (closeSi != kNPos)
+          addGetterCall(si + 1, closeSi);
+        continue;
+      }
       add(si + 1);
       continue;
     }
@@ -9444,8 +9658,14 @@ collectManagedDerefSites(const std::string &source) {
           toks[sig[si + 1]].text == "]")
         continue; // empty subscript: declaration / incomplete type
       const Token &base = toks[sig[si - 1]];
-      if (base.kind != TokKind::Identifier)
+      if (base.kind != TokKind::Identifier) {
+        if (base.kind == TokKind::Punct && base.text == ")") {
+          size_t calleeSi = getterCallBeforeClose(si - 1);
+          if (calleeSi != kNPos)
+            addGetterCall(calleeSi, si - 1);
+        }
         continue;
+      }
       if (si >= 2) {
         const Token &before = toks[sig[si - 2]];
         const std::string &bt = before.text;
